@@ -1,0 +1,51 @@
+{
+  "timestamp": "2026-11-29T02:32:02.193Z",
+  "instruments": 52,
+  "candles": 58108,
+  "signals": 121,
+  "orders": 33,
+  "trades": 33,
+  "openPositions": 7,
+  "news": 311,
+  "account": {
+    "cash_balance": "83586.87",
+    "equity": "99960.22"
+  },
+  "latestSignals": [
+    {
+      "symbol": "ITC",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 303.80",
+      "ts": "2026-11-29T02:32:00.574Z"
+    },
+    {
+      "symbol": "HDFCBANK",
+      "direction": "BUY",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 861.15",
+      "ts": "2026-11-29T02:31:57.574Z"
+    },
+    {
+      "symbol": "ITC",
+      "direction": "SELL",
+      "strategy": "ma_cross",
+      "reason": "Death cross: SMA20 crossed below SMA50",
+      "ts": "2026-11-29T02:31:57.574Z"
+    },
+    {
+      "symbol": "ICICIBANK",
+      "direction": "BUY",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 1595.25",
+      "ts": "2026-11-29T02:31:57.574Z"
+    },
+    {
+      "symbol": "BHARTIARTL",
+      "direction": "BUY",
+      "strategy": "bb_breakout",
+      "reason": "Close broke above upper Bollinger band (2x std dev)",
+      "ts": "2026-11-29T02:31:57.574Z"
+    }
+  ]
+}
