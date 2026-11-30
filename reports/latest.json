@@ -1,51 +1,51 @@
 {
-  "timestamp": "2026-11-29T02:32:02.193Z",
+  "timestamp": "2026-11-30T02:55:19.793Z",
   "instruments": 52,
   "candles": 58108,
-  "signals": 121,
-  "orders": 33,
-  "trades": 33,
-  "openPositions": 7,
-  "news": 311,
+  "signals": 287,
+  "orders": 77,
+  "trades": 77,
+  "openPositions": 11,
+  "news": 210,
   "account": {
-    "cash_balance": "83586.87",
-    "equity": "99960.22"
+    "cash_balance": "78452.41",
+    "equity": "78452.41"
   },
   "latestSignals": [
+    {
+      "symbol": "HDFCBANK",
+      "direction": "BUY",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 861.80",
+      "ts": "2026-11-30T02:55:19.158Z"
+    },
     {
       "symbol": "ITC",
       "direction": "SELL",
       "strategy": "donchian_breakout",
       "reason": "Donchian breakdown: close below 20-bar low 303.80",
-      "ts": "2026-11-29T02:32:00.574Z"
+      "ts": "2026-11-30T02:55:19.158Z"
     },
     {
-      "symbol": "HDFCBANK",
-      "direction": "BUY",
-      "strategy": "donchian_breakout",
-      "reason": "Donchian breakout: close above 20-bar high 861.15",
-      "ts": "2026-11-29T02:31:57.574Z"
-    },
-    {
-      "symbol": "ITC",
+      "symbol": "AXISBANK",
       "direction": "SELL",
       "strategy": "ma_cross",
       "reason": "Death cross: SMA20 crossed below SMA50",
-      "ts": "2026-11-29T02:31:57.574Z"
+      "ts": "2026-11-30T02:55:19.158Z"
     },
     {
-      "symbol": "ICICIBANK",
-      "direction": "BUY",
+      "symbol": "AXISBANK",
+      "direction": "SELL",
       "strategy": "donchian_breakout",
-      "reason": "Donchian breakout: close above 20-bar high 1595.25",
-      "ts": "2026-11-29T02:31:57.574Z"
+      "reason": "Donchian breakdown: close below 20-bar low 1380.90",
+      "ts": "2026-11-30T02:55:19.158Z"
     },
     {
-      "symbol": "BHARTIARTL",
-      "direction": "BUY",
-      "strategy": "bb_breakout",
-      "reason": "Close broke above upper Bollinger band (2x std dev)",
-      "ts": "2026-11-29T02:31:57.574Z"
+      "symbol": "MARUTI",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 13869.35",
+      "ts": "2026-11-30T02:55:19.158Z"
     }
   ]
 }
