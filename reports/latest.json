@@ -1,51 +1,51 @@
 {
-  "timestamp": "2026-11-30T02:55:19.793Z",
+  "timestamp": "2026-12-01T10:08:58.704Z",
   "instruments": 52,
-  "candles": 58108,
-  "signals": 287,
-  "orders": 77,
-  "trades": 77,
-  "openPositions": 11,
-  "news": 210,
+  "candles": 58057,
+  "signals": 311,
+  "orders": 82,
+  "trades": 82,
+  "openPositions": 12,
+  "news": 311,
   "account": {
-    "cash_balance": "78452.41",
-    "equity": "78452.41"
+    "cash_balance": "71566.72",
+    "equity": "100838.47"
   },
   "latestSignals": [
     {
-      "symbol": "HDFCBANK",
-      "direction": "BUY",
+      "symbol": "MARUTI",
+      "direction": "SELL",
       "strategy": "donchian_breakout",
-      "reason": "Donchian breakout: close above 20-bar high 861.80",
-      "ts": "2026-11-30T02:55:19.158Z"
+      "reason": "Donchian breakdown: close below 20-bar low 13703.20",
+      "ts": "2026-12-01T10:08:57.923Z"
+    },
+    {
+      "symbol": "ADANIENT",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 2614.35",
+      "ts": "2026-12-01T10:08:57.923Z"
     },
     {
       "symbol": "ITC",
       "direction": "SELL",
       "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 303.80",
-      "ts": "2026-11-30T02:55:19.158Z"
+      "reason": "Donchian breakdown: close below 20-bar low 307.35",
+      "ts": "2026-12-01T10:08:57.923Z"
     },
     {
       "symbol": "AXISBANK",
       "direction": "SELL",
       "strategy": "ma_cross",
       "reason": "Death cross: SMA20 crossed below SMA50",
-      "ts": "2026-11-30T02:55:19.158Z"
+      "ts": "2026-12-01T10:08:57.923Z"
     },
     {
-      "symbol": "AXISBANK",
+      "symbol": "BAJFINANCE",
       "direction": "SELL",
-      "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 1380.90",
-      "ts": "2026-11-30T02:55:19.158Z"
-    },
-    {
-      "symbol": "MARUTI",
-      "direction": "SELL",
-      "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 13869.35",
-      "ts": "2026-11-30T02:55:19.158Z"
+      "strategy": "ma_cross",
+      "reason": "Death cross: SMA20 crossed below SMA50",
+      "ts": "2026-12-01T10:08:54.923Z"
     }
   ]
 }

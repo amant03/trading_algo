@@ -1,0 +1,51 @@
+{
+  "timestamp": "2026-12-01T10:08:58.704Z",
+  "instruments": 52,
+  "candles": 58057,
+  "signals": 311,
+  "orders": 82,
+  "trades": 82,
+  "openPositions": 12,
+  "news": 311,
+  "account": {
+    "cash_balance": "71566.72",
+    "equity": "100838.47"
+  },
+  "latestSignals": [
+    {
+      "symbol": "MARUTI",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 13703.20",
+      "ts": "2026-12-01T10:08:57.923Z"
+    },
+    {
+      "symbol": "ADANIENT",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 2614.35",
+      "ts": "2026-12-01T10:08:57.923Z"
+    },
+    {
+      "symbol": "ITC",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 307.35",
+      "ts": "2026-12-01T10:08:57.923Z"
+    },
+    {
+      "symbol": "AXISBANK",
+      "direction": "SELL",
+      "strategy": "ma_cross",
+      "reason": "Death cross: SMA20 crossed below SMA50",
+      "ts": "2026-12-01T10:08:57.923Z"
+    },
+    {
+      "symbol": "BAJFINANCE",
+      "direction": "SELL",
+      "strategy": "ma_cross",
+      "reason": "Death cross: SMA20 crossed below SMA50",
+      "ts": "2026-12-01T10:08:54.923Z"
+    }
+  ]
+}
