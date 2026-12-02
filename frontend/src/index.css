@@ -463,6 +463,28 @@ table {
 }
 .table-wrap td svg.spark { max-width: 120px; height: 32px; }
 
+/* Movers sit in a half-width panel. Fixed columns and a shortened name
+   keep the daily chart and the change on screen. */
+.mover-table { overflow-x: hidden; }
+.mover-table table { table-layout: fixed; }
+.mover-table th,
+.mover-table td { padding: 8px 8px; }
+.mover-table th:nth-child(1),
+.mover-table td:nth-child(1) { width: 34%; }
+.mover-table th:nth-child(2),
+.mover-table td:nth-child(2) { width: 22%; }
+.mover-table th:nth-child(3),
+.mover-table td:nth-child(3) { width: 28%; }
+.mover-table th:nth-child(4),
+.mover-table td:nth-child(4) { width: 16%; }
+.mover-table .sym-cell,
+.mover-table .name-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mover-table td svg.spark { max-width: none; width: 100%; height: 32px; }
+
 thead th {
   text-align: right;
   font-family: var(--font-mono);

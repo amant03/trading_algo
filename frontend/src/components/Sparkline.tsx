@@ -1,4 +1,4 @@
-export function Sparkline({ points, width = 112, height = 32, up = true }: { points: number[]; width?: number; height?: number; up?: boolean }) {
+export function Sparkline({ points, width = 112, height = 32, up = true, fluid = false }: { points: number[]; width?: number; height?: number; up?: boolean; fluid?: boolean }) {
   if (points.length < 2) return <span className="dim">—</span>;
   const min = Math.min(...points);
   const max = Math.max(...points);
@@ -13,9 +13,18 @@ export function Sparkline({ points, width = 112, height = 32, up = true }: { poi
   const first = points[0];
   const last = points[points.length - 1];
   return (
-    <svg className="spark" width={width} height={height} role="img" aria-label={`Daily close from ${first} to ${last}`} style={{ display: 'block' }}>
+    <svg
+      className="spark"
+      viewBox={`0 0 ${width} ${height}`}
+      width={fluid ? '100%' : width}
+      height={height}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`Daily close from ${first} to ${last}`}
+      style={{ display: 'block' }}
+    >
       <path d={area} style={{ fill: color, opacity: 0.16 }} />
-      <path d={line} fill="none" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: color }} />
+      <path d={line} fill="none" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" style={{ stroke: color }} />
     </svg>
   );
 }
