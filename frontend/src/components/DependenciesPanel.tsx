@@ -470,7 +470,7 @@ export default function DependenciesPanel({
     setLoadState('busy');
     setLoadError(null);
     try {
-      const res = await fetchWithTimeout(`/api/deps?symbol=${encodeURIComponent(symbol)}`, { cache: 'no-store' }, 28000);
+      const res = await fetchWithTimeout(`/api/macro?deps=${encodeURIComponent(symbol)}`, { cache: 'no-store' }, 28000);
       const j = (await res.json().catch(() => null)) as { entry?: DepEntry; error?: string } | null;
       if (!res.ok || !j?.entry) {
         setLoadState('idle');
