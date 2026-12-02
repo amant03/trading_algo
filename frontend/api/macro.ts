@@ -1,29 +1,771 @@
+// The concall reader below is copied from src/lib/concallMine.ts and
+// src/lib/concallAi.ts. Vercel compiles each api/*.ts as its own function and
+// does not bundle relative imports, so importing those files crashes this
+// route before it can answer.
+
+// Extractive read of a concall transcript, annual-report passage, or rating
+// rationale. Every line kept here is a sentence from the filing. Nothing is
+// invented, and journalist questions are dropped so the SWOT is what
+// management said.
+
+type Tone = 'confident' | 'cautious' | 'mixed';
+
+interface Swot {
+  willDo: string[];
+  willEndure: string[];
+  strengths: string[];
+  weaknesses: string[];
+  opportunities: string[];
+  threats: string[];
+}
+
+interface MinedProse {
+  eventDate: string | null;
+  summary: string;
+  highlights: string[];
+  swot: Swot;
+  tone: Tone;
+}
+
+interface PxBar {
+  day: string;
+  c: number;
+}
+
+interface PriceMove {
+  return1d: number | null;
+  return5d: number | null;
+  excess1d: number | null;
+  excess5d: number | null;
+  sessions: number;
+  priceBefore: number | null;
+  priceAfter: number | null;
+}
+
+interface NewsHit {
+  title: string;
+  source: string;
+  url: string;
+  publishedAt: string;
+  overlap: string;
+  aroundFiling: boolean;
+}
+
+interface DocLink {
+  url: string;
+  label: string;
+  date: string | null;
+}
+
+const MONTHS: Record<string, string> = {
+  january: '01', jan: '01', february: '02', feb: '02', march: '03', mar: '03',
+  april: '04', apr: '04', may: '05', june: '06', jun: '06', july: '07', jul: '07',
+  august: '08', aug: '08', september: '09', sep: '09', sept: '09', october: '10',
+  oct: '10', november: '11', nov: '11', december: '12', dec: '12',
+};
+
+const GENERIC = new Set([
+  'revenue', 'growth', 'margin', 'quarter', 'operating', 'company', 'business',
+  'market', 'india', 'limited', 'year', 'percent', 'results', 'financial',
+  'management', 'board', 'call', 'earnings', 'stock', 'share', 'price',
+  'today', 'also', 'will', 'have', 'from', 'that', 'this', 'with', 'their',
+  'about', 'after', 'which', 'there', 'been', 'were', 'said', 'says',
+  'first', 'street', 'analyst', 'shares', 'nifty', 'stock', 'september',
+  'october', 'november', 'december', 'january', 'february', 'march', 'april',
+  'august', 'pharma', 'bank', 'limited',
+]);
+
+function emptySwot(): Swot {
+  return { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] };
+}
+
+function clip(s: string, max: number): string {
+  const t = s.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const sp = cut.lastIndexOf(' ');
+  return `${(sp > 40 ? cut.slice(0, sp) : cut).trim()}…`;
+}
+
+function toIso(monthName: string, day: string, year: string): string | null {
+  const mo = MONTHS[monthName.toLowerCase()];
+  if (!mo) return null;
+  const d = Number(day);
+  const y = Number(year);
+  if (!d || d > 31 || y < 1990 || y > 2100) return null;
+  return `${year}-${mo}-${String(d).padStart(2, '0')}`;
+}
+
+function parseLongDate(s: string): string | null {
+  const m = s.match(/\b([A-Za-z]+)\s+(\d{1,2}),\s+(\d{4})\b/);
+  if (!m) return null;
+  return toIso(m[1], m[2], m[3]);
+}
+
+/** "26 Jun 2025" or "26 Jun" (year inferred so the date is not in the future). */
+function parseLooseDate(s: string, today = new Date()): string | null {
+  const iso = s.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const withYear = s.match(/\b(\d{1,2})\s+([A-Za-z]{3,9})\s+(20\d{2})\b/);
+  if (withYear) return toIso(withYear[2], withYear[1], withYear[3]);
+  const noYear = s.match(/\b(\d{1,2})\s+([A-Za-z]{3,9})\b/);
+  if (!noYear) return null;
+  const todayIso = today.toISOString().slice(0, 10);
+  let year = today.getUTCFullYear();
+  let isoDay = toIso(noYear[2], noYear[1], String(year));
+  if (isoDay && isoDay > todayIso) isoDay = toIso(noYear[2], noYear[1], String(year - 1));
+  return isoDay;
+}
+
+function isSpeaker(line: string): boolean {
+  if (line.length < 3 || line.length > 42) return false;
+  if (/[0-9?]/.test(line)) return false;
+  return /^[A-Z][a-z]+(?:\s+[A-Z][a-z.]*){0,3}$/.test(line);
+}
+
+/** Slide decks glue the next label onto the previous value. Put the space back. */
+function loosenSlides(raw: string): string {
+  return raw
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/%(?=\d)/g, '% ')
+    .replace(/(\d)(?=[A-Z])/g, '$1 ');
+}
+
+function reflow(raw: string): string {
+  const cleaned = raw
+    .replace(/YoY\.(?=[a-z])/g, 'YoY. ')
+    .replace(/ﬁ/g, 'fi')
+    .replace(/ﬂ/g, 'fl')
+    .replace(/ﬀ/g, 'ff')
+    .replace(/\r/g, '')
+    .replace(/External Document[^\n]*/gi, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n');
+  const lines = cleaned
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^\d+$/.test(l) && !/^page \d+/i.test(l));
+  const out: string[] = [];
+  for (const line of lines) {
+    if (!out.length || isSpeaker(line)) {
+      out.push(line);
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (isSpeaker(prev) || (/[.!?:]$/.test(prev) && /^[A-Z("]/.test(line))) {
+      out.push(line);
+      continue;
+    }
+    out[out.length - 1] = `${prev} ${line}`;
+  }
+  return out.join('\n');
+}
+
+function isQuestion(s: string): boolean {
+  if (s.includes('?')) return true;
+  return /^(could you|can you|would you|what |why |how |when |where |is there|do you|does the|have you|my |please |thanks|thank you|good (morning|evening|afternoon)|operator\b|over to you|i am going to hand)/i.test(s);
+}
+
+function isBoilerplate(s: string): boolean {
+  return /phone\s*#|\bcin\b|investor\.relations@|jeejeebhoy|nariman point|dalal street|national stock exchange|bombay stock exchange|bse limited|dear sir|yours (sincerely|faithfully)|company secretary|membership no|registered office|regd\.?\s+office|tel\.?:|scrip code|sub:\s+transcript|analyst\s*(?:and|&|\/)?\s*institutional investor meet|this is for your information|does not discuss|do not discuss|refer to annexure|1 crore =|concluded at|transcript of the|maker chambers|boulevard|we will be covering|leaving us approximately|take around \d+ minutes|minutes for (the )?(questions|q\b)|welcome to the|good morning everyone|ladies and gentlemen/i.test(s);
+}
+
+function substance(s: string): number {
+  let n = 0;
+  if (/\d/.test(s)) n += 2;
+  if (/%|\$|₹|\bbn\b|\bcrore\b|\bbps\b/i.test(s)) n += 2;
+  if (/guidan|outlook|margin|headwind|capex|pipeline|order book|demand|pricing|wage|attrition|volume|cash flow|dividend|deal/i.test(s)) n += 3;
+  if (/\b(we will|we expect|we plan|we aim|we guide|guidance)\b/i.test(s)) n += 2;
+  if (s.length > 240) n -= 1;
+  return n;
+}
+
+function sentencesOf(text: string): string[] {
+  return text
+    .split(/\n+/)
+    .flatMap((block) => (isSpeaker(block) ? [] : block.split(/(?<=[.!])\s+(?=[A-Z])/)))
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length >= 36 && s.length <= 420 && !isQuestion(s) && !isBoilerplate(s) && !/editor.?s comment|\[inaudible\]|crosstalk/i.test(s));
+}
+
+function bucketOf(s: string): keyof Swot | null {
+  const l = s.toLowerCase();
+  const pressure = /headwind|wage|compensation|pricing intensity|cost inflation|raw material|input cost/.test(l);
+  const response = /offset|mitigat|absorb|manage|working on|we will|continue|project /.test(l);
+  if (pressure && response) return 'willEndure';
+  if (/guidance (is|remains|of|for|at)\b|\bwe (will|plan|aim|expect|intend)\b|\bcapex\b|commissioning|order book|we are expanding/.test(l)) return 'willDo';
+  if (/uncertain|slowdown|geopolitic|tariff|macro|weak demand|pricing intensity|headwind|intensifying competition/.test(l)) return 'threats';
+  if (/softer|declin|muted|downward|lower than|narrowed|delay|missed|weaker/.test(l)) return 'weaknesses';
+  if (/opportunit|pipeline|mega deal|new market|expansion|ai revenue|export order/.test(l)) return 'opportunities';
+  if (/record|strong|healthy|stable at|robust|standout|improved|highest|free cash/.test(l)) return 'strengths';
+  return null;
+}
+
+function toneOf(lines: string[]): Tone {
+  const blob = lines.join(' ').toLowerCase();
+  const cautious = (blob.match(/softer|downward|headwind|uncertain|weaker|decline|muted|cut /g) ?? []).length;
+  const confident = (blob.match(/record|strong|healthy|raise|upgrade|highest|robust|standout/g) ?? []).length;
+  if (cautious >= 2 && confident >= 2) return 'mixed';
+  if (cautious > confident) return 'cautious';
+  if (confident > cautious) return 'confident';
+  return 'mixed';
+}
+
+function eventDateFromText(text: string): string | null {
+  const head = text.slice(0, 3500);
+  const pref = head.match(/(?:held on|directors on|meeting on)\s+([A-Za-z]+ \d{1,2}, \d{4})/i);
+  if (pref) return parseLongDate(pref[1]);
+  return parseLongDate(head);
+}
+
+function pushUnique(bucket: string[], line: string, max: number): void {
+  if (bucket.length >= max) return;
+  const key = line.toLowerCase().slice(0, 72);
+  if (bucket.some((x) => x.toLowerCase().slice(0, 72) === key)) return;
+  bucket.push(clip(line, 220));
+}
+
+/** Group filing sentences into a summary, highlights, and a management SWOT. */
+function mineProse(raw: string): MinedProse {
+  const text = reflow(raw);
+  const eventDate = eventDateFromText(text);
+  const openCut = text.search(/open the floor|question-and-answer|q\s*&\s*a session|we will now take questions/i);
+  const opening = openCut > 200 ? text.slice(0, openCut) : text;
+  const ranked = (src: string, bonus: number) =>
+    sentencesOf(src)
+      .map((s) => ({ s, n: substance(s) + bonus }))
+      .filter((x) => x.n >= 3)
+      .sort((a, b) => b.n - a.n);
+
+  const rankedAll = ranked(text, 0);
+  const picked: string[] = [];
+  const seen = new Set<string>();
+  for (const row of [...ranked(opening, 2), ...rankedAll]) {
+    const key = row.s.toLowerCase().slice(0, 80);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    picked.push(row.s);
+    if (picked.length >= 12) break;
+  }
+
+  const swot = emptySwot();
+  for (const s of picked) {
+    const b = bucketOf(s);
+    if (b) pushUnique(swot[b], s, 3);
+  }
+  // Headwinds often show up in answers, after the opening boasts. Pull those
+  // in even when they are not the highest-scoring lines.
+  for (const row of rankedAll) {
+    const b = bucketOf(row.s);
+    if (b === 'willEndure' || b === 'threats' || b === 'weaknesses') pushUnique(swot[b], row.s, 3);
+  }
+  // A guidance line can also be the thing they will do; if willDo is empty,
+  // lift the first guidance-like highlight into it.
+  if (!swot.willDo.length) {
+    const g = picked.find((s) => /guidance|we will|we expect|we plan/i.test(s));
+    if (g) pushUnique(swot.willDo, g, 3);
+  }
+
+  const highlights = picked.slice(0, 5).map((s) => clip(s, 220));
+  const summary = clip(highlights.slice(0, 3).join(' '), 560);
+  return { eventDate, summary, highlights, swot, tone: toneOf(rankedAll.slice(0, 40).map((r) => r.s)) };
+}
+
+/** Management prose, short enough for a free reader. Questions and cover-page lines are left out. */
+function transcriptSlice(raw: string, max = 11000): string {
+  const text = reflow(raw);
+  const openCut = text.search(/open the floor|question-and-answer|q\s*&\s*a session|we will now take questions/i);
+  const opening = (openCut > 400 ? text.slice(0, openCut) : text.slice(0, 5000))
+    .split('\n')
+    .filter((line) => !isSpeaker(line) && !isBoilerplate(line) && !isQuestion(line) && line.length > 24)
+    .join(' ');
+  const parts: string[] = [];
+  let used = 0;
+  const push = (bit: string) => {
+    const s = bit.replace(/\s+/g, ' ').trim();
+    if (!s || used >= max) return;
+    const room = max - used;
+    const cut = s.length > room ? s.slice(0, room) : s;
+    parts.push(cut);
+    used += cut.length + 1;
+  };
+  push(opening.slice(0, 4500));
+  const seen = new Set<string>();
+  for (const s of sentencesOf(text)) {
+    if (substance(s) < 2) continue;
+    const key = s.toLowerCase().slice(0, 80);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    push(s);
+    if (used >= max) break;
+  }
+  return parts.join('\n').trim();
+}
+
+function mineRating(raw: string): { action: string; summary: string } {
+  const text = raw
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const bits = text
+    .split(/(?<=[.])\s+(?=[A-Z])/)
+    .map((s) => s.trim())
+    .filter((s) =>
+      s.length > 40 && s.length < 400
+      && /re-?affirm|affirm|upgrad|downgrad|outlook|AAA|AA\+|CRISIL [A-Z]|ICRA [A-Z]|CARE [A-Z]/i.test(s)
+      && !isBoilerplate(s),
+    );
+  const blob = `${text.slice(0, 4000)} ${bits.slice(0, 4).join(' ')}`.toLowerCase();
+  let action = 'update';
+  if (/downgrad/.test(blob)) action = 'downgraded';
+  else if (/\bupgrad/.test(blob)) action = 'upgraded';
+  else if (/re-?affirm/.test(blob)) action = 'affirmed';
+  else if (/\bassigned\b/.test(blob)) action = 'assigned';
+  return { action, summary: clip(bits.slice(0, 2).join(' '), 420) };
+}
+
+function section(html: string, marker: string, span = 28000): string {
+  const i = html.indexOf(marker);
+  if (i < 0) return '';
+  return html.slice(i, i + span);
+}
+
+interface ConcallDoc {
+  period: string | null;
+  url: string;
+  kind: 'transcript' | 'ppt';
+}
+
+function isFilingError(text: string): boolean {
+  return /cloudfront|the request could not be satisfied|generated by cloudfront|access denied|attention required|just a moment/i.test(text.slice(0, 800));
+}
+
+/** A stored summary that is a cover page or an error page should be read again. */
+function isUsableSummary(summary: string): boolean {
+  if (!summary || summary.trim().length < 40 || isFilingError(summary)) return false;
+  const head = summary.slice(0, 200);
+  if (/^transcript\b/i.test(head) || /moderator:/i.test(head) || /ladies and gentlemen/i.test(head)) return false;
+  return true;
+}
+
+function periodOf(text: string): string | null {
+  return (text.match(/\b([A-Z][a-z]{2}\s+20\d{2})\b/) ?? [])[1] ?? null;
+}
+
+function periodFromIso(iso: string | null): string | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const month = months[Number(iso.slice(5, 7)) - 1];
+  if (!month) return null;
+  return `${month} ${iso.slice(0, 4)}`;
+}
+
+function absUrl(href: string): string {
+  return href.replace(/&amp;/g, '&');
+}
+
+function anchorKind(anchor: string, url: string): 'transcript' | 'ppt' | null {
+  const title = (anchor.match(/title="([^"]*)"/i) ?? [])[1] ?? '';
+  const text = anchor.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/raw transcript/i.test(title) || /^transcript$/i.test(text)) return 'transcript';
+  if (/\.mp3(?:$|\?)/i.test(url) || /^rec$/i.test(text)) return null;
+  if (/^ppt$/i.test(text) || /presentation/i.test(title)) return 'ppt';
+  return null;
+}
+
+function parseConcallMarkdown(text: string): ConcallDoc[] {
+  const out: ConcallDoc[] = [];
+  const re = /(?:^|\n)\*\s+([A-Z][a-z]{2}\s+20\d{2})\s*\n+\[(Transcript|PPT)\]\((https?:\/\/[^)\s]+)/g;
+  for (const m of text.matchAll(re)) {
+    const kind = /^ppt$/i.test(m[2]) ? 'ppt' : 'transcript';
+    out.push({ period: m[1], url: m[3], kind });
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
+function earningsTranscripts(html: string): ConcallDoc[] {
+  const start = html.indexOf('>Announcements<');
+  const out: ConcallDoc[] = [];
+  if (start >= 0) {
+    const end = html.indexOf('annual-reports', start);
+    const sec = html.slice(start, end > start ? end : start + 80000);
+    let seen = 0;
+    for (const m of sec.matchAll(/<a href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+      seen += 1;
+      if (seen > 40) break;
+      const title = m[2].split(/<div|<time|<span/i)[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!/earnings call transcript|concall transcript/i.test(title)) continue;
+      const stamp = (m[2].match(/datetime="([^"]+)"/) ?? [])[1] ?? '';
+      const url = absUrl(m[1]);
+      if (!/^https?:\/\//i.test(url)) continue;
+      out.push({ period: periodFromIso(stamp ? stamp.slice(0, 10) : null), url, kind: 'transcript' });
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+  const mark = html.search(/#{2,3}\s+Announcements/i);
+  if (mark < 0) return [];
+  const end = html.slice(mark + 10).search(/\n#{2,3}\s+/);
+  const sec = html.slice(mark, end > 0 ? mark + 10 + end : mark + 12000);
+  for (const m of sec.matchAll(/\*\s+\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) {
+    if (!/earnings call transcript|concall transcript/i.test(m[1])) continue;
+    out.push({ period: periodOf(m[1]), url: m[2], kind: 'transcript' });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+/** Every concall row: the transcript file when it is linked, otherwise the presentation. */
+function parseConcallDocs(html: string): ConcallDoc[] {
+  const sec = section(html, 'class="documents concalls', 80000);
+  if (!sec) return parseConcallMarkdown(html);
+  const out: ConcallDoc[] = [];
+  for (const li of sec.split(/<li\b/).slice(1)) {
+    const period = periodOf(li);
+    let transcript: string | null = null;
+    let ppt: string | null = null;
+    for (const m of li.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)) {
+      const href = (m[0].match(/href="([^"]+)"/i) ?? [])[1];
+      if (!href) continue;
+      const url = absUrl(href);
+      if (!/^https?:\/\//i.test(url)) continue;
+      const kind = anchorKind(m[0], url);
+      if (kind === 'transcript' && !transcript) transcript = url;
+      if (kind === 'ppt' && !ppt) ppt = url;
+    }
+    if (transcript) out.push({ period, url: transcript, kind: 'transcript' });
+    else if (ppt) out.push({ period, url: ppt, kind: 'ppt' });
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
+/**
+ * What to read for this company. A published transcript wins. If the concall
+ * row only shows the transcript as a dead chip, the earnings-call filing is
+ * next, then the investor presentation.
+ */
+function selectConcallDocs(html: string): ConcallDoc[] {
+  const docs = parseConcallDocs(html);
+  const transcripts = docs.filter((d) => d.kind === 'transcript');
+  const seen = new Set(transcripts.map((d) => d.url));
+  const filed = transcripts.length ? [] : earningsTranscripts(html).filter((d) => {
+    if (seen.has(d.url)) return false;
+    seen.add(d.url);
+    return true;
+  });
+  const ppts = docs.filter((d) => d.kind === 'ppt' && !seen.has(d.url));
+  // A filing named "transcript" is often only the cover letter. Keep the
+  // presentation behind it so the read can fall through when the file has no prose.
+  return [...transcripts, ...filed, ...ppts];
+}
+
+function parseConcallLinks(html: string): { period: string | null; url: string }[] {
+  return selectConcallDocs(html).map(({ period, url }) => ({ period, url }));
+}
+
+function announcementFromMarkdown(label: string, url: string): { title: string; url: string; date: string | null } | null {
+  const head = label.split(' - ')[0].replace(/\s+\d+\s*h$/i, '').trim();
+  const dated = head.match(/^(.*?)(?:\s+)(\d{1,2}\s+[A-Za-z]{3,9}(?:\s+20\d{2})?)$/);
+  const title = (dated ? dated[1] : head).trim();
+  if (title.length < 8 || /^annual report/i.test(title)) return null;
+  const date = dated ? parseLooseDate(dated[2]) : null;
+  return { title: clip(title, 180), url, date };
+}
+
+function parseAnnouncements(html: string): { title: string; url: string; date: string | null }[] {
+  const start = html.indexOf('>Announcements<');
+  if (start < 0) {
+    const mark = html.search(/#{2,3}\s+Announcements/i);
+    if (mark < 0) return [];
+    const end = html.slice(mark + 10).search(/\n#{2,3}\s+/);
+    const sec = html.slice(mark, end > 0 ? mark + 10 + end : mark + 8000);
+    const out: { title: string; url: string; date: string | null }[] = [];
+    for (const m of sec.matchAll(/\*\s+\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) {
+      const row = announcementFromMarkdown(m[1], m[2]);
+      if (!row) continue;
+      out.push(row);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+  const end = html.indexOf('annual-reports', start);
+  const sec = html.slice(start, end > start ? end : start + 22000);
+  const out: { title: string; url: string; date: string | null }[] = [];
+  for (const m of sec.matchAll(/<a href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const url = m[1].replace(/&amp;/g, '&');
+    const inner = m[2];
+    const title = inner.split(/<div|<time|<span/i)[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (title.length < 8) continue;
+    const stamp = (inner.match(/datetime="([^"]+)"/) ?? [])[1] ?? '';
+    const date = stamp ? stamp.slice(0, 10) : null;
+    out.push({ title: clip(title, 180), url, date });
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+function parseAnnualLink(html: string): { url: string; label: string; year: string | null } | null {
+  const sec = section(html, 'class="documents annual-reports', 6000);
+  const m = sec.match(/href="([^"]+)"[^>]*>\s*Annual Report\s+(\d{4})/i);
+  if (m) return { url: m[1].replace(/&amp;/g, '&'), label: `Annual Report ${m[2]}`, year: m[2] };
+  const md = html.match(/\[Annual Report\s+(\d{4})\]\((https?:\/\/[^)\s]+)\)/i);
+  if (!md) return null;
+  return { url: md[2], label: `Annual Report ${md[1]}`, year: md[1] };
+}
+
+function parseRatingLink(html: string, today = new Date()): DocLink | null {
+  const sec = section(html, 'class="documents credit-ratings', 9000);
+  const md = html.match(/\[(Rating update[^\]]*)\]\((https?:\/\/[^)\s]+)\)/i);
+  const m = sec.match(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i) ?? (md ? [md[0], md[2], md[1]] as RegExpMatchArray : null);
+  if (!m) return null;
+  const url = m[1].replace(/&amp;/g, '&');
+  const inner = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const agency = /crisil/i.test(url) ? 'CRISIL' : /icra/i.test(url) ? 'ICRA' : /careratings/i.test(url) ? 'CARE' : /indiaratings/i.test(url) ? 'India Ratings' : 'Rating';
+  return { url, label: `${agency} rating`, date: parseLooseDate(inner, today) };
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function move(series: PxBar[], eventDay: string): { prev: number; on: number; later: number; sessions: number } | null {
+  const i = series.findIndex((b) => b.day >= eventDay);
+  if (i <= 0) return null;
+  const last = Math.min(i + 4, series.length - 1);
+  if (last < i) return null;
+  return { prev: series[i - 1].c, on: series[i].c, later: series[last].c, sessions: last - (i - 1) };
+}
+
+/** Close-to-close from the session before the filing through that day and five sessions. */
+function priceReaction(stock: PxBar[], market: PxBar[], eventDay: string | null): PriceMove {
+  const empty: PriceMove = {
+    return1d: null, return5d: null, excess1d: null, excess5d: null, sessions: 0, priceBefore: null, priceAfter: null,
+  };
+  if (!eventDay) return empty;
+  const s = move(stock, eventDay);
+  if (!s || s.prev <= 0) return empty;
+  const return1d = round2(((s.on / s.prev) - 1) * 100);
+  const return5d = round2(((s.later / s.prev) - 1) * 100);
+  const m = move(market, eventDay);
+  const excess1d = m && m.prev > 0 ? round2(return1d - ((m.on / m.prev) - 1) * 100) : null;
+  const excess5d = m && m.prev > 0 ? round2(return5d - ((m.later / m.prev) - 1) * 100) : null;
+  return { return1d, return5d, excess1d, excess5d, sessions: s.sessions, priceBefore: round2(s.prev), priceAfter: round2(s.on) };
+}
+
+function matchNews(
+  prose: string,
+  articles: { title: string; source: string; url: string; publishedAt: string }[],
+  eventDay: string | null,
+  ignore: string[],
+): NewsHit[] {
+  const skip = new Set(ignore.map((t) => t.toLowerCase()));
+  const nameBlob = ignore.join(' ').toLowerCase();
+  const tokens = [...new Set(
+    prose.toLowerCase().replace(/[^a-z0-9% ]/g, ' ').split(/\s+/).filter((t) => {
+      if (t.length < 5 || GENERIC.has(t) || skip.has(t)) return false;
+      if (nameBlob.includes(t)) return false;
+      return true;
+    }),
+  )];
+  if (!tokens.length) return [];
+  const scored = articles.map((a) => {
+    const title = a.title.toLowerCase();
+    const hit = tokens.filter((t) => title.includes(t));
+    const distinctive = hit.filter((t) => t.length >= 6);
+    if (distinctive.length < 1 && hit.length < 2) return null;
+    const published = Date.parse(a.publishedAt);
+    const event = eventDay ? Date.parse(`${eventDay}T00:00:00Z`) : NaN;
+    const days = Number.isFinite(published) && Number.isFinite(event) ? Math.abs(published - event) / 86_400_000 : 99;
+    const aroundFiling = days <= 12;
+    return { a, hit, score: hit.length + (aroundFiling ? 2 : 0) - days / 30, aroundFiling };
+  }).filter((x): x is NonNullable<typeof x> => x != null);
+  scored.sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  const out: NewsHit[] = [];
+  for (const row of scored) {
+    const key = row.a.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 80);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      title: row.a.title,
+      source: row.a.source,
+      url: row.a.url,
+      publishedAt: row.a.publishedAt,
+      overlap: row.hit.slice(0, 4).join(', '),
+      aroundFiling: row.aroundFiling,
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+// Turns a free-model reply into a concall brief or an industry comparison.
+// The network call lives in the stock-page API: a browser POST to the free
+// reader is challenged, and this file stays free of that.
+
+interface AiBrief {
+  summary: string;
+  highlights: string[];
+  swot: Swot;
+  tone: Tone;
+  from: 'transcript' | 'extract';
+}
+
+interface CompareSide {
+  symbol: string;
+  period: string | null;
+  summary: string;
+  points: string[];
+}
+
+interface CompareResult {
+  industryIssues: string[];
+  companyOnly: string[];
+  competitorOnly: string[];
+  read: string;
+}
+
+const READ_SYSTEM = [
+  'You transcribe Indian listed-company earnings calls into a management brief.',
+  'Reply with JSON only, no markdown.',
+  'Use only facts that appear in the source. Do not invent numbers, names, or plans.',
+  'summary: 2 to 4 plain sentences of what management said.',
+  'highlights: 3 to 5 short sentences from the call.',
+  'swot keys: willDo, willEndure, strengths, weaknesses, opportunities, threats.',
+  'Each key is an array of 0 to 3 short lines.',
+  'willDo is what they said they will do. willEndure is a pressure they named and how they will handle it.',
+  'tone is one of confident, cautious, mixed.',
+  'Keep every line under 180 characters.',
+].join(' ');
+
+const COMPARE_SYSTEM = [
+  'You compare four earnings-call notes: two from one company and one each from two competitors.',
+  'Reply with JSON only, no markdown.',
+  'industryIssues: themes that appear both in the company notes and in at least one competitor.',
+  'companyOnly: themes only this company raised.',
+  'competitorOnly: themes the competitors raised that this company did not.',
+  'read: 2 or 3 sentences on the industry picture.',
+  'Use only the notes provided. Do not invent facts. 2 to 5 short lines per list.',
+].join(' ');
+
+/** The first complete JSON object. The free reader sometimes pastes the brief twice. */
+function firstJsonObject(raw: string): string | null {
+  const start = raw.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return raw.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+function parseModelJson(raw: string): unknown {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = firstJsonObject(fenced ? fenced[1] : trimmed);
+  if (!body) return null;
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+}
+
+function lineOf(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const t = item.replace(/\s+/g, ' ').trim();
+    if (t.length < 8) continue;
+    out.push(t.length > 220 ? `${t.slice(0, 217).trim()}…` : t);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function blankSwot(): Swot {
+  return { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] };
+}
+
+function parseAiBrief(raw: string, from: AiBrief['from']): AiBrief | null {
+  const json = parseModelJson(raw);
+  if (!json || typeof json !== 'object') return null;
+  const row = json as Record<string, unknown>;
+  const summary = typeof row.summary === 'string' ? row.summary.replace(/\s+/g, ' ').trim() : '';
+  if (summary.length < 40) return null;
+  const swotIn = row.swot && typeof row.swot === 'object' ? row.swot as Record<string, unknown> : {};
+  const swot = blankSwot();
+  (Object.keys(swot) as (keyof Swot)[]).forEach((key) => {
+    swot[key] = lineOf(swotIn[key], 3);
+  });
+  const tone: Tone = row.tone === 'confident' || row.tone === 'cautious' || row.tone === 'mixed' ? row.tone : 'mixed';
+  return {
+    summary: summary.slice(0, 700),
+    highlights: lineOf(row.highlights, 5),
+    swot,
+    tone,
+    from,
+  };
+}
+
+function parseAiCompare(raw: string): CompareResult | null {
+  const json = parseModelJson(raw);
+  if (!json || typeof json !== 'object') return null;
+  const row = json as Record<string, unknown>;
+  const read = typeof row.read === 'string' ? row.read.replace(/\s+/g, ' ').trim() : '';
+  const industryIssues = lineOf(row.industryIssues, 5);
+  const companyOnly = lineOf(row.companyOnly, 5);
+  const competitorOnly = lineOf(row.competitorOnly, 5);
+  if (read.length < 20 && !industryIssues.length && !companyOnly.length && !competitorOnly.length) return null;
+  return { industryIssues, companyOnly, competitorOnly, read: read.slice(0, 600) };
+}
+
+function clipPoint(s: string): string {
+  const t = s.replace(/\s+/g, ' ').trim();
+  return t.length > 180 ? `${t.slice(0, 177).trim()}…` : t;
+}
+
+function comparePrompt(company: CompareSide[], competitors: CompareSide[]): string {
+  const block = (side: CompareSide) => {
+    const points = side.points.slice(0, 4).map(clipPoint).filter(Boolean);
+    return [
+      `${side.symbol} ${side.period ?? ''}`.trim(),
+      side.summary.replace(/\s+/g, ' ').trim().slice(0, 500),
+      points.length ? `Notes: ${points.join(' | ')}` : '',
+    ].filter(Boolean).join('\n');
+  };
+  return [
+    'This company, two calls:',
+    ...company.map(block),
+    'Competitors, one call each:',
+    ...competitors.map(block),
+  ].join('\n\n');
+}
+
 // Global commodity quotes for the dashboard (Yahoo chart meta).
 // Brent/WTI, gold/silver, copper/aluminium, and USD/INR.
 // India has no clean public tape for these in the NSE relay.
-
-import { createRequire } from 'node:module';
-import {
-  isFilingError,
-  loosenSlides,
-  mineProse,
-  parseAnnouncements,
-  parseAnnualLink,
-  parseRatingLink,
-  selectConcallDocs,
-  transcriptSlice,
-} from '../src/lib/concallMine.ts';
-import {
-  COMPARE_SYSTEM,
-  READ_SYSTEM,
-  comparePrompt,
-  parseAiBrief,
-  parseAiCompare,
-  type AiBrief,
-  type CompareSide,
-} from '../src/lib/concallAi.ts';
-
-declare const __filename: string | undefined;
 
 export interface MacroQuote {
   id: string;
@@ -852,14 +1594,9 @@ async function filingText(url: string): Promise<string | null> {
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < 5 || buf.subarray(0, 4).toString() !== '%PDF' || buf.length > 8_000_000) return null;
-    // Resolved here, not at import time. A bad base used to throw while the
-    // module loaded and take down every route on this function.
-    const base = typeof __filename === 'string' && __filename
-      ? __filename
-      : (typeof import.meta.url === 'string' && import.meta.url.startsWith('file:')
-        ? import.meta.url
-        : `${process.cwd()}/package.json`);
-    const pdfParse = createRequire(base)('pdf-parse/lib/pdf-parse.js') as (b: Buffer) => Promise<{ text?: string }>;
+    // Loaded only for a filing. A top-level import crashes this function on Vercel.
+    const { createRequire } = await import('node:module');
+    const pdfParse = createRequire(`${process.cwd()}/package.json`)('pdf-parse/lib/pdf-parse.js') as (b: Buffer) => Promise<{ text?: string }>;
     const parsed = await pdfParse(buf);
     const text = String(parsed.text ?? '')
       .replace(/ﬁ/g, 'fi')
