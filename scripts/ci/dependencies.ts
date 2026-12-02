@@ -1,7 +1,7 @@
 // Dependencies engine — disclosed + reverse-graph supplier/customer map.
 //
-// For every covered stock (market cap > Rs 5,000 cr) this reads what the
-// company ITSELF disclosed and extracts the counterparties it depends on:
+// For the top 500 listed companies by market cap (largest first) this reads
+// what the company ITSELF disclosed and extracts the counterparties it depends on:
 //   * cost side  (suppliers) — who it buys inputs from
 //   * revenue side (customers) — who buys its output
 //
@@ -28,9 +28,9 @@
 //   * JV / "was formed" boilerplate is dropped
 //   * every row carries verbatim evidence + source
 //
-// Incremental cycle: symbols are ordered oldest-checked first so the whole
-// >₹5,000 cr set rotates. Empty names are retried when the engine version
-// bumps. DEPS_PER_RUN (default 60) caps fetches per job.
+// Incremental cycle: the top 500 by market cap are ordered empty-first, then
+// largest first. Empty names are retried when the engine version bumps.
+// DEPS_PER_RUN (default 60) caps fetches per job.
 //
 // Writes: frontend/public/dependencies.json
 //
@@ -45,7 +45,7 @@ import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
-const THRESHOLD = 5e10; // Rs 5,000 cr
+const TOP_N = 500;
 const POOL_SIZE = 6;
 const PDF_MAX_BYTES = 60 * 1024 * 1024;
 const PER_RUN = Math.max(0, Number(process.env.DEPS_PER_RUN ?? 60));
@@ -54,7 +54,7 @@ const ONLY = (process.env.DEPS_ONLY ?? '').split(',').map((s) => s.trim().toUppe
 const OUT_FILE = join(process.cwd(), 'frontend', 'public', 'dependencies.json');
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 const UNIVERSE_FILE = join(process.cwd(), 'frontend', 'public', 'universe.json');
-const ENGINE_VERSION = 5;
+const ENGINE_VERSION = 6;
 
 export type DepBasis = 'disclosed-report' | 'disclosed-rpt' | 'disclosed-fact' | 'inferred-reverse';
 
@@ -97,6 +97,7 @@ interface StoreFile {
   universe: number;
   coverage: number;
   engineVersion: number;
+  topN?: number;
   data: Record<string, DepEntry>;
 }
 
@@ -424,12 +425,13 @@ function mineIncludeLists(text: string, source: string, selfSym: string): DepRow
     const side: 'supplier' | 'customer' = /supplier|vendor/.test(l) ? 'supplier' : 'customer';
     const parts = chunk.split(/\s*(?:,|&| and |\band\b)\s*/).map((p) => p.trim()).filter((p) => p.length >= 3);
     const share = parseShare(m[0]);
-    for (const part of parts.slice(0, 8)) {
+    for (const part of parts) {
       const co = resolveByName(part, selfSym) ?? findListedInText(part, selfSym)[0];
-      if (!co) continue;
+      const fallback = co ? null : cleanDisplayName(part);
+      if (!co && (!fallback || isGarbageName(fallback))) continue;
       rows.push({
-        name: co.name,
-        symbol: co.symbol,
+        name: co ? co.name : fallback!,
+        symbol: co ? co.symbol : null,
         side,
         evidence: m[0].slice(0, 240),
         source,
@@ -468,7 +470,7 @@ function mineSentences(text: string, source: string, selfSym: string): DepRow[] 
     const cos = findListedInText(sent, selfSym).filter((co) => evidenceSupports(co, sent));
     if (!cos.length) continue;
     const share = parseShare(sent);
-    for (const co of cos.slice(0, 4)) {
+    for (const co of cos) {
       const probe = co.core.find((t) => t.length >= 4 && l.includes(t)) ?? co.core[0] ?? '';
       const idx = l.indexOf(probe);
       const ev = sent.slice(Math.max(0, idx - 100), idx + 140).trim();
@@ -482,6 +484,49 @@ function mineSentences(text: string, source: string, selfSym: string): DepRow[] 
         share,
         amount: null,
       });
+    }
+  }
+  return rows;
+}
+
+function titleCase(s: string): string {
+  return s.replace(/[A-Za-z][A-Za-z]*/g, (w, offset: number) => {
+    if (offset > 0 && /^(and|or|of|the|its|in)$/i.test(w)) return w.toLowerCase();
+    return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  });
+}
+
+/** Commodity inputs named in "raw materials such as …" disclosures.
+ *  These are real dependencies even when no listed vendor is named. */
+function mineInputs(text: string, source: string): DepRow[] {
+  const rows: DepRow[] = [];
+  const seen = new Set<string>();
+  const flat = text.replace(/\s+/g, ' ');
+  const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(flat)) && rows.length < 20) {
+    const evidence = m[0].slice(0, 240);
+    for (const raw of m[1].split(/\s*,\s*/)) {
+      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').trim();
+      p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
+      if (p.length < 3 || p.length > 48) continue;
+      if (/^(others|etc|other|including)$/i.test(p)) continue;
+      if (!/[a-z]/i.test(p)) continue;
+      const name = titleCase(p);
+      const k = name.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      rows.push({
+        name,
+        symbol: null,
+        side: 'supplier',
+        evidence,
+        source,
+        basis: 'disclosed-report',
+        amount: null,
+        share: null,
+      });
+      if (rows.length >= 20) break;
     }
   }
   return rows;
@@ -586,7 +631,7 @@ function mineRPT(text: string, source: string, selfSym: string, selfName: string
       : line;
     ENTITY_RE.lastIndex = 0;
     let em: RegExpExecArray | null;
-    while ((em = ENTITY_RE.exec(window)) && rows.length < 24) {
+    while ((em = ENTITY_RE.exec(window)) && rows.length < 80) {
       const name = cleanRPTName(em[1]);
       if (!name) continue;
       const own = name.toLowerCase().replace(/[^a-z]/g, '').replace(/(ltd|limited|private|pvt)$/, '');
@@ -990,7 +1035,6 @@ function rankDedupe(rows: DepRow[], note: string | null): { suppliers: DepRow[];
       if (seen.has(k)) continue;
       seen.add(k);
       out.push(r);
-      if (out.length >= 8) break;
     }
     return out;
   };
@@ -1023,9 +1067,12 @@ function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | nul
     const inferred = sideFromSentence(r.evidence.toLowerCase(), selfSym);
     if (inferred) r = { ...r, side: inferred };
   }
-  const name = cleanDisplayName(r.name);
-  if (!name) return null;
-  let listed = (r.basis === 'disclosed-rpt' ? resolveByName(name, selfSym, true) : resolveByName(name, selfSym))
+  const commodity = r.side === 'supplier' && /raw material/i.test(r.evidence ?? '');
+  const name = cleanDisplayName(r.name) ?? (commodity ? titleCase(r.name.replace(/\s+/g, ' ').trim()) : null);
+  if (!name || name.length < 3 || name.length > 90) return null;
+  let listed = commodity
+    ? null
+    : (r.basis === 'disclosed-rpt' ? resolveByName(name, selfSym, true) : resolveByName(name, selfSym))
     ?? (r.symbol && r.basis !== 'disclosed-report' ? BY_SYM.get(r.symbol) ?? null : null);
   if (listed && listed.symbol === selfSym) return null;
   if (listed && !evidenceSupports(listed, r.evidence)) {
@@ -1033,9 +1080,9 @@ function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | nul
     listed = null;
   }
   if (isIntraGroupUnlisted(name, selfName, listed, selfSym)) return null;
-  if (!listed && isGarbageName(name)) return null;
-  const amount = r.amount ?? parseAmount(r.evidence);
-  const share = r.share ?? parseShare(r.evidence);
+  if (!listed && !commodity && isGarbageName(name)) return null;
+  const amount = commodity ? null : (r.amount ?? parseAmount(r.evidence));
+  const share = commodity ? null : (r.share ?? parseShare(r.evidence));
   return {
     ...r,
     name: listed ? listed.name : name,
@@ -1141,6 +1188,7 @@ async function processSymbol(symbol: string, selfName: string): Promise<DepEntry
     sources.push({ label: r.label, url: r.url });
     const clean = cleanHtml(html);
     push(mineSentences(clean, r.label, symbol));
+    push(mineInputs(clean, r.label));
     factors.push(...mineFactors(clean, r.label));
   }
   if (docs.ar) {
@@ -1149,6 +1197,7 @@ async function processSymbol(symbol: string, selfName: string): Promise<DepEntry
       sources.push({ label: docs.ar.label, url: docs.ar.url });
       push(mineRPT(pdf.text, docs.ar.label, symbol, selfName));
       push(mineSentences(pdf.text, docs.ar.label, symbol));
+      push(mineInputs(pdf.text, docs.ar.label));
       revenueGeo = mineRevenueGeo(pdf.text);
       factors.push(...mineFactors(pdf.text, docs.ar.label));
     }
@@ -1159,6 +1208,7 @@ async function processSymbol(symbol: string, selfName: string): Promise<DepEntry
     if (!pdf) continue;
     sources.push({ label: doc.label, url: doc.url });
     push(mineSentences(pdf.text, doc.label, symbol));
+    push(mineInputs(pdf.text, doc.label));
   }
 
   const ranked = rankDedupe([...suppliers, ...customers], null);
@@ -1197,11 +1247,20 @@ function loadStore(): StoreFile | null {
   }
 }
 
-function loadUniverseFile(): { symbol: string; name: string }[] {
+function loadUniverseFile(): { symbol: string; name: string; marketCap: number }[] {
   if (!existsSync(UNIVERSE_FILE)) return [];
   try {
-    const raw = JSON.parse(readFileSync(UNIVERSE_FILE, 'utf8')) as { stocks?: { symbol: string; name: string }[] };
-    return (raw.stocks ?? []).filter((s) => s.symbol && s.name);
+    const raw = JSON.parse(readFileSync(UNIVERSE_FILE, 'utf8')) as {
+      stocks?: { symbol: string; name: string; mktCap?: number | null }[];
+    };
+    return (raw.stocks ?? [])
+      .filter((s) => s.symbol && s.name)
+      .map((s) => ({
+        symbol: s.symbol,
+        name: s.name,
+        // universe.json stores market cap in crore; the rest of this file uses rupees
+        marketCap: s.mktCap && s.mktCap > 0 ? s.mktCap * 1e7 : 0,
+      }));
   } catch {
     return [];
   }
@@ -1237,12 +1296,13 @@ function listedCount(e: DepEntry): number {
   return [...e.suppliers, ...e.customers].filter((r) => r.symbol && r.basis !== 'disclosed-fact').length;
 }
 
-function saveStore(data: Record<string, DepEntry>, coveredLen: number): void {
+function saveStore(data: Record<string, DepEntry>, coveredLen: number, floorCr: number): void {
   const coverage = Object.values(data).filter((d) => d.suppliers.length + d.customers.length > 0).length;
   mkdirSync(join(process.cwd(), 'frontend', 'public'), { recursive: true });
   const out: StoreFile = {
     generatedAt: new Date().toISOString(),
-    thresholdCr: 5000,
+    thresholdCr: floorCr,
+    topN: TOP_N,
     universe: coveredLen,
     coverage,
     engineVersion: ENGINE_VERSION,
@@ -1270,20 +1330,40 @@ async function main(): Promise<void> {
   const analysisEntries = Object.values(analysis.stocks).map((s) => ({
     symbol: s.symbol, name: s.name ?? s.symbol, marketCap: s.marketCap ?? 0,
   }));
-  if (PER_RUN > 0 || ONLY.length) await fillMissingMcaps(analysisEntries);
 
   const analysisSyms = new Set(analysisEntries.map((e) => e.symbol));
   const uni = loadUniverseFile();
   const merged = new Map<string, { symbol: string; name: string }>();
-  for (const u of uni) merged.set(u.symbol, u);
+  for (const u of uni) merged.set(u.symbol, { symbol: u.symbol, name: u.name });
   for (const e of analysisEntries) merged.set(e.symbol, { symbol: e.symbol, name: e.name });
   buildIndexes([...merged.values()], analysisSyms);
 
   const names = new Map<string, string>();
   for (const e of merged.values()) names.set(e.symbol, e.name);
 
-  const covered = analysisEntries.filter((e) => e.marketCap > THRESHOLD);
-  console.log(`deps: universe ${analysisEntries.length} · listed-index ${UNIVERSE.length} · covered(mcap>5000cr) ${covered.length}`);
+  const capBySym = new Map<string, { symbol: string; name: string; marketCap: number }>();
+  for (const u of uni) {
+    if (u.marketCap > 0) capBySym.set(u.symbol, { symbol: u.symbol, name: u.name, marketCap: u.marketCap });
+  }
+  for (const e of analysisEntries) {
+    const cur = capBySym.get(e.symbol);
+    if (!cur) capBySym.set(e.symbol, { symbol: e.symbol, name: e.name, marketCap: e.marketCap });
+    else if (e.marketCap > cur.marketCap) cur.marketCap = e.marketCap;
+  }
+  let ranked = [...capBySym.values()].filter((e) => e.marketCap > 0).sort((a, b) => b.marketCap - a.marketCap);
+  if (ranked.length < TOP_N && (PER_RUN > 0 || ONLY.length)) {
+    await fillMissingMcaps(analysisEntries.filter((e) => !(capBySym.get(e.symbol)?.marketCap)));
+    for (const e of analysisEntries) {
+      if (!(e.marketCap > 0)) continue;
+      const cur = capBySym.get(e.symbol);
+      if (!cur) capBySym.set(e.symbol, { symbol: e.symbol, name: e.name, marketCap: e.marketCap });
+      else if (e.marketCap > cur.marketCap) cur.marketCap = e.marketCap;
+    }
+    ranked = [...capBySym.values()].filter((e) => e.marketCap > 0).sort((a, b) => b.marketCap - a.marketCap);
+  }
+  const covered = ranked.slice(0, TOP_N);
+  const floorCr = covered.length ? Math.round(covered[covered.length - 1].marketCap / 1e7) : 0;
+  console.log(`deps: ranked ${ranked.length} · top ${covered.length} by mcap · floor ₹${floorCr.toLocaleString('en-IN')} cr · largest ${covered[0]?.symbol ?? '—'}`);
 
   const prev = loadStore();
   const data: Record<string, DepEntry> = { ...(prev?.data ?? {}) };
@@ -1312,17 +1392,20 @@ async function main(): Promise<void> {
   todo.sort((a, b) => {
     const ea = data[a.symbol];
     const eb = data[b.symbol];
-    const emptyA = listedCount(ea ?? { suppliers: [], customers: [], sources: [], checkedAt: '' }) === 0 ? 0 : 1;
-    const emptyB = listedCount(eb ?? { suppliers: [], customers: [], sources: [], checkedAt: '' }) === 0 ? 0 : 1;
+    const rowsOf = (e?: DepEntry) => (e?.suppliers.length ?? 0) + (e?.customers.length ?? 0);
+    const emptyA = rowsOf(ea) === 0 ? 0 : 1;
+    const emptyB = rowsOf(eb) === 0 ? 0 : 1;
     if (emptyA !== emptyB) return emptyA - emptyB;
-    const ta = ea?.checkedAt ? new Date(ea.checkedAt).getTime() : 0;
-    const tb = eb?.checkedAt ? new Date(eb.checkedAt).getTime() : 0;
-    if (ta !== tb) return ta - tb;
     return b.marketCap - a.marketCap;
   });
-  if (ONLY.length) todo = covered.filter((c) => ONLY.includes(c.symbol));
-  else todo = todo.slice(0, PER_RUN);
-  console.log(`deps: fetching ${todo.length} symbols (${ONLY.length ? 'targeted' : `oldest-first, empty first, cap ${PER_RUN}`})`);
+  if (ONLY.length) {
+    todo = ONLY.map((sym) => capBySym.get(sym) ?? {
+      symbol: sym,
+      name: names.get(sym) ?? sym,
+      marketCap: 0,
+    });
+  } else todo = todo.slice(0, PER_RUN);
+  console.log(`deps: fetching ${todo.length} symbols (${ONLY.length ? 'targeted' : `empty first, then largest, cap ${PER_RUN}`})`);
 
   let cursor = 0;
   let withRows = 0;
@@ -1346,7 +1429,7 @@ async function main(): Promise<void> {
         console.log(`deps: ${c.symbol} ${entry.suppliers.length}S/${entry.customers.length}C src=[${entry.sources.map((s) => s.label).join(', ')}]`);
         if (cursor - savedAt >= 25) {
           savedAt = cursor;
-          saveStore(data, covered.length);
+          saveStore(data, covered.length, floorCr);
           console.log(`deps: checkpoint saved (${cursor}/${todo.length})`);
         }
       } catch (e) {
@@ -1362,7 +1445,7 @@ async function main(): Promise<void> {
   for (const [sym, entry] of Object.entries(data)) {
     if (!entry.checkedAt && entry.suppliers.length + entry.customers.length === 0) delete data[sym];
   }
-  saveStore(data, covered.length);
+  saveStore(data, covered.length, floorCr);
   const coverage = Object.values(data).filter((d) => d.suppliers.length + d.customers.length > 0).length;
   const listed = Object.values(data).filter((d) => listedCount(d) > 0).length;
   console.log(`deps: done · ${todo.length} fetched · ${withRows} with rows this run · coverage ${coverage}/${covered.length} · listed-links ${listed}`);

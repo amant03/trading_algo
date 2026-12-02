@@ -509,6 +509,8 @@ export interface DepFile {
   universe: number;
   coverage: number;
   engineVersion?: number;
+  /** How many names, largest market cap first, the batch tries to cover. */
+  topN?: number;
   data: Record<string, DepEntry>;
 }
 

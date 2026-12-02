@@ -4,13 +4,12 @@ import { fetchWithTimeout } from '../api';
 import type { DepEntry, DepFile, DepRow } from '../types';
 
 const DEPENDENCY_URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/dependencies.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/dependencies.json',
   '/dependencies.json',
   'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/dependencies.json',
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/dependencies.json',
 ];
 
-const THRESHOLD_CR = 5000;
+const LIVE_KEY = 'tradealgo.dep.live.v1';
 
 let depFile: DepFile | null = null;
 let depPromise: Promise<DepFile | null> | null = null;
@@ -18,13 +17,15 @@ let depPromise: Promise<DepFile | null> | null = null;
 async function loadDepFile(): Promise<DepFile | null> {
   if (depFile) return depFile;
   if (depPromise) return depPromise;
-  depPromise = (async () => {
+  const p = (async () => {
     for (const url of DEPENDENCY_URLS) {
       try {
-        const res = await fetchWithTimeout(url, { cache: 'no-store' }, 15000);
+        const res = await fetchWithTimeout(url, { cache: 'no-store' }, url.startsWith('/') ? 8000 : 12000);
         if (!res.ok) continue;
+        const ct = res.headers.get('content-type') ?? '';
+        if (ct.includes('text/html')) continue;
         const json = (await res.json()) as DepFile;
-        if (json?.data) {
+        if (json?.data && Object.keys(json.data).length > 0) {
           depFile = json;
           return json;
         }
@@ -32,7 +33,105 @@ async function loadDepFile(): Promise<DepFile | null> {
     }
     return null;
   })();
-  return depPromise;
+  depPromise = p;
+  const result = await p;
+  if (!result && depPromise === p) depPromise = null;
+  return result;
+}
+
+function pickEntry(file: DepFile | null, symbol: string): DepEntry | null {
+  const data = file?.data;
+  if (!data) return null;
+  if (data[symbol]) return data[symbol];
+  const key = Object.keys(data).find((k) => k.toUpperCase() === symbol);
+  return key ? data[key] : null;
+}
+
+function unionRows(a: DepRow[], b: DepRow[]): DepRow[] {
+  const out = [...a];
+  const seen = new Set(a.map((r) => `${r.side}|${(r.symbol ?? r.name).toLowerCase()}`));
+  for (const r of b) {
+    const k = `${r.side}|${(r.symbol ?? r.name).toLowerCase()}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
+}
+
+function mergeEntry(base: DepEntry | null, next: DepEntry): DepEntry {
+  if (!base) return next;
+  const sources = [...base.sources];
+  for (const s of next.sources) {
+    if (!sources.some((x) => x.url === s.url)) sources.push(s);
+  }
+  return {
+    suppliers: unionRows(base.suppliers, next.suppliers),
+    customers: unionRows(base.customers, next.customers),
+    sources,
+    checkedAt: next.checkedAt || base.checkedAt,
+    note: next.note ?? base.note ?? null,
+    engineVersion: next.engineVersion ?? base.engineVersion,
+    about: next.about?.text ? next.about : base.about,
+    costSplit: next.costSplit?.length ? next.costSplit : base.costSplit,
+    revenueGeo: next.revenueGeo?.length ? next.revenueGeo : base.revenueGeo,
+    factors: next.factors?.length ? next.factors : base.factors,
+  };
+}
+
+/** Inputs already quoted in the saved factor lines, so they show without another fetch. */
+function inputsFromEvidence(text: string, source: string): DepRow[] {
+  const rows: DepRow[] = [];
+  const seen = new Set<string>();
+  const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) && rows.length < 20) {
+    const evidence = m[0].slice(0, 240);
+    for (const raw of m[1].split(/\s*,\s*/)) {
+      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').trim();
+      p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
+      if (p.length < 3 || p.length > 48) continue;
+      if (/^(others|etc|other|including)$/i.test(p)) continue;
+      if (!/[a-z]/i.test(p)) continue;
+      const name = p.replace(/[A-Za-z][A-Za-z]*/g, (w, offset: number) => {
+        if (offset > 0 && /^(and|or|of|the|its|in)$/i.test(w)) return w.toLowerCase();
+        return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+      });
+      const k = name.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      rows.push({
+        name,
+        symbol: null,
+        side: 'supplier',
+        evidence,
+        source,
+        basis: 'disclosed-report',
+        amount: null,
+        share: null,
+      });
+    }
+  }
+  return rows;
+}
+
+function withStoredInputs(entry: DepEntry): DepEntry {
+  const extra = (entry.factors ?? []).flatMap((f) => inputsFromEvidence(f.evidence, f.source));
+  if (!extra.length) return entry;
+  return { ...entry, suppliers: unionRows(entry.suppliers, extra) };
+}
+
+function hasBody(entry: DepEntry | null): boolean {
+  if (!entry) return false;
+  return Boolean(
+    entry.suppliers.length
+    || entry.customers.length
+    || entry.note
+    || entry.about?.text
+    || entry.costSplit?.length
+    || entry.revenueGeo?.length
+    || entry.factors?.length,
+  );
 }
 
 type MixKind = 'filing' | 'rpt-mix' | 'unquantified';
@@ -110,6 +209,10 @@ function explainRow(self: string, w: WeightedRow): string {
   const r = w.row;
   const who = r.symbol ? `${r.name} (${r.symbol})` : r.name;
   const src = r.source;
+
+  if (r.side === 'supplier' && !r.symbol && /raw material/i.test(r.evidence)) {
+    return `${self} disclosed ${who} as an input it depends on, in ${src}. The filing names the commodity; it does not state what share of purchases that input is.`;
+  }
 
   if (r.basis === 'inferred-reverse' && r.via) {
     const via = `${r.via.name} (${r.via.symbol})`;
@@ -277,47 +380,129 @@ function DepSummary({ entry }: { entry: DepEntry }) {
   );
 }
 
+function LoadDeps({
+  symbol,
+  busy,
+  looked,
+  error,
+  onLoad,
+}: {
+  symbol: string;
+  busy: boolean;
+  looked: boolean;
+  error: string | null;
+  onLoad: () => void;
+}) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '8px 0 16px' }}>
+      <button className="btn primary" type="button" disabled={busy} onClick={onLoad}>
+        {busy ? 'Reading filings…' : looked ? 'Load again' : `Load dependencies for ${symbol}`}
+      </button>
+      <div className="hint">
+        {looked
+          ? 'The latest rating note did not add further counterparties. Cost, business and risk lines above are everything currently disclosed.'
+          : 'Reads the company profile and the latest credit-rating note, then shows every name it finds. Usually a few seconds.'}
+      </div>
+      {error && (
+        <div className="dim" style={{ color: 'var(--down)', fontSize: 11.5 }}>{error}</div>
+      )}
+    </div>
+  );
+}
+
 export default function DependenciesPanel({
   symbol,
   name,
-  marketCap,
 }: {
   symbol: string;
   name?: string | null;
   marketCap: number | null;
 }) {
   const [file, setFile] = useState<DepFile | null>(depFile);
-  const [entry, setEntry] = useState<DepEntry | null>(null);
+  const [entry, setEntry] = useState<DepEntry | null>(() => pickEntry(depFile, symbol));
+  const [live, setLive] = useState<DepEntry | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(`${LIVE_KEY}:${symbol}`);
+      return raw ? JSON.parse(raw) as DepEntry : null;
+    } catch {
+      return null;
+    }
+  });
   const [ready, setReady] = useState(Boolean(depFile));
+  const [loadState, setLoadState] = useState<'idle' | 'busy'>('idle');
+  const [looked, setLooked] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const self = name?.trim() || symbol;
 
   useEffect(() => {
-    let live = true;
-    loadDepFile().then((f) => {
-      if (!live) return;
-      setFile(f);
-      setEntry(f?.data?.[symbol] ?? null);
-      setReady(true);
-    });
-    return () => { live = false; };
+    setLive(null);
+    setLooked(false);
+    setLoadError(null);
+    setLoadState('idle');
+    try {
+      const raw = sessionStorage.getItem(`${LIVE_KEY}:${symbol}`);
+      if (raw) setLive(JSON.parse(raw) as DepEntry);
+    } catch { /* ignore a bad cache */ }
   }, [symbol]);
 
-  const capCr = marketCap != null && marketCap > 0
-    ? (marketCap > 1e7 ? marketCap / 1e7 : marketCap)
+  useEffect(() => {
+    let liveFlag = true;
+    loadDepFile().then((f) => {
+      if (!liveFlag) return;
+      setFile(f);
+      setEntry(pickEntry(f, symbol));
+      setReady(true);
+    });
+    return () => { liveFlag = false; };
+  }, [symbol]);
+
+  const merged = entry && live ? mergeEntry(entry, live) : (live ?? entry);
+  const shown = merged ? withStoredInputs(merged) : null;
+  const hasRows = Boolean(shown && (shown.suppliers.length || shown.customers.length));
+  const onlyFact = Boolean(shown?.note) && !hasRows;
+  const checked = shown?.checkedAt
+    ? new Date(shown.checkedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     : null;
-  const aboveBar = capCr != null && capCr > THRESHOLD_CR;
-  const threshold = file?.thresholdCr ?? THRESHOLD_CR;
-  const checked = entry?.checkedAt
-    ? new Date(entry.checkedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-    : null;
-  const hasRows = Boolean(entry && (entry.suppliers.length || entry.customers.length));
-  const onlyFact = Boolean(entry?.note) && !hasRows;
+  const topN = file?.topN ?? 500;
+
+  const requestDeps = async () => {
+    if (loadState === 'busy') return;
+    setLoadState('busy');
+    setLoadError(null);
+    try {
+      const res = await fetchWithTimeout(`/api/deps?symbol=${encodeURIComponent(symbol)}`, { cache: 'no-store' }, 28000);
+      const j = (await res.json().catch(() => null)) as { entry?: DepEntry; error?: string } | null;
+      if (!res.ok || !j?.entry) {
+        setLoadState('idle');
+        setLoadError(j?.error ?? 'Could not read the filings. Try again in a moment.');
+        return;
+      }
+      const merged = mergeEntry(entry, j.entry);
+      setLive(merged);
+      setLooked(true);
+      try { sessionStorage.setItem(`${LIVE_KEY}:${symbol}`, JSON.stringify(merged)); } catch { /* private mode */ }
+      setLoadState('idle');
+    } catch {
+      setLoadState('idle');
+      setLoadError('The lookup timed out. Try again.');
+    }
+  };
+
+  const loader = (
+    <LoadDeps
+      symbol={symbol}
+      busy={loadState === 'busy'}
+      looked={looked}
+      error={loadError}
+      onLoad={() => { void requestDeps(); }}
+    />
+  );
 
   return (
     <div className="panel reveal dep-panel dep-page">
       <div className="panel-title">
         <h3>Dependencies — {symbol}</h3>
-        <span className="hint">inputs vs offtake · from company filings</span>
+        <span className="hint">top {topN} by market cap · every disclosed name</span>
       </div>
 
       <p className="dep-intro">
@@ -327,42 +512,42 @@ export default function DependenciesPanel({
         nothing is estimated from sector folklore. Where the filing states a percentage of revenue or
         purchases, that figure is shown as a share of the whole book. Where only related-party rupee
         amounts exist, the percentage is that name’s share of the <i>disclosed named counterparties</i> on
-        that side, not of total turnover or total COGS.
+        that side, not of total turnover or total COGS. Every disclosed name is listed — none are trimmed.
       </p>
 
-      {!ready ? (
+      {!ready && !shown ? (
         <div className="empty">Loading supply-chain map…</div>
-      ) : !file ? (
-        <div className="empty">
-          The dependency map is not published yet. The weekly automation will start covering names above ₹{threshold.toLocaleString('en-IN')} cr.
-        </div>
-      ) : hasRows || entry?.note ? (
+      ) : shown && hasBody(shown) ? (
         <>
-          {entry?.about && <DepSummary entry={entry} />}
-          {entry?.note && <div className="dep-note">{entry.note}</div>}
+          {(shown.about || shown.costSplit?.length || shown.revenueGeo?.length || shown.factors?.length) && (
+            <DepSummary entry={shown} />
+          )}
+          {shown.note && <div className="dep-note">{shown.note}</div>}
           <div className="dep-split">
             <DepColumn
               title="Cost — suppliers & inputs"
               kicker="who it buys from"
               self={self}
-              rows={entry?.suppliers ?? []}
+              rows={shown.suppliers}
               empty={onlyFact ? 'No concentrated suppliers were disclosed. The cost book is not concentrated on a named vendor in the latest filings.' : 'No disclosed input counterparties yet.'}
             />
             <DepColumn
               title="Revenue — customers & offtake"
               kicker="who it sells to"
               self={self}
-              rows={entry?.customers ?? []}
+              rows={shown.customers}
               empty={onlyFact ? 'The customer book is disclosed as diversified — no single offtaker is named as material.' : 'No disclosed offtake counterparties yet.'}
             />
           </div>
+          {!hasRows && loader}
           <div className="dep-foot">
             {checked && <>Filings last read on {checked}. </>}
+            {file ? <>Published map covers {file.coverage}/{file.universe} names. </> : null}
             Percentages labelled “of disclosed purchases/sales” are the mix among named related-party counterparties in the annual report; they are not claimed as a share of total COGS or total revenue unless the filing itself says so.
-            {entry?.sources?.length ? (
+            {shown.sources?.length ? (
               <>
                 {' '}Sources:{' '}
-                {entry.sources.map((s, i) => (
+                {shown.sources.map((s, i) => (
                   <span key={s.url}>
                     {i > 0 && ' · '}
                     <a href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>
@@ -372,20 +557,10 @@ export default function DependenciesPanel({
             ) : null}
           </div>
         </>
-      ) : entry && !hasRows ? (
-        <div className="empty">
-          Filings for {self} were read{checked ? ` on ${checked}` : ''} — no named suppliers or customers were disclosed.
-          If another listed company names {symbol} as a counterparty, that reverse link will appear here on the next weekly pass.
-        </div>
-      ) : aboveBar ? (
-        <div className="empty">
-          {self} clears the ₹{threshold.toLocaleString('en-IN')} cr coverage bar and is in the weekly rotation
-          ({file.coverage}/{file.universe} names mapped). It will land here as soon as this week’s batch reaches it.
-        </div>
       ) : (
         <div className="empty">
-          Direct filing reads start at ₹{threshold.toLocaleString('en-IN')} cr market cap so mid-cap and large-cap names are covered first.
-          {symbol} still appears here when a covered company names it as a supplier or customer.
+          {self} has no saved dependency map yet. The weekly pass covers the top {topN} companies by market cap, largest first.
+          {loader}
         </div>
       )}
     </div>
