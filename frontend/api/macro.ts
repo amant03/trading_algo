@@ -1,3 +1,5 @@
+import { peersResponse } from '../src/lib/peersRoute';
+
 // Global commodity quotes for the dashboard (Yahoo chart meta).
 // Brent/WTI, gold/silver, copper/aluminium, and USD/INR.
 // India has no clean public tape for these in the NSE relay.
@@ -106,6 +108,9 @@ export async function GET(request?: Request): Promise<Response> {
   // and the /api/deps rewrite (which keeps ?symbol=) return one dependency map.
   if (request) {
     const q = new URL(request.url).searchParams;
+    // Peer comparison shares this function too. /api/macro?peers=SYMBOL and
+    // /api/macro?suggest= read the company page. A bare ?symbol= is still deps.
+    if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
   }

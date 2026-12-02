@@ -15,6 +15,8 @@ import KeyRatios from '../components/KeyRatios';
 import AIAnalyst from '../components/AIAnalyst';
 import DependenciesPanel from '../components/DependenciesPanel';
 import ConcallPanel from '../components/ConcallPanel';
+import CompanyBrief from '../components/CompanyBrief';
+import OverviewFinance from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
 import {
@@ -604,21 +606,19 @@ export default function Stock() {
           <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
             {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : '—'}
           </div>
+          <div className="ohlc-quiet">
+            <span>O {fmt(snap?.dayOpen)}</span>
+            <span>H {fmt(snap?.dayHigh)}</span>
+            <span>L {fmt(snap?.dayLow)}</span>
+            <span>Prev {fmt(snap?.prevClose)}</span>
+            <span>Vol {fmtCompact(snap?.dayVolume)}</span>
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <button className={cls('btn', watch && 'primary')} onClick={toggleWatch}>
             {watch ? '★ In Watchlist' : '☆ Add to Watchlist'}
           </button>
         </div>
-      </div>
-
-      <div className="ohlc-strip" style={{ marginBottom: 18 }}>
-        <span>Open <b>{fmt(snap?.dayOpen)}</b></span>
-        <span>High <b className="up">{fmt(snap?.dayHigh)}</b></span>
-        <span>Low <b className="down">{fmt(snap?.dayLow)}</b></span>
-        <span>Prev Close <b>{fmt(snap?.prevClose)}</b></span>
-        <span>Volume <b>{fmtCompact(snap?.dayVolume)}</b></span>
-        <span>Day Range <b>{fmt(snap?.dayLow)} – {fmt(snap?.dayHigh)}</b></span>
       </div>
 
       <div className="tabs">
@@ -737,9 +737,10 @@ export default function Stock() {
             </div>
           </div>
 
-          <div className="panel reveal" style={{ marginBottom: 16 }}>
-            <div className="panel-title"><h3>Signal history — {upper}</h3><span className="hint">algorithm engine</span></div>
-              <div style={{ maxHeight: 300, overflowY: 'auto' }}>
+          <div className="overview-split">
+            <div className="panel reveal">
+              <div className="panel-title"><h3>Signal history — {upper}</h3><span className="hint">algorithm engine</span></div>
+              <div style={{ maxHeight: 320, overflowY: 'auto' }}>
                 <div className="feed">
                   {signals.map((s) => (
                     <div key={s.id} className="feed-item">
@@ -757,7 +758,11 @@ export default function Stock() {
                   {!signals.length && <div className="empty">No signals yet for {upper}.</div>}
                 </div>
               </div>
+            </div>
+            <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
           </div>
+
+          <OverviewFinance analysis={analysis} />
 
           <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
           <ReportsPanel symbol={upper} name={name} reports={analysis?.reports ?? null} />

@@ -26,7 +26,9 @@ import { Toasts } from './components/Toasts';
 import './learn.css';
 
 export default function App() {
-  const learning = useLocation().pathname.startsWith('/learn');
+  const path = useLocation().pathname;
+  const learning = path.startsWith('/learn');
+  const stock = path.startsWith('/stock/');
   return (
     <div className="app">
       <div className="grain" />
@@ -35,8 +37,8 @@ export default function App() {
       <Topbar />
       <StatusBanner />
       <Ticker />
-      <div className={learning ? 'main learn-main' : 'main'}>
-        {!learning && <Sidebar />}
+      <div className={learning ? 'main learn-main' : stock ? 'main main-stock' : 'main'}>
+        {!learning && !stock && <Sidebar />}
         <main className="content" id="main">
           <Routes>
             <Route path="/" element={<Dashboard />} />
