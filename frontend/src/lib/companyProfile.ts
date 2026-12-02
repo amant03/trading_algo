@@ -50,7 +50,7 @@ function divInner(html: string, className: string): string | null {
 
 export function parseCompanyProfile(html: string): CompanyProfile {
   const profileAt = html.indexOf('class="company-profile"');
-  const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 20000) : html;
+  const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 120000) : html;
   const about = divInner(slice, 'about');
   const points = divInner(slice, 'commentary');
   return {

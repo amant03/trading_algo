@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import {
+  isFilingError,
+  isUsableSummary,
+  loosenSlides,
   matchNews,
   mineProse,
   mineRating,
   parseAnnouncements,
   parseConcallLinks,
+  selectConcallDocs,
   priceReaction,
+  transcriptSlice,
 } from './concall-mine.ts';
 
 const transcript = `
@@ -106,6 +111,80 @@ assert.equal(readAnns.length, 1);
 assert.equal(readAnns[0].date, '2026-10-16');
 assert.ok(/buyback/i.test(readAnns[0].title));
 
+const pptOnly = `
+<div class="documents concalls flex-column">
+  <ul>
+    <li class="flex">
+      <div class="nowrap">Aug 2026</div>
+      <div class="button-chip">Transcript</div>
+      <div class="button-chip">AI Summary</div>
+      <a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=trent-ppt.pdf" class="button-chip" target="_blank">PPT</a>
+    </li>
+    <li class="flex">
+      <div class="nowrap">Apr 2026</div>
+      <div class="button-chip">Transcript</div>
+      <a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=trent-apr.pdf" class="button-chip">PPT</a>
+      <a href="https://cdn.example/call.mp3" class="button-chip">REC</a>
+    </li>
+  </ul>
+</div>
+<h3>Announcements</h3>
+<ul>
+  <li><a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=meet.pdf">Announcement under Regulation 30 (LODR)-Analyst / Investor Meet</a></li>
+</ul>
+`;
+const pptDocs = selectConcallDocs(pptOnly);
+assert.equal(pptDocs.length, 2, 'a concall row with no transcript file still has the presentation');
+assert.equal(pptDocs[0].kind, 'ppt');
+assert.ok(pptDocs[0].url.includes('trent-ppt.pdf'));
+assert.equal(pptDocs[0].period, 'Aug 2026');
+assert.ok(!pptDocs.some((d) => d.url.endsWith('.mp3')));
+
+const both = `
+<div class="documents concalls flex-column">
+  <li class="flex">
+    <div class="nowrap">Nov 2026</div>
+    <a class="button-chip" href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=raw.pdf" title="Raw Transcript">Transcript</a>
+    <a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=slides.pdf" class="button-chip">PPT</a>
+  </li>
+</div>
+`;
+const preferred = selectConcallDocs(both);
+assert.equal(preferred.length, 1);
+assert.equal(preferred[0].kind, 'transcript');
+assert.ok(preferred[0].url.includes('raw.pdf'));
+
+const filed = `
+<div class="documents concalls flex-column">
+  <li class="flex">
+    <div class="nowrap">Oct 2026</div>
+    <div class="button-chip">Transcript</div>
+    <a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=slides-only.pdf" class="button-chip">PPT</a>
+  </li>
+</div>
+<h3>Announcements</h3>
+<ul>
+  <li><a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=other.pdf">Newspaper Publication
+    <div class="ink-600"><time datetime="2026-11-14">14 Nov</time></div>
+  </a></li>
+  <li><a href="https://www.bseindia.com/stockinfo/AnnPdfOpen.aspx?Pname=transcript.pdf">Announcement under Regulation 30 (LODR)-Earnings Call Transcript
+    <div class="ink-600"><time datetime="2026-11-02">2 Nov</time></div>
+  </a></li>
+</ul>
+`;
+const fromFiling = selectConcallDocs(filed);
+assert.equal(fromFiling[0].kind, 'transcript');
+assert.ok(fromFiling[0].url.includes('transcript.pdf'));
+assert.equal(fromFiling[0].period, 'Nov 2026');
+assert.ok(fromFiling.some((d) => d.kind === 'ppt' && d.url.includes('slides-only.pdf')), 'presentation stays available when the transcript file is only a cover');
+
+assert.equal(isFilingError('If you provide content to customers through CloudFront, Request ID: abc'), true);
+assert.equal(isFilingError('Operating margin for the quarter was 24%.'), false);
+assert.equal(isUsableSummary('Transcript for Earnings Conference Call. Moderator: Ladies and gentlemen, welcome. Operating margin was 24%.'), false);
+assert.equal(isUsableSummary('The domestic industry recorded volume growth of 39% year-on-year during the quarter.'), true);
+assert.ok(loosenSlides('Margin 9.3%7.8% Revenue from operationsOp. EBIT').includes('9.3% 7.8%'));
+assert.ok(loosenSlides('Margin 9.3%7.8% Revenue from operationsOp. EBIT').includes('operations Op'));
+
 const calls = parseConcallLinks(html);
 assert.equal(calls.length, 3);
 assert.equal(calls[2].period, 'Apr 2026');
@@ -144,5 +223,9 @@ const hits = matchNews(
 assert.equal(hits.length, 1);
 assert.equal(hits[0].aroundFiling, true);
 assert.ok(/guidance|softer|pipeline/.test(hits[0].overlap));
+
+const slice = transcriptSlice(transcript);
+assert.ok(/guidance/i.test(slice), 'transcript slice dropped the guidance');
+assert.ok(!slice.includes('?'), 'a question leaked into the transcript slice');
 
 console.log('concall-mine: ok');

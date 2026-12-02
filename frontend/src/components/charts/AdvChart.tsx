@@ -1,6 +1,6 @@
 // Google-Finance-style chart over real Yahoo OHLCV from /api/chart.
-// 1D is an intraday area chart (session 09:15–15:30 IST). Longer ranges
-// use candlesticks with SMA overlays.
+// Candle is the default on daily ranges. 1D starts as a line. The Candle / Line
+// switch applies to every stock chart and is remembered for the next visit.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryRow, NewsArticle } from '../../types';
@@ -19,6 +19,37 @@ const RANGES = [
 ] as const;
 
 type RangeId = (typeof RANGES)[number]['id'];
+type ChartStyle = 'candle' | 'line';
+
+const STYLE_KEY = 'tradealgo.chart.style';
+const STYLE_EVENT = 'tradealgo-chart-style';
+
+function readStyle(): ChartStyle | null {
+  try {
+    const v = localStorage.getItem(STYLE_KEY);
+    return v === 'line' || v === 'candle' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function useChartStyle(): [ChartStyle | null, (next: ChartStyle) => void] {
+  const [style, setStyle] = useState<ChartStyle | null>(readStyle);
+  useEffect(() => {
+    const onStyle = (e: Event) => {
+      const next = (e as CustomEvent<ChartStyle>).detail;
+      if (next === 'line' || next === 'candle') setStyle(next);
+    };
+    window.addEventListener(STYLE_EVENT, onStyle);
+    return () => window.removeEventListener(STYLE_EVENT, onStyle);
+  }, []);
+  const choose = (next: ChartStyle) => {
+    setStyle(next);
+    try { localStorage.setItem(STYLE_KEY, next); } catch { /* private mode */ }
+    window.dispatchEvent(new CustomEvent(STYLE_EVENT, { detail: next }));
+  };
+  return [style, choose];
+}
 
 export const ADV_RANGES = RANGES;
 export type AdvRangeId = RangeId;
@@ -106,6 +137,15 @@ function fmtT(d: Date, range: RangeId): string {
   return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
 }
 
+function ChartStyleTabs({ asLine, onChoose }: { asLine: boolean; onChoose: (next: ChartStyle) => void }) {
+  return (
+    <div className="range-tabs" role="group" aria-label="Chart type">
+      <button type="button" className={asLine ? '' : 'active'} onClick={() => onChoose('candle')}>Candle</button>
+      <button type="button" className={asLine ? 'active' : ''} onClick={() => onChoose('line')}>Line</button>
+    </div>
+  );
+}
+
 function linePath(xs: number[], ys: (number | null)[]): string {
   const pts: string[] = [];
   let started = false;
@@ -136,6 +176,7 @@ export default function AdvChart({
   const [hoverX, setHoverX] = useState<number | null>(null);
   const [events, setEvents] = useState<{ earnings: ChartEarn[]; dividends: ChartDiv[] } | null>(null);
   const news = useLive((s) => s.newsBySymbol[symbol]);
+  const [style, chooseStyle] = useChartStyle();
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -162,6 +203,7 @@ export default function AdvChart({
   }, [symbol]);
 
   const isDay = range === '1d';
+  const asLine = style ? style === 'line' : isDay;
   const closes = useMemo(() => rows.map((r) => r.c), [rows]);
   const sma20 = useMemo(() => sma(closes, 20), [closes]);
   const sma50 = useMemo(() => sma(closes, 50), [closes]);
@@ -179,21 +221,24 @@ export default function AdvChart({
           <span className="advchart-title">{symbol} · {RANGES.find((r) => r.id === range)?.label}</span>
           <span className="advchart-sub">no data for this range yet</span>
         </div>
-        {onRangeChange && (
-          <div className="range-tabs" style={{ marginTop: 8 }}>
-            {RANGES.map((r) => (
-              <button key={r.id} className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
-                {r.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="advchart-controls" style={{ marginTop: 8 }}>
+          <ChartStyleTabs asLine={asLine} onChoose={chooseStyle} />
+          {onRangeChange && (
+            <div className="range-tabs">
+              {RANGES.map((r) => (
+                <button key={r.id} type="button" className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     );
   }
 
-  const minP = Math.min(...rows.map((r) => (isDay ? r.c : r.l)));
-  const maxP = Math.max(...rows.map((r) => (isDay ? r.c : r.h)));
+  const minP = Math.min(...rows.map((r) => (asLine ? r.c : r.l)));
+  const maxP = Math.max(...rows.map((r) => (asLine ? r.c : r.h)));
   const prevClose = rows[0].o;
   const pad = (maxP - minP || 1) * 0.08;
   const low = Math.min(minP, isDay ? prevClose : minP) - pad;
@@ -288,18 +333,21 @@ export default function AdvChart({
             </span>
           </div>
         </div>
-        <div className="range-tabs">
-          {onRangeChange
-            ? RANGES.map((r) => (
-                <button key={r.id} className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
-                  {r.label}
-                </button>
-              ))
-            : (
-              <span className="dim" style={{ fontSize: 11, fontFamily: "'IBM Plex Mono', monospace" }}>
-                {RANGES.find((r) => r.id === range)?.label} · NSE
-              </span>
-            )}
+        <div className="advchart-controls">
+          <ChartStyleTabs asLine={asLine} onChoose={chooseStyle} />
+          <div className="range-tabs">
+            {onRangeChange
+              ? RANGES.map((r) => (
+                  <button key={r.id} type="button" className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
+                    {r.label}
+                  </button>
+                ))
+              : (
+                <span className="dim" style={{ fontSize: 11, fontFamily: "'IBM Plex Mono', monospace" }}>
+                  {RANGES.find((r) => r.id === range)?.label} · NSE
+                </span>
+              )}
+          </div>
         </div>
       </div>
 
@@ -355,14 +403,14 @@ export default function AdvChart({
             </g>
           )}
 
-          {isDay ? (
+          {asLine ? (
             <g>
               <path d={areaD} fill={`url(#${fillId})`} />
               <path d={linePath(xs, lineYs)} fill="none" stroke={stroke} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round" />
             </g>
           ) : (
             <>
-              {[
+              {!isDay && [
                 { data: sma20, color: 'var(--amber)', label: 'SMA20' },
                 { data: sma50, color: 'var(--violet)', label: 'SMA50' },
                 { data: sma200, color: 'var(--muted)', label: 'SMA200' },
@@ -428,7 +476,7 @@ export default function AdvChart({
             style={{ left: Math.min(Math.max(hoverX, 96), Math.max(w - 96, 96)) }}
           >
             <div className="advchart-tip-time">{fmtT(istDate(hrow.t), range)}</div>
-            {isDay ? (
+            {asLine ? (
               <div className="advchart-tip-price">{fmt(hrow.c)}</div>
             ) : (
               <div className="advchart-tip-ohlc">
@@ -464,7 +512,7 @@ export default function AdvChart({
           <i className="mk d" /> D dividend
           <i className="mk n" /> N news
         </span>
-        {!isDay && (
+        {!asLine && !isDay && (
           <span className="advchart-foot-stats">
             {[['SMA20', lastSma20], ['SMA50', lastSma50], ['SMA200', lastSma200], ['EMA21', lastEma21]]
               .filter(([, v]) => v != null)

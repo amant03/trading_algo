@@ -16,6 +16,9 @@ assert.match(profile.pointsHtml, /Mobility Solutions/);
 assert.doesNotMatch(profile.pointsHtml, /onclick|javascript/);
 assert.equal(sanitizeBrief('<img src=x onerror=alert(1)>'), '');
 
+const longNote = `<div class="company-profile">${'x'.repeat(25000)}<div class="commentary"><p>TAIL_MARKER still in the note</p></div></div>`;
+assert.match(parseCompanyProfile(longNote).pointsHtml, /TAIL_MARKER/);
+
 const live = '.scratch/bosch.html';
 if (fs.existsSync(live)) {
   const html = fs.readFileSync(live, 'utf8');

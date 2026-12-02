@@ -2,6 +2,29 @@
 // Brent/WTI, gold/silver, copper/aluminium, and USD/INR.
 // India has no clean public tape for these in the NSE relay.
 
+import { createRequire } from 'node:module';
+import {
+  isFilingError,
+  loosenSlides,
+  mineProse,
+  parseAnnouncements,
+  parseAnnualLink,
+  parseRatingLink,
+  selectConcallDocs,
+  transcriptSlice,
+} from '../src/lib/concallMine.ts';
+import {
+  COMPARE_SYSTEM,
+  READ_SYSTEM,
+  comparePrompt,
+  parseAiBrief,
+  parseAiCompare,
+  type AiBrief,
+  type CompareSide,
+} from '../src/lib/concallAi.ts';
+
+const require = createRequire(import.meta.url);
+
 export interface MacroQuote {
   id: string;
   name: string;
@@ -108,6 +131,7 @@ export async function GET(request?: Request): Promise<Response> {
     const q = new URL(request.url).searchParams;
     // Peer comparison shares this function too. /api/macro?peers=SYMBOL and
     // /api/macro?suggest= read the company page. A bare ?symbol= is still deps.
+    if (q.has('concall')) return concallResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
@@ -497,7 +521,7 @@ function divInner(html: string, className: string): string | null {
 
 function parseCompanyProfile(html: string): CompanyProfile {
   const profileAt = html.indexOf('class="company-profile"');
-  const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 20000) : html;
+  const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 120000) : html;
   const about = divInner(slice, 'about');
   const points = divInner(slice, 'commentary');
   return {
@@ -765,6 +789,145 @@ function parsePeerComparison(html: string): PeerComparison | null {
   };
 }
 
+// A concall for one symbol, from the same function so the deploy stays at 12.
+// The stored cc/*.json file only covers part of the book. This reads the
+// company page and the latest transcript (or the presentation, when that is
+// all that is published) when the stock page has nothing usable on file.
+//
+// GET /api/macro?concall=TRENT
+
+const CONCALL_TTL = 6 * 3600 * 1000;
+const concallCache = new Map<string, { at: number; body: unknown }>();
+
+function concallJson(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'public, max-age=3600',
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
+}
+
+async function screenerHtml(symbol: string): Promise<string | null> {
+  const encoded = encodeURIComponent(symbol);
+  for (const url of [
+    `https://www.screener.in/company/${encoded}/consolidated/`,
+    `https://www.screener.in/company/${encoded}/`,
+  ]) {
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) continue;
+      const html = await res.text();
+      if (html.includes('documents concalls') || html.includes('>Announcements<') || html.includes('Annual Report')) return html;
+    } catch {
+      // try the standalone page
+    }
+  }
+  return null;
+}
+
+async function filingText(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': PEERS_UA, Accept: '*/*', Referer: 'https://www.screener.in/' },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 5 || buf.subarray(0, 4).toString() !== '%PDF' || buf.length > 8_000_000) return null;
+    const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (b: Buffer) => Promise<{ text?: string }>;
+    const parsed = await pdfParse(buf);
+    const text = String(parsed.text ?? '')
+      .replace(/ﬁ/g, 'fi')
+      .replace(/ﬂ/g, 'fl')
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+    if (text.length < 200 || isFilingError(text)) return null;
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+function pageName(html: string, symbol: string): string {
+  const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const text = h1 ? h1[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  return text || symbol;
+}
+
+async function concallResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('concall') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return concallJson({ error: 'missing or invalid symbol' }, 400);
+  const hit = concallCache.get(symbol);
+  if (hit && Date.now() - hit.at < CONCALL_TTL) return concallJson(hit.body);
+
+  const html = await screenerHtml(symbol);
+  if (!html) return concallJson({ error: 'company page unavailable' }, 404);
+  const docs = selectConcallDocs(html);
+  const calls = [];
+  let fetched = 0;
+  for (const doc of docs) {
+    if (calls.length >= 2 || fetched >= 3) break;
+    fetched += 1;
+    const kind = doc.kind === 'ppt' ? 'presentation' as const : 'transcript' as const;
+    const text = await filingText(doc.url);
+    const mined = text ? mineProse(doc.kind === 'ppt' ? loosenSlides(text) : text) : null;
+    const summary = mined?.summary && !isFilingError(mined.summary) ? mined.summary : '';
+    if (!summary) continue;
+    calls.push({
+      period: doc.period,
+      url: doc.url,
+      eventDate: mined?.eventDate ?? null,
+      summary,
+      highlights: mined?.highlights ?? [],
+      swot: mined?.swot ?? { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] },
+      tone: mined?.tone ?? 'mixed',
+      kind,
+    });
+  }
+  if (!calls.length && docs[0]) {
+    const doc = docs[0];
+    calls.push({
+      period: doc.period,
+      url: doc.url,
+      eventDate: null,
+      summary: '',
+      highlights: [],
+      swot: { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] },
+      tone: 'mixed' as const,
+      kind: doc.kind === 'ppt' ? 'presentation' as const : 'transcript' as const,
+    });
+  }
+  const withText = calls.filter((c) => c.summary);
+  const annualLink = parseAnnualLink(html);
+  const ratingLink = parseRatingLink(html);
+  const body = {
+    symbol,
+    name: pageName(html, symbol),
+    checkedAt: new Date().toISOString(),
+    readAt: withText.length ? new Date().toISOString() : null,
+    latest: withText[0] ?? null,
+    prior: withText[1] ?? null,
+    calls,
+    annual: annualLink ? { label: annualLink.label, url: annualLink.url, year: annualLink.year, summary: '', highlights: [] } : null,
+    rating: ratingLink ? { label: ratingLink.label, url: ratingLink.url, date: ratingLink.date, action: 'update', summary: '' } : null,
+    announcements: parseAnnouncements(html).map((a) => ({ ...a, summary: a.title })),
+    impacts: [],
+    newsMatches: [],
+    transcriptUrl: docs.find((d) => d.kind === 'transcript')?.url ?? docs[0]?.url ?? null,
+  };
+  if (!calls.length && !body.announcements.length && !body.annual) {
+    return concallJson({ error: 'no concall on file' }, 404);
+  }
+  concallCache.set(symbol, { at: Date.now(), body });
+  return concallJson(body);
+}
+
 // Peer comparison for one NSE symbol, served from the macro function so the
 // deployment stays inside the 12-function cap.
 //
@@ -857,5 +1020,160 @@ async function peersResponse(request: Request): Promise<Response> {
   const body: PeersBody = { ...parsed, profile: parseCompanyProfile(html ?? '') };
   pageCache.set(symbol, { at: Date.now(), body });
   return peersJson(body);
+}
+
+// Free reader for one concall, and for a four-call industry comparison.
+// The browser cannot call the reader itself: a POST that carries an Origin
+// is challenged. This function calls it with no Origin header.
+//
+// POST /api/macro?concallAi=read     { url, excerpt? }
+// POST /api/macro?concallAi=compare  { symbol, company: [2], competitors: [2] }
+
+const AI_URL = 'https://text.pollinations.ai/openai';
+const readCache = new Map<string, { at: number; brief: AiBrief }>();
+const READ_TTL = 24 * 3600 * 1000;
+
+function aiJson(body: unknown, status = 200, cache = false): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': cache ? 'public, max-age=86400' : 'no-store',
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
+}
+
+function allowedFilingUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    return host === 'bseindia.com'
+      || host.endsWith('.bseindia.com')
+      || host === 'nseindia.com'
+      || host.endsWith('.nseindia.com')
+      || host === 'screener.in'
+      || host.endsWith('.screener.in');
+  } catch {
+    return false;
+  }
+}
+
+function retrySeconds(res: Response): number {
+  const n = Number(res.headers.get('retry-after'));
+  if (Number.isFinite(n) && n > 0) return Math.min(90, Math.ceil(n));
+  return 45;
+}
+
+async function freeAi(system: string, user: string): Promise<{ text: string } | { retrySec: number } | null> {
+  try {
+    const res = await fetch(AI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        model: 'openai-fast',
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user.slice(0, 14000) },
+        ],
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(18_000),
+    });
+    if (res.status === 402 || res.status === 429) return { retrySec: retrySeconds(res) };
+    if (!res.ok) return null;
+    const json = await res.json() as { choices?: { message?: { content?: unknown } }[] };
+    const content = json.choices?.[0]?.message?.content;
+    return typeof content === 'string' && content.trim() ? { text: content } : null;
+  } catch {
+    return null;
+  }
+}
+
+function sideOf(value: unknown): CompareSide | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  const symbol = typeof row.symbol === 'string' ? row.symbol.trim().toUpperCase() : '';
+  if (!PEERS_SYM.test(symbol)) return null;
+  const summary = typeof row.summary === 'string' ? row.summary.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+  if (summary.length < 20) return null;
+  const period = typeof row.period === 'string' ? row.period.slice(0, 24) : null;
+  const points = Array.isArray(row.points)
+    ? row.points.filter((p): p is string => typeof p === 'string').map((p) => p.replace(/\s+/g, ' ').trim().slice(0, 180)).filter((p) => p.length > 8).slice(0, 4)
+    : [];
+  return { symbol, period, summary, points };
+}
+
+function sides(value: unknown, n: number): CompareSide[] | null {
+  if (!Array.isArray(value) || value.length !== n) return null;
+  const out: CompareSide[] = [];
+  for (const item of value) {
+    const side = sideOf(item);
+    if (!side) return null;
+    out.push(side);
+  }
+  return out;
+}
+
+async function readAi(request: Request): Promise<Response> {
+  let body: { url?: unknown; excerpt?: unknown };
+  try {
+    body = await request.json() as { url?: unknown; excerpt?: unknown };
+  } catch {
+    return aiJson({ error: 'invalid body' }, 400);
+  }
+  const url = typeof body.url === 'string' ? body.url.trim() : '';
+  if (!allowedFilingUrl(url)) return aiJson({ error: 'unsupported filing' }, 400);
+  const hit = readCache.get(url);
+  if (hit && Date.now() - hit.at < READ_TTL) return aiJson(hit.brief, 200, true);
+
+  const pdf = await filingText(url);
+  const transcript = pdf ? transcriptSlice(pdf) : '';
+  const excerpt = typeof body.excerpt === 'string' ? body.excerpt.replace(/\s+/g, ' ').trim().slice(0, 8000) : '';
+  const source = transcript.length >= 200 ? transcript : excerpt;
+  const from: AiBrief['from'] = transcript.length >= 200 ? 'transcript' : 'extract';
+  if (source.length < 80) return aiJson({ error: 'transcript unreadable' }, 404);
+
+  const reply = await freeAi(READ_SYSTEM, `Source:\n${source}`);
+  if (!reply) return aiJson({ error: 'reader unavailable' }, 502);
+  if ('retrySec' in reply) return aiJson({ error: 'cooling', retrySec: reply.retrySec }, 429);
+  const brief = parseAiBrief(reply.text, from);
+  if (!brief) {
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync('c:/projects/backend/.scratch/ai-raw.txt', reply.text);
+    return aiJson({ error: 'reader returned an unusable brief' }, 502);
+  }
+  readCache.set(url, { at: Date.now(), brief });
+  return aiJson(brief, 200, true);
+}
+
+async function compareAi(request: Request): Promise<Response> {
+  let body: { company?: unknown; competitors?: unknown };
+  try {
+    body = await request.json() as { company?: unknown; competitors?: unknown };
+  } catch {
+    return aiJson({ error: 'invalid body' }, 400);
+  }
+  const company = sides(body.company, 2);
+  const competitors = sides(body.competitors, 2);
+  if (!company || !competitors) return aiJson({ error: 'need two company calls and two competitor calls' }, 400);
+  if (company[0].symbol !== company[1].symbol) return aiJson({ error: 'the two company calls must be the same symbol' }, 400);
+  if (competitors[0].symbol === competitors[1].symbol || competitors.some((c) => c.symbol === company[0].symbol)) {
+    return aiJson({ error: 'pick two other companies' }, 400);
+  }
+  const reply = await freeAi(COMPARE_SYSTEM, comparePrompt(company, competitors));
+  if (!reply) return aiJson({ error: 'reader unavailable' }, 502);
+  if ('retrySec' in reply) return aiJson({ error: 'cooling', retrySec: reply.retrySec }, 429);
+  const compared = parseAiCompare(reply.text);
+  if (!compared) return aiJson({ error: 'reader returned an unusable comparison' }, 502);
+  return aiJson(compared);
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const mode = new URL(request.url).searchParams.get('concallAi');
+  if (mode === 'read') return readAi(request);
+  if (mode === 'compare') return compareAi(request);
+  return aiJson({ error: 'unsupported' }, 404);
 }
 

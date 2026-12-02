@@ -33,23 +33,25 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
         <h3>About</h3>
         <span className="hint">Screener</span>
       </div>
-      {state === 'loading' && !about && <div className="empty">Loading the company note…</div>}
-      {about ? (
-        <div className="brief-copy" dangerouslySetInnerHTML={{ __html: about }} />
-      ) : state !== 'loading' && fallback ? (
-        <div className="brief-copy">{fallback}</div>
-      ) : state === 'miss' ? (
-        <div className="empty">No company description published for {symbol} yet.</div>
-      ) : null}
+      <div className="brief-scroll">
+        {state === 'loading' && !about && <div className="empty">Loading the company note…</div>}
+        {about ? (
+          <div className="brief-copy" dangerouslySetInnerHTML={{ __html: about }} />
+        ) : state !== 'loading' && fallback ? (
+          <div className="brief-copy">{fallback}</div>
+        ) : state === 'miss' ? (
+          <div className="empty">No company description published for {symbol} yet.</div>
+        ) : null}
 
-      <div className="panel-title" style={{ marginTop: 16 }}>
-        <h3>Key points</h3>
+        <div className="panel-title" style={{ marginTop: 16 }}>
+          <h3>Key points</h3>
+        </div>
+        {points ? (
+          <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: points }} />
+        ) : state !== 'loading' ? (
+          <div className="empty">No key points on the company page yet.</div>
+        ) : null}
       </div>
-      {points ? (
-        <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: points }} />
-      ) : state !== 'loading' ? (
-        <div className="empty">No key points on the company page yet.</div>
-      ) : null}
     </div>
   );
 }

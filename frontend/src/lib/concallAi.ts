@@ -1,0 +1,136 @@
+// Turns a free-model reply into a concall brief or an industry comparison.
+// The network call lives in the stock-page API: a browser POST to the free
+// reader is challenged, and this file stays free of that.
+
+import type { Swot, Tone } from './concallMine';
+
+export interface AiBrief {
+  summary: string;
+  highlights: string[];
+  swot: Swot;
+  tone: Tone;
+  from: 'transcript' | 'extract';
+}
+
+export interface CompareSide {
+  symbol: string;
+  period: string | null;
+  summary: string;
+  points: string[];
+}
+
+export interface CompareResult {
+  industryIssues: string[];
+  companyOnly: string[];
+  competitorOnly: string[];
+  read: string;
+}
+
+export const READ_SYSTEM = [
+  'You transcribe Indian listed-company earnings calls into a management brief.',
+  'Reply with JSON only, no markdown.',
+  'Use only facts that appear in the source. Do not invent numbers, names, or plans.',
+  'summary: 2 to 4 plain sentences of what management said.',
+  'highlights: 3 to 5 short sentences from the call.',
+  'swot keys: willDo, willEndure, strengths, weaknesses, opportunities, threats.',
+  'Each key is an array of 0 to 3 short lines.',
+  'willDo is what they said they will do. willEndure is a pressure they named and how they will handle it.',
+  'tone is one of confident, cautious, mixed.',
+  'Keep every line under 180 characters.',
+].join(' ');
+
+export const COMPARE_SYSTEM = [
+  'You compare four earnings-call notes: two from one company and one each from two competitors.',
+  'Reply with JSON only, no markdown.',
+  'industryIssues: themes that appear both in the company notes and in at least one competitor.',
+  'companyOnly: themes only this company raised.',
+  'competitorOnly: themes the competitors raised that this company did not.',
+  'read: 2 or 3 sentences on the industry picture.',
+  'Use only the notes provided. Do not invent facts. 2 to 5 short lines per list.',
+].join(' ');
+
+export function parseModelJson(raw: string): unknown {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = fenced ? fenced[1] : trimmed;
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(body.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+function lineOf(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const t = item.replace(/\s+/g, ' ').trim();
+    if (t.length < 8) continue;
+    out.push(t.length > 220 ? `${t.slice(0, 217).trim()}…` : t);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function blankSwot(): Swot {
+  return { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] };
+}
+
+export function parseAiBrief(raw: string, from: AiBrief['from']): AiBrief | null {
+  const json = parseModelJson(raw);
+  if (!json || typeof json !== 'object') return null;
+  const row = json as Record<string, unknown>;
+  const summary = typeof row.summary === 'string' ? row.summary.replace(/\s+/g, ' ').trim() : '';
+  if (summary.length < 40) return null;
+  const swotIn = row.swot && typeof row.swot === 'object' ? row.swot as Record<string, unknown> : {};
+  const swot = blankSwot();
+  (Object.keys(swot) as (keyof Swot)[]).forEach((key) => {
+    swot[key] = lineOf(swotIn[key], 3);
+  });
+  const tone: Tone = row.tone === 'confident' || row.tone === 'cautious' || row.tone === 'mixed' ? row.tone : 'mixed';
+  return {
+    summary: summary.slice(0, 700),
+    highlights: lineOf(row.highlights, 5),
+    swot,
+    tone,
+    from,
+  };
+}
+
+export function parseAiCompare(raw: string): CompareResult | null {
+  const json = parseModelJson(raw);
+  if (!json || typeof json !== 'object') return null;
+  const row = json as Record<string, unknown>;
+  const read = typeof row.read === 'string' ? row.read.replace(/\s+/g, ' ').trim() : '';
+  const industryIssues = lineOf(row.industryIssues, 5);
+  const companyOnly = lineOf(row.companyOnly, 5);
+  const competitorOnly = lineOf(row.competitorOnly, 5);
+  if (read.length < 20 && !industryIssues.length && !companyOnly.length && !competitorOnly.length) return null;
+  return { industryIssues, companyOnly, competitorOnly, read: read.slice(0, 600) };
+}
+
+function clipPoint(s: string): string {
+  const t = s.replace(/\s+/g, ' ').trim();
+  return t.length > 180 ? `${t.slice(0, 177).trim()}…` : t;
+}
+
+export function comparePrompt(company: CompareSide[], competitors: CompareSide[]): string {
+  const block = (side: CompareSide) => {
+    const points = side.points.slice(0, 4).map(clipPoint).filter(Boolean);
+    return [
+      `${side.symbol} ${side.period ?? ''}`.trim(),
+      side.summary.replace(/\s+/g, ' ').trim().slice(0, 500),
+      points.length ? `Notes: ${points.join(' | ')}` : '',
+    ].filter(Boolean).join('\n');
+  };
+  return [
+    'This company, two calls:',
+    ...company.map(block),
+    'Competitors, one call each:',
+    ...competitors.map(block),
+  ].join('\n\n');
+}

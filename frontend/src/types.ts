@@ -543,6 +543,8 @@ export interface ConcallBrief {
   highlights: string[];
   swot: ConcallSwot;
   tone: 'confident' | 'cautious' | 'mixed';
+  /** presentation = the transcript file is not published; the read is the investor PPT */
+  kind?: 'transcript' | 'presentation';
 }
 
 export interface ConcallImpact {

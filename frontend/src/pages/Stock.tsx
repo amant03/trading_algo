@@ -61,12 +61,12 @@ const RATING_COLOR: Record<string, string> = {
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'overview', label: 'Overview', icon: '◈' },
+  { id: 'concalls', label: 'Concalls', icon: '☎' },
   { id: 'fundamentals', label: 'Fundamentals', icon: '◉' },
   { id: 'dependencies', label: 'Dependencies', icon: '⇄' },
   { id: 'technical', label: 'Technical', icon: '〄' },
   { id: 'ai', label: 'AI Analyst', icon: '✦' },
   { id: 'news', label: 'News', icon: '✉' },
-  { id: 'concalls', label: 'Concalls', icon: '☎' },
 ];
 
 const signalsCache = new Map<string, Signal[]>();
@@ -427,6 +427,39 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
   );
 }
 
+function signalWhen(ts: number): { day: string; time: string } {
+  const d = new Date(ts);
+  return {
+    day: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+    time: d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }),
+  };
+}
+
+function SignalFeed({ signals, empty }: { signals: Signal[]; empty: string }) {
+  if (!signals.length) return <div className="empty">{empty}</div>;
+  return (
+    <div className="sig-grid">
+      {signals.map((s) => {
+        const when = signalWhen(s.ts);
+        return (
+          <div key={s.id} className="sig-card">
+            <div className="sig-top">
+              <DirectionBadge dir={s.direction} />
+              <span className="sig-day">{when.day}</span>
+            </div>
+            <div className="feed-reason">{s.reason}</div>
+            <div className="feed-meta">
+              <span className="strat">{s.strategy}</span>
+              <span className="px">@{fmt(s.price)}</span>
+              <span className="sig-time">{when.time}</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Stock() {
   const { symbol = '' } = useParams();
   const upper = symbol.toUpperCase();
@@ -657,6 +690,7 @@ export default function Stock() {
 
       {tab === 'overview' && (
         <div>
+          <ConcallPanel symbol={upper} compact onOpen={() => setTab('concalls')} />
           <div className="grid-2-1" style={{ marginBottom: 16 }}>
             <div className="chart-box reveal">
               <div className="panel-title">
@@ -740,23 +774,8 @@ export default function Stock() {
           <div className="overview-split">
             <div className="panel reveal">
               <div className="panel-title"><h3>Signal history — {upper}</h3><span className="hint">algorithm engine</span></div>
-              <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-                <div className="feed">
-                  {signals.map((s) => (
-                    <div key={s.id} className="feed-item">
-                      <div className="feed-main">
-                        <div className="feed-head"><DirectionBadge dir={s.direction} /></div>
-                        <div className="feed-reason">{s.reason}</div>
-                        <div className="feed-meta">
-                          <span className="strat">{s.strategy}</span>
-                          <span className="px">@{fmt(s.price)}</span>
-                          <span className="t">{new Date(s.ts).toLocaleString('en-IN', { hour12: false })}</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {!signals.length && <div className="empty">No signals yet for {upper}.</div>}
-                </div>
+              <div className="sig-scroll">
+                <SignalFeed signals={signals} empty={`No signals yet for ${upper}.`} />
               </div>
             </div>
             <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
@@ -766,7 +785,6 @@ export default function Stock() {
 
           <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
           <ReportsPanel symbol={upper} name={name} reports={analysis?.reports ?? null} />
-          <ConcallPanel symbol={upper} compact />
         </div>
       )}
 
@@ -901,7 +919,7 @@ export default function Stock() {
         />
       )}
 
-      {tab === 'concalls' && <ConcallPanel symbol={upper} />}
+      {tab === 'concalls' && <ConcallPanel symbol={upper} peers={peerList} />}
 
       {tab === 'news' && (
         <>
@@ -936,23 +954,8 @@ export default function Stock() {
 
           <div className="panel">
             <div className="panel-title"><h3>Signal history</h3><span className="hint">algorithm engine</span></div>
-            <div style={{ maxHeight: 480, overflowY: 'auto' }}>
-              <div className="feed">
-                {signals.map((s) => (
-                  <div key={s.id} className="feed-item">
-                    <div className="feed-main">
-                      <div className="feed-head"><DirectionBadge dir={s.direction} /></div>
-                      <div className="feed-reason">{s.reason}</div>
-                      <div className="feed-meta">
-                        <span className="strat">{s.strategy}</span>
-                        <span className="px">@{fmt(s.price)}</span>
-                        <span className="t">{new Date(s.ts).toLocaleString('en-IN', { hour12: false })}</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {!signals.length && <div className="empty">No signals yet for {upper}.</div>}
-              </div>
+            <div className="sig-scroll sig-scroll-tall">
+              <SignalFeed signals={signals} empty={`No signals yet for ${upper}.`} />
             </div>
           </div>
           </div>

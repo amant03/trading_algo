@@ -38,12 +38,14 @@ import { join } from 'path';
 dns.setDefaultResultOrder('ipv4first');
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import {
+  isFilingError,
+  loosenSlides,
   matchNews,
   mineProse,
   mineRating,
   parseAnnualLink,
   parseAnnouncements,
-  parseConcallLinks,
+  selectConcallDocs,
   parseRatingLink,
   priceReaction,
   type MinedProse,
@@ -53,7 +55,7 @@ import {
 } from './concall-mine.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
-const ENGINE = 3;
+const ENGINE = 4;
 const PER_RUN = Math.max(0, Number(process.env.CONCALL_PER_RUN ?? 12));
 const CALLS_PER = Math.max(1, Number(process.env.CONCALL_CALLS ?? 4));
 const WATCH = Math.max(0, Number(process.env.CONCALL_WATCH ?? 36));
@@ -83,6 +85,7 @@ interface CallBrief {
   highlights: string[];
   swot: Swot;
   tone: MinedProse['tone'];
+  kind?: 'transcript' | 'presentation';
 }
 
 interface Impact {
@@ -282,11 +285,15 @@ function emptySwot(): Swot {
   return { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] };
 }
 
-function blankCall(period: string | null, url: string): CallBrief {
-  return { period, url, eventDate: null, summary: '', highlights: [], swot: emptySwot(), tone: 'mixed' };
+function callKind(kind: 'transcript' | 'ppt'): CallBrief['kind'] {
+  return kind === 'ppt' ? 'presentation' : 'transcript';
 }
 
-function toBrief(period: string | null, url: string, mined: MinedProse): CallBrief {
+function blankCall(period: string | null, url: string, kind: CallBrief['kind'] = 'transcript'): CallBrief {
+  return { period, url, eventDate: null, summary: '', highlights: [], swot: emptySwot(), tone: 'mixed', kind };
+}
+
+function toBrief(period: string | null, url: string, mined: MinedProse, kind: CallBrief['kind']): CallBrief {
   return {
     period,
     url,
@@ -295,6 +302,7 @@ function toBrief(period: string | null, url: string, mined: MinedProse): CallBri
     highlights: mined.highlights,
     swot: mined.swot,
     tone: mined.tone,
+    kind,
   };
 }
 
@@ -425,23 +433,26 @@ function buildImpacts(entry: Pick<ConcallEntry, 'latest' | 'prior' | 'calls' | '
   return impacts.slice(0, 8);
 }
 
-let screenerDown = process.env.CONCALL_READER === '1';
+let screenerDown = false;
 
 async function companyPage(symbol: string): Promise<string | null> {
   const symbolPath = encodeURIComponent(symbol);
+  // The text proxy truncates the company page before the concall list, so a
+  // direct read is the one that actually contains the documents. The proxy is
+  // only the fallback when Screener itself does not answer.
   if (!screenerDown) {
     for (const url of [
       `https://www.screener.in/company/${symbolPath}/consolidated/`,
       `https://www.screener.in/company/${symbolPath}/`,
     ]) {
-      const html = await fetchText(url, 8000);
-      if (html && (html.includes('documents concalls') || html.includes('Annual Report'))) return html;
+      const html = await fetchText(url, 15000);
+      if (html && (html.includes('documents concalls') || html.includes('Annual Report') || html.includes('>Announcements<'))) return html;
     }
     screenerDown = true;
     console.log('concalls: screener did not answer, reading pages through the text proxy');
   }
   const via = await fetchText(`${READER}https://www.screener.in/company/${symbolPath}/`, 45000);
-  if (via && /Transcript|Annual Report/i.test(via)) return via;
+  if (via && /documents concalls|\[Transcript\]|\[PPT\]|Earnings Call Transcript|Annual Report/i.test(via)) return via;
   return null;
 }
 
@@ -455,7 +466,7 @@ async function readSymbol(
   const html = await companyPage(ref.symbol);
   if (!html || html.length < 2000) return null;
 
-  const links = parseConcallLinks(html).slice(0, MAX_LISTED);
+  const links = selectConcallDocs(html).slice(0, MAX_LISTED);
   const anns = parseAnnouncements(html);
   const annual = parseAnnualLink(html);
   const ratingLink = parseRatingLink(html);
@@ -480,29 +491,35 @@ async function readSymbol(
   if (shouldRead) {
     for (const link of links) {
       const cached = byUrl.get(link.url);
-      if (cached?.summary) {
-        calls.push({ ...cached, period: link.period ?? cached.period });
+      const kind = callKind(link.kind);
+      if (cached?.summary && !isFilingError(cached.summary)) {
+        calls.push({ ...cached, period: link.period ?? cached.period, kind });
         continue;
       }
       if ((attempts[link.url] ?? 0) >= 2 || minedNow >= CALLS_PER) {
-        calls.push(cached ? { ...cached, period: link.period ?? cached.period } : blankCall(link.period, link.url));
+        calls.push(cached ? { ...cached, period: link.period ?? cached.period, kind } : blankCall(link.period, link.url, kind));
         continue;
       }
       minedNow += 1;
       const text = await fetchPdfText(link.url, PDF_MAX);
-      if (!text) {
+      if (!text || isFilingError(text)) {
         if (!lastWasLimit) attempts[link.url] = (attempts[link.url] ?? 0) + 1;
-        calls.push(blankCall(link.period, link.url));
+        calls.push(blankCall(link.period, link.url, kind));
         if (lastWasLimit) {
           for (const rest of links.slice(links.indexOf(link) + 1)) {
             const kept = byUrl.get(rest.url);
-            calls.push(kept?.summary ? { ...kept, period: rest.period ?? kept.period } : blankCall(rest.period, rest.url));
+            calls.push(kept?.summary && !isFilingError(kept.summary)
+              ? { ...kept, period: rest.period ?? kept.period, kind: callKind(rest.kind) }
+              : blankCall(rest.period, rest.url, callKind(rest.kind)));
           }
           break;
         }
         continue;
       }
-      calls.push(toBrief(link.period, link.url, mineProse(text)));
+      const mined = mineProse(link.kind === 'ppt' ? loosenSlides(text) : text);
+      calls.push(mined.summary && !isFilingError(mined.summary)
+        ? toBrief(link.period, link.url, mined, kind)
+        : blankCall(link.period, link.url, kind));
     }
     if (ratingLink) {
       const page = await fetchAny(ratingLink.url);
@@ -613,6 +630,8 @@ async function main(): Promise<void> {
     const unfinished = (old.calls ?? []).some((c) => c.url && !c.summary && (old.attempts?.[c.url] ?? 0) < 2);
     if (unfinished) return true;
     // A name with no transcript is retried after two days, not every night.
+    if (old.latest?.summary && isFilingError(old.latest.summary)) return true;
+    if ((old.calls ?? []).some((c) => c.summary && isFilingError(c.summary))) return true;
     if (!old.latest) {
       const sawPage = Boolean(
         old.pageSeen
@@ -711,7 +730,7 @@ async function main(): Promise<void> {
     try {
       const old = data[ref.symbol];
       const html = await companyPage(ref.symbol);
-      const latestUrl = html ? parseConcallLinks(html)[0]?.url ?? null : null;
+      const latestUrl = html ? selectConcallDocs(html)[0]?.url ?? null : null;
       const changed = Boolean(latestUrl && latestUrl !== old?.transcriptUrl);
       if (changed && upgrades < 6) {
         upgrades += 1;

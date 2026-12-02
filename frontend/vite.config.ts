@@ -9,7 +9,7 @@ import { GET as usGet } from './api/us';
 import { GET as attractiveGet } from './api/attractive';
 import { GET as techscreenGet } from './api/techscreen';
 import { GET as vibeGet } from './api/vibe';
-import { GET as macroGet } from './api/macro';
+import { GET as macroGet, POST as macroPost } from './api/macro';
 
 /** Bake the production origin into social tags when Vercel (or VITE_SITE_URL) knows it. */
 function seoOrigin(): Plugin {
@@ -25,17 +25,43 @@ function seoOrigin(): Plugin {
   };
 }
 
+function readReqBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
 function nseRelay(): Plugin {
   const handle = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = req.url ?? '';
     const path = url.split('?')[0];
+    const method = (req.method ?? 'GET').toUpperCase();
+    const aiPost = method === 'POST' && path === '/api/macro';
+    if (method !== 'GET' && !aiPost) {
+      next();
+      return;
+    }
     if (path !== '/api/live' && path !== '/api/chart' && path !== '/api/search' && path !== '/api/news' && path !== '/api/us' && path !== '/api/attractive' && path !== '/api/techscreen' && path !== '/api/vibe' && path !== '/api/macro') {
       next();
       return;
     }
     try {
       const host = req.headers.host ?? '127.0.0.1';
-      const request = new Request(`http://${host}${url}`, { method: 'GET' });
+      const body = aiPost ? await readReqBody(req) : undefined;
+      if (aiPost && (body?.length ?? 0) > 48_000) {
+        res.statusCode = 413;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'too large' }));
+        return;
+      }
+      const request = new Request(`http://${host}${url}`, {
+        method,
+        headers: aiPost ? { 'Content-Type': 'application/json' } : undefined,
+        body: aiPost ? body : undefined,
+      });
       const out =
         path === '/api/chart' ? await chartGet(request)
         : path === '/api/search' ? await searchGet(request)
@@ -44,7 +70,7 @@ function nseRelay(): Plugin {
         : path === '/api/attractive' ? await attractiveGet(request)
         : path === '/api/techscreen' ? await techscreenGet(request)
         : path === '/api/vibe' ? await vibeGet(request)
-        : path === '/api/macro' ? await macroGet(request)
+        : path === '/api/macro' ? await (aiPost ? macroPost(request) : macroGet(request))
         : await liveGet(request);
       res.statusCode = out.status;
       out.headers.forEach((v, k) => res.setHeader(k, v));
