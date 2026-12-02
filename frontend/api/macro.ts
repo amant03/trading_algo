@@ -23,11 +23,7 @@ import {
   type CompareSide,
 } from '../src/lib/concallAi.ts';
 
-// Vercel compiles this file to CommonJS, where import.meta.url is empty and
-// createRequire throws while the module is loading. Every /api/macro call
-// then fails. CommonJS has __filename; the ESM dev server has import.meta.url.
 declare const __filename: string | undefined;
-const require = createRequire(typeof __filename === 'string' ? __filename : import.meta.url);
 
 export interface MacroQuote {
   id: string;
@@ -126,7 +122,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-export async function GET(request?: Request): Promise<Response> {
+async function getMacro(request?: Request): Promise<Response> {
   // Dependency lookup shares this function. A separate /api/deps file is a 13th
   // serverless function, and the Hobby plan rejects the deployment at 12.
   // /api/macro with no query is still the commodity tape. /api/macro?deps=SYMBOL
@@ -148,6 +144,18 @@ export async function GET(request?: Request): Promise<Response> {
   if (!quotes.length) return json({ error: 'commodity quotes unavailable', quotes: [] }, 502);
   cache = { at: now, quotes };
   return json({ quotes, source: 'yahoo', asOf: now });
+}
+
+export async function GET(request?: Request): Promise<Response> {
+  try {
+    return await getMacro(request);
+  } catch (err) {
+    const message = err instanceof Error ? `${err.name}: ${err.message}` : 'macro failed';
+    return new Response(JSON.stringify({ error: message }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    });
+  }
 }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
@@ -844,7 +852,14 @@ async function filingText(url: string): Promise<string | null> {
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < 5 || buf.subarray(0, 4).toString() !== '%PDF' || buf.length > 8_000_000) return null;
-    const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (b: Buffer) => Promise<{ text?: string }>;
+    // Resolved here, not at import time. A bad base used to throw while the
+    // module loaded and take down every route on this function.
+    const base = typeof __filename === 'string' && __filename
+      ? __filename
+      : (typeof import.meta.url === 'string' && import.meta.url.startsWith('file:')
+        ? import.meta.url
+        : `${process.cwd()}/package.json`);
+    const pdfParse = createRequire(base)('pdf-parse/lib/pdf-parse.js') as (b: Buffer) => Promise<{ text?: string }>;
     const parsed = await pdfParse(buf);
     const text = String(parsed.text ?? '')
       .replace(/ﬁ/g, 'fi')
