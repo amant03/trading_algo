@@ -122,17 +122,21 @@ async function insertCandles(rows: Candle[]): Promise<void> {
   }
 }
 
-export async function backfillInstruments(instruments: Instrument[]): Promise<void> {
+export async function backfillInstruments(instruments: Instrument[], opts?: { daily?: boolean }): Promise<void> {
   logger.info({ count: instruments.length }, 'backfilling historical candles');
   const started = Date.now();
   let total = 0;
   for (const inst of instruments) {
     const seed = 1000 + inst.id * 7919;
-    const daily = generateDaily(inst, 260, seed);
+    const daily = opts?.daily === false ? [] : generateDaily(inst, 260, seed);
     const intraday1m = generateIntraday(inst, seed, BARS_PER_DAY);
 
     const rows: Candle[] = [];
-    for (const d of daily) rows.push({ instrumentId: inst.id, symbol: inst.symbol, timeframe: '1d', ts: d.ts, open: d.o, high: d.h, low: d.l, close: d.c, volume: d.v });
+    // Real mode already has Yahoo 1d bars. A second daily series, stamped
+    // on this process's clock, is what made the dashboard charts zigzag.
+    if (opts?.daily !== false) {
+      for (const d of daily) rows.push({ instrumentId: inst.id, symbol: inst.symbol, timeframe: '1d', ts: d.ts, open: d.o, high: d.h, low: d.l, close: d.c, volume: d.v });
+    }
     for (const m of intraday1m) rows.push({ instrumentId: inst.id, symbol: inst.symbol, timeframe: '1m', ts: m.ts, open: m.o, high: m.h, low: m.l, close: m.c, volume: m.v });
     for (const tf of [['5m', 5], ['15m', 15], ['1h', 60]] as [Timeframe, number][]) {
       for (const a of aggregate(intraday1m, tf[1], tf[0])) {

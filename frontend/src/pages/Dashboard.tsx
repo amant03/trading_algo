@@ -4,6 +4,7 @@ import { useLive } from '../ws';
 import { fmt, fmtPct, fmtCompact, cls } from '../format';
 import type { Instrument, Snapshot } from '../types';
 import { Sparkline } from '../components/Sparkline';
+import { sessionDailyCloses } from '../lib/dailySeries';
 import SignalFeed from '../components/SignalFeed';
 import NewsFeed from '../components/NewsFeed';
 import NewsSentimentSummary from '../components/NewsSentimentSummary';
@@ -14,10 +15,12 @@ import MacroBoard from '../components/MacroBoard';
 import { DASH_SECTIONS } from '../lib/dashSections';
 
 function SparkHistory({ symbol }: { symbol: string }) {
-  // Sparklines already ride along in analysis.json. A per-row /api/chart
-  // fan-out (one request per mover) was stalling the dashboard on load.
+  // One real NSE close per session, already stored with analysis.json.
+  // A per-row /api/chart fan-out was stalling the dashboard on load.
+  // Raw points also include the synthetic backfill series; plotting both
+  // draws the zigzag. sessionDailyCloses keeps the exchange print only.
   const stored = useLive((s) => s.sparklines[symbol]);
-  const closes = stored?.length ? stored.map((p) => p[1]) : [];
+  const closes = sessionDailyCloses(stored);
   const up = closes.length ? closes[closes.length - 1] >= closes[0] : true;
   return <Sparkline points={closes} up={up} />;
 }
@@ -57,7 +60,7 @@ function MoverTable({
           <tr>
             <th>Symbol</th>
             <th>Last</th>
-            <th>Day</th>
+            <th title="One NSE close per session">Daily</th>
             <th>Chg %</th>
             <th>Volume</th>
           </tr>

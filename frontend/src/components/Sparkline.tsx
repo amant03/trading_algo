@@ -1,16 +1,21 @@
-export function Sparkline({ points, width = 90, height = 28, up = true }: { points: number[]; width?: number; height?: number; up?: boolean }) {
+export function Sparkline({ points, width = 112, height = 32, up = true }: { points: number[]; width?: number; height?: number; up?: boolean }) {
   if (points.length < 2) return <span className="dim">—</span>;
   const min = Math.min(...points);
   const max = Math.max(...points);
   const range = max - min || 1;
   const stepX = width / (points.length - 1);
-  const d = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'}${(i * stepX).toFixed(1)},${(height - 3 - ((p - min) / range) * (height - 6)).toFixed(1)}`)
+  const yOf = (p: number) => height - 4 - ((p - min) / range) * (height - 8);
+  const line = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${(i * stepX).toFixed(1)},${yOf(p).toFixed(1)}`)
     .join(' ');
+  const area = `${line} L${width.toFixed(1)},${(height - 1).toFixed(1)} L0,${(height - 1).toFixed(1)} Z`;
   const color = up ? 'var(--up)' : 'var(--down)';
+  const first = points[0];
+  const last = points[points.length - 1];
   return (
-    <svg width={width} height={height} style={{ display: 'block' }}>
-      <path d={d} fill="none" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: color }} />
+    <svg className="spark" width={width} height={height} role="img" aria-label={`Daily close from ${first} to ${last}`} style={{ display: 'block' }}>
+      <path d={area} style={{ fill: color, opacity: 0.16 }} />
+      <path d={line} fill="none" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: color }} />
     </svg>
   );
 }

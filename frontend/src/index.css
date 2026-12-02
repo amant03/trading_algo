@@ -461,7 +461,7 @@ table {
   border-collapse: collapse;
   font-size: 13px;
 }
-.table-wrap td svg { max-width: 96px; height: 28px; }
+.table-wrap td svg.spark { max-width: 120px; height: 32px; }
 
 thead th {
   text-align: right;

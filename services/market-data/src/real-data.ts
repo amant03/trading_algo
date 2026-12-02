@@ -59,6 +59,15 @@ interface ChartResult {
   };
 }
 
+/** Drop 1d bars that are not the NSE session stamp. Those are synthetic. */
+export async function dropSyntheticDaily(): Promise<void> {
+  await query(
+    `DELETE FROM candles
+     WHERE timeframe = '1d'
+       AND (ts AT TIME ZONE 'UTC')::time <> TIME '03:45:00'`,
+  );
+}
+
 /** Pull 2y of real daily bars for every instrument. Returns bar count. */
 export async function syncRealHistory(instruments: Instrument[]): Promise<number> {
   let bars = 0;

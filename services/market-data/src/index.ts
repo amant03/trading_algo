@@ -17,7 +17,7 @@ import {
 } from '@trading/shared';
 import { InstrumentSimulator } from './simulator.js';
 import { backfillInstruments, insertCandles } from './backfill.js';
-import { syncRealHistory, refreshRealQuotes } from './real-data.js';
+import { syncRealHistory, refreshRealQuotes, dropSyntheticDaily } from './real-data.js';
 
 const TARGET_INDEX = 24700;
 // REAL_DATA=1 overlays real NSE history + live quotes (Yahoo Finance, free).
@@ -126,15 +126,21 @@ async function main(): Promise<void> {
   logger.info('Kafka connected');
 
   const instruments = await seedAndLoadInstruments();
-  await backfillInstruments(instruments);
 
   if (REAL_MODE) {
+    // Keep intraday bars for the live feed. Daily history comes from Yahoo.
+    // Synthetic 1d bars share that table and turn every daily chart into a
+    // zigzag, so they are removed only after a real sync has landed.
+    await backfillInstruments(instruments, { daily: false });
     try {
       const bars = await syncRealHistory(instruments);
+      if (bars > 0) await dropSyntheticDaily();
       logger.info({ bars }, 'real-data overlay ready');
     } catch (err) {
       logger.warn({ err: (err as Error).message }, 'real-data sync failed, simulation continues');
     }
+  } else {
+    await backfillInstruments(instruments);
   }
 
   const scale = computeIndexScale(instruments);
@@ -182,7 +188,8 @@ async function main(): Promise<void> {
       if (now - lastFlush >= 3000) {
         lastFlush = now;
         const batch = pendingCandles.splice(0, pendingCandles.length);
-        if (batch.length) await insertCandles(batch);
+        const toStore = REAL_MODE ? batch.filter((c) => c.timeframe !== '1d') : batch;
+        if (toStore.length) await insertCandles(toStore);
       }
     } catch (err) {
       logger.warn({ err: (err as Error).message }, 'market-data tick error');
@@ -209,7 +216,9 @@ async function main(): Promise<void> {
     clearInterval(timer);
     if (quoteTimer) clearInterval(quoteTimer);
     logger.info('flushing remaining candles');
-    if (pendingCandles.length) await insertCandles(pendingCandles.splice(0));
+    const rest = pendingCandles.splice(0);
+    const toStore = REAL_MODE ? rest.filter((c) => c.timeframe !== '1d') : rest;
+    if (toStore.length) await insertCandles(toStore);
     await pool.end();
     process.exit(0);
   };

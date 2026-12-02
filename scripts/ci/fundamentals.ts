@@ -43,6 +43,7 @@ import {
   type Metrics,
   type ScreenerFundamentals,
 } from '../../frontend/src/lib/funda.js';
+import { sessionDailyPoints } from '../../frontend/src/lib/dailySeries.js';
 
 interface Row {
   symbol: string;
@@ -167,6 +168,9 @@ async function main(): Promise<void> {
                ROW_NUMBER() OVER (PARTITION BY c.instrument_id ORDER BY c.ts DESC) rn
         FROM candles c JOIN instruments i ON i.id = c.instrument_id
         WHERE c.timeframe = '1d'
+          -- Yahoo NSE daily bars are stamped 09:15 IST. Synthetic backfill
+          -- bars share the timeframe and would zigzag the chart.
+          AND (c.ts AT TIME ZONE 'UTC')::time = TIME '03:45:00'
        ) t WHERE t.rn <= 40 ORDER BY t.symbol, t.ts`,
   );
   const spark: Record<string, [number, number][]> = {};
@@ -201,6 +205,7 @@ async function main(): Promise<void> {
       // ignore corrupt previous file
     }
   }
+  for (const sym of Object.keys(spark)) spark[sym] = sessionDailyPoints(spark[sym]);
 
   const seedName = new Map(SEED.map((s) => [s.symbol, s.name]));
   const dbRows = new Set(rows.map((r) => r.symbol));
