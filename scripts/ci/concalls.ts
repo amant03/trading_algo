@@ -66,6 +66,7 @@ const PDF_MAX = 8 * 1024 * 1024;
 const AR_MAX = 12 * 1024 * 1024;
 const ANN_PDF_MAX = 1_200_000;
 const READER = 'https://r.jina.ai/';
+const READER_GAP = Math.max(0, Number(process.env.CONCALL_GAP_MS ?? 3200));
 
 const PUBLIC = join(process.cwd(), 'frontend', 'public');
 const OUT_FILE = join(PUBLIC, 'concalls.json');
@@ -115,6 +116,7 @@ export interface ConcallEntry {
   prior: CallBrief | null;
   calls: CallBrief[];
   attempts: Record<string, number>;
+  pageSeen?: boolean;
   annual: { label: string; url: string; year: string | null; summary: string; highlights: string[] } | null;
   rating: { label: string; url: string; date: string | null; action: string; summary: string } | null;
   announcements: Announcement[];
@@ -187,15 +189,40 @@ async function fetchBuf(url: string, timeoutMs: number, maxBytes: number): Promi
   return res.body;
 }
 
-async function fetchText(url: string, timeoutMs = 25000): Promise<string | null> {
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let readerChain: Promise<void> = Promise.resolve();
+let lastWasLimit = false;
+
+function paceReader(): Promise<void> {
+  const run = readerChain.then(() => sleep(READER_GAP));
+  readerChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+async function fetchText(url: string, timeoutMs = 25000, attempt = 0): Promise<string | null> {
+  const viaReader = url.startsWith(READER);
   try {
+    if (viaReader) await paceReader();
     const res = await httpGet(url, { 'User-Agent': UA, Accept: 'text/html' }, timeoutMs, 3_000_000);
+    if (res?.status === 429 && viaReader && attempt < 4) {
+      const backoff = 12000 * (attempt + 1);
+      lastWasLimit = true;
+      console.log(`concalls: reader busy, waiting ${Math.round(backoff / 1000)}s`);
+      await sleep(backoff);
+      return fetchText(url, timeoutMs, attempt + 1);
+    }
     if (!res || res.status < 200 || res.status >= 300) {
+      lastWasLimit = res?.status === 429;
       console.log(`concalls: HTTP ${res?.status ?? 'none'} ${url.slice(0, 90)}`);
       return null;
     }
+    lastWasLimit = false;
     return res.body.toString('utf8');
   } catch {
+    lastWasLimit = false;
     return null;
   }
 }
@@ -464,8 +491,15 @@ async function readSymbol(
       minedNow += 1;
       const text = await fetchPdfText(link.url, PDF_MAX);
       if (!text) {
-        attempts[link.url] = (attempts[link.url] ?? 0) + 1;
+        if (!lastWasLimit) attempts[link.url] = (attempts[link.url] ?? 0) + 1;
         calls.push(blankCall(link.period, link.url));
+        if (lastWasLimit) {
+          for (const rest of links.slice(links.indexOf(link) + 1)) {
+            const kept = byUrl.get(rest.url);
+            calls.push(kept?.summary ? { ...kept, period: rest.period ?? kept.period } : blankCall(rest.period, rest.url));
+          }
+          break;
+        }
         continue;
       }
       calls.push(toBrief(link.period, link.url, mineProse(text)));
@@ -538,6 +572,7 @@ async function readSymbol(
     prior,
     calls,
     attempts,
+    pageSeen: true,
     annual: annualOut,
     rating: ratingOut,
     announcements,
@@ -579,6 +614,15 @@ async function main(): Promise<void> {
     if (unfinished) return true;
     // A name with no transcript is retried after two days, not every night.
     if (!old.latest) {
+      const sawPage = Boolean(
+        old.pageSeen
+        || (old.announcements?.length ?? 0) > 0
+        || old.annual
+        || old.rating
+        || (old.calls?.length ?? 0) > 0,
+      );
+      // A rate-limit miss stores nothing. Those names are tried again next run.
+      if (!sawPage) return true;
       const age = Date.now() - new Date(old.checkedAt).getTime();
       return !(age >= 0) || age > 2 * 86_400_000;
     }
@@ -645,25 +689,6 @@ async function main(): Promise<void> {
       try {
         const entry = await readSymbol(ref, market, news[ref.symbol] ?? [], data[ref.symbol] ?? null, true);
         if (!entry) {
-          if (!data[ref.symbol]) {
-            data[ref.symbol] = {
-              symbol: ref.symbol,
-              name: ref.name,
-              checkedAt: new Date().toISOString(),
-              readAt: null,
-              engineVersion: ENGINE,
-              latest: null,
-              prior: null,
-              calls: [],
-              attempts: {},
-              annual: null,
-              rating: null,
-              announcements: [],
-              impacts: [],
-              newsMatches: [],
-              transcriptUrl: null,
-            };
-          }
           console.log(`concalls: ${ref.symbol} page unavailable — keeping previous`);
         } else {
           data[ref.symbol] = entry;

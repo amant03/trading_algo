@@ -50,10 +50,11 @@ jobs:
         env:
           CONCALL_READER: '1'
           CONCALL_FAST: '1'
-          CONCALL_PER_RUN: '40'
-          CONCALL_CALLS: '6'
+          CONCALL_PER_RUN: '30'
+          CONCALL_CALLS: '3'
           CONCALL_WATCH: '0'
-          CONCALL_POOL: '4'
+          CONCALL_POOL: '1'
+          CONCALL_GAP_MS: '3200'
           CONCALL_STALE_DAYS: '21'
 
       - name: Publish concall files
