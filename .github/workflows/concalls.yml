@@ -1,0 +1,92 @@
+name: Concall read
+
+on:
+  schedule:
+    # Every two hours. Each run takes the next companies, so the book fills
+    # without waiting on the nightly pipeline.
+    - cron: '20 */2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: concall-read
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage concall store and universe
+        run: |
+          for f in concalls.json analysis.json universe.json news.json; do
+            tmp=$(mktemp)
+            if curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" -o "$tmp"; then
+              mv "$tmp" "frontend/public/$f"
+            else
+              rm -f "$tmp"
+              echo "no $f on automation-data"
+            fi
+          done
+
+      - name: Read the next batch of concalls
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls.ts
+        env:
+          CONCALL_READER: '1'
+          CONCALL_FAST: '1'
+          CONCALL_PER_RUN: '40'
+          CONCALL_CALLS: '6'
+          CONCALL_WATCH: '0'
+          CONCALL_POOL: '4'
+          CONCALL_STALE_DAYS: '21'
+
+      - name: Publish concall files
+        run: |
+          set -euo pipefail
+          git fetch origin automation-data
+          mkdir -p /tmp/cc-publish
+          cp frontend/public/concalls.json /tmp/cc-publish/concalls.json
+          rm -rf /tmp/cc-publish/cc
+          cp -a frontend/public/cc /tmp/cc-publish/cc
+          rm -rf frontend/public/cc
+          git checkout --force --detach origin/automation-data
+          mkdir -p frontend/public
+          cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
+          rm -rf frontend/public/cc
+          cp -a /tmp/cc-publish/cc frontend/public/cc
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git add frontend/public/concalls.json frontend/public/cc
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore(concalls): batch read #$GITHUB_RUN_NUMBER"
+          if ! git push origin HEAD:automation-data; then
+            echo "automation-data moved — rebasing the concall files onto it"
+            git fetch origin automation-data
+            rm -rf frontend/public/cc
+            git checkout --force --detach origin/automation-data
+            cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
+            rm -rf frontend/public/cc
+            cp -a /tmp/cc-publish/cc frontend/public/cc
+            git add frontend/public/concalls.json frontend/public/cc
+            git commit -m "chore(concalls): batch read #$GITHUB_RUN_NUMBER"
+            git push origin HEAD:automation-data
+          fi

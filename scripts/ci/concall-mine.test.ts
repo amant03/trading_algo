@@ -42,6 +42,12 @@ assert.ok(
 );
 assert.ok(mined.tone === 'cautious' || mined.tone === 'mixed', `tone ${mined.tone}`);
 
+const intro = mineProse(
+  'Today, we will be covering the results for the quarter ended 30th September 2026. We expect this to take around 15 minutes, leaving us approximately 45 minutes for questions. Revenue growth was 4% and we will continue to invest in the core brands. Operating margin was stable at 23%.',
+);
+assert.ok(!/covering the results|15 minutes/i.test(intro.summary), intro.summary);
+assert.ok(/margin|invest/i.test(intro.summary), intro.summary);
+
 const rating = mineRating(
   'CRISIL has reaffirmed its CRISIL AAA stable rating on the long-term bank facilities of the company. The outlook remains stable on the back of a strong liquidity position.',
 );
@@ -57,6 +63,10 @@ const html = `
   <li class="flex">
     <div class="nowrap">Jul 2026</div>
     <a class="button-chip" href="https://www.bseindia.com/x.pdf" title="Raw Transcript">Transcript</a>
+  </li>
+  <li class="flex">
+    <div class="nowrap">Apr 2026</div>
+    <a class="button-chip" href="https://www.bseindia.com/apr.pdf" title="Raw Transcript">Transcript</a>
   </li>
 </div>
 <h3>Announcements</h3>
@@ -83,9 +93,12 @@ const reader = `
 *   Jul 2026
 
 [Transcript](https://www.bseindia.com/x.pdf "Raw Transcript")
+*   Apr 2026
+
+[Transcript](https://www.bseindia.com/apr.pdf "Raw Transcript")
 `;
 const readCalls = parseConcallLinks(reader);
-assert.equal(readCalls.length, 2);
+assert.equal(readCalls.length, 3);
 assert.equal(readCalls[0].period, 'Oct 2026');
 assert.ok(readCalls[0].url.endsWith('abc.pdf'));
 const readAnns = parseAnnouncements(reader);
@@ -94,7 +107,8 @@ assert.equal(readAnns[0].date, '2026-10-16');
 assert.ok(/buyback/i.test(readAnns[0].title));
 
 const calls = parseConcallLinks(html);
-assert.equal(calls.length, 2);
+assert.equal(calls.length, 3);
+assert.equal(calls[2].period, 'Apr 2026');
 assert.equal(calls[0].period, 'Oct 2026');
 assert.ok(calls[0].url.includes('abc.pdf'));
 const anns = parseAnnouncements(html);

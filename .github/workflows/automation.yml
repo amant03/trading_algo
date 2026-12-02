@@ -332,7 +332,9 @@ jobs:
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls.ts
         env:
           CONCALL_PER_RUN: '12'
+          CONCALL_CALLS: '4'
           CONCALL_WATCH: '36'
+          CONCALL_POOL: '2'
           CONCALL_STALE_DAYS: '21'
           # GitHub runners cannot complete HTTP to screener.in or BSE.
           # r.jina.ai returns the same pages and PDFs as markdown.

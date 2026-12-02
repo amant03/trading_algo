@@ -565,6 +565,7 @@ export interface ConcallEntry {
   readAt: string | null;
   latest: ConcallBrief | null;
   prior: ConcallBrief | null;
+  calls?: ConcallBrief[];
   annual: { label: string; url: string; year: string | null; summary: string; highlights: string[] } | null;
   rating: { label: string; url: string; date: string | null; action: string; summary: string } | null;
   announcements: { title: string; url: string; date: string | null; summary: string }[];

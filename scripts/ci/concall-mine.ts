@@ -154,7 +154,7 @@ function isQuestion(s: string): boolean {
 }
 
 function isBoilerplate(s: string): boolean {
-  return /phone\s*#|\bcin\b|investor\.relations@|jeejeebhoy|nariman point|dalal street|national stock exchange|bombay stock exchange|bse limited|dear sir|yours (sincerely|faithfully)|company secretary|membership no|registered office|this is for your information|does not discuss|do not discuss|refer to annexure|1 crore =|concluded at|transcript of the|maker chambers|boulevard/i.test(s);
+  return /phone\s*#|\bcin\b|investor\.relations@|jeejeebhoy|nariman point|dalal street|national stock exchange|bombay stock exchange|bse limited|dear sir|yours (sincerely|faithfully)|company secretary|membership no|registered office|this is for your information|does not discuss|do not discuss|refer to annexure|1 crore =|concluded at|transcript of the|maker chambers|boulevard|we will be covering|leaving us approximately|take around \d+ minutes|minutes for (the )?(questions|q\b)|welcome to the|good morning everyone|ladies and gentlemen/i.test(s);
 }
 
 function substance(s: string): number {
@@ -295,13 +295,13 @@ function parseConcallMarkdown(text: string): { period: string | null; url: strin
   const re = /(?:^|\n)\*\s+([A-Z][a-z]{2}\s+20\d{2})\s*\n+\[Transcript\]\((https?:\/\/[^)\s]+)/g;
   for (const m of text.matchAll(re)) {
     out.push({ period: m[1], url: m[2] });
-    if (out.length >= 2) break;
+    if (out.length >= 16) break;
   }
   return out;
 }
 
 export function parseConcallLinks(html: string): { period: string | null; url: string }[] {
-  const sec = section(html, 'class="documents concalls');
+  const sec = section(html, 'class="documents concalls', 80000);
   if (!sec) return parseConcallMarkdown(html);
   const out: { period: string | null; url: string }[] = [];
   for (const li of sec.split(/<li\b/).slice(1)) {
@@ -311,7 +311,7 @@ export function parseConcallLinks(html: string): { period: string | null; url: s
     const url = tr[1].replace(/&amp;/g, '&');
     if (!/^https?:\/\//i.test(url)) continue;
     out.push({ period, url });
-    if (out.length >= 2) break;
+    if (out.length >= 16) break;
   }
   return out;
 }

@@ -82,6 +82,36 @@ function SwotGrid({ swot }: { swot: ConcallSwot }) {
   );
 }
 
+function CallBlock({ call, heading }: { call: ConcallBrief; heading: string }) {
+  return (
+    <div className="panel">
+      <div className="panel-title">
+        <h3>{heading}</h3>
+        {call.summary ? <span className="cc-tone" style={{ color: toneColor(call.tone) }}>{call.tone}</span> : null}
+      </div>
+      {call.summary ? (
+        <>
+          <p className="muted" style={{ fontSize: 13.5, lineHeight: 1.55 }}>{call.summary}</p>
+          {call.eventDate ? <div className="hint" style={{ marginBottom: 10 }}>Call {when(call.eventDate)}</div> : null}
+          {call.highlights.length > 0 && (
+            <ul style={{ margin: '0 0 14px', paddingLeft: 18 }}>
+              {call.highlights.map((h) => <li key={h} className="cc-li">{h}</li>)}
+            </ul>
+          )}
+          <SwotGrid swot={call.swot} />
+        </>
+      ) : (
+        <div className="empty">This call is listed. The summary is filled on the next read.</div>
+      )}
+    </div>
+  );
+}
+
+function callsOf(entry: ConcallEntry): ConcallBrief[] {
+  if (entry.calls?.length) return entry.calls.filter((c) => c.url);
+  return [entry.latest, entry.prior].filter((c): c is ConcallBrief => Boolean(c?.url));
+}
+
 function ImpactTable({ rows }: { rows: ConcallImpact[] }) {
   if (!rows.length) return <div className="empty">No price window yet — the next daily run fills this once the filing date is known.</div>;
   return (
@@ -131,18 +161,19 @@ export default function ConcallPanel({ symbol, compact = false }: { symbol: stri
     if (compact) return null;
     return <div className="panel"><div className="empty">Loading the concall read…</div></div>;
   }
-  if (!entry?.latest) {
+  const calls = entry ? callsOf(entry) : [];
+  const call = calls.find((c) => c.summary) ?? calls[0] ?? null;
+  if (!call) {
     if (compact) return null;
     return (
       <div className="panel">
         <div className="panel-title">
-          <h3>Concall</h3>
-          <span className="hint">screener.in transcript</span>
+          <h3>Concalls</h3>
         </div>
         <div className="empty">
           {entry?.checkedAt
-            ? `Checked ${when(entry.checkedAt)}. Screener has no transcript linked for ${symbol} yet. Announcements and ratings still show below when the page lists them.`
-            : `No concall read for ${symbol} yet. The daily automation downloads the latest transcript, annual report, credit rating and announcements from Screener and publishes this section.`}
+            ? `Checked ${when(entry.checkedAt)}. No concall is on file for ${symbol} yet.`
+            : `No concall is on file for ${symbol} yet. The scheduled read fills this section company by company.`}
         </div>
         {entry?.announcements?.length ? entry.announcements.slice(0, 4).map((a) => (
           <div key={a.url} className="news-art">
@@ -154,8 +185,8 @@ export default function ConcallPanel({ symbol, compact = false }: { symbol: stri
     );
   }
 
-  const call = entry.latest;
   if (compact) {
+    if (!call.summary) return null;
     return (
       <div className="panel reveal" style={{ marginTop: 16 }}>
         <div className="panel-title">
@@ -168,41 +199,21 @@ export default function ConcallPanel({ symbol, compact = false }: { symbol: stri
     );
   }
 
+  if (!entry) return null;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="panel">
-        <div className="panel-title">
-          <h3>Concall · {call.period ?? entry.symbol}</h3>
-          <span className="cc-tone" style={{ color: toneColor(call.tone) }}>{call.tone}</span>
-        </div>
-        <p className="muted" style={{ fontSize: 13.5, lineHeight: 1.55 }}>{call.summary}</p>
-        <div className="hint" style={{ marginBottom: 10 }}>
-          Lines are taken from the transcript
-          {call.eventDate ? ` · call ${when(call.eventDate)}` : ''}
-          {entry.checkedAt ? ` · checked ${when(entry.checkedAt)}` : ''}
-          {' · '}
-          <a href={call.url} target="_blank" rel="noopener noreferrer">source PDF</a>
-        </div>
-        {call.highlights.length > 0 && (
-          <ul style={{ margin: '0 0 14px', paddingLeft: 18 }}>
-            {call.highlights.map((h) => <li key={h} className="cc-li">{h}</li>)}
-          </ul>
-        )}
-        <SwotGrid swot={call.swot} />
+      <div className="hint">
+        {calls.map((c) => c.period ?? 'Call').join(' · ')}
+        {entry.checkedAt ? ` · checked ${when(entry.checkedAt)}` : ''}
       </div>
-
-      {entry.prior?.summary && (
-        <div className="panel">
-          <div className="panel-title">
-            <h3>Previous call · {entry.prior.period ?? 'prior'}</h3>
-            <span className="cc-tone" style={{ color: toneColor(entry.prior.tone) }}>{entry.prior.tone}</span>
-          </div>
-          <p className="muted" style={{ fontSize: 13, lineHeight: 1.5 }}>{entry.prior.summary}</p>
-          {entry.prior.url && (
-            <a href={entry.prior.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>Previous transcript</a>
-          )}
-        </div>
-      )}
+      {calls.map((c, i) => (
+        <CallBlock
+          key={c.url}
+          call={c}
+          heading={i === 0 ? `Concall · ${c.period ?? entry.symbol}` : `Concall · ${c.period ?? 'earlier'}`}
+        />
+      ))}
 
       <div className="panel">
         <div className="panel-title">
@@ -234,12 +245,12 @@ export default function ConcallPanel({ symbol, compact = false }: { symbol: stri
           <div className="report-head">Annual report {entry.annual?.year ?? ''}</div>
           {entry.annual ? (
             <>
-              <p className="cc-li">{entry.annual.summary || 'Linked. The daily reader keeps a short extract when the PDF is small enough to read.'}</p>
+              <p className="cc-li">{entry.annual.summary || entry.annual.label}</p>
               <a className="report-link" href={entry.annual.url} target="_blank" rel="noopener noreferrer">
                 <span className="rep-dot" />{entry.annual.label}
               </a>
             </>
-          ) : <div className="dim" style={{ fontSize: 12 }}>No annual report link on the company page yet.</div>}
+          ) : <div className="dim" style={{ fontSize: 12 }}>No annual report on file yet.</div>}
         </div>
         <div className="report-card">
           <div className="report-head">Credit rating</div>
@@ -256,14 +267,14 @@ export default function ConcallPanel({ symbol, compact = false }: { symbol: stri
                 <span className="rep-dot" />{entry.rating.label}
               </a>
             </>
-          ) : <div className="dim" style={{ fontSize: 12 }}>No credit-rating link on the company page.</div>}
+          ) : <div className="dim" style={{ fontSize: 12 }}>No credit rating on file.</div>}
         </div>
       </div>
 
       <div className="panel">
         <div className="panel-title">
           <h3>Announcements</h3>
-          <span className="hint">latest filings on the company page</span>
+          <span className="hint">recent filings</span>
         </div>
         {entry.announcements.length ? entry.announcements.map((a) => (
           <div key={a.url} className="news-art">

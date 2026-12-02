@@ -10,17 +10,21 @@
 // sessions.
 //
 // The whole book is not re-read every night. A batch of never-read or stale
-// names is read in full. A larger watch batch only re-checks the page: a new
-// transcript URL is read immediately, otherwise the stored read is kept and
-// the price reaction is refreshed.
+// names is read in full, and every transcript listed for that company is kept
+// (a capped number of new PDFs per visit, the rest on the next pass). A watch
+// batch only re-checks the page: a new transcript URL is read immediately,
+// otherwise the stored read is kept and the price reaction is refreshed.
 //
 // Writes frontend/public/concalls.json and one small file per symbol at
 // frontend/public/cc/{SYMBOL}.json — the stock page loads only its own file.
 //
 // Env:
-//   CONCALL_PER_RUN     full document reads this run (default 12)
+//   CONCALL_PER_RUN     companies read this run (default 12)
+//   CONCALL_CALLS       new transcripts to read per company (default 4)
 //   CONCALL_WATCH       page re-checks of names already read (default 36)
 //   CONCALL_STALE_DAYS  re-read a transcript after this many days (default 21)
+//   CONCALL_POOL        companies read at the same time (default 3)
+//   CONCALL_FAST        1 = skip annual-report and announcement PDFs
 //   CONCALL_ONLY        comma-separated symbols (those are read in full)
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
@@ -49,10 +53,14 @@ import {
 } from './concall-mine.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
-const ENGINE = 2;
+const ENGINE = 3;
 const PER_RUN = Math.max(0, Number(process.env.CONCALL_PER_RUN ?? 12));
+const CALLS_PER = Math.max(1, Number(process.env.CONCALL_CALLS ?? 4));
 const WATCH = Math.max(0, Number(process.env.CONCALL_WATCH ?? 36));
 const STALE_DAYS = Math.max(1, Number(process.env.CONCALL_STALE_DAYS ?? 21));
+const FAST = process.env.CONCALL_FAST === '1';
+const POOL = Math.max(1, Math.min(6, Number(process.env.CONCALL_POOL ?? 3)));
+const MAX_LISTED = 16;
 const ONLY = (process.env.CONCALL_ONLY ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
 const PDF_MAX = 8 * 1024 * 1024;
 const AR_MAX = 12 * 1024 * 1024;
@@ -105,6 +113,8 @@ export interface ConcallEntry {
   engineVersion: number;
   latest: CallBrief | null;
   prior: CallBrief | null;
+  calls: CallBrief[];
+  attempts: Record<string, number>;
   annual: { label: string; url: string; year: string | null; summary: string; highlights: string[] } | null;
   rating: { label: string; url: string; date: string | null; action: string; summary: string } | null;
   announcements: Announcement[];
@@ -241,6 +251,14 @@ function annualSlice(text: string): string {
   return text.slice(0, 14000);
 }
 
+function emptySwot(): Swot {
+  return { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] };
+}
+
+function blankCall(period: string | null, url: string): CallBrief {
+  return { period, url, eventDate: null, summary: '', highlights: [], swot: emptySwot(), tone: 'mixed' };
+}
+
 function toBrief(period: string | null, url: string, mined: MinedProse): CallBrief {
   return {
     period,
@@ -360,10 +378,17 @@ function writeOutputs(store: Store): void {
   }
 }
 
-function buildImpacts(entry: Pick<ConcallEntry, 'latest' | 'prior' | 'annual' | 'rating' | 'announcements'>, stock: PxBar[], market: PxBar[]): Impact[] {
+function buildImpacts(entry: Pick<ConcallEntry, 'latest' | 'prior' | 'calls' | 'annual' | 'rating' | 'announcements'>, stock: PxBar[], market: PxBar[]): Impact[] {
   const impacts: Impact[] = [];
-  if (entry.latest) impacts.push(impactOf('concall', entry.latest.period ? `Concall ${entry.latest.period}` : 'Latest concall', entry.latest.url, entry.latest.eventDate, stock, market));
-  if (entry.prior?.eventDate) impacts.push(impactOf('concall', entry.prior.period ? `Concall ${entry.prior.period}` : 'Previous concall', entry.prior.url, entry.prior.eventDate, stock, market));
+  const calls = entry.calls?.length
+    ? entry.calls
+    : [entry.latest, entry.prior].filter((c): c is CallBrief => Boolean(c));
+  for (const call of calls) {
+    if (!call.eventDate && !call.summary) continue;
+    const label = call.period ? `Concall ${call.period}` : 'Concall';
+    impacts.push(impactOf('concall', label, call.url, call.eventDate, stock, market));
+    if (impacts.length >= 8) return impacts;
+  }
   if (entry.rating?.date) impacts.push(impactOf('credit-rating', entry.rating.label, entry.rating.url, entry.rating.date, stock, market));
   for (const a of entry.announcements) {
     if (!a.date) continue;
@@ -403,34 +428,47 @@ async function readSymbol(
   const html = await companyPage(ref.symbol);
   if (!html || html.length < 2000) return null;
 
-  const calls = parseConcallLinks(html);
+  const links = parseConcallLinks(html).slice(0, MAX_LISTED);
   const anns = parseAnnouncements(html);
   const annual = parseAnnualLink(html);
   const ratingLink = parseRatingLink(html);
-  const transcriptUrl = calls[0]?.url ?? null;
-  const unchanged = previous?.transcriptUrl && transcriptUrl === previous.transcriptUrl;
+  const transcriptUrl = links[0]?.url ?? null;
 
-  let latest = previous?.latest ?? null;
-  let prior = previous?.prior ?? null;
+  const previousCalls = previous?.calls?.length
+    ? previous.calls
+    : [previous?.latest, previous?.prior].filter((c): c is CallBrief => Boolean(c?.url));
+  const byUrl = new Map(previousCalls.map((c) => [c.url, c]));
+  const attempts: Record<string, number> = { ...(previous?.attempts ?? {}) };
+
   let annualOut = previous?.annual ?? null;
   let ratingOut = previous?.rating ?? null;
   let announcements: Announcement[] = anns.map((a) => {
     const old = previous?.announcements.find((p) => p.url === a.url);
     return { ...a, summary: old?.summary || a.title };
   });
-  let readAt = previous?.readAt ?? null;
 
-  const shouldRead = full || !unchanged || !latest || (previous?.engineVersion ?? 0) < ENGINE;
-  if (shouldRead && transcriptUrl) {
-    const text = await fetchPdfText(transcriptUrl, PDF_MAX);
-    if (text) {
-      latest = toBrief(calls[0].period, transcriptUrl, mineProse(text));
-      readAt = new Date().toISOString();
-    }
-    const prevUrl = calls[1]?.url;
-    if (prevUrl && prevUrl !== previous?.prior?.url) {
-      const prevText = await fetchPdfText(prevUrl, PDF_MAX);
-      if (prevText) prior = toBrief(calls[1].period, prevUrl, mineProse(prevText));
+  const shouldRead = full || transcriptUrl !== (previous?.transcriptUrl ?? null) || !previous?.latest || (previous?.engineVersion ?? 0) < ENGINE;
+  let minedNow = 0;
+  const calls: CallBrief[] = [];
+  if (shouldRead) {
+    for (const link of links) {
+      const cached = byUrl.get(link.url);
+      if (cached?.summary) {
+        calls.push({ ...cached, period: link.period ?? cached.period });
+        continue;
+      }
+      if ((attempts[link.url] ?? 0) >= 2 || minedNow >= CALLS_PER) {
+        calls.push(cached ? { ...cached, period: link.period ?? cached.period } : blankCall(link.period, link.url));
+        continue;
+      }
+      minedNow += 1;
+      const text = await fetchPdfText(link.url, PDF_MAX);
+      if (!text) {
+        attempts[link.url] = (attempts[link.url] ?? 0) + 1;
+        calls.push(blankCall(link.period, link.url));
+        continue;
+      }
+      calls.push(toBrief(link.period, link.url, mineProse(text)));
     }
     if (ratingLink) {
       const page = await fetchAny(ratingLink.url);
@@ -443,28 +481,50 @@ async function readSymbol(
         summary: mined.summary || previous?.rating?.summary || '',
       };
     }
-    if (annual && annual.url !== previous?.annual?.url) {
-      const arText = await fetchPdfText(annual.url, AR_MAX);
-      const mined = arText ? mineProse(annualSlice(arText)) : null;
-      annualOut = {
-        label: annual.label,
-        url: annual.url,
-        year: annual.year,
-        summary: mined?.summary ?? '',
-        highlights: mined?.highlights.slice(0, 4) ?? [],
-      };
+    if (annual) {
+      const same = previous?.annual?.url === annual.url ? previous.annual : null;
+      if (FAST) {
+        annualOut = same ?? {
+          label: annual.label,
+          url: annual.url,
+          year: annual.year,
+          summary: '',
+          highlights: [],
+        };
+      } else if (!same) {
+        const arText = await fetchPdfText(annual.url, AR_MAX);
+        const mined = arText ? mineProse(annualSlice(arText)) : null;
+        annualOut = {
+          label: annual.label,
+          url: annual.url,
+          year: annual.year,
+          summary: mined?.summary ?? '',
+          highlights: mined?.highlights.slice(0, 4) ?? [],
+        };
+      }
     }
-    const freshAnn = announcements.filter((a) => a.summary === a.title && a.url !== transcriptUrl).slice(0, 2);
-    for (const a of freshAnn) {
-      const blob = await fetchPdfText(a.url, ANN_PDF_MAX);
-      if (!blob) continue;
-      const line = mineProse(blob.slice(0, 8000)).highlights[0];
-      if (line) a.summary = line;
+    if (!FAST) {
+      const freshAnn = announcements.filter((a) => a.summary === a.title && a.url !== transcriptUrl).slice(0, 2);
+      for (const a of freshAnn) {
+        const blob = await fetchPdfText(a.url, ANN_PDF_MAX);
+        if (!blob) continue;
+        const line = mineProse(blob.slice(0, 8000)).highlights[0];
+        if (line) a.summary = line;
+      }
     }
+  } else {
+    calls.push(...previousCalls);
   }
 
+  const withText = calls.filter((c) => c.summary);
+  const latest = withText[0] ?? null;
+  const prior = withText[1] ?? null;
+  const readAt = withText.length
+    ? (minedNow > 0 ? new Date().toISOString() : (previous?.readAt ?? new Date().toISOString()))
+    : (previous?.readAt ?? null);
+
   const stock = await loadBars(`${ref.symbol}.NS`);
-  const impacts = buildImpacts({ latest, prior, annual: annualOut, rating: ratingOut, announcements }, stock, market);
+  const impacts = buildImpacts({ latest, prior, calls, annual: annualOut, rating: ratingOut, announcements }, stock, market);
   const prose = [latest?.summary, ...(latest?.highlights ?? [])].filter(Boolean).join(' ');
   const newsMatches = matchNews(prose, news, latest?.eventDate ?? null, ignoreTokens(ref.name, ref.symbol));
 
@@ -473,9 +533,11 @@ async function readSymbol(
     name: ref.name,
     checkedAt: new Date().toISOString(),
     readAt,
-    engineVersion: shouldRead && latest ? ENGINE : (previous?.engineVersion ?? ENGINE),
+    engineVersion: shouldRead ? ENGINE : (previous?.engineVersion ?? ENGINE),
     latest,
     prior,
+    calls,
+    attempts,
     annual: annualOut,
     rating: ratingOut,
     announcements,
@@ -513,6 +575,8 @@ async function main(): Promise<void> {
     const old = data[s.symbol];
     if (!old) return true;
     if ((old.engineVersion ?? 0) < ENGINE) return true;
+    const unfinished = (old.calls ?? []).some((c) => c.url && !c.summary && (old.attempts?.[c.url] ?? 0) < 2);
+    if (unfinished) return true;
     // A name with no transcript is retried after two days, not every night.
     if (!old.latest) {
       const age = Date.now() - new Date(old.checkedAt).getTime();
@@ -539,7 +603,11 @@ async function main(): Promise<void> {
       if (ta !== tb) return ta - tb;
       return b.marketCap - a.marketCap;
     });
-    fullList = ranked.filter(needsFull).slice(0, PER_RUN);
+    const due = ranked.filter(needsFull);
+    const expand = due.filter((s) => data[s.symbol]?.latest);
+    const fresh = due.filter((s) => !data[s.symbol]?.latest);
+    const expandSlots = Math.min(expand.length, Math.max(4, Math.floor(PER_RUN / 6)));
+    fullList = [...expand.slice(0, expandSlots), ...fresh].slice(0, PER_RUN);
     const fullSet = new Set(fullList.map((s) => s.symbol));
     watchList = ranked
       .filter((s) => !fullSet.has(s.symbol) && data[s.symbol]?.latest)
@@ -563,22 +631,55 @@ async function main(): Promise<void> {
   };
 
   let done = 0;
-  for (const ref of fullList) {
-    try {
-      const entry = await readSymbol(ref, market, news[ref.symbol] ?? [], data[ref.symbol] ?? null, true);
-      if (!entry) {
-        console.log(`concalls: ${ref.symbol} page unavailable — keeping previous`);
-      } else {
-        data[ref.symbol] = entry;
-        const tone = entry.latest?.tone ?? 'no transcript';
-        console.log(`concalls: ${ref.symbol} ${entry.latest?.period ?? 'no call'} ${tone} impacts ${entry.impacts.length} news ${entry.newsMatches.length}`);
+  let saving: Promise<void> = Promise.resolve();
+  const saveSoon = () => {
+    saving = saving.then(() => save()).catch((err) => {
+      console.log(`concalls: save FAILED ${err instanceof Error ? err.message.slice(0, 80) : err}`);
+    });
+  };
+  let cursor = 0;
+  async function worker(): Promise<void> {
+    while (cursor < fullList.length) {
+      const ref = fullList[cursor];
+      cursor += 1;
+      try {
+        const entry = await readSymbol(ref, market, news[ref.symbol] ?? [], data[ref.symbol] ?? null, true);
+        if (!entry) {
+          if (!data[ref.symbol]) {
+            data[ref.symbol] = {
+              symbol: ref.symbol,
+              name: ref.name,
+              checkedAt: new Date().toISOString(),
+              readAt: null,
+              engineVersion: ENGINE,
+              latest: null,
+              prior: null,
+              calls: [],
+              attempts: {},
+              annual: null,
+              rating: null,
+              announcements: [],
+              impacts: [],
+              newsMatches: [],
+              transcriptUrl: null,
+            };
+          }
+          console.log(`concalls: ${ref.symbol} page unavailable — keeping previous`);
+        } else {
+          data[ref.symbol] = entry;
+          const ready = entry.calls.filter((c) => c.summary).length;
+          const tone = entry.latest?.tone ?? 'no transcript';
+          console.log(`concalls: ${ref.symbol} ${entry.latest?.period ?? 'no call'} ${tone} calls ${ready}/${entry.calls.length} impacts ${entry.impacts.length} news ${entry.newsMatches.length}`);
+        }
+      } catch (err) {
+        console.log(`concalls: ${ref.symbol} FAILED ${err instanceof Error ? err.message.slice(0, 100) : err}`);
       }
-    } catch (err) {
-      console.log(`concalls: ${ref.symbol} FAILED ${err instanceof Error ? err.message.slice(0, 100) : err}`);
+      done += 1;
+      if (done % 4 === 0) saveSoon();
     }
-    done += 1;
-    if (done % 4 === 0) save();
   }
+  await Promise.all(Array.from({ length: Math.min(POOL, Math.max(fullList.length, 1)) }, () => worker()));
+  await saving;
 
   let upgrades = 0;
   for (const ref of watchList) {
