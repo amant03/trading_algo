@@ -6,10 +6,6 @@
 // returns every supplier, customer, input, cost split and risk line it finds
 // so the page can draw them in the same request.
 
-import https from 'https';
-import { readFileSync, existsSync } from 'fs';
-import { join } from 'path';
-
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 const SYM_RE = /^[A-Z][A-Z0-9&-]{0,19}$/;
 
@@ -52,31 +48,11 @@ function jsonHeaders(): Record<string, string> {
 }
 
 function requestText(url: string, timeoutMs: number, headers: Record<string, string>): Promise<{ ok: boolean; status: number; text: string }> {
-  if (typeof fetch === 'function') {
-    return fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) }).then(async (res) => ({
-      ok: res.ok,
-      status: res.status,
-      text: await res.text(),
-    }));
-  }
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers }, (res) => {
-      const code = res.statusCode ?? 500;
-      if (code >= 300 && code < 400 && res.headers.location) {
-        res.resume();
-        const next = res.headers.location.startsWith('http')
-          ? res.headers.location
-          : new URL(res.headers.location, url).href;
-        resolve(requestText(next, timeoutMs, headers));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      res.on('data', (c: Buffer) => chunks.push(c));
-      res.on('end', () => resolve({ ok: code < 400, status: code, text: Buffer.concat(chunks).toString('utf8') }));
-    });
-    req.setTimeout(timeoutMs, () => { req.destroy(); reject(new Error('timeout')); });
-    req.on('error', reject);
-  });
+  return fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) }).then(async (res) => ({
+    ok: res.ok,
+    status: res.status,
+    text: await res.text(),
+  }));
 }
 
 const HTML_HEADERS = { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml' };
@@ -186,29 +162,27 @@ function phraseOf(name: string): string {
 
 let companies: Co[] | null = null;
 
-function loadCompanies(): Co[] {
+async function loadCompanies(origin: string): Promise<Co[]> {
   if (companies) return companies;
-  const paths = [
-    join(process.cwd(), 'public', 'universe.json'),
-    join(process.cwd(), 'frontend', 'public', 'universe.json'),
-  ];
-  for (const p of paths) {
-    if (!existsSync(p)) continue;
-    try {
-      const raw = JSON.parse(readFileSync(p, 'utf8')) as {
-        stocks?: { symbol: string; name: string; mktCap?: number | null }[];
-      };
-      const ranked = (raw.stocks ?? [])
-        .filter((s) => s.symbol && s.name && (s.mktCap ?? 0) > 0)
-        .sort((a, b) => (b.mktCap ?? 0) - (a.mktCap ?? 0))
-        .slice(0, 800);
-      companies = ranked.map((s) => ({ symbol: s.symbol, name: s.name, phrase: phraseOf(s.name) }))
-        .filter((s) => s.phrase.length >= 8 && s.phrase.includes(' '));
+  try {
+    const res = await fetch(new URL('/universe.json', origin).href, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) {
+      companies = [];
       return companies;
-    } catch { /* next path */ }
+    }
+    const raw = await res.json() as { stocks?: { symbol: string; name: string; mktCap?: number | null }[] };
+    const ranked = (raw.stocks ?? [])
+      .filter((s) => s.symbol && s.name && (s.mktCap ?? 0) > 0)
+      .sort((a, b) => (b.mktCap ?? 0) - (a.mktCap ?? 0))
+      .slice(0, 800);
+    companies = ranked
+      .map((s) => ({ symbol: s.symbol, name: s.name, phrase: phraseOf(s.name) }))
+      .filter((s) => s.phrase.length >= 8 && s.phrase.includes(' '));
+    return companies;
+  } catch {
+    companies = [];
+    return companies;
   }
-  companies = [];
-  return companies;
 }
 
 function pushRow(rows: Row[], seen: Set<string>, row: Row): void {
@@ -218,10 +192,10 @@ function pushRow(rows: Row[], seen: Set<string>, row: Row): void {
   rows.push(row);
 }
 
-function mineCounterparties(text: string, source: string, selfSym: string, selfPhrase: string): Row[] {
+function mineCounterparties(text: string, source: string, selfSym: string, selfPhrase: string, listed: Co[]): Row[] {
   const rows: Row[] = [];
   const seen = new Set<string>();
-  const cos = loadCompanies().filter((c) => c.symbol !== selfSym && c.phrase !== selfPhrase);
+  const cos = listed.filter((c) => c.symbol !== selfSym && c.phrase !== selfPhrase);
   const flat = text.replace(/\s+/g, ' ');
   const listRe = /(?:major\s+)?(?:customers?|clients?|buyers?|offtakers?|suppliers?|vendors?)\s+(?:include|includes|are|comprise|such as|:)\s+(.{8,240}?)(?:\.|$)/gi;
   let m: RegExpExecArray | null;
@@ -285,7 +259,7 @@ function mineFactors(text: string, source: string): { label: string; evidence: s
   return out;
 }
 
-async function buildEntry(symbol: string): Promise<Entry> {
+async function buildEntry(symbol: string, origin: string): Promise<Entry> {
   const page = await requestText(`https://www.screener.in/company/${encodeURIComponent(symbol)}/`, 12000, HTML_HEADERS);
   if (!page.ok) throw new Error(`Screener returned ${page.status}`);
   const html = page.text;
@@ -316,9 +290,10 @@ async function buildEntry(symbol: string): Promise<Entry> {
     sources.push({ label: ratingLabel, url: ratingUrl });
   }
 
+  const listed = await loadCompanies(origin);
   const suppliers = [...mineInputs(text, ratingLabel)];
   const customers: Row[] = [];
-  const named = mineCounterparties(text, ratingLabel, symbol, selfPhrase);
+  const named = mineCounterparties(text, ratingLabel, symbol, selfPhrase, listed);
   for (const row of named) (row.side === 'supplier' ? suppliers : customers).push(row);
 
   const note = customers.length === 0 && /no single customer|diversified customer base/i.test(text)
@@ -345,7 +320,7 @@ export async function GET(request: Request): Promise<Response> {
     return new Response(JSON.stringify({ error: 'missing or invalid symbol' }), { status: 400, headers: jsonHeaders() });
   }
   try {
-    const entry = await buildEntry(symbol);
+    const entry = await buildEntry(symbol, request.url);
     return new Response(JSON.stringify({ symbol, entry }), { status: 200, headers: jsonHeaders() });
   } catch (e) {
     return new Response(
