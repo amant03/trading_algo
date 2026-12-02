@@ -49,15 +49,38 @@ export const COMPARE_SYSTEM = [
   'Use only the notes provided. Do not invent facts. 2 to 5 short lines per list.',
 ].join(' ');
 
+/** The first complete JSON object. The free reader sometimes pastes the brief twice. */
+export function firstJsonObject(raw: string): string | null {
+  const start = raw.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return raw.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 export function parseModelJson(raw: string): unknown {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const body = fenced ? fenced[1] : trimmed;
-  const start = body.indexOf('{');
-  const end = body.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
+  const body = firstJsonObject(fenced ? fenced[1] : trimmed);
+  if (!body) return null;
   try {
-    return JSON.parse(body.slice(start, end + 1));
+    return JSON.parse(body);
   } catch {
     return null;
   }

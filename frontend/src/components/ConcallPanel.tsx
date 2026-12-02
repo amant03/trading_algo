@@ -332,7 +332,7 @@ function Versus({
         {cards.map((row) => (
           <div key={`${row.who}-${row.call?.url ?? 'x'}`} className="cc-mini">
             <b>{row.who} · {row.call?.period ?? '—'}</b>
-            <p className="cc-li">{row.call?.summary ?? (loadingPeers ? 'Loading the concall…' : 'No read on file for this name yet.')}</p>
+            <p className="cc-li">{row.call ? withRead(row.call, reads[row.call.url] ?? cachedRead(row.call.url) ?? undefined).summary : (loadingPeers ? 'Loading the concall…' : 'No read on file for this name yet.')}</p>
           </div>
         ))}
       </div>

@@ -1139,11 +1139,7 @@ async function readAi(request: Request): Promise<Response> {
   if (!reply) return aiJson({ error: 'reader unavailable' }, 502);
   if ('retrySec' in reply) return aiJson({ error: 'cooling', retrySec: reply.retrySec }, 429);
   const brief = parseAiBrief(reply.text, from);
-  if (!brief) {
-    const { writeFileSync } = await import('node:fs');
-    writeFileSync('c:/projects/backend/.scratch/ai-raw.txt', reply.text);
-    return aiJson({ error: 'reader returned an unusable brief' }, 502);
-  }
+  if (!brief) return aiJson({ error: 'reader returned an unusable brief' }, 502);
   readCache.set(url, { at: Date.now(), brief });
   return aiJson(brief, 200, true);
 }

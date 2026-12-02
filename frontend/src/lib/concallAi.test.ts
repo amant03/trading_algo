@@ -12,6 +12,9 @@ assert.equal(brief.highlights.length, 2);
 assert.ok(brief.swot.willEndure[0]?.includes('offset'));
 assert.equal(brief.swot.weaknesses.length, 0);
 
+const doubled = '{"summary":"Management guided revenue growth of 1% to 2% and kept the margin band at 20% to 22%. Large deals were $5.2 bn.","highlights":["Large deals were $5.2 bn."],"tone":"mixed","swot":{"willDo":[],"willEndure":[],"strengths":[],"weaknesses":[],"opportunities":[],"threats":[]}}, junk {"summary":"second"}';
+assert.ok(parseAiBrief(doubled, 'transcript')?.summary.includes('20% to 22%'), 'a doubled reply should keep the first brief');
+
 assert.equal(parseAiBrief('not json', 'extract'), null);
 assert.equal(parseAiBrief('{"summary":"too short"}', 'extract'), null);
 
