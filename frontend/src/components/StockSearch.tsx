@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLive, refreshSymbols } from '../ws';
 import { fmtPct, cls } from '../format';
+import { rankSearch } from '../lib/searchRank';
 
 interface Row {
   symbol: string;
@@ -9,6 +10,8 @@ interface Row {
   sector: string;
   price: number;
   changePct: number;
+  series?: string;
+  mktCap?: number | null;
 }
 
 export default function StockSearch() {
@@ -22,10 +25,19 @@ export default function StockSearch() {
   const [hi, setHi] = useState(0);
   const [remote, setRemote] = useState<Row[]>([]);
   const box = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(() => {
     const map = new Map<string, Row>();
-    const add = (symbol: string, name: string, sector: string, price = 0, changePct = 0) => {
+    const add = (
+      symbol: string,
+      name: string,
+      sector: string,
+      price = 0,
+      changePct = 0,
+      series?: string,
+      mktCap?: number | null,
+    ) => {
       const s = snapshots[symbol];
       const prev = map.get(symbol);
       map.set(symbol, {
@@ -33,42 +45,22 @@ export default function StockSearch() {
         name: name || prev?.name || symbol,
         sector: sector || prev?.sector || '',
         price: s?.price ?? (price || prev?.price || 0),
-        changePct: s?.changePct ?? changePct,
+        changePct: s?.changePct ?? (prev?.changePct || changePct),
+        series: series || prev?.series,
+        mktCap: mktCap || prev?.mktCap || 0,
       });
     };
-    for (const u of universe) add(u.symbol, u.name, `${u.exchange} · ${u.cap}`, 0, 0);
-    for (const i of instruments) add(i.symbol, i.name ?? i.symbol, i.sector ?? '', i.basePrice, 0);
+    for (const u of universe) add(u.symbol, u.name, `${u.exchange} · ${u.cap}`, 0, 0, u.series, u.mktCap);
+    for (const i of instruments) add(i.symbol, i.name ?? i.symbol, i.sector ?? '', i.basePrice, 0, undefined, i.marketCap);
     for (const sym of Object.keys(fundamentals)) {
       const f = fundamentals[sym];
-      add(sym, f.name ?? sym, f.sector ?? '', f.price, 0);
+      add(sym, f.name ?? sym, f.sector ?? '', f.price, 0, undefined, f.marketCap);
     }
     for (const r of remote) add(r.symbol, r.name, r.sector, r.price, r.changePct);
     return [...map.values()];
   }, [instruments, universe, fundamentals, snapshots, remote]);
 
-  const results = useMemo(() => {
-    const term = q.trim().toUpperCase();
-    if (!term) return [];
-    const exact = term.replace(/\s+/g, '');
-    const scored = rows
-      .map((r) => {
-        const sym = r.symbol.toUpperCase();
-        const name = r.name.toUpperCase();
-        let score = -1;
-        if (sym === exact) score = 0;
-        else if (sym.startsWith(exact)) score = 1;
-        else if (sym.includes(exact)) score = 2;
-        else if (name.startsWith(exact)) score = 3;
-        else if (name.includes(exact)) score = 4;
-        else if (r.sector.toUpperCase().includes(exact)) score = 5;
-        return { r, score };
-      })
-      .filter((x) => x.score >= 0)
-      .sort((a, b) => a.score - b.score || a.r.symbol.localeCompare(b.r.symbol))
-      .slice(0, 12)
-      .map((x) => x.r);
-    return scored;
-  }, [rows, q]);
+  const results = useMemo(() => rankSearch(rows, q, 12), [rows, q]);
 
   useEffect(() => {
     const term = q.trim();
@@ -126,13 +118,25 @@ export default function StockSearch() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    const list = listRef.current;
+    const item = list?.children[hi] as HTMLElement | undefined;
+    if (!list || !item) return;
+    const top = item.offsetTop;
+    const bottom = top + item.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }, [hi, results]);
+
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { reset(); box.current?.blur(); }
     else if (e.key === 'ArrowDown' && results.length) {
       e.preventDefault();
+      setOpen(true);
       setHi((h) => (h + 1) % results.length);
     } else if (e.key === 'ArrowUp' && results.length) {
       e.preventDefault();
+      setOpen(true);
       setHi((h) => (h - 1 + results.length) % results.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -163,10 +167,10 @@ export default function StockSearch() {
       />
       {!q && <span className="search-kbd" title="Focus search">Ctrl K</span>}
       {open && q.trim() ? (
-        <div className="search-results">
+        <div className="search-results" ref={listRef} role="listbox">
           {results.length === 0 && <div className="search-empty">No match in the listed universe — press Enter to open {q.trim().toUpperCase()}</div>}
           {results.map((r, i) => (
-            <div key={r.symbol} className={cls('search-item', i === hi && 'hi')} onMouseDown={(e) => { e.preventDefault(); go(r.symbol); }} onMouseEnter={() => setHi(i)}>
+            <div key={r.symbol} role="option" aria-selected={i === hi} className={cls('search-item', i === hi && 'hi')} onMouseDown={(e) => { e.preventDefault(); go(r.symbol); }} onMouseEnter={() => setHi(i)}>
               <span className="sym">{r.symbol}</span>
               <span className="name">{r.name || r.sector || '—'}</span>
               <span className="px mono">{r.price ? r.price.toLocaleString('en-IN') : '—'}</span>

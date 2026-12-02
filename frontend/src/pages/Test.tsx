@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { get } from '../api';
 import { useLive } from '../ws';
 import CoveragePanel from '../components/CoveragePanel';
+import { rankSearch } from '../lib/searchRank';
 
 // TradingView-powered paper trading lab. Quotes + technical ratings come from
 // the unofficial TradingView scanner endpoint via our /api/tv proxy (the same
@@ -230,18 +231,9 @@ export default function Test() {
   }, [rankRows, rankFilter]);
 
   const suggestions = useMemo(() => {
-    const term = symbol.trim().toUpperCase().replace(/\s+/g, '');
-    if (!term || /^(NSE|BSE):/.test(term) || term.length < 2) return [];
-    const out: Array<{ symbol: string; name: string }> = [];
-    for (const u of universe) {
-      const sym = u.symbol.toUpperCase();
-      if (sym === term) return [{ symbol: u.symbol, name: u.name }];
-      if (sym.startsWith(term) || u.name.toUpperCase().includes(term)) {
-        out.push({ symbol: u.symbol, name: u.name });
-        if (out.length >= 8) break;
-      }
-    }
-    return out;
+    const raw = symbol.trim();
+    if (!raw || /^(NSE|BSE):/i.test(raw)) return [];
+    return rankSearch(universe, raw, 8);
   }, [symbol, universe]);
 
   const load = useCallback(async (ticker: string) => {

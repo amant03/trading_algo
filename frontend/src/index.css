@@ -1147,9 +1147,13 @@ a.news-headline:hover { color: var(--cyan); }
   flex: none;
 }
 
-.search-item.hi,
 .search-item:hover {
-  background: var(--hover);
+  background: rgba(226, 177, 90, 0.08);
+}
+
+.search-item.hi {
+  background: rgba(226, 177, 90, 0.18);
+  box-shadow: inset 3px 0 0 var(--cyan);
 }
 
 .search-empty {
