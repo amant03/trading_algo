@@ -23,7 +23,11 @@ import {
   type CompareSide,
 } from '../src/lib/concallAi.ts';
 
-const require = createRequire(import.meta.url);
+// Vercel compiles this file to CommonJS, where import.meta.url is empty and
+// createRequire throws while the module is loading. Every /api/macro call
+// then fails. CommonJS has __filename; the ESM dev server has import.meta.url.
+declare const __filename: string | undefined;
+const require = createRequire(typeof __filename === 'string' ? __filename : import.meta.url);
 
 export interface MacroQuote {
   id: string;
