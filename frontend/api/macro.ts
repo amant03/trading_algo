@@ -1,5 +1,3 @@
-import { peersResponse } from '../src/lib/peersRoute';
-
 // Global commodity quotes for the dashboard (Yahoo chart meta).
 // Brent/WTI, gold/silver, copper/aluminium, and USD/INR.
 // India has no clean public tape for these in the NSE relay.
@@ -446,3 +444,418 @@ async function depsResponse(request: Request, symbol: string): Promise<Response>
     );
   }
 }
+
+// Inlined on purpose. Vercel does not ship relative imports with this function,
+// and a separate api file would be a 13th serverless function.
+// About and key points from a Screener.in company page. The public HTML is the
+// source; tags are reduced to a small set before the overview renders them.
+
+interface CompanyProfile {
+  aboutHtml: string;
+  pointsHtml: string;
+}
+
+const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
+
+function sanitizeBrief(html: string): string {
+  let s = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<a\b([^>]*)>/gi, (_full, attrs: string) => {
+    const href = /href="([^"]+)"/i.exec(attrs)?.[1] ?? '';
+    if (!/^https?:\/\//i.test(href)) return '<span>';
+    return `<a href="${href.replace(/"/g, '')}" target="_blank" rel="noopener noreferrer">`;
+  });
+  s = s.replace(/<\/?([a-z0-9]+)(\s[^>]*)?>/gi, (full, tag: string) => {
+    const t = tag.toLowerCase();
+    if (t === 'span') return full.startsWith('</') ? '' : '';
+    if (!ALLOWED.has(t)) return '';
+    if (full.startsWith('</')) return `</${t}>`;
+    if (t === 'a') return full;
+    if (t === 'br') return '<br>';
+    return `<${t}>`;
+  });
+  return s.replace(/<span>/g, '').replace(/\s+\n/g, '\n').trim();
+}
+
+function divInner(html: string, className: string): string | null {
+  const re = new RegExp(`<div\\b[^>]*class="[^"]*\\b${className}\\b[^"]*"[^>]*>`, 'i');
+  const m = re.exec(html);
+  if (!m) return null;
+  let depth = 1;
+  const tagRe = /<\/?div\b[^>]*>/gi;
+  tagRe.lastIndex = m.index + m[0].length;
+  let tm: RegExpExecArray | null;
+  while ((tm = tagRe.exec(html))) {
+    if (tm[0].startsWith('</')) depth -= 1;
+    else depth += 1;
+    if (depth === 0) return html.slice(m.index + m[0].length, tm.index);
+  }
+  return null;
+}
+
+function parseCompanyProfile(html: string): CompanyProfile {
+  const profileAt = html.indexOf('class="company-profile"');
+  const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 20000) : html;
+  const about = divInner(slice, 'about');
+  const points = divInner(slice, 'commentary');
+  return {
+    aboutHtml: about ? sanitizeBrief(about) : '',
+    pointsHtml: points ? sanitizeBrief(points) : '',
+  };
+}
+
+// Screener.in peer-comparison table, parsed from the company page HTML.
+// The peers widget is server-rendered inside #peers (key-insight columns and
+// the standard ratio columns). Anonymous visitors cannot POST custom columns,
+// so anything beyond this table is filled from our own fundamentals.
+
+interface PeerCell {
+  text: string;
+  value: number | null;
+}
+
+interface PeerColumn {
+  id: string;
+  label: string;
+  unit: string | null;
+  hint: string | null;
+  group: 'key-insights' | 'standard';
+}
+
+interface PeerRow {
+  companyId: string;
+  symbol: string | null;
+  name: string;
+  self: boolean;
+  note: string | null;
+  cells: PeerCell[];
+}
+
+interface PeerComparison {
+  companyId: string | null;
+  nameHeader: string;
+  broad: string | null;
+  industry: string | null;
+  columns: PeerColumn[];
+  rows: PeerRow[];
+  medianLabel: string;
+  median: PeerCell[];
+}
+
+function decode(s: string): string {
+  return s
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+function innerText(html: string): string {
+  return decode(html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** A class token, so `tooltip` does not also match `has-tooltip`. */
+function openTagRe(tag: string, className: string): RegExp {
+  return new RegExp(`<${tag}\\b[^>]*class="(?:[^"]*\\s)?${className}(?:\\s[^"]*)?"[^>]*>`, 'i');
+}
+
+/** Drop every element whose class list contains `className`, including nested tags of the same name. */
+function removeClassBlocks(html: string, className: string, tag = 'span'): string {
+  const openRe = openTagRe(tag, className);
+  let out = html;
+  for (let guard = 0; guard < 40; guard += 1) {
+    const m = openRe.exec(out);
+    if (!m) break;
+    const start = m.index;
+    let depth = 1;
+    const tagRe = new RegExp(`</?${tag}\\b[^>]*>`, 'gi');
+    tagRe.lastIndex = start + m[0].length;
+    let closeEnd = -1;
+    let tm: RegExpExecArray | null;
+    while ((tm = tagRe.exec(out))) {
+      if (tm[0].startsWith('</')) depth -= 1;
+      else depth += 1;
+      if (depth === 0) {
+        closeEnd = tm.index + tm[0].length;
+        break;
+      }
+    }
+    if (closeEnd < 0) break;
+    out = out.slice(0, start) + out.slice(closeEnd);
+  }
+  return out;
+}
+
+function firstBlockInner(html: string, className: string, tag = 'span'): string | null {
+  const openRe = openTagRe(tag, className);
+  const m = openRe.exec(html);
+  if (!m) return null;
+  let depth = 1;
+  const tagRe = new RegExp(`</?${tag}\\b[^>]*>`, 'gi');
+  tagRe.lastIndex = m.index + m[0].length;
+  let tm: RegExpExecArray | null;
+  while ((tm = tagRe.exec(html))) {
+    if (tm[0].startsWith('</')) depth -= 1;
+    else depth += 1;
+    if (depth === 0) return html.slice(m.index + m[0].length, tm.index);
+  }
+  return null;
+}
+
+function peersSection(html: string): string | null {
+  const marker = html.indexOf('id="peers"');
+  if (marker < 0) return null;
+  const from = html.lastIndexOf('<section', marker);
+  const next = html.indexOf('<section', marker + 1);
+  return html.slice(from < 0 ? marker : from, next < 0 ? undefined : next);
+}
+
+function slug(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'col';
+}
+
+function parseCell(raw: string): PeerCell {
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text || text === '—' || text === '-' || text === '–' || /^n\/?a$/i.test(text)) {
+    return { text: '—', value: null };
+  }
+  const cleaned = text.replace(/₹/g, '').replace(/,/g, '').replace(/%$/, '').trim();
+  const n = Number(cleaned);
+  return { text, value: Number.isFinite(n) ? n : null };
+}
+
+function columnFromHeader(thHtml: string, attrs: string, used: Set<string>): PeerColumn | null {
+  const hintRaw = firstBlockInner(thHtml, 'tooltip');
+  const hint = hintRaw ? innerText(hintRaw) : null;
+  const unitRaw = firstBlockInner(thHtml, 'font-size-12');
+  const unit = unitRaw ? innerText(unitRaw) : null;
+  let body = removeClassBlocks(thHtml, 'tooltip');
+  body = removeClassBlocks(body, 'font-size-12');
+  const label = innerText(body);
+  if (!label) return null;
+  let id = `s:${slug(label)}`;
+  let n = 2;
+  while (used.has(id)) {
+    id = `s:${slug(label)}-${n}`;
+    n += 1;
+  }
+  used.add(id);
+  const group: PeerColumn['group'] = /data-column-group="key-insights"/.test(attrs) ? 'key-insights' : 'standard';
+  return { id, label, unit: unit || null, hint, group };
+}
+
+function symbolFrom(html: string): string | null {
+  const m = html.match(/\/company\/([A-Za-z0-9][A-Za-z0-9&_.%-]{0,30})(?:\/|"|\?|#)/);
+  if (!m) return null;
+  try {
+    const sym = decodeURIComponent(m[1]).replace(/\.NS$/i, '').toUpperCase();
+    return /^[A-Z0-9&-]{1,20}$/.test(sym) ? sym : null;
+  } catch {
+    return null;
+  }
+}
+
+function valueTds(rowHtml: string): RegExpExecArray[] {
+  const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+  // Column 0 is the checkbox, column 1 is the company name. Ratio cells follow.
+  return tds.slice(2);
+}
+
+function cellsFromRow(rowHtml: string, count: number): PeerCell[] {
+  const valueTdsOnly = valueTds(rowHtml);
+  const cells: PeerCell[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const td = valueTdsOnly[i];
+    if (!td) {
+      cells.push({ text: '—', value: null });
+      continue;
+    }
+    cells.push(parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))));
+  }
+  return cells;
+}
+
+function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count: number): PeerRow | null {
+  const idm = attrs.match(/data-row-company-id="(\d+)"/);
+  if (!idm) return null;
+  const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+  const nameHtml = tds[1]?.[2] ?? '';
+  const noteRaw = firstBlockInner(nameHtml, 'tooltip');
+  const name = innerText(removeClassBlocks(nameHtml, 'tooltip'));
+  if (!name) return null;
+  const self = companyId != null && idm[1] === companyId;
+  return {
+    companyId: idm[1],
+    symbol: self ? null : symbolFrom(nameHtml),
+    name,
+    self,
+    note: noteRaw ? innerText(noteRaw) : null,
+    cells: cellsFromRow(rowHtml, count),
+  };
+}
+
+function parsePeerComparison(html: string): PeerComparison | null {
+  const section = peersSection(html);
+  if (!section) return null;
+  const infoAt = html.indexOf('id="company-info"');
+  const infoWin = infoAt >= 0 ? html.slice(Math.max(0, infoAt - 500), infoAt + 20) : '';
+  const companyId = infoWin.match(/data-company-id="(\d+)"/)?.[1] ?? null;
+
+  const header = section.match(/<tr\b[^>]*>([\s\S]*?)<\/tr>/i);
+  if (!header) return null;
+  const ths = [...header[1].matchAll(/<th\b([^>]*)>([\s\S]*?)<\/th>/gi)];
+  const nameTh = ths.find((th) => /\bclass="[^"]*\btext\b/.test(th[1]) && /wrap-to-column|company/i.test(th[2]));
+  const nameHeader = nameTh ? innerText(nameTh[2]) : 'Company';
+  const used = new Set<string>();
+  const columns: PeerColumn[] = [];
+  for (const th of ths) {
+    if (/\bclass="[^"]*\btext\b/.test(th[1])) continue;
+    const col = columnFromHeader(th[2], th[1], used);
+    if (col) columns.push(col);
+  }
+  if (!columns.length) return null;
+
+  const broad = section.match(/title="Broad Industry"[^>]*>([\s\S]*?)<\/a>/i);
+  const industry = section.match(/title="Industry"[^>]*>([\s\S]*?)<\/a>/i);
+
+  const rows: PeerRow[] = [];
+  for (const tr of section.matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi)) {
+    if (!/data-row-company-id=/.test(tr[1])) continue;
+    const row = rowFrom(tr[2], tr[1], companyId, columns.length);
+    if (row) rows.push(row);
+  }
+  if (!rows.length) return null;
+
+  const foot = section.match(/<tfoot\b[^>]*>([\s\S]*?)<\/tfoot>/i);
+  let medianLabel = 'Median';
+  let median: PeerCell[] = columns.map(() => ({ text: '—', value: null }));
+  if (foot) {
+    const ftr = foot[1].match(/<tr\b[^>]*>([\s\S]*?)<\/tr>/i);
+    if (ftr) {
+      const tds = [...ftr[1].matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+      const labelTd = tds[1];
+      if (labelTd) medianLabel = innerText(labelTd[2].split(/<div\b/i)[0]) || medianLabel;
+      const medianValues = tds.slice(2);
+      median = columns.map((_, i) => {
+        const td = medianValues[i];
+        return td ? parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))) : { text: '—', value: null };
+      });
+    }
+  }
+
+  return {
+    companyId,
+    nameHeader: nameHeader || 'Company',
+    broad: broad ? innerText(broad[1]) : null,
+    industry: industry ? innerText(industry[1]) : null,
+    columns,
+    rows,
+    medianLabel,
+    median,
+  };
+}
+
+// Peer comparison for one NSE symbol, served from the macro function so the
+// deployment stays inside the 12-function cap.
+//
+// GET /api/macro?peers=BOSCHLTD
+// GET /api/macro?suggest=return%20on%20equity
+
+
+
+
+const PEERS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
+const PEERS_SYM = /^[A-Z0-9&-]{1,20}$/;
+const PEERS_TTL = 6 * 3600 * 1000;
+
+type PeersBody = PeerComparison & { profile: CompanyProfile };
+
+const pageCache = new Map<string, { at: number; body: PeersBody }>();
+
+function peersJson(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, max-age=0',
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
+}
+
+async function companyHtml(symbol: string): Promise<string | null> {
+  const encoded = encodeURIComponent(symbol);
+  for (const url of [
+    `https://www.screener.in/company/${encoded}/consolidated/`,
+    `https://www.screener.in/company/${encoded}/`,
+  ]) {
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!res.ok) continue;
+      const html = await res.text();
+      if (html.includes('id="peers"')) return html;
+    } catch {
+      // try the other consolidation view
+    }
+  }
+  return null;
+}
+
+async function suggest(q: string): Promise<Response> {
+  const term = q.replace(/[^\w\s./%+-]/g, ' ').trim().slice(0, 60);
+  if (term.length < 2) return peersJson([]);
+  try {
+    const res = await fetch(`https://www.screener.in/api/ratio/search/?q=${encodeURIComponent(term)}`, {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return peersJson([]);
+    const data = (await res.json()) as { name?: string; description?: string; unit?: string }[];
+    const out = (Array.isArray(data) ? data : [])
+      .filter((r) => typeof r?.name === 'string')
+      .slice(0, 8)
+      .map((r) => ({ name: r.name as string, description: r.description ?? '', unit: r.unit ?? '' }));
+    return peersJson(out);
+  } catch {
+    return peersJson([]);
+  }
+}
+
+async function peersResponse(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const q = url.searchParams.get('suggest');
+  if (q != null) return suggest(q);
+
+  const symbol = (url.searchParams.get('peers') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) {
+    return peersJson({ error: 'missing or invalid symbol' }, 400);
+  }
+
+  const hit = pageCache.get(symbol);
+  if (hit && Date.now() - hit.at < PEERS_TTL) return peersJson(hit.body);
+
+  const html = await companyHtml(symbol);
+  const parsed = html ? parsePeerComparison(html) : null;
+  if (!parsed) return peersJson({ error: 'peer comparison unavailable' }, 404);
+
+  for (const row of parsed.rows) {
+    if (row.self) row.symbol = symbol;
+  }
+  const body: PeersBody = { ...parsed, profile: parseCompanyProfile(html ?? '') };
+  pageCache.set(symbol, { at: Date.now(), body });
+  return peersJson(body);
+}
+

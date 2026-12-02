@@ -1,5 +1,7 @@
 // About and key points from a Screener.in company page. The public HTML is the
 // source; tags are reduced to a small set before the overview renders them.
+// frontend/api/macro.ts keeps its own copy of this parser: that function
+// cannot import this file.
 
 export interface CompanyProfile {
   aboutHtml: string;

@@ -1,4 +1,6 @@
 // Screener.in peer-comparison table, parsed from the company page HTML.
+// frontend/api/macro.ts keeps its own copy of this parser: that function
+// cannot import this file.
 // The peers widget is server-rendered inside #peers (key-insight columns and
 // the standard ratio columns). Anonymous visitors cannot POST custom columns,
 // so anything beyond this table is filled from our own fundamentals.
