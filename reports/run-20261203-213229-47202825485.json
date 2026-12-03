@@ -1,0 +1,51 @@
+{
+  "timestamp": "2026-12-03T21:09:19.590Z",
+  "instruments": 52,
+  "candles": 44486,
+  "signals": 738,
+  "orders": 109,
+  "trades": 109,
+  "openPositions": 15,
+  "news": 311,
+  "account": {
+    "cash_balance": "53414.13",
+    "equity": "111855.43"
+  },
+  "latestSignals": [
+    {
+      "symbol": "MARUTI",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 13743.50",
+      "ts": "2026-12-03T21:09:18.365Z"
+    },
+    {
+      "symbol": "NESTLEIND",
+      "direction": "SELL",
+      "strategy": "bb_breakout",
+      "reason": "Close broke below lower Bollinger band (2x std dev)",
+      "ts": "2026-12-03T21:09:18.365Z"
+    },
+    {
+      "symbol": "HINDALCO",
+      "direction": "BUY",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 922.75",
+      "ts": "2026-12-03T21:09:18.365Z"
+    },
+    {
+      "symbol": "ADANIENT",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 2606.40",
+      "ts": "2026-12-03T21:09:18.365Z"
+    },
+    {
+      "symbol": "BPCL",
+      "direction": "BUY",
+      "strategy": "rsi_reversal",
+      "reason": "RSI(14) 35.0 rebounded out of oversold",
+      "ts": "2026-12-03T21:09:18.365Z"
+    }
+  ]
+}
