@@ -17,15 +17,15 @@
   --up-soft: rgba(63, 191, 143, 0.12);
   --down: #e56b6f;
   --down-soft: rgba(229, 107, 111, 0.12);
-  --amber: #b9a7ff;
-  --amber-soft: rgba(185, 167, 255, 0.14);
+  --amber: #b6c2d3;
+  --amber-soft: rgba(182, 194, 211, 0.14);
   /* Primary accent (cool steel blue — the only brand colour) */
   --accent: #8ab4f8;
   --accent-soft: rgba(122, 162, 247, 0.12);
   /* Secondary accent (cool teal) — data highlights only */
   --accent2: #5eead4;
   --ink: #08101f;
-  --violet: #94a3b8;
+  --violet: #7dd3fc;
   --font-display: 'Archivo', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --radius: 12px;
