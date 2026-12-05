@@ -413,12 +413,10 @@ input:focus, select:focus, textarea:focus {
 .brief-pc-col {
   border: 1px solid var(--line);
   border-radius: 9px;
-  padding: 13px 15px;
+  padding: 14px 16px;
   background: var(--bg2);
   min-width: 0;
 }
-.brief-pc-col-pros { border-left: 3px solid var(--up); }
-.brief-pc-col-cons { border-left: 3px solid var(--down); }
 
 .brief-pc-label {
   display: flex;
@@ -444,10 +442,38 @@ input:focus, select:focus, textarea:focus {
 .brief-pc-col-pros .brief-pc-label span { background: var(--up-soft); }
 .brief-pc-col-cons .brief-pc-label { color: var(--down); }
 .brief-pc-col-cons .brief-pc-label span { background: var(--down-soft); }
-.brief-pc-col .brief-copy { font-size: 12.5px; }
-.brief-pc-col .brief-copy li::before { background: currentColor; opacity: 0.45; }
-.brief-pc-col-pros .brief-copy li::before { background: var(--up); opacity: 0.7; }
-.brief-pc-col-cons .brief-copy li::before { background: var(--down); opacity: 0.7; }
+.brief-pc-col .brief-copy { font-size: 12.5px; line-height: 1.55; }
+.brief-pc-col .brief-copy ul {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.brief-pc-col .brief-copy li {
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  margin: 0;
+  padding-left: 0;
+}
+.brief-pc-col .brief-copy li::before {
+  content: '';
+  position: static;
+  width: 5px;
+  height: 5px;
+  margin-top: 0.61em;
+  border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 0 3px rgba(160, 168, 180, 0.12);
+}
+.brief-pc-col-pros .brief-copy li::before {
+  background: var(--up);
+  box-shadow: 0 0 0 3px var(--up-soft);
+}
+.brief-pc-col-cons .brief-copy li::before {
+  background: var(--down);
+  box-shadow: 0 0 0 3px var(--down-soft);
+}
 
 .brief-more-link {
   margin-top: 16px;
