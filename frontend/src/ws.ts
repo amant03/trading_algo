@@ -278,14 +278,37 @@ function stopPolling(): void {
   }
 }
 
-const CAP_LABEL: Record<string, string> = { large: 'Large cap', mid: 'Mid cap', small: 'Small cap' };
+export const CAP_LABEL: Record<string, string> = { large: 'Large cap', mid: 'Mid cap', small: 'Small cap' };
 
-function universeToInstruments(stocks: UniverseStock[]): Instrument[] {
+// Symbol -> sector. universe.json carries the cap band but no industry, and
+// using the cap band in the sector slot made every sector filter compare
+// market-cap buckets instead of industries - which is how a large-cap IT stock
+// ended up with large-cap banks as its peers. sectors.json is the TradingView
+// scanner map, refreshed weekly by CI.
+const SECTOR_URLS = [
+  '/sectors.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/sectors.json',
+  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/sectors.json',
+];
+
+type SectorFile = { sectors?: Record<string, { sector?: string; industry?: string }> };
+
+async function loadSectorMap(): Promise<Record<string, string>> {
+  const data = await loadJson<SectorFile>(SECTOR_URLS);
+  const out: Record<string, string> = {};
+  for (const [sym, entry] of Object.entries(data?.sectors ?? {})) {
+    const sector = typeof entry?.sector === 'string' ? entry.sector.trim() : '';
+    if (sector) out[sym] = sector;
+  }
+  return out;
+}
+
+function universeToInstruments(stocks: UniverseStock[], sectors: Record<string, string>): Instrument[] {
   return stocks.map((u, i) => ({
     id: i + 1,
     symbol: u.symbol,
     name: u.name,
-    sector: CAP_LABEL[u.cap] ?? u.cap,
+    sector: sectors[u.symbol] ?? '',
     isin: u.isin,
     exchange: u.exchange,
     marketCap: u.mktCap ?? 0,
@@ -329,11 +352,14 @@ const UNIVERSE_URLS = [
 ];
 
 async function loadUniverse(): Promise<boolean> {
-  const data = await loadJson<{ stocks?: UniverseStock[] }>(UNIVERSE_URLS);
+  const [data, sectors] = await Promise.all([
+    loadJson<{ stocks?: UniverseStock[] }>(UNIVERSE_URLS),
+    loadSectorMap(),
+  ]);
   if (!data?.stocks?.length) return false;
   const live = useLive.getState();
   live.setUniverse(data.stocks);
-  live.setInstruments(universeToInstruments(data.stocks));
+  live.setInstruments(universeToInstruments(data.stocks, sectors));
   return true;
 }
 

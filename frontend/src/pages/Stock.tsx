@@ -1,7 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
-import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals } from '../ws';
+import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, CAP_LABEL } from '../ws';
 import { fmt, fmtPct, fmtCompact, fmtMoney, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge, SentimentBadge } from '../components/Badge';
@@ -515,7 +515,9 @@ export default function Stock() {
       const s = snapshots[upper];
       const fromUni = universe.find((u) => u.symbol === upper);
       if (fromUni) {
-        return { id: 0, symbol: upper, name: fromUni.name, sector: `${fromUni.exchange} · ${fromUni.cap}`, isin: fromUni.isin, exchange: fromUni.exchange, marketCap: fromUni.mktCap ?? 0, basePrice: s?.price ?? 0 };
+        // No industry on the universe row itself; the store carries one, and
+        // this branch only runs before it is populated.
+        return { id: 0, symbol: upper, name: fromUni.name, sector: '', isin: fromUni.isin, exchange: fromUni.exchange, marketCap: fromUni.mktCap ?? 0, basePrice: s?.price ?? 0 };
       }
       if (/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(upper)) {
         return { id: 0, symbol: upper, name: upper, sector: 'NSE/BSE', isin: '', exchange: 'NSE', marketCap: 0, basePrice: s?.price ?? 0 };
@@ -610,15 +612,24 @@ export default function Stock() {
   }
 
   const name = instrument?.name ?? analysis?.name ?? upper;
-  const sector = instrument?.sector ?? analysis?.sector ?? null;
+  // Screener's wording when we have it (analysis.json), the TradingView map
+  // otherwise. `sectorKey` is what the peer fallback matches on: it has to come
+  // from the same map as the rows it is compared against, or the filter matches
+  // nothing - or, as before, matched on the cap band and returned banks.
+  const sectorLabel = analysis?.sector || instrument?.sector || null;
+  const sectorKey = instrument?.sector || analysis?.sector || null;
+  const capLabel = (() => {
+    const u = universe.find((row) => row.symbol === upper);
+    return u ? (CAP_LABEL[u.cap] ?? null) : null;
+  })();
   const verdict = analysis?.verdict;
   const mgmt = analysis?.management ?? null;
   const livePrice = snap?.price ?? analysis?.price;
   const ltStance = analysis?.opinion?.stance ?? (verdict ? (verdict.rating.includes('Buy') ? 'BUY' : verdict.rating.includes('Sell') ? 'SELL' : 'HOLD') : null);
   const peerList: PeerInfo[] = analysis?.peers?.length
     ? analysis.peers
-    : (storeInstruments.length ? storeInstruments : universe.map((u, i) => ({ id: i, symbol: u.symbol, name: u.name, sector: `${u.exchange} · ${u.cap}`, isin: u.isin, exchange: u.exchange, marketCap: u.mktCap ?? 0, basePrice: 0 })))
-        .filter((i) => i.symbol !== upper && i.sector && sector && i.sector === sector)
+    : storeInstruments
+        .filter((i) => i.symbol !== upper && sectorKey && i.sector === sectorKey)
         .slice(0, 8)
         .map((i) => ({ symbol: i.symbol, name: i.name, industry: null, sector: i.sector }));
 
@@ -632,7 +643,7 @@ export default function Stock() {
       <div className="stock-header">
         <div className="stock-title">
           <h1 className="sym">{upper}</h1>
-          <div className="nm">{name} · {sector ?? '—'}</div>
+          <div className="nm">{name} · {[capLabel, sectorLabel].filter(Boolean).join(' · ') || '—'}</div>
         </div>
         <div className="stock-price-block">
           <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
