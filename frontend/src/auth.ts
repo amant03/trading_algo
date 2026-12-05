@@ -8,8 +8,11 @@ const USER_KEY = 'tradealgo.auth.user.v1';
 // When the build carries a backend origin (VITE_API_URL) the Fastify API is
 // called directly on its native /auth/* routes — unchanged behavior. Without
 // one (static Vercel deploy, local dev) everything goes through the
-// same-origin /api/auth relay: `frontend/api/auth.ts` on Vercel, the Vite
-// proxy → Fastify's mirrored /api/auth?op= routes in development.
+// same-origin /api/auth relay. NOTE: the serverless relay is currently parked
+// at frontend/serverless/auth.ts — Vercel Hobby caps deployments at 12
+// functions and this would be the 13th (issues.md D2) — so on the static
+// deploy this path 404s and failureMessage() below turns that into the
+// friendly "accounts unavailable" message instead of an error.
 const API_ORIGIN: string = import.meta.env.VITE_API_URL ?? '';
 
 const authPath = (op: 'signup' | 'login' | 'logout' | 'me'): string =>
@@ -28,7 +31,10 @@ const UNAVAILABLE_MSG =
 function failureMessage(e: unknown): string {
   if (e instanceof SyntaxError) return UNAVAILABLE_MSG;
   if (e instanceof ApiError) {
-    if (e.status === 503 || e.message === 'accounts-unavailable') return UNAVAILABLE_MSG;
+    // 503 = relay present but no backend configured; 404 = no relay function
+    // on this deployment (Hobby 12-function cap) — neither is a credential
+    // error, so never surface raw status gibberish.
+    if (e.status === 503 || e.status === 404 || e.message === 'accounts-unavailable') return UNAVAILABLE_MSG;
     return e.message;
   }
   return e instanceof Error ? e.message : 'Something went wrong — please try again.';

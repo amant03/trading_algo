@@ -1,3 +1,12 @@
+// PARKED — NOT DEPLOYED. Vercel's Hobby plan caps a deployment at 12
+// serverless functions and this file was the 13th (issues.md D2). On this
+// deployment the relay could only answer 503 anyway (VITE_API_URL, the
+// self-hosted API origin, is not configured) and frontend/src/auth.ts already
+// degrades to "Accounts aren't available in this deployment" without it.
+// To reactivate: move back to frontend/api/auth.ts and restore the
+// "api/auth.ts" entry in frontend/vercel.json's functions map — after a plan
+// upgrade or after merging two existing api/* functions.
+//
 // Accounts relay for static deployments.
 //
 // frontend/src/auth.ts talks to `/api/auth?op=…` whenever the build has no
