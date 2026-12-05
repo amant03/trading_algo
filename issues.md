@@ -369,6 +369,8 @@ The read-only H audit of the mandated-kept features found 15 issues (1 P0, 6 P1)
 - **Watchlist redesign**: full-width heading + following/up/down summary; clear add-stock panel; helpful one-click starter stocks when empty; readable responsive table when populated; distinct View analysis / Remove actions.
 - **Paper Lab redesign**: clear simulated/India hero with no-real-money notice; four large, explanatory section cards; Bot Brain and India Paper Lab retained as main-nav direct links.
 - **Verification**: 14/14 tests, full build/typecheck pass; browser measured `/watchlist` and `/paper` content at the full 991px viewport width (no horizontal overflow); tested empty and populated watchlist plus Live/India Paper Lab/Bot Brain tabs.
+- **Stock-source follow-up**: moved company key points/pros/cons into an in-page disclosure; removed Screener company links from the company panel and report cards; annual/sector tables remain in-page under Read more.
+- **Navigation follow-up**: removed Labs menu and About-tour links to experimental destinations; main nav is Insights, Screener, Learn, India Paper Lab, Bot Brain, Watchlist. Paper links open and highlight the matching tab.
 
 1. **G1/G2/G3/F4** build health ✅ — workspace install, `.nvmrc` 20.18.1, lazy routes + vendor chunks (initial JS 833KB/258KB gzip → **334KB/112KB gzip**, per-route chunks), dead `ScreenInline` deleted, README Node note
 2. **A1/A2/A7** IA ✅ — nav = Insights · Screener · Learn · Paper Lab · Watchlist + **Labs** overflow (Trading/Strategy lab/TV lab/Vibe/US, routes kept); new `/screener` page hosting LensBoard + extracted `AttractiveScan` (Test's "Most attractive now"); footer aligned; `ScreenerPanel` → `FundamentalsFinancials`
