@@ -196,9 +196,9 @@
 - **Evidence**: `frontend/api/import.ts:23-53` — any visitor `GET /api/import?symbol=X` dispatches `import-symbol.yml` via `REPO_PAT` (classic, `workflow` scope `:10-11`); no auth/rate limit/dedupe; GET with side effects (crawlers can trigger).
 - **Fix**: Shared secret + per-IP cooldown + in-flight dedupe + POST; fine-grained PAT scoped to this repo's Actions dispatch only.
 
-### D2 [P1→fixed] Auth broken on static Vercel deploy (no serverless auth relay)
-- **Evidence**: `frontend/src/auth.ts:64,78` POST `/auth/signup|login`; `frontend/api/` has **no auth function**; `frontend/vercel.json` catch-all returns HTML 200 → `res.json()` throws; `VITE_API_URL` unset by default (`deploy.yml:42-46`). Login/Signup/Watchlist-sync/Trading dead in production.
-- **Fix**: Serverless auth relay (the `?op=` shape exists in `services/api/src/auth.ts`) or hide auth UI when no backend configured.
+### D2 [P1→partial] Auth broken on static Vercel deploy (no serverless auth relay)
+- **Evidence**: `frontend/src/auth.ts:64,78` POST `/auth/signup|login`; `frontend/api/` had **no auth function**; `frontend/vercel.json` catch-all returns HTML 200 → `res.json()` throws; `VITE_API_URL` unset by default (`deploy.yml:42-46`). Login/Signup/Watchlist-sync/Trading dead in production.
+- **Shipped**: relay (`frontend/api/auth.ts` — forwards to `VITE_API_URL`, fails closed 503) + friendly client fallback incl. 404 mapping. **Then parked**: it was the 13th serverless function and Vercel Hobby caps deployments at 12 (first deploy failed on exactly this) — file moved to `frontend/serverless/auth.ts` with reactivation notes. Client degradation ("accounts unavailable — watchlist saved locally") covers today's deploy; reactivate after a plan upgrade or by merging two `api/*` functions.
 
 ### D3 [P1→fixed] JWT dev-default secret only warns in production; no auth rate limiting
 - **Evidence**: `services/shared/src/config.ts` `jwtSecret ?? 'dev-only-insecure-secret-change-me'`; `services/api/src/auth.ts:63-69` warns but continues; signup/login (`:238-249`) unthrottled.
@@ -348,6 +348,15 @@ The read-only H audit of the mandated-kept features found 15 issues (1 P0, 6 P1)
 ---
 
 ## J. Fix plan (execution order) — status
+
+> **DEPLOYED 2026-12-05**: commits `2bd8647` + `01b42e1` on `main` → GitHub Actions
+> "Deploy Frontend" run 47525137726 **success** → live at
+> **https://frontend-six-lake-dx9yz4dm05.vercel.app** (production alias).
+> Verified live: new title/bundle/CSS 200, deep links (`/screener`, `/stock/X?tab=`)
+> serve the app, `tech-screen.json` (screener data) 200. First deploy failed on
+> Vercel Hobby's 12-function cap (auth relay was #13) — fixed in `01b42e1`.
+> Test suite at deploy time: typecheck ✓ · scripts tsc ✓ · 14/14 unit tests ✓ ·
+> workflow YAML ✓ · browser pass over all routes ✓.
 
 1. **G1/G2/G3/F4** build health ✅ — workspace install, `.nvmrc` 20.18.1, lazy routes + vendor chunks (initial JS 833KB/258KB gzip → **334KB/112KB gzip**, per-route chunks), dead `ScreenInline` deleted, README Node note
 2. **A1/A2/A7** IA ✅ — nav = Insights · Screener · Learn · Paper Lab · Watchlist + **Labs** overflow (Trading/Strategy lab/TV lab/Vibe/US, routes kept); new `/screener` page hosting LensBoard + extracted `AttractiveScan` (Test's "Most attractive now"); footer aligned; `ScreenerPanel` → `FundamentalsFinancials`
