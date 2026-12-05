@@ -18,10 +18,20 @@ type Stock = {
   mktCap: number | null;
 };
 
-function capBand(cr: number | null): Stock['cap'] {
-  if (cr != null && cr >= 20_000) return 'large';
-  if (cr != null && cr >= 5_000) return 'mid';
-  return 'small';
+// SEBI bands every listed company by full market capitalisation: rank 1-100 is
+// a large cap, 101-250 a mid cap and 251 onwards a small cap. The band cannot be
+// decided from one company's market cap in isolation, so it is applied to the
+// whole book once the NSE and BSE rows are merged. Stocks with no market cap on
+// file are left unranked and stay small: nothing published means no rank to
+// claim, and guessing from the series code is what mislabelled them before.
+function applySebiBands(stocks: Stock[]): void {
+  const ranked = stocks
+    .filter((s) => s.mktCap != null)
+    .sort((a, b) => (b.mktCap ?? 0) - (a.mktCap ?? 0));
+  ranked.forEach((s, i) => {
+    s.cap = i < 100 ? 'large' : i < 250 ? 'mid' : 'small';
+  });
+  for (const s of stocks) if (s.mktCap == null) s.cap = 'small';
 }
 
 async function nseRows(): Promise<Stock[]> {
@@ -51,7 +61,8 @@ async function nseRows(): Promise<Stock[]> {
       exchange: 'NSE',
       series,
       isin: /^INE/.test(isin) ? isin : '',
-      cap: series === 'EQ' ? 'mid' : 'small',
+      // Provisional: applySebiBands rewrites this from the merged ranking.
+      cap: 'small',
       mktCap: null,
     });
   }
@@ -91,7 +102,8 @@ async function bseRows(): Promise<Stock[]> {
       exchange: 'BSE',
       series: String(r.GROUP || 'B'),
       isin: String(r.ISIN_NUMBER ?? ''),
-      cap: capBand(cr),
+      // Provisional: applySebiBands rewrites this from the merged ranking.
+      cap: 'small',
       mktCap: cr,
     });
   }
@@ -106,13 +118,11 @@ function merge(nse: Stock[], bse: Stock[]): Stock[] {
     if (prev) {
       if (preferNse && s.exchange === 'NSE' && prev.exchange === 'BSE') {
         s.mktCap = s.mktCap ?? prev.mktCap;
-        s.cap = prev.mktCap != null ? capBand(prev.mktCap) : s.cap;
         bySym.delete(prev.symbol);
         byIsin.set(s.isin || s.symbol, s);
         bySym.set(s.symbol, s);
       } else if (prev.exchange === 'NSE' && s.exchange === 'BSE') {
         prev.mktCap = prev.mktCap ?? s.mktCap;
-        if (s.mktCap != null) prev.cap = capBand(s.mktCap);
       }
       return;
     }
@@ -129,6 +139,7 @@ function merge(nse: Stock[], bse: Stock[]): Stock[] {
 async function main(): Promise<void> {
   const [nse, bse] = await Promise.all([nseRows(), bseRows()]);
   const stocks = merge(nse, bse);
+  applySebiBands(stocks);
   const liquid = [...stocks]
     .filter((s) => s.mktCap != null)
     .sort((a, b) => (b.mktCap ?? 0) - (a.mktCap ?? 0))
