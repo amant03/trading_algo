@@ -34,11 +34,26 @@ const FOOD_DELIVERY = new Set(['ETERNAL', 'SWIGGY']);
 
 const WINDOWS = [
   { id: '1d', label: '1 day', ms: 86_400_000 },
+  { id: '3d', label: '3 days', ms: 3 * 86_400_000 },
   { id: '1w', label: '1 week', ms: 7 * 86_400_000 },
+  { id: '2w', label: '2 weeks', ms: 14 * 86_400_000 },
   { id: '1m', label: '1 month', ms: 30 * 86_400_000 },
+  { id: '3m', label: '3 months', ms: 90 * 86_400_000 },
 ] as const;
 
+// Sentiment filter over the grid. The barometer deliberately ignores it: a
+// list filtered to "Positive" would otherwise always read positive.
+const SENTIMENTS = [
+  { id: 'all', label: 'All sentiment', sent: null },
+  { id: 'positive', label: 'Positive', sent: 'bullish' },
+  { id: 'negative', label: 'Negative', sent: 'bearish' },
+  { id: 'neutral', label: 'Neutral', sent: 'neutral' },
+] as const;
+
+const PAGE_SIZE = 24;
+
 type WindowId = (typeof WINDOWS)[number]['id'];
+type SentId = (typeof SENTIMENTS)[number]['id'];
 type Mood = 'positive' | 'neutral' | 'negative';
 
 function moodOf(items: SectorItem[]): { mood: Mood; score: number } {
@@ -120,9 +135,12 @@ export default function SectorNews({ symbol }: { symbol: string }) {
   const [sectors, setSectors] = useState<string[] | null>(null);
   const [items, setItems] = useState<(SectorItem & { viaSector: string })[] | null>(null);
   const [windowId, setWindowId] = useState<WindowId>('1w');
+  const [sentId, setSentId] = useState<SentId>('all');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let live = true;
+    setPage(1);
     (async () => {
       await loadCaches();
       const upperSym = symbol.toUpperCase();
@@ -157,11 +175,20 @@ export default function SectorNews({ symbol }: { symbol: string }) {
   if (sectors == null || items == null || sectors.length === 0) return null;
   const span = WINDOWS.find((w) => w.id === windowId) ?? WINDOWS[1];
   const cutoff = Date.now() - span.ms;
-  const shown = items.filter((a) => {
+  const inWindow = items.filter((a) => {
     const t = Date.parse(a.publishedAt);
     return Number.isFinite(t) && t >= cutoff;
   });
-  const { mood, score } = moodOf(shown);
+  // The gauge reads the whole window; the sentiment select only filters the grid.
+  const { mood, score } = moodOf(inWindow);
+  const sent = SENTIMENTS.find((s) => s.id === sentId) ?? SENTIMENTS[0];
+  const filtered = sent.sent
+    ? inWindow.filter((a) => classifySentiment(a.title) === sent.sent)
+    : inWindow;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount);
+  const start = (current - 1) * PAGE_SIZE;
+  const shown = filtered.slice(start, start + PAGE_SIZE);
   return (
     <div className="panel sector-news" style={{ marginBottom: 16 }}>
       <div className="panel-title sector-news-title">
@@ -170,21 +197,37 @@ export default function SectorNews({ symbol }: { symbol: string }) {
           <span className="hint">policy + peers affecting {symbol}</span>
         </div>
         <div className="sector-news-tools">
-          <div className="seg" role="group" aria-label="Sector news window">
+          <select
+            className="sector-news-select"
+            value={windowId}
+            onChange={(e) => { setWindowId(e.target.value as WindowId); setPage(1); }}
+            aria-label="Sector news duration"
+          >
             {WINDOWS.map((w) => (
-              <button key={w.id} type="button" className={w.id === windowId ? 'active' : ''} onClick={() => setWindowId(w.id)}>
-                {w.label}
-              </button>
+              <option key={w.id} value={w.id}>{w.label}</option>
             ))}
-          </div>
+          </select>
+          <select
+            className="sector-news-select"
+            value={sentId}
+            onChange={(e) => { setSentId(e.target.value as SentId); setPage(1); }}
+            aria-label="Sector news sentiment"
+          >
+            {SENTIMENTS.map((s) => (
+              <option key={s.id} value={s.id}>{s.label}</option>
+            ))}
+          </select>
           <Barometer score={score} mood={mood} />
         </div>
       </div>
-      {shown.length === 0 ? (
-        <div className="empty">No sector headlines in the last {span.label.toLowerCase()} for {sectors.join(' + ')}.</div>
+      {filtered.length === 0 ? (
+        <div className="empty">
+          No {sent.sent ? `${sent.label.toLowerCase()} ` : ''}sector headlines in the last {span.label.toLowerCase()} for {sectors.join(' + ')}.
+        </div>
       ) : (
+        <>
         <div className="stock-news-list" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '4px 20px' }}>
-          {shown.slice(0, 12).map((a, i) => {
+          {shown.map((a, i) => {
             const href = /^https?:\/\//i.test(a.url) ? a.url : '';
             return (
             <div key={i} className="news-art">
@@ -207,6 +250,32 @@ export default function SectorNews({ symbol }: { symbol: string }) {
             );
           })}
         </div>
+        {pageCount > 1 && (
+          <div className="news-pager">
+            <button
+              type="button"
+              className="news-pager-btn"
+              disabled={current <= 1}
+              onClick={() => setPage(current - 1)}
+              aria-label="Previous headlines"
+            >
+              ←
+            </button>
+            <span className="news-pager-count">
+              {start + 1}–{Math.min(start + PAGE_SIZE, filtered.length)} of {filtered.length}
+            </span>
+            <button
+              type="button"
+              className="news-pager-btn"
+              disabled={current >= pageCount}
+              onClick={() => setPage(current + 1)}
+              aria-label="Next headlines"
+            >
+              →
+            </button>
+          </div>
+        )}
+        </>
       )}
     </div>
   );

@@ -1307,6 +1307,19 @@ a.news-headline:hover { color: var(--cyan); }
 .sector-news-title { align-items: flex-start; gap: 16px; }
 .sector-news-title h3 { margin-bottom: 4px; }
 .sector-news-tools { display: flex; align-items: center; gap: 14px; flex: none; }
+.sector-news-select {
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  font: 600 11px var(--font-mono);
+  letter-spacing: 0.04em;
+  padding: 6px 10px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.sector-news-select:focus { border-color: var(--cyan); }
 .baro { display: flex; flex-direction: column; align-items: center; width: 108px; }
 .baro svg { width: 108px; height: 64px; display: block; }
 .baro-track { fill: none; stroke: rgba(226, 196, 150, 0.16); stroke-width: 7; stroke-linecap: butt; }
@@ -1325,6 +1338,25 @@ a.news-headline:hover { color: var(--cyan); }
   .sector-news-tools { width: 100%; justify-content: space-between; }
 }
 .stock-news-list { max-height: 480px; overflow-y: auto; }
+.news-pager { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.news-pager-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.news-pager-btn:hover:not(:disabled) { background: var(--cyan-soft); border-color: var(--cyan); color: var(--cyan); }
+.news-pager-btn:disabled { opacity: 0.35; cursor: default; }
+.news-pager-count { font: 600 11px var(--font-mono); color: var(--dim); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
 .news-art { padding: 12px 0; border-bottom: 1px solid rgba(26, 36, 51, 0.55); }
 .news-art:last-child { border-bottom: none; }
 .news-art a { color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; line-height: 1.4; }
