@@ -24,6 +24,8 @@ export interface PeerRow {
   name: string;
   self: boolean;
   note: string | null;
+  /** Screener's optional section label, e.g. "Other similar companies". */
+  group: string | null;
   cells: PeerCell[];
 }
 
@@ -179,15 +181,18 @@ function valueTds(rowHtml: string, nameIdx: number): RegExpExecArray[] {
 function cellsFromRow(rowHtml: string, count: number, nameIdx: number): PeerCell[] {
   const valueTdsOnly = valueTds(rowHtml, nameIdx);
   const cells: PeerCell[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const td = valueTdsOnly[i];
-    if (!td) {
-      cells.push({ text: '—', value: null });
-      continue;
+  for (const td of valueTdsOnly) {
+    const colSpan = Math.max(1, Number((td[1].match(/colspan="(\d+)"/i) ?? [])[1] ?? 1) || 1);
+    const parsed = /\brow-group-label\b/.test(td[1])
+      ? { text: '—', value: null }
+      : parseCell(innerText(removeClassBlocks(td[2], 'tooltip')));
+    for (let i = 0; i < colSpan; i += 1) {
+      cells.push(i === 0 ? parsed : { text: '—', value: null });
     }
-    cells.push(parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))));
   }
-  return cells;
+  // Rows continuing a rowspan group omit the leading key-insight cells.
+  while (cells.length < count) cells.unshift({ text: '—', value: null });
+  return cells.slice(0, count);
 }
 
 function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count: number, nameIdx: number): PeerRow | null {
@@ -199,12 +204,14 @@ function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count
   const name = innerText(removeClassBlocks(nameHtml, 'tooltip'));
   if (!name) return null;
   const self = companyId != null && idm[1] === companyId;
+  const groupTd = tds.slice(nameIdx + 1).find((td) => /\brow-group-label\b/.test(td[1]));
   return {
     companyId: idm[1],
     symbol: self ? null : symbolFrom(nameHtml),
     name,
     self,
     note: noteRaw ? innerText(noteRaw) : null,
+    group: groupTd ? innerText(groupTd[2]) : null,
     cells: cellsFromRow(rowHtml, count, nameIdx),
   };
 }
@@ -252,10 +259,16 @@ export function parsePeerComparison(html: string): PeerComparison | null {
       const labelTd = tds[nameIdx];
       if (labelTd) medianLabel = innerText(labelTd[2].split(/<div\b/i)[0]) || medianLabel;
       const medianValues = tds.slice(nameIdx + 1);
-      median = columns.map((_, i) => {
-        const td = medianValues[i];
-        return td ? parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))) : { text: '—', value: null };
-      });
+      const expanded: PeerCell[] = [];
+      for (const td of medianValues) {
+        const colSpan = Math.max(1, Number((td[1].match(/colspan="(\d+)"/i) ?? [])[1] ?? 1) || 1);
+        const parsedCell = parseCell(innerText(removeClassBlocks(td[2], 'tooltip')));
+        for (let i = 0; i < colSpan; i += 1) {
+          expanded.push(i === 0 ? parsedCell : { text: '—', value: null });
+        }
+      }
+      while (expanded.length < columns.length) expanded.unshift({ text: '—', value: null });
+      median = columns.map((_, i) => expanded[i] ?? { text: '—', value: null });
     }
   }
 

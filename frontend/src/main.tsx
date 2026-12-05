@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import './fonts-face.css';
 import './index.css';
+import './design.css';
 import { connectLive } from './ws';
 import { useAuth } from './auth';
 

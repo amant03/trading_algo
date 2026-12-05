@@ -141,4 +141,36 @@ assert(labels.indexOf('ROE') < labels.indexOf('ROCE'), 'returns stay together');
 assert(labels.filter((l) => l === 'P/E').length === 1, 'screener p/e is not duplicated');
 assert(!layoutPeerColumns(parsed.columns, ['peg'], new Set(), false).some((c) => c.group === 'key-insights'), 'insights toggle');
 
+// Screener groups the tail of the peer set under a colspan/rowspan label.
+// Those cells must not shift P/E into the market-cap column.
+const groupedFixture = `
+<div data-company-id="1" id="company-info"></div>
+<section id="peers">
+  <table>
+    <tr>
+      <th class="text"><span>Exchange</span></th>
+      <th data-column-group="key-insights"><span>Reach</span></th>
+      <th data-column-group="key-insights"><span>Members</span></th>
+      <th><span>P/E</span></th>
+      <th><span>Mar Cap</span></th>
+    </tr>
+    <tr data-row-company-id="2">
+      <td class="text"><a href="/company/CDSL/">C D S L</a></td>
+      <td colspan="2" rowspan="2" class="row-group-label">Other similar companies</td>
+      <td>59.4</td><td>29,971</td>
+    </tr>
+    <tr data-row-company-id="3">
+      <td class="text"><a href="/company/NSDL/">N S D L</a></td>
+      <td>39.0</td><td>15,589</td>
+    </tr>
+  </table>
+</section>`;
+const grouped = parsePeerComparison(groupedFixture);
+assert(grouped, 'grouped fixture should parse');
+assert(grouped.rows.length === 2, `grouped rows ${grouped.rows.length}`);
+assert(grouped.rows[0].group === 'Other similar companies', `group ${grouped.rows[0].group}`);
+assert(grouped.rows[0].cells[0].text === '—', 'group label does not occupy Reach');
+assert(grouped.rows[0].cells[2].value === 59.4, `grouped p/e ${grouped.rows[0].cells[2].text}`);
+assert(grouped.rows[1].cells[3].value === 15589, 'rowspan peers align from the right');
+
 console.log('peerTable ok');

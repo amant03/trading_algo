@@ -16,6 +16,17 @@ assert.match(profile.pointsHtml, /Mobility Solutions/);
 assert.doesNotMatch(profile.pointsHtml, /onclick|javascript/);
 assert.equal(sanitizeBrief('<img src=x onerror=alert(1)>'), '');
 
+const headerSample = `
+<div data-company-id="1" id="company-info"></div>
+<ul id="top-ratios">
+  <li><span class="name">Market Cap</span><span class="nowrap value">₹ <span class="number">1,04,860</span> Cr.</span></li>
+  <li><span class="name">Stock P/E</span><span class="nowrap value"><span class="number">58.3</span></span></li>
+</ul>`;
+const header = parseCompanyProfile(headerSample);
+assert.equal(header.ratios.length, 2, 'header ratios parsed');
+assert.equal(header.ratios[0].label, 'Market Cap');
+assert.match(header.ratios[0].value, /1,04,860 Cr/);
+
 const longNote = `<div class="company-profile">${'x'.repeat(25000)}<div class="commentary"><p>TAIL_MARKER still in the note</p></div></div>`;
 assert.match(parseCompanyProfile(longNote).pointsHtml, /TAIL_MARKER/);
 

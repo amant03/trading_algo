@@ -1,5 +1,4 @@
 import { fmt, fmtPct, cls } from '../format';
-import CompanyBrief from './CompanyBrief';
 import type { NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -75,8 +74,6 @@ export default function StockInsights({
           This is context for your research, not a recommendation.
         </p>
       </header>
-
-      <CompanyBrief symbol={symbol} fallback={analysis?.description ?? null} />
 
       <section className="stock-insights-section" aria-labelledby="insights-checks-title">
         <div className="stock-insights-section-head">

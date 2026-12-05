@@ -1,26 +1,27 @@
 import { useEffect, useState } from 'react';
+import Modal from './Modal';
 import { sanitizeBrief, type CompanyProfile } from '../lib/companyProfile';
-
-const EMPTY: CompanyProfile = { aboutHtml: '', pointsHtml: '', prosHtml: '', consHtml: '' };
+import { fetchScreenerCompany } from '../lib/screenerCompany';
 
 export default function CompanyBrief({ symbol, fallback }: { symbol: string; fallback: string | null }) {
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'miss'>('loading');
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
     setState('loading');
     setProfile(null);
-    fetch(`/api/macro?peers=${encodeURIComponent(symbol)}`)
-      .then((res) => (res.ok ? res.json() as Promise<{ profile?: Partial<CompanyProfile> }> : null))
+    fetchScreenerCompany(symbol)
       .then((data) => {
         if (!live) return;
-        const p = data?.profile ?? {};
+        const p = data?.profile;
         const next: CompanyProfile = {
-          aboutHtml: p.aboutHtml?.trim() ?? '',
-          pointsHtml: p.pointsHtml?.trim() ?? '',
-          prosHtml: p.prosHtml?.trim() ?? '',
-          consHtml: p.consHtml?.trim() ?? '',
+          aboutHtml: p?.aboutHtml?.trim() ?? '',
+          pointsHtml: p?.pointsHtml?.trim() ?? '',
+          prosHtml: p?.prosHtml?.trim() ?? '',
+          consHtml: p?.consHtml?.trim() ?? '',
+          ratios: Array.isArray(p?.ratios) ? p.ratios : [],
         };
         if (next.aboutHtml || next.pointsHtml || next.prosHtml || next.consHtml) {
           setProfile(next);
@@ -31,68 +32,158 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
     return () => { live = false; };
   }, [symbol]);
 
-  const about = profile?.aboutHtml ?? EMPTY.aboutHtml;
-  const points = profile?.pointsHtml ?? EMPTY.pointsHtml;
-  const pros = profile?.prosHtml ?? EMPTY.prosHtml;
-  const cons = profile?.consHtml ?? EMPTY.consHtml;
+  const about = profile?.aboutHtml ?? '';
+  const points = profile?.pointsHtml ?? '';
+  const pros = profile?.prosHtml ?? '';
+  const cons = profile?.consHtml ?? '';
+  const ratios = profile?.ratios ?? [];
+  const hasMore = Boolean(points || pros || cons || ratios.length);
 
   return (
-    <div className="panel brief-panel">
-      <div className="panel-title">
-        <h3>About</h3>
-        <span className="hint">Screener</span>
-      </div>
-      <div className="brief-scroll">
-        {state === 'loading' && !about && <div className="empty">Loading the company note…</div>}
-        {about ? (
-          <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(about) }} />
-        ) : state !== 'loading' && fallback ? (
-          <div className="brief-copy">{fallback}</div>
-        ) : state === 'miss' ? (
-          <div className="empty">No company description published for {symbol} yet.</div>
-        ) : null}
+    <section className="panel brief-panel" aria-labelledby={`about-${symbol}`}>
+      <header className="brief-head">
+        <div>
+          <span className="section-kicker">Company profile · Screener.in</span>
+          <h2 id={`about-${symbol}`}>About {symbol}</h2>
+        </div>
+        {hasMore && (
+          <button type="button" className="brief-readmore" onClick={() => setOpen(true)}>
+            Read full profile <span aria-hidden="true">↗</span>
+          </button>
+        )}
+      </header>
 
-        <details className="disclosure company-brief-more">
-          <summary>Read more: key points, pros and cons</summary>
-          <div className="company-brief-more-body">
-            <div className="panel-title" style={{ marginTop: 16 }}>
-              <h3>Key points</h3>
+      {state === 'loading' && !about && (
+        <div className="brief-skeleton" aria-label="Loading company profile">
+          <span />
+          <span />
+          <span />
+        </div>
+      )}
+
+      {about ? (
+        <div className="brief-copy brief-about" dangerouslySetInnerHTML={{ __html: sanitizeBrief(about) }} />
+      ) : state !== 'loading' && fallback ? (
+        <p className="brief-copy brief-about">{fallback}</p>
+      ) : state === 'miss' ? (
+        <p className="brief-empty">No company description has been published for {symbol} yet.</p>
+      ) : null}
+
+      {(pros || cons) && (
+        <div className={`brief-pc${pros && cons ? '' : ' single'}`} aria-label="Pros and cons">
+          {pros && (
+            <div className="brief-pc-col brief-pc-col-pros">
+              <div className="brief-pc-label"><span aria-hidden="true">+</span> Pros</div>
+              <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(pros) }} />
             </div>
+          )}
+          {cons && (
+            <div className="brief-pc-col brief-pc-col-cons">
+              <div className="brief-pc-label"><span aria-hidden="true">−</span> Cons</div>
+              <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(cons) }} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {ratios.length > 0 && (
+        <div className="brief-facts">
+          <div className="brief-facts-head">
+            <span>Key ratios</span>
+            <span>Screener.in</span>
+          </div>
+          <dl className="brief-facts-grid">
+            {ratios
+              .filter((row) => /market cap|stock p\/e|book value|dividend yield|\broe\b|\broce\b/i.test(row.label))
+              .slice(0, 6)
+              .map((row) => (
+                <div key={row.label}>
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+          </dl>
+        </div>
+      )}
+
+      {hasMore && (
+        <button type="button" className="brief-more-link" onClick={() => setOpen(true)}>
+          Key points, full pros &amp; cons and ratios <span aria-hidden="true">→</span>
+        </button>
+      )}
+
+      <p className="brief-source">
+        Description and highlights are sourced from the company&apos;s Screener.in page. Pros and cons are
+        machine generated by Screener and are not investment advice.
+      </p>
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        eyebrow={`Screener.in · ${symbol}`}
+        title="Company profile"
+      >
+        <div className="profile-sheet">
+          <section>
+            <h3>About</h3>
+            {about ? (
+              <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(about) }} />
+            ) : (
+              <p className="brief-empty">{fallback || 'No description available.'}</p>
+            )}
+          </section>
+
+          <section>
+            <h3>Key points</h3>
             {points ? (
               <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: sanitizeBrief(points) }} />
-            ) : state !== 'loading' ? (
-              <div className="empty">No key points published for {symbol} yet.</div>
-            ) : null}
-
-            {(pros || cons) && (
-              <>
-                <div className="panel-title" style={{ marginTop: 16 }}>
-                  <h3>Pros &amp; cons</h3>
-                  <span className="hint">screen-generated summary</span>
-                </div>
-                <div className="brief-pc">
-                  {pros && (
-                    <div className="brief-pc-col">
-                      <strong className="brief-pc-pros">Pros</strong>
-                      <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(pros) }} />
-                    </div>
-                  )}
-                  {cons && (
-                    <div className="brief-pc-col">
-                      <strong className="brief-pc-cons">Cons</strong>
-                      <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(cons) }} />
-                    </div>
-                  )}
-                </div>
-              </>
+            ) : (
+              <p className="brief-empty">No key points supplied for this company.</p>
             )}
+          </section>
 
-            <p className="hint" style={{ marginTop: 12 }}>
-              Company description and highlights sourced from reported company data.
-            </p>
-          </div>
-        </details>
-      </div>
-    </div>
+          <section>
+            <h3>Pros &amp; cons</h3>
+            {pros || cons ? (
+              <div className={`brief-pc${pros && cons ? '' : ' single'}`}>
+                {pros && (
+                  <div className="brief-pc-col brief-pc-col-pros">
+                    <div className="brief-pc-label"><span aria-hidden="true">+</span> Pros</div>
+                    <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(pros) }} />
+                  </div>
+                )}
+                {cons && (
+                  <div className="brief-pc-col brief-pc-col-cons">
+                    <div className="brief-pc-label"><span aria-hidden="true">−</span> Cons</div>
+                    <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(cons) }} />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="brief-empty">No pros or cons have been generated for this company.</p>
+            )}
+          </section>
+
+          {ratios.length > 0 && (
+            <section>
+              <h3>Key ratios</h3>
+              <dl className="profile-ratios">
+                {ratios.map((row) => (
+                  <div key={row.label}>
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+
+          <p className="brief-source">
+            Source: <a href={`https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`} target="_blank" rel="noopener noreferrer">screener.in/company/{symbol}</a>.
+            Figures are as published there and may change.
+          </p>
+        </div>
+      </Modal>
+    </section>
   );
 }

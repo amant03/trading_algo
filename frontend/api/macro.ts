@@ -1282,6 +1282,8 @@ interface CompanyProfile {
   pointsHtml: string;
   prosHtml: string;
   consHtml: string;
+  /** The "top ratios" card on the right of Screener's company header. */
+  ratios: { label: string; value: string }[];
 }
 
 const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
@@ -1324,24 +1326,52 @@ function divInner(html: string, className: string): string | null {
   return null;
 }
 
+/** The market-cap / P/E / ROE block that sits on the right of Screener's header. */
+function parseTopRatios(html: string): { label: string; value: string }[] {
+  const marker = html.indexOf('id="top-ratios"');
+  if (marker < 0) return [];
+  const close = html.indexOf('</ul>', marker);
+  const block = html.slice(marker, close >= 0 ? close : marker + 20000);
+  const out: { label: string; value: string }[] = [];
+  for (const piece of block.split(/<li\b/i).slice(1)) {
+    const body = piece.split(/<\/li>/i)[0];
+    const name = body.match(/<span\b[^>]*class="[^"]*\bname\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+    const valueAt = body.search(/<span\b[^>]*class="[^"]*\bnowrap\b[^"]*\bvalue\b[^"]*"[^>]*>/i);
+    if (!name || valueAt < 0) continue;
+    const valueHtml = body.slice(valueAt).replace(/^<span\b[^>]*>/i, '');
+    const label = innerText(name[1]);
+    const value = innerText(valueHtml);
+    if (!label || !value) continue;
+    if (!out.some((row) => row.label === label)) out.push({ label, value });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 function parseCompanyProfile(html: string): CompanyProfile {
+  // Search the entire page, never a fixed window: large company pages put
+  // #analysis well past the old 120k cutoff, which silently dropped pros/cons.
   const profileAt = html.indexOf('class="company-profile"');
-  const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 120000) : html;
-  const about = divInner(slice, 'about');
-  const points = divInner(slice, 'commentary');
-  // Pros/cons sit in the separate #analysis card, not in company-profile, so
-  // they need their own anchor — scanning from the profile window alone would
-  // miss them on pages where the card falls outside it.
-  const analysisAt = slice.indexOf('id="analysis"');
-  const analysis = analysisAt >= 0 ? slice.slice(analysisAt) : slice;
-  const dropTitle = (s: string) => s.replace(/<p[^>]*>\s*(Pros|Cons)\s*<\/p>/i, '').trim();
+  const profile = profileAt >= 0 ? html.slice(profileAt) : html;
+  const about = divInner(profile, 'about');
+  const points = divInner(profile, 'commentary');
+  const analysisAt = html.indexOf('id="analysis"');
+  const analysis = analysisAt >= 0 ? html.slice(analysisAt) : html;
   const pros = divInner(analysis, 'pros');
   const cons = divInner(analysis, 'cons');
+  const dropTitle = (s: string) => s.replace(/<p[^>]*>\s*(Pros|Cons)\s*<\/p>/i, '').trim();
+  const textOf = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const keyed = (html: string, title: boolean): string => {
+    if (!html) return '';
+    const cleaned = title ? dropTitle(html) : html;
+    return textOf(cleaned) ? cleaned : '';
+  };
   return {
     aboutHtml: about ? sanitizeBrief(about) : '',
-    pointsHtml: points ? sanitizeBrief(points) : '',
-    prosHtml: pros ? dropTitle(sanitizeBrief(pros)) : '',
-    consHtml: cons ? dropTitle(sanitizeBrief(cons)) : '',
+    pointsHtml: keyed(points ?? '', false) ? sanitizeBrief(points ?? '') : '',
+    prosHtml: keyed(pros ?? '', true) ? sanitizeBrief(keyed(pros ?? '', true)) : '',
+    consHtml: keyed(cons ?? '', true) ? sanitizeBrief(keyed(cons ?? '', true)) : '',
+    ratios: parseTopRatios(html),
   };
 }
 
@@ -1369,6 +1399,8 @@ interface PeerRow {
   name: string;
   self: boolean;
   note: string | null;
+  /** Screener's optional section label, e.g. "Other similar companies". */
+  group: string | null;
   cells: PeerCell[];
 }
 
@@ -1530,18 +1562,24 @@ function valueTds(rowHtml: string, nameIdx: number): RegExpExecArray[] {
   return tds.slice(nameIdx + 1);
 }
 
+/** Screener groups "other similar companies" with colspan/rowspan cells. Expand
+ *  them so every row still lines up with the header instead of shifting its
+ *  values into the wrong columns (which compared P/E against market cap). */
 function cellsFromRow(rowHtml: string, count: number, nameIdx: number): PeerCell[] {
   const valueTdsOnly = valueTds(rowHtml, nameIdx);
   const cells: PeerCell[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const td = valueTdsOnly[i];
-    if (!td) {
-      cells.push({ text: '—', value: null });
-      continue;
+  for (const td of valueTdsOnly) {
+    const colSpan = Math.max(1, Number((td[1].match(/colspan="(\d+)"/i) ?? [])[1] ?? 1) || 1);
+    const parsed = /\brow-group-label\b/.test(td[1])
+      ? { text: '—', value: null }
+      : parseCell(innerText(removeClassBlocks(td[2], 'tooltip')));
+    for (let i = 0; i < colSpan; i += 1) {
+      cells.push(i === 0 ? parsed : { text: '—', value: null });
     }
-    cells.push(parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))));
   }
-  return cells;
+  // Rows continuing a rowspan group omit the leading key-insight cells.
+  while (cells.length < count) cells.unshift({ text: '—', value: null });
+  return cells.slice(0, count);
 }
 
 function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count: number, nameIdx: number): PeerRow | null {
@@ -1553,12 +1591,14 @@ function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count
   const name = innerText(removeClassBlocks(nameHtml, 'tooltip'));
   if (!name) return null;
   const self = companyId != null && idm[1] === companyId;
+  const groupTd = tds.slice(nameIdx + 1).find((td) => /\brow-group-label\b/.test(td[1]));
   return {
     companyId: idm[1],
     symbol: self ? null : symbolFrom(nameHtml),
     name,
     self,
     note: noteRaw ? innerText(noteRaw) : null,
+    group: groupTd ? innerText(groupTd[2]) : null,
     cells: cellsFromRow(rowHtml, count, nameIdx),
   };
 }
@@ -1606,10 +1646,16 @@ function parsePeerComparison(html: string): PeerComparison | null {
       const labelTd = tds[nameIdx];
       if (labelTd) medianLabel = innerText(labelTd[2].split(/<div\b/i)[0]) || medianLabel;
       const medianValues = tds.slice(nameIdx + 1);
-      median = columns.map((_, i) => {
-        const td = medianValues[i];
-        return td ? parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))) : { text: '—', value: null };
-      });
+      const expanded: { text: string; value: number | null }[] = [];
+      for (const td of medianValues) {
+        const colSpan = Math.max(1, Number((td[1].match(/colspan="(\d+)"/i) ?? [])[1] ?? 1) || 1);
+        const parsedCell = parseCell(innerText(removeClassBlocks(td[2], 'tooltip')));
+        for (let i = 0; i < colSpan; i += 1) {
+          expanded.push(i === 0 ? parsedCell : { text: '—', value: null });
+        }
+      }
+      while (expanded.length < columns.length) expanded.unshift({ text: '—', value: null });
+      median = columns.map((_, i) => expanded[i] ?? { text: '—', value: null });
     }
   }
 

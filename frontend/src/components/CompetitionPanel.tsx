@@ -4,6 +4,7 @@ import { ensureFundamentals, useLive } from '../ws';
 import { cls } from '../format';
 import type { PeerInfo } from '../types';
 import type { PeerComparison } from '../lib/peerTable';
+import { fetchScreenerCompany } from '../lib/screenerCompany';
 import {
   DEFAULT_EXTRAS,
   RATIO_DEFS,
@@ -97,8 +98,7 @@ export default function CompetitionPanel({
     setStatus('loading');
     setSheet(null);
     setSort(null);
-    fetch(`/api/macro?peers=${encodeURIComponent(symbol)}`)
-      .then((res) => (res.ok ? res.json() as Promise<PeerComparison> : null))
+    fetchScreenerCompany(symbol)
       .then((data) => {
         if (!live) return;
         if (data && data.columns?.length && data.rows?.length) {

@@ -8,6 +8,8 @@ export interface CompanyProfile {
   pointsHtml: string;
   prosHtml: string;
   consHtml: string;
+  /** The market-cap / P/E / ROE block from Screener's company header. */
+  ratios: { label: string; value: string }[];
 }
 
 const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
@@ -52,21 +54,61 @@ function divInner(html: string, className: string): string | null {
 
 export function parseCompanyProfile(html: string): CompanyProfile {
   const profileAt = html.indexOf('class="company-profile"');
-  const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 120000) : html;
-  const about = divInner(slice, 'about');
-  const points = divInner(slice, 'commentary');
-  // Pros/cons sit in the separate #analysis card, not in company-profile, so
-  // they need their own anchor — scanning from the profile window alone would
-  // miss them on pages where the card falls outside it.
-  const analysisAt = slice.indexOf('id="analysis"');
-  const analysis = analysisAt >= 0 ? slice.slice(analysisAt) : slice;
-  const dropTitle = (s: string) => s.replace(/<p[^>]*>\s*(Pros|Cons)\s*<\/p>/i, '').trim();
+  const profile = profileAt >= 0 ? html.slice(profileAt) : html;
+  const about = divInner(profile, 'about');
+  const points = divInner(profile, 'commentary');
+  // #analysis is a separate card. Search the whole page so a long company
+  // profile cannot push it outside the scan window.
+  const analysisAt = html.indexOf('id="analysis"');
+  const analysis = analysisAt >= 0 ? html.slice(analysisAt) : html;
   const pros = divInner(analysis, 'pros');
   const cons = divInner(analysis, 'cons');
+  const dropTitle = (s: string) => s.replace(/<p[^>]*>\s*(Pros|Cons)\s*<\/p>/i, '').trim();
+  const textOf = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const keyed = (html: string, title: boolean): string => {
+    if (!html) return '';
+    const cleaned = title ? dropTitle(html) : html;
+    return textOf(cleaned) ? cleaned : '';
+  };
   return {
     aboutHtml: about ? sanitizeBrief(about) : '',
-    pointsHtml: points ? sanitizeBrief(points) : '',
-    prosHtml: pros ? dropTitle(sanitizeBrief(pros)) : '',
-    consHtml: cons ? dropTitle(sanitizeBrief(cons)) : '',
+    pointsHtml: keyed(points ?? '', false) ? sanitizeBrief(points ?? '') : '',
+    prosHtml: keyed(pros ?? '', true) ? sanitizeBrief(keyed(pros ?? '', true)) : '',
+    consHtml: keyed(cons ?? '', true) ? sanitizeBrief(keyed(cons ?? '', true)) : '',
+    ratios: parseTopRatios(html),
   };
+}
+
+/** Read the header ratio list without trusting nested span boundaries. */
+function innerText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseTopRatios(html: string): { label: string; value: string }[] {
+  const marker = html.indexOf('id="top-ratios"');
+  if (marker < 0) return [];
+  const close = html.indexOf('</ul>', marker);
+  const block = html.slice(marker, close >= 0 ? close : marker + 20000);
+  const out: { label: string; value: string }[] = [];
+  for (const piece of block.split(/<li\b/i).slice(1)) {
+    const body = piece.split(/<\/li>/i)[0];
+    const name = body.match(/<span\b[^>]*class="[^"]*\bname\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+    const valueAt = body.search(/<span\b[^>]*class="[^"]*\bnowrap\b[^"]*\bvalue\b[^"]*"[^>]*>/i);
+    if (!name || valueAt < 0) continue;
+    const valueHtml = body.slice(valueAt).replace(/^<span\b[^>]*>/i, '');
+    const label = innerText(name[1]);
+    const value = innerText(valueHtml);
+    if (!label || !value) continue;
+    if (!out.some((row) => row.label === label)) out.push({ label, value });
+    if (out.length >= 12) break;
+  }
+  return out;
 }

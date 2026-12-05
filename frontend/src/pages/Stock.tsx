@@ -17,7 +17,8 @@ import AIAnalyst from '../components/AIAnalyst';
 import DependenciesPanel from '../components/DependenciesPanel';
 import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
-import PeerHighlights from '../components/PeerHighlights';
+import CompanyBrief from '../components/CompanyBrief';
+import PeerSnapshot from '../components/PeerSnapshot';
 import OverviewFinance from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
@@ -61,10 +62,10 @@ const RATING_COLOR: Record<string, string> = {
   'Strong Sell': 'var(--down)',
 };
 
-/** Plain labels, ordered verdict-first; the deep dives sit to the right. */
+/** Overview is the landing view; Insights explains it in plain language. */
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'insights', label: 'Insights' },
   { id: 'overview', label: 'Overview' },
+  { id: 'insights', label: 'Insights' },
   { id: 'fundamentals', label: 'Fundamentals' },
   { id: 'technical', label: 'Technical' },
   { id: 'news', label: 'News' },
@@ -142,18 +143,18 @@ function VerdictBar({ mid, low, high, price }: { mid: number | null; low: number
   );
 }
 
-function ScreenBox({ title, icon, result }: { title: string; icon: string; result?: ScreenResult }) {
+function ScreenBox({ title, result }: { title: string; result?: ScreenResult }) {
   if (!result)
     return (
       <div className="panel" style={{ padding: 12 }}>
-        <div className="dim" style={{ fontSize: 11, letterSpacing: '0.1em' }}>{icon} {title}</div>
+        <div className="dim" style={{ fontSize: 11, letterSpacing: '0.1em' }}>{title}</div>
         <div className="empty" style={{ marginTop: 8 }}>No data yet.</div>
       </div>
     );
   return (
     <div className="panel" style={{ padding: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <span className="dim" style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase' }}>{icon} {title}</span>
+        <span className="dim" style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase' }}>{title}</span>
         <GradeBadge grade={result.grade} />
       </div>
       <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>{result.thesis}</div>
@@ -562,13 +563,13 @@ export default function Stock() {
   const watchlist = useLive((s) => s.watchlist);
 
   const [instrument, setInstrument] = useState<Instrument | null>(null);
-  // Tab lives in the URL (?tab=fundamentals) so views are shareable; unknown
-  // or missing values open the plain-language Insights page.
+  // Tab lives in the URL (?tab=fundamentals) so views are shareable. Overview
+  // is the default; unknown or missing values fall back to it.
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const tab: Tab = tabParam && (TABS as { id: Tab }[]).some((t) => t.id === tabParam) ? (tabParam as Tab) : 'insights';
+  const tab: Tab = tabParam && (TABS as { id: Tab }[]).some((t) => t.id === tabParam) ? (tabParam as Tab) : 'overview';
   const setTab = (next: Tab) => {
-    setSearchParams(next === 'insights' ? {} : { tab: next }, { replace: true });
+    setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true });
   };
   const [signals, setSignals] = useState<Signal[]>([]);
   const [stockNews, setStockNews] = useState<NewsItem[]>([]);
@@ -633,7 +634,7 @@ export default function Stock() {
     });
   }, [upper, storeInstruments, snapshots, fundamentals, universe]);
 
-  // Distinguishes a genuine symbol change (reset to Insights) from the initial
+  // Distinguishes a genuine symbol change (reset to Overview) from the initial
   // mount, so a shared deep link like /stock/X?tab=fundamentals survives reload.
   const prevUpper = useRef<string | null>(null);
 
@@ -643,7 +644,7 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    if (symbolChanged) setTab('insights');
+    if (symbolChanged) setTab('overview');
     setOvRange('6mo');
     setDayRows([]);
     void refreshSymbols([upper]);
@@ -790,29 +791,35 @@ export default function Stock() {
         <span aria-hidden="true">/</span>
         <span>{seoName === upper ? upper : `${seoName} (${upper})`}</span>
       </nav>
-      <div className="stock-header">
+      <header className="stock-header">
         <div className="stock-title">
-          <h1 className="sym">{upper}</h1>
-          <div className="nm">{name} · {[capLabel, sectorLabel].filter(Boolean).join(' · ') || '—'}</div>
+          <div className="stock-identity">
+            <span className="stock-sym mono">{upper}</span>
+            <h1 className="stock-name">{name}</h1>
+          </div>
+          <div className="stock-tags">
+            {capLabel && <span className="stock-tag">{capLabel}</span>}
+            {sectorLabel && <span className="stock-tag">{sectorLabel}</span>}
+            {instrument?.exchange && <span className="stock-tag">{instrument.exchange}</span>}
+          </div>
         </div>
         <div className="stock-price-block">
           <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
           <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
             {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : '—'}
           </div>
-          <div className="ohlc-quiet">
-            <span title="Today's opening price">O {fmt(snap?.dayOpen)}</span>
-            <span title="Today's high">H {fmt(snap?.dayHigh)}</span>
-            <span title="Today's low">L {fmt(snap?.dayLow)}</span>
-            <span title="Previous close — the last price of the prior session">Prev {fmt(snap?.prevClose)}</span>
-            <span title="Volume traded today">Vol {fmtCompact(snap?.dayVolume)}</span>
-          </div>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <button className={cls('btn', watch && 'primary')} onClick={toggleWatch}>
-            {watch ? '★ In Watchlist' : '☆ Add to Watchlist'}
-          </button>
-        </div>
+      </header>
+
+      <div className="quote-bar">
+        <div className="quote-cell"><span>Open</span><b>{fmt(snap?.dayOpen)}</b></div>
+        <div className="quote-cell"><span>High</span><b>{fmt(snap?.dayHigh)}</b></div>
+        <div className="quote-cell"><span>Low</span><b>{fmt(snap?.dayLow)}</b></div>
+        <div className="quote-cell"><span>Prev close</span><b>{fmt(snap?.prevClose)}</b></div>
+        <div className="quote-cell"><span>Volume</span><b>{fmtCompact(snap?.dayVolume)}</b></div>
+        <button className={cls('btn', 'btn-watch', watch && 'primary')} onClick={toggleWatch}>
+          {watch ? 'In watchlist' : 'Add to watchlist'}
+        </button>
       </div>
 
       <div className="tabs">
@@ -857,8 +864,8 @@ export default function Stock() {
       )}
 
       {tab === 'overview' && (
-        <div>
-          <div className="grid-2-1" style={{ marginBottom: 16 }}>
+        <div className="stock-overview">
+          <div className="grid-2-1 stock-overview-top">
             <div className="chart-box reveal">
               <div className="panel-title">
                 <h3>Price history</h3>
@@ -930,9 +937,9 @@ export default function Stock() {
                     <details className="disclosure">
                       <summary>Why this rating? Quality (Buffett) · growth at a fair price (Lynch) · margin of safety (Graham)</summary>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
-                        <WhyScreen icon="🧊" name="Buffett" result={analysis.screens.buffett} />
-                        <WhyScreen icon="⚡" name="Lynch" result={analysis.screens.lynch} />
-                        <WhyScreen icon="🛡" name="Graham" result={analysis.screens.graham} />
+                        <WhyScreen name="Buffett" result={analysis.screens.buffett} />
+                        <WhyScreen name="Lynch" result={analysis.screens.lynch} />
+                        <WhyScreen name="Graham" result={analysis.screens.graham} />
                       </div>
                     </details>
                   </div>
@@ -942,11 +949,8 @@ export default function Stock() {
               )}
             </div>
           </div>
-          <PeerHighlights
-            symbol={upper}
-            peers={peerList}
-            onFullComparison={openPeerComparison}
-          />
+          <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
+          <PeerSnapshot symbol={upper} onFullComparison={openPeerComparison} />
         </div>
       )}
 
@@ -1037,9 +1041,9 @@ export default function Stock() {
                   <span className="hint">quality (Buffett) · growth at a fair price (Lynch) · margin of safety (Graham)</span>
                 </div>
                 <div className="grid-3">
-                  <ScreenBox title="Warren Buffett" icon="🧊" result={analysis.screens.buffett} />
-                  <ScreenBox title="Peter Lynch" icon="⚡" result={analysis.screens.lynch} />
-                  <ScreenBox title="Benjamin Graham" icon="🛡" result={analysis.screens.graham} />
+                  <ScreenBox title="Warren Buffett" result={analysis.screens.buffett} />
+                  <ScreenBox title="Peter Lynch" result={analysis.screens.lynch} />
+                  <ScreenBox title="Benjamin Graham" result={analysis.screens.graham} />
                 </div>
               </div>
 
@@ -1135,11 +1139,11 @@ export default function Stock() {
   );
 }
 
-function WhyScreen({ icon, name, result }: { icon: string; name: string; result: ScreenResult }) {
+function WhyScreen({ name, result }: { name: string; result: ScreenResult }) {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-        <span className="dim" style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase' }}>{icon} {name}</span>
+        <span className="dim" style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase' }}>{name}</span>
         <GradeBadge grade={result.grade} />
       </div>
       <div className="muted" style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 6 }}>{result.thesis}</div>
