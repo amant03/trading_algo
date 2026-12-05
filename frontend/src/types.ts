@@ -545,6 +545,9 @@ export interface ConcallBrief {
   tone: 'confident' | 'cautious' | 'mixed';
   /** presentation = the transcript file is not published; the read is the investor PPT */
   kind?: 'transcript' | 'presentation';
+  /** companion links on the same Screener concall row (Documents tab) */
+  pptUrl?: string | null;
+  recUrl?: string | null;
 }
 
 export interface ConcallImpact {

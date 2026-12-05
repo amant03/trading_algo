@@ -91,6 +91,16 @@ function when(iso: string | null): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+// Screener's "Important" tab follows the exchange's materiality flag, which we
+// do not store. BSE titles are routine by default (newspaper cuts, meet
+// notices), so this keeps the categories that move numbers instead.
+const MATERIAL_ANN = /\b(financial results?|outcome of (?:the )?board|dividend|buy-?back|credit rating|annual report|material|stake|bonus|split|merger|amalgamation|preferential|qip|rights issue|postal ballot|shareholder meeting|insider|sebi order|nclt|penalt|delisting|shareholding pattern|allotment)\b/i;
+const ROUTINE_ANN = /\b(newspaper|analyst meet|investor meet|certificate|cable tv|radio|advertisement|press release|transcript|general update)\b/i;
+
+function importantAnnouncement(title: string): boolean {
+  return MATERIAL_ANN.test(title) && !ROUTINE_ANN.test(title);
+}
+
 const SWOT: { key: keyof ConcallSwot; label: string }[] = [
   { key: 'willDo', label: 'Will do' },
   { key: 'willEndure', label: 'Will endure' },
@@ -380,10 +390,12 @@ export default function ConcallPanel({
 }) {
   const [entry, setEntry] = useState<ConcallEntry | null | undefined>(undefined);
   const [pick, setPick] = useState(0);
-  const [view, setView] = useState<'call' | 'versus' | 'filings'>('call');
+  const [view, setView] = useState<'call' | 'versus' | 'docs'>('call');
   const [swotOpen, setSwotOpen] = useState(false);
   const [reads, setReads] = useState<Record<string, AiBrief>>({});
   const [phase, setPhase] = useState<Record<string, 'reading' | 'ready' | 'filing' | 'cool'>>({});
+  const [annTab, setAnnTab] = useState<'recent' | 'important' | 'search' | 'all'>('recent');
+  const [annQuery, setAnnQuery] = useState('');
 
   useEffect(() => {
     let live = true;
@@ -391,8 +403,14 @@ export default function ConcallPanel({
     setPick(0);
     setView('call');
     setSwotOpen(false);
+    setAnnTab('recent');
+    setAnnQuery('');
     loadConcall(symbol).then((row) => {
-      if (live) setEntry(row);
+      if (!live) return;
+      setEntry(row);
+      // No call rows means the Concall and Versus tabs have nothing to show;
+      // land on Documents, which still carries the filings.
+      if (row && !callsOf(row).length) setView('docs');
     });
     return () => { live = false; };
   }, [symbol]);
@@ -404,24 +422,16 @@ export default function ConcallPanel({
   const shown = call ? withRead(call, ai) : null;
   const phaseNow = call?.url ? phase[call.url] : undefined;
 
-  useEffect(() => {
-    setSwotOpen(false);
-  }, [safePick, symbol]);
-
-  useEffect(() => {
-    if (compact || !call?.url) return;
-    const url = call.url;
-    const known = cachedRead(url);
-    if (known) {
-      setReads((prev) => (prev[url] ? prev : { ...prev, [url]: known }));
-      setPhase((prev) => ({ ...prev, [url]: 'ready' }));
-      return;
-    }
-    let live = true;
+  // Reading is opt-in. Firing this on render burned the free provider's quota
+  // before anyone had asked for a summary, and left a cooldown notice on
+  // screen for the next visitor. Cached reads are still hydrated here, so a
+  // transcript read earlier in the session shows without a second request.
+  // Takes a raw url so the Documents tab can read an annual report the same
+  // way it reads a transcript.
+  const runRead = (url: string, excerpt: string): void => {
+    if (!url || phase[url] === 'reading') return;
     setPhase((prev) => ({ ...prev, [url]: 'reading' }));
-    const excerpt = excerptOf(call);
     readCall(url, excerpt).then((out) => {
-      if (!live) return;
       if (out.ok) {
         setReads((prev) => ({ ...prev, [url]: out.brief }));
         setPhase((prev) => ({ ...prev, [url]: 'ready' }));
@@ -429,35 +439,39 @@ export default function ConcallPanel({
         setPhase((prev) => ({ ...prev, [url]: out.reason === 'cool' ? 'cool' : 'filing' }));
       }
     });
-    return () => { live = false; };
-  }, [compact, call]);
+  };
+
+  useEffect(() => {
+    if (!call?.url) return;
+    const known = cachedRead(call.url);
+    if (!known) return;
+    setReads((prev) => (prev[call.url] ? prev : { ...prev, [call.url]: known }));
+    setPhase((prev) => (prev[call.url] ? prev : { ...prev, [call.url]: 'ready' }));
+  }, [call]);
+
+  useEffect(() => {
+    setSwotOpen(false);
+  }, [safePick, symbol]);
 
   if (entry === undefined) {
     if (compact) return null;
     return <div className="panel"><div className="empty">Loading the concall read…</div></div>;
   }
 
-  if (!entry || !call || !shown) {
+  if (!entry) {
     if (compact) return null;
     return (
       <div className="panel">
         <div className="panel-title"><h3>Concalls</h3></div>
         <div className="empty">
-          {entry?.checkedAt
-            ? `Checked ${when(entry.checkedAt)}. No concall is on file for ${symbol} yet.`
-            : `No concall is on file for ${symbol} yet. The scheduled read fills this section company by company.`}
+          No concall is on file for {symbol} yet. The scheduled read fills this section company by company.
         </div>
-        {entry?.announcements?.length ? entry.announcements.slice(0, 4).map((a) => (
-          <div key={a.url} className="news-art">
-            <a href={a.url} target="_blank" rel="noopener noreferrer">{a.title}</a>
-            <div className="news-meta"><span>{when(a.date)}</span></div>
-          </div>
-        )) : null}
       </div>
     );
   }
 
   if (compact) {
+    if (!call || !shown) return null;
     if (!isUsableSummary(shown.summary) && !isUsableSummary(call.summary)) return null;
     const lead = isUsableSummary(shown.summary) ? shown.summary : call.summary;
     return (
@@ -484,15 +498,32 @@ export default function ConcallPanel({
             ? 'Free AI read of the filing extract. The transcript file did not open.'
             : '';
 
+  // Documents tab inputs: filings newest-first, then filtered per sub-tab.
+  const anns = [...(entry.announcements ?? [])].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  const annList = annTab === 'important'
+    ? anns.filter((a) => importantAnnouncement(a.title))
+    : annTab === 'search'
+      ? anns.filter((a) => `${a.title} ${a.summary ?? ''}`.toLowerCase().includes(annQuery.trim().toLowerCase()))
+      : annTab === 'recent' ? anns.slice(0, 6) : anns;
+
+  // Annual report: the nightly read's summary when it has one, otherwise a
+  // click-to-read through the same free AI path as a transcript.
+  const annual = entry.annual;
+  const annualBrief = annual ? reads[annual.url] ?? cachedRead(annual.url) ?? undefined : undefined;
+  const annualStored = annual && isUsableSummary(annual.summary) ? annual : null;
+  const annualSummary = annualStored?.summary || annualBrief?.summary || '';
+  const annualHighlights = annualStored?.highlights?.length ? annualStored.highlights : annualBrief?.highlights ?? [];
+  const annualPhase = annual ? phase[annual.url] : undefined;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="cc-views">
         <button type="button" className={view === 'call' ? 'on' : ''} onClick={() => setView('call')}>Concall</button>
         <button type="button" className={view === 'versus' ? 'on' : ''} onClick={() => setView('versus')}>Vs competitors</button>
-        <button type="button" className={view === 'filings' ? 'on' : ''} onClick={() => setView('filings')}>Price & filings</button>
+        <button type="button" className={view === 'docs' ? 'on' : ''} onClick={() => setView('docs')}>Documents</button>
       </div>
 
-      {view === 'call' && (
+      {view === 'call' && (call && shown ? (
         <div className="panel">
           <div className="cc-quarters">
             {calls.map((c, i) => (
@@ -506,7 +537,14 @@ export default function ConcallPanel({
             {isUsableSummary(shown.summary) ? <span className="cc-tone" style={{ color: toneColor(shown.tone) }}>{shown.tone}</span> : null}
           </div>
           {isUsableSummary(shown.summary) ? <p className="cc-lead">{shown.summary}</p> : (
-            <div className="empty">{phaseNow === 'reading' ? 'Reading the transcript…' : 'This call is listed. The transcript has not been read yet.'}</div>
+            <>
+              <div className="empty">{phaseNow === 'reading' ? 'Reading the transcript…' : 'This call is listed. The transcript has not been read yet.'}</div>
+              {phaseNow !== 'reading' && (
+                <div className="cc-actions" style={{ marginBottom: 10 }}>
+                  <button className="btn slim" type="button" onClick={() => runRead(call.url, excerptOf(call))}>Read transcript</button>
+                </div>
+              )}
+            </>
           )}
           {shown.eventDate ? <div className="hint" style={{ marginBottom: 8 }}>Call {when(shown.eventDate)}</div> : null}
           {shown.kind === 'presentation' ? <div className="hint" style={{ marginBottom: 8 }}>The transcript is not published as a file. This is read from the investor presentation.</div> : null}
@@ -520,20 +558,184 @@ export default function ConcallPanel({
             <button className="btn slim" type="button" onClick={() => setSwotOpen((open) => !open)} disabled={!shown.swot}>
               {swotOpen ? 'Hide SWOT' : 'Show SWOT'}
             </button>
+            {!ai && phaseNow !== 'reading' && (
+              <button className="btn slim" type="button" onClick={() => runRead(call.url, excerptOf(call))}>AI Summary</button>
+            )}
             <a className="btn slim" href={shown.url} target="_blank" rel="noopener noreferrer">
               {shown.kind === 'presentation' ? 'Presentation' : 'Transcript'}
             </a>
           </div>
           {swotOpen && shown.swot && <SwotGrid swot={shown.swot} />}
         </div>
-      )}
+      ) : (
+        <div className="panel">
+          <div className="panel-title"><h3>Concalls</h3></div>
+          <div className="empty">
+            {entry.checkedAt
+              ? `Checked ${when(entry.checkedAt)}. No concall is on file for ${symbol} yet.`
+              : `No concall is on file for ${symbol} yet. The scheduled read fills this section company by company.`}
+          </div>
+        </div>
+      ))}
 
       {view === 'versus' && (
         <Versus symbol={symbol} calls={calls} peers={peers} reads={reads} />
       )}
 
-      {view === 'filings' && (
+      {view === 'docs' && (
         <>
+          <div className="panel">
+            <div className="panel-title">
+              <h3>Announcements</h3>
+              <span className="hint">as filed with the exchange</span>
+            </div>
+            <div className="cc-quarters">
+              {(['recent', 'important', 'search', 'all'] as const).map((t) => (
+                <button key={t} type="button" className={annTab === t ? 'on' : ''} onClick={() => setAnnTab(t)}>
+                  {t === 'recent' ? 'Recent' : t === 'important' ? 'Important' : t === 'search' ? 'Search' : 'All'}
+                </button>
+              ))}
+            </div>
+            {annTab === 'search' && (
+              <input
+                className="ts-search"
+                type="search"
+                value={annQuery}
+                onChange={(e) => setAnnQuery(e.target.value)}
+                placeholder="Filter announcements…"
+                style={{ margin: '10px 0 4px', maxWidth: 320 }}
+              />
+            )}
+            {annList.length ? annList.map((a) => (
+              <div key={a.url} className="news-art">
+                <a href={a.url} target="_blank" rel="noopener noreferrer">{a.title}</a>
+                <div className="news-meta"><span>{when(a.date)}</span></div>
+                {a.summary && a.summary !== a.title && <p className="cc-li" style={{ marginTop: 4 }}>{a.summary}</p>}
+              </div>
+            )) : (
+              <div className="empty">
+                {annTab === 'important'
+                  ? 'No material announcement in the stored window.'
+                  : annTab === 'search'
+                    ? 'No announcement matches that text.'
+                    : 'No recent announcements listed.'}
+              </div>
+            )}
+          </div>
+
+          <div className="report-grid">
+            <div className="report-card">
+              <div className="report-head">Annual report {annual?.year ?? ''}</div>
+              {annual ? (
+                <>
+                  <a className="report-link" href={annual.url} target="_blank" rel="noopener noreferrer">
+                    <span className="rep-dot" />{annual.label}
+                  </a>
+                  {annualSummary ? (
+                    <>
+                      <p className="cc-li" style={{ marginTop: 8 }}>{annualSummary}</p>
+                      {annualHighlights.length > 0 && (
+                        <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                          {annualHighlights.map((h) => <li key={h} className="cc-li">{h}</li>)}
+                        </ul>
+                      )}
+                    </>
+                  ) : (
+                    <div className="cc-actions" style={{ marginTop: 8 }}>
+                      <button
+                        className="btn slim"
+                        type="button"
+                        disabled={annualPhase === 'reading'}
+                        onClick={() => runRead(annual.url, [annual.summary, ...annual.highlights].filter(Boolean).join('\n'))}
+                      >
+                        {annualPhase === 'reading' ? 'Reading…' : 'AI Summary'}
+                      </button>
+                      {annualPhase === 'cool' && <span className="cc-status">Free AI is cooling down. Try again shortly.</span>}
+                      {annualPhase === 'filing' && <span className="cc-status">No summary came back for this file.</span>}
+                    </div>
+                  )}
+                </>
+              ) : <div className="dim" style={{ fontSize: 12 }}>No annual report on file yet.</div>}
+            </div>
+            <div className="report-card">
+              <div className="report-head">Credit rating</div>
+              {entry.rating ? (
+                <>
+                  <p className="cc-li">
+                    <b style={{ color: entry.rating.action === 'downgraded' ? 'var(--down)' : entry.rating.action === 'upgraded' ? 'var(--up)' : 'inherit' }}>
+                      {entry.rating.action}
+                    </b>
+                    {entry.rating.date ? ` · ${when(entry.rating.date)}` : ''}
+                    {entry.rating.summary ? ` — ${entry.rating.summary}` : ''}
+                  </p>
+                  <a className="report-link" href={entry.rating.url} target="_blank" rel="noopener noreferrer">
+                    <span className="rep-dot" />{entry.rating.label}
+                  </a>
+                </>
+              ) : <div className="dim" style={{ fontSize: 12 }}>No credit rating on file.</div>}
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-title">
+              <h3>Concall</h3>
+              <span className="hint">transcript · AI summary · deck · recording</span>
+            </div>
+            {calls.length ? (
+              <div className="cc-table-wrap">
+                <table className="cc-table">
+                  <thead>
+                    <tr>
+                      <th>Call</th>
+                      <th>When</th>
+                      <th>Files</th>
+                      <th>Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {calls.map((c, i) => {
+                      const brief = reads[c.url] ?? cachedRead(c.url) ?? undefined;
+                      const done = isUsableSummary(c.summary) || Boolean(brief);
+                      const reading = phase[c.url] === 'reading';
+                      const isPpt = c.kind === 'presentation';
+                      return (
+                        <tr key={`${c.url}-${i}`}>
+                          <td>{c.period ?? `Call ${i + 1}`}</td>
+                          <td className="mono">{when(c.eventDate)}</td>
+                          <td>
+                            <a href={c.url} target="_blank" rel="noopener noreferrer">{isPpt ? 'PPT' : 'Transcript'}</a>
+                            {c.pptUrl && !isPpt && (
+                              <> · <a href={c.pptUrl} target="_blank" rel="noopener noreferrer">PPT</a></>
+                            )}
+                            {c.recUrl && (
+                              <> · <a href={c.recUrl} target="_blank" rel="noopener noreferrer">REC</a></>
+                            )}
+                          </td>
+                          <td>
+                            <button
+                              className="btn slim"
+                              type="button"
+                              disabled={reading}
+                              onClick={() => {
+                                setPick(i);
+                                setView('call');
+                                if (!done) runRead(c.url, excerptOf(c));
+                              }}
+                            >
+                              {reading ? 'Reading…' : done ? 'View summary' : 'AI Summary'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="empty">No concall row is on file for {symbol} yet.</div>
+            )}
+          </div>
+
           <div className="panel">
             <div className="panel-title">
               <h3>How the filing moved the price</h3>
@@ -556,49 +758,6 @@ export default function ConcallPanel({
                 </div>
               </div>
             )) : <div className="empty">No stored headline shares a distinctive phrase with this call.</div>}
-          </div>
-          <div className="report-grid">
-            <div className="report-card">
-              <div className="report-head">Annual report {entry.annual?.year ?? ''}</div>
-              {entry.annual ? (
-                <>
-                  <p className="cc-li">{entry.annual.summary || entry.annual.label}</p>
-                  <a className="report-link" href={entry.annual.url} target="_blank" rel="noopener noreferrer">
-                    <span className="rep-dot" />{entry.annual.label}
-                  </a>
-                </>
-              ) : <div className="dim" style={{ fontSize: 12 }}>No annual report on file yet.</div>}
-            </div>
-            <div className="report-card">
-              <div className="report-head">Credit rating</div>
-              {entry.rating ? (
-                <>
-                  <p className="cc-li">
-                    <b style={{ color: entry.rating.action === 'downgraded' ? 'var(--down)' : entry.rating.action === 'upgraded' ? 'var(--up)' : 'inherit' }}>
-                      {entry.rating.action}
-                    </b>
-                    {entry.rating.date ? ` · ${when(entry.rating.date)}` : ''}
-                    {entry.rating.summary ? ` — ${entry.rating.summary}` : ''}
-                  </p>
-                  <a className="report-link" href={entry.rating.url} target="_blank" rel="noopener noreferrer">
-                    <span className="rep-dot" />{entry.rating.label}
-                  </a>
-                </>
-              ) : <div className="dim" style={{ fontSize: 12 }}>No credit rating on file.</div>}
-            </div>
-          </div>
-          <div className="panel">
-            <div className="panel-title">
-              <h3>Announcements</h3>
-              <span className="hint">recent filings</span>
-            </div>
-            {entry.announcements?.length ? entry.announcements.map((a) => (
-              <div key={a.url} className="news-art">
-                <a href={a.url} target="_blank" rel="noopener noreferrer">{a.title}</a>
-                <div className="news-meta"><span>{when(a.date)}</span></div>
-                {a.summary && a.summary !== a.title && <p className="cc-li" style={{ marginTop: 4 }}>{a.summary}</p>}
-              </div>
-            )) : <div className="empty">No recent announcements listed.</div>}
           </div>
         </>
       )}

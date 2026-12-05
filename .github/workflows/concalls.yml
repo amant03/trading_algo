@@ -51,7 +51,11 @@ jobs:
           CONCALL_READER: '1'
           CONCALL_FAST: '1'
           CONCALL_PER_RUN: '30'
-          CONCALL_CALLS: '3'
+          # Every top-500 name keeps at least five read quarters on file; six
+          # are requested so one failed PDF still leaves five.
+          CONCALL_CALLS: '6'
+          CONCALL_TOP_N: '500'
+          CONCALL_MIN_CALLS: '5'
           CONCALL_WATCH: '0'
           CONCALL_POOL: '1'
           CONCALL_GAP_MS: '3200'

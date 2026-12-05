@@ -21,6 +21,8 @@
 // Env:
 //   CONCALL_PER_RUN     companies read this run (default 12)
 //   CONCALL_CALLS       new transcripts to read per company (default 4)
+//   CONCALL_TOP_N       keep the top N by market cap at MIN_CALLS quarters (default 500)
+//   CONCALL_MIN_CALLS   read quarters every top-N name should carry (default 5)
 //   CONCALL_WATCH       page re-checks of names already read (default 36)
 //   CONCALL_STALE_DAYS  re-read a transcript after this many days (default 21)
 //   CONCALL_POOL        companies read at the same time (default 3)
@@ -58,6 +60,11 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const ENGINE = 4;
 const PER_RUN = Math.max(0, Number(process.env.CONCALL_PER_RUN ?? 12));
 const CALLS_PER = Math.max(1, Number(process.env.CONCALL_CALLS ?? 4));
+// Coverage promise: every name inside the top TOP_N by market cap keeps at
+// least MIN_CALLS read quarters on file. They are pulled forward in the queue
+// until they do, instead of waiting on the 21-day staleness window.
+const TOP_N = Math.max(0, Number(process.env.CONCALL_TOP_N ?? 500));
+const MIN_CALLS = Math.max(1, Number(process.env.CONCALL_MIN_CALLS ?? 5));
 const WATCH = Math.max(0, Number(process.env.CONCALL_WATCH ?? 36));
 const STALE_DAYS = Math.max(1, Number(process.env.CONCALL_STALE_DAYS ?? 21));
 const FAST = process.env.CONCALL_FAST === '1';
@@ -86,6 +93,9 @@ interface CallBrief {
   swot: Swot;
   tone: MinedProse['tone'];
   kind?: 'transcript' | 'presentation';
+  /** companion links on the same Screener concall row (Documents tab) */
+  pptUrl?: string | null;
+  recUrl?: string | null;
 }
 
 interface Impact {
@@ -289,11 +299,11 @@ function callKind(kind: 'transcript' | 'ppt'): CallBrief['kind'] {
   return kind === 'ppt' ? 'presentation' : 'transcript';
 }
 
-function blankCall(period: string | null, url: string, kind: CallBrief['kind'] = 'transcript'): CallBrief {
-  return { period, url, eventDate: null, summary: '', highlights: [], swot: emptySwot(), tone: 'mixed', kind };
+function blankCall(period: string | null, url: string, kind: CallBrief['kind'] = 'transcript', files?: Pick<CallBrief, 'pptUrl' | 'recUrl'>): CallBrief {
+  return { period, url, eventDate: null, summary: '', highlights: [], swot: emptySwot(), tone: 'mixed', kind, ...files };
 }
 
-function toBrief(period: string | null, url: string, mined: MinedProse, kind: CallBrief['kind']): CallBrief {
+function toBrief(period: string | null, url: string, mined: MinedProse, kind: CallBrief['kind'], files?: Pick<CallBrief, 'pptUrl' | 'recUrl'>): CallBrief {
   return {
     period,
     url,
@@ -303,6 +313,7 @@ function toBrief(period: string | null, url: string, mined: MinedProse, kind: Ca
     swot: mined.swot,
     tone: mined.tone,
     kind,
+    ...files,
   };
 }
 
@@ -366,7 +377,11 @@ function loadStocks(): StockRef[] {
       };
       for (const [sym, e] of Object.entries(raw.stocks ?? {})) {
         if (!sym) continue;
-        out.set(sym, { symbol: sym, name: e?.name || sym, marketCap: Number(e?.marketCap) || 0 });
+        // analysis.json stores rupees, universe.json stores crores. Ranking a
+        // mixed list floated every analysis name above every universe name
+        // regardless of actual size.
+        const rupees = Number(e?.marketCap) || 0;
+        out.set(sym, { symbol: sym, name: e?.name || sym, marketCap: rupees / 1e7 });
       }
     } catch { /* ignore */ }
   }
@@ -492,25 +507,29 @@ async function readSymbol(
     for (const link of links) {
       const cached = byUrl.get(link.url);
       const kind = callKind(link.kind);
+      // Companion links ride on the row so the Documents tab can show
+      // Transcript / PPT / REC like Screener does.
+      const files = { pptUrl: link.pptUrl ?? null, recUrl: link.recUrl ?? null };
       if (cached?.summary && !isFilingError(cached.summary)) {
-        calls.push({ ...cached, period: link.period ?? cached.period, kind });
+        calls.push({ ...cached, period: link.period ?? cached.period, kind, ...files });
         continue;
       }
       if ((attempts[link.url] ?? 0) >= 2 || minedNow >= CALLS_PER) {
-        calls.push(cached ? { ...cached, period: link.period ?? cached.period, kind } : blankCall(link.period, link.url, kind));
+        calls.push(cached ? { ...cached, period: link.period ?? cached.period, kind, ...files } : blankCall(link.period, link.url, kind, files));
         continue;
       }
       minedNow += 1;
       const text = await fetchPdfText(link.url, PDF_MAX);
       if (!text || isFilingError(text)) {
         if (!lastWasLimit) attempts[link.url] = (attempts[link.url] ?? 0) + 1;
-        calls.push(blankCall(link.period, link.url, kind));
+        calls.push(blankCall(link.period, link.url, kind, files));
         if (lastWasLimit) {
           for (const rest of links.slice(links.indexOf(link) + 1)) {
             const kept = byUrl.get(rest.url);
+            const restFiles = { pptUrl: rest.pptUrl ?? null, recUrl: rest.recUrl ?? null };
             calls.push(kept?.summary && !isFilingError(kept.summary)
-              ? { ...kept, period: rest.period ?? kept.period, kind: callKind(rest.kind) }
-              : blankCall(rest.period, rest.url, callKind(rest.kind)));
+              ? { ...kept, period: rest.period ?? kept.period, kind: callKind(rest.kind), ...restFiles }
+              : blankCall(rest.period, rest.url, callKind(rest.kind), restFiles));
           }
           break;
         }
@@ -518,8 +537,8 @@ async function readSymbol(
       }
       const mined = mineProse(link.kind === 'ppt' ? loosenSlides(text) : text);
       calls.push(mined.summary && !isFilingError(mined.summary)
-        ? toBrief(link.period, link.url, mined, kind)
-        : blankCall(link.period, link.url, kind));
+        ? toBrief(link.period, link.url, mined, kind, files)
+        : blankCall(link.period, link.url, kind, files));
     }
     if (ratingLink) {
       const page = await fetchAny(ratingLink.url);
@@ -623,10 +642,26 @@ async function main(): Promise<void> {
   const news = loadNews();
   const staleBefore = Date.now() - STALE_DAYS * 86_400_000;
 
+  // The top TOP_N names by market cap, biggest first. These carry the
+  // coverage promise: each keeps MIN_CALLS read quarters on file.
+  const topTier = new Set(
+    [...universe]
+      .sort((a, b) => b.marketCap - a.marketCap)
+      .slice(0, TOP_N)
+      .map((s) => s.symbol),
+  );
+  const readQuarters = (e?: ConcallEntry): number =>
+    (e?.calls ?? []).filter((c) => c.summary && !isFilingError(c.summary)).length;
+  const shortOfCoverage = (e?: ConcallEntry): boolean => readQuarters(e) < MIN_CALLS;
+
   const needsFull = (s: StockRef): boolean => {
     const old = data[s.symbol];
     if (!old) return true;
     if ((old.engineVersion ?? 0) < ENGINE) return true;
+    // A top-N name below its quarterly coverage is due now, whatever the
+    // staleness window says — otherwise it sits at whatever the first pass
+    // happened to read.
+    if (topTier.has(s.symbol) && shortOfCoverage(old)) return true;
     const unfinished = (old.calls ?? []).some((c) => c.url && !c.summary && (old.attempts?.[c.url] ?? 0) < 2);
     if (unfinished) return true;
     // A name with no transcript is retried after two days, not every night.
@@ -658,6 +693,11 @@ async function main(): Promise<void> {
     const ranked = [...universe].sort((a, b) => {
       const ea = data[a.symbol];
       const eb = data[b.symbol];
+      // Top-N names short of their coverage jump the queue, then the rest
+      // follow: nothing on file, oldest re-read, biggest first.
+      const pa = topTier.has(a.symbol) && shortOfCoverage(ea) ? 0 : 1;
+      const pb = topTier.has(b.symbol) && shortOfCoverage(eb) ? 0 : 1;
+      if (pa !== pb) return pa - pb;
       const emptyA = ea?.latest ? 1 : 0;
       const emptyB = eb?.latest ? 1 : 0;
       if (emptyA !== emptyB) return emptyA - emptyB;
@@ -669,8 +709,14 @@ async function main(): Promise<void> {
     const due = ranked.filter(needsFull);
     const expand = due.filter((s) => data[s.symbol]?.latest);
     const fresh = due.filter((s) => !data[s.symbol]?.latest);
-    const expandSlots = Math.min(expand.length, Math.max(4, Math.floor(PER_RUN / 6)));
-    fullList = [...expand.slice(0, expandSlots), ...fresh].slice(0, PER_RUN);
+    // Coverage work is not maintenance: a top-N name still short of MIN_CALLS
+    // quarters is exempt from the expand cap, so deepening the top of the book
+    // cannot be starved by the breadth pass.
+    const mustExpand = expand.filter((s) => topTier.has(s.symbol) && shortOfCoverage(data[s.symbol]));
+    const mustSet = new Set(mustExpand.map((s) => s.symbol));
+    const otherExpand = expand.filter((s) => !mustSet.has(s.symbol));
+    const expandSlots = Math.min(otherExpand.length, Math.max(4, Math.floor(PER_RUN / 6)));
+    fullList = [...mustExpand, ...otherExpand.slice(0, expandSlots), ...fresh].slice(0, PER_RUN);
     const fullSet = new Set(fullList.map((s) => s.symbol));
     watchList = ranked
       .filter((s) => !fullSet.has(s.symbol) && data[s.symbol]?.latest)

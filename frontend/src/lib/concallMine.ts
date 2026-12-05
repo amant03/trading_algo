@@ -333,6 +333,9 @@ export interface ConcallDoc {
   period: string | null;
   url: string;
   kind: 'transcript' | 'ppt';
+  /** companion links shown on the same concall row, when the page has them */
+  pptUrl?: string | null;
+  recUrl?: string | null;
 }
 
 export function isFilingError(text: string): boolean {
@@ -363,11 +366,12 @@ function absUrl(href: string): string {
   return href.replace(/&amp;/g, '&');
 }
 
-function anchorKind(anchor: string, url: string): 'transcript' | 'ppt' | null {
+function anchorKind(anchor: string, url: string): 'transcript' | 'ppt' | 'rec' | null {
   const title = (anchor.match(/title="([^"]*)"/i) ?? [])[1] ?? '';
   const text = anchor.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   if (/raw transcript/i.test(title) || /^transcript$/i.test(text)) return 'transcript';
-  if (/\.mp3(?:$|\?)/i.test(url) || /^rec$/i.test(text)) return null;
+  // Screener labels the recording link "REC"; it is often an mp3 or a video.
+  if (/^rec$/i.test(text) || /\.mp3(?:$|\?)/i.test(url)) return 'rec';
   if (/^ppt$/i.test(text) || /presentation/i.test(title)) return 'ppt';
   return null;
 }
@@ -424,6 +428,7 @@ export function parseConcallDocs(html: string): ConcallDoc[] {
     const period = periodOf(li);
     let transcript: string | null = null;
     let ppt: string | null = null;
+    let rec: string | null = null;
     for (const m of li.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)) {
       const href = (m[0].match(/href="([^"]+)"/i) ?? [])[1];
       if (!href) continue;
@@ -432,9 +437,13 @@ export function parseConcallDocs(html: string): ConcallDoc[] {
       const kind = anchorKind(m[0], url);
       if (kind === 'transcript' && !transcript) transcript = url;
       if (kind === 'ppt' && !ppt) ppt = url;
+      if (kind === 'rec' && !rec) rec = url;
     }
-    if (transcript) out.push({ period, url: transcript, kind: 'transcript' });
-    else if (ppt) out.push({ period, url: ppt, kind: 'ppt' });
+    // The row's own file stays the primary url; the other links ride along as
+    // companions so the Documents tab can show Transcript / PPT / REC like
+    // Screener does.
+    if (transcript) out.push({ period, url: transcript, kind: 'transcript', pptUrl: ppt, recUrl: rec });
+    else if (ppt) out.push({ period, url: ppt, kind: 'ppt', recUrl: rec });
     if (out.length >= 16) break;
   }
   return out;
