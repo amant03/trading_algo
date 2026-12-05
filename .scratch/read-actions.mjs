@@ -1,0 +1,10 @@
+import { readFileSync } from 'node:fs';
+const h = readFileSync('.scratch/actions.html', 'utf8');
+const i = h.indexOf('workflowRuns');
+const chunk = h.slice(i, i + 1800);
+const title = chunk.match(/"title":"([^"]{0,90})"/);
+const status = chunk.match(/"status":"([^"]+)"/);
+const conclusion = chunk.match(/"conclusion":"([^"]+)"/);
+const number = chunk.match(/"runNumber":(\d+)/);
+const id = chunk.match(/"id":"(\d+)"/);
+console.log({ number: number?.[1], id: id?.[1], title: title?.[1], status: status?.[1], conclusion: conclusion?.[1] });

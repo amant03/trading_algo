@@ -1,0 +1,28 @@
+
+        <!DOCTYPE html>
+        <html lang="en">
+          <head>
+            <meta charset="UTF-8" />
+            <title>Error</title>
+            <script type="module">
+              const error = {"message":"Cannot find module './babel-7-helpers.cjs'\nRequire stack:\n- C:\\projects\\backend\\node_modules\\@babel\\core\\lib\\transformation\\file\\file.js\n- C:\\projects\\backend\\node_modules\\@babel\\core\\lib\\index.js","stack":"    at Function._resolveFilename (node:internal/modules/cjs/loader:1430:15)\n    at defaultResolveImpl (node:internal/modules/cjs/loader:1040:19)\n    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1045:22)\n    at Function._load (node:internal/modules/cjs/loader:1216:25)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\n    at Module.require (node:internal/modules/cjs/loader:1527:12)\n    at require (node:internal/modules/helpers:147:16)\n    at Object.\u003canonymous> (C:\\projects\\backend\\node_modules\\@babel\\core\\lib\\transformation\\file\\file.js:42:22)\n    at Module._compile (node:internal/modules/cjs/loader:1781:14)\n    at Object..js (node:internal/modules/cjs/loader:1913:10)","id":"C:/projects/backend/frontend/src/main.tsx","frame":"","plugin":"vite:react-babel","pluginCode":"import React from 'react';\nimport ReactDOM from 'react-dom/client';\nimport { BrowserRouter } from 'react-router-dom';\nimport App from './App';\nimport './fonts-face.css';\nimport './index.css';\nimport { connectLive } from './ws';\nimport { useAuth } from './auth';\n\nconnectLive();\n// Revalidate any cached session (drops dead tokens, keeps the rest).\nvoid useAuth.getState().refresh();\n\n// Old links used hash routes (/#/stock/RELIANCE). Browsers never send the\n// hash to the server, so those URLs could not be indexed as separate pages.\n// Promote them to real paths before the router reads the address bar.\nfunction promoteHashUrl(): void {\n  const hash = window.location.hash;\n  if (!hash.startsWith('#/')) return;\n  const raw = hash.slice(1);\n  const q = raw.indexOf('?');\n  const path = q === -1 ? raw : raw.slice(0, q);\n  const query = q === -1 ? window.location.search : raw.slice(q);\n  const next = (path.startsWith('/') ? path : `/${path}`) + query;\n  window.history.replaceState(null, '', next);\n}\npromoteHashUrl();\n\nReactDOM.createRoot(document.getElementById('root')!).render(\n  \u003cReact.StrictMode>\n    \u003cBrowserRouter>\n      \u003cApp />\n    \u003c/BrowserRouter>\n  \u003c/React.StrictMode>,\n);\n"}
+              try {
+                const { ErrorOverlay } = await import("/@vite/client")
+                document.body.appendChild(new ErrorOverlay(error))
+              } catch {
+                const h = (tag, text) => {
+                  const el = document.createElement(tag)
+                  el.textContent = text
+                  return el
+                }
+                document.body.appendChild(h('h1', 'Internal Server Error'))
+                document.body.appendChild(h('h2', error.message))
+                document.body.appendChild(h('pre', error.stack))
+                document.body.appendChild(h('p', '(Error overlay failed to load)'))
+              }
+            </script>
+          </head>
+          <body>
+          </body>
+        </html>
+      

@@ -1,0 +1,24 @@
+HTTP/1.1 302 Found
+Date: Thu, 12 Nov 2026 20:09:00 GMT
+Content-Type: text/html;charset=utf-8
+Content-Length: 0
+Location: https://productionresultssa5.blob.core.windows.net/actions-results/45220a6d-48d7-4a67-96ce-14d7ed077458/workflow-job-run-14851966-b614-5a8e-868e-dd4f9cb97859/logs/job/job-logs.txt?rsct=text%2Fplain&se=2026-11-12T20%3A19%3A00Z&sig=XN%2FqWXc1LVQwkNWOzAYzkDFJyWE7UzeN5j9RZvuHgLk%3D&ske=2026-11-12T21%3A11%3A41Z&skoid=ca7593d4-ee42-46cd-af88-8b886a2f84eb&sks=b&skt=2026-11-12T17%3A11%3A41Z&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skv=2025-11-05&sp=r&spr=https&sr=b&st=2026-11-12T20%3A08%3A55Z&sv=2025-11-05
+x-github-api-version-selected: 2022-11-28
+Access-Control-Expose-Headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+Access-Control-Allow-Origin: *
+Strict-Transport-Security: max-age=31536000; includeSubdomains; preload
+X-Frame-Options: deny
+X-Content-Type-Options: nosniff
+X-XSS-Protection: 0
+Referrer-Policy: origin-when-cross-origin, strict-origin-when-cross-origin
+Content-Security-Policy: default-src 'none'
+Vary: Accept-Encoding, Accept, X-Requested-With
+Server: github.com
+X-RateLimit-Limit: 5000
+X-RateLimit-Remaining: 4991
+X-RateLimit-Reset: 1794515629
+X-RateLimit-Used: 9
+X-RateLimit-Resource: core
+X-GitHub-Request-Id: DF5B:313215:1E0C75:2F5C17:6AF61CDC
+x-github-edge-region: centralindia
+
