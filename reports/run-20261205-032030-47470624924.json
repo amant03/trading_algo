@@ -1,0 +1,51 @@
+{
+  "timestamp": "2026-12-05T03:02:57.971Z",
+  "instruments": 52,
+  "candles": 44372,
+  "signals": 721,
+  "orders": 107,
+  "trades": 107,
+  "openPositions": 15,
+  "news": 25,
+  "account": {
+    "cash_balance": "65633.20",
+    "equity": "65633.20"
+  },
+  "latestSignals": [
+    {
+      "symbol": "ICICIBANK",
+      "direction": "BUY",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 1664.80",
+      "ts": "2026-12-05T03:02:56.694Z"
+    },
+    {
+      "symbol": "BHARTIARTL",
+      "direction": "BUY",
+      "strategy": "bb_breakout",
+      "reason": "Close broke above upper Bollinger band (2x std dev)",
+      "ts": "2026-12-05T03:02:56.694Z"
+    },
+    {
+      "symbol": "BHARTIARTL",
+      "direction": "BUY",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 2044.50",
+      "ts": "2026-12-05T03:02:56.694Z"
+    },
+    {
+      "symbol": "NESTLEIND",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 1296.50",
+      "ts": "2026-12-05T03:02:56.694Z"
+    },
+    {
+      "symbol": "HINDALCO",
+      "direction": "BUY",
+      "strategy": "bb_breakout",
+      "reason": "Close broke above upper Bollinger band (2x std dev)",
+      "ts": "2026-12-05T03:02:56.694Z"
+    }
+  ]
+}

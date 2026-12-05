@@ -1,51 +1,51 @@
 {
-  "timestamp": "2026-12-04T10:48:53.399Z",
+  "timestamp": "2026-12-05T03:02:57.971Z",
   "instruments": 52,
-  "candles": 44537,
-  "signals": 728,
-  "orders": 105,
-  "trades": 105,
+  "candles": 44372,
+  "signals": 721,
+  "orders": 107,
+  "trades": 107,
   "openPositions": 15,
   "news": 25,
   "account": {
-    "cash_balance": "62281.53",
-    "equity": "108473.50"
+    "cash_balance": "65633.20",
+    "equity": "65633.20"
   },
   "latestSignals": [
     {
-      "symbol": "ADANIENT",
-      "direction": "SELL",
-      "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 2609.30",
-      "ts": "2026-12-04T10:48:51.397Z"
-    },
-    {
-      "symbol": "BPCL",
+      "symbol": "ICICIBANK",
       "direction": "BUY",
-      "strategy": "rsi_reversal",
-      "reason": "RSI(14) 35.7 rebounded out of oversold",
-      "ts": "2026-12-04T10:48:51.397Z"
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 1664.80",
+      "ts": "2026-12-05T03:02:56.694Z"
     },
     {
-      "symbol": "IRCTC",
+      "symbol": "BHARTIARTL",
+      "direction": "BUY",
+      "strategy": "bb_breakout",
+      "reason": "Close broke above upper Bollinger band (2x std dev)",
+      "ts": "2026-12-05T03:02:56.694Z"
+    },
+    {
+      "symbol": "BHARTIARTL",
+      "direction": "BUY",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakout: close above 20-bar high 2044.50",
+      "ts": "2026-12-05T03:02:56.694Z"
+    },
+    {
+      "symbol": "NESTLEIND",
       "direction": "SELL",
       "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 446.05",
-      "ts": "2026-12-04T10:48:51.397Z"
+      "reason": "Donchian breakdown: close below 20-bar low 1296.50",
+      "ts": "2026-12-05T03:02:56.694Z"
     },
     {
-      "symbol": "ITC",
-      "direction": "SELL",
-      "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 301.30",
-      "ts": "2026-12-04T10:48:51.397Z"
-    },
-    {
-      "symbol": "AXISBANK",
-      "direction": "SELL",
-      "strategy": "ma_cross",
-      "reason": "Death cross: SMA20 crossed below SMA50",
-      "ts": "2026-12-04T10:48:51.397Z"
+      "symbol": "HINDALCO",
+      "direction": "BUY",
+      "strategy": "bb_breakout",
+      "reason": "Close broke above upper Bollinger band (2x std dev)",
+      "ts": "2026-12-05T03:02:56.694Z"
     }
   ]
 }
