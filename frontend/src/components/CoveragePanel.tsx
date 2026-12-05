@@ -71,7 +71,7 @@ export default function CoveragePanel() {
                 <span className={pct >= 90 ? 'up' : pct >= 50 ? '' : 'down'} style={{ fontWeight: 700 }}>{pct}%</span>
               </div>
               <div style={{ height: 5, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
-                <span style={{ display: 'block', height: '100%', width: `${pct}%`, background: pct >= 90 ? 'var(--up)' : pct >= 50 ? 'var(--amber, #ffb020)' : 'var(--down)' }} />
+                <span style={{ display: 'block', height: '100%', width: `${pct}%`, background: pct >= 90 ? 'var(--up)' : pct >= 50 ? 'var(--amber, #7aa2f7)' : 'var(--down)' }} />
               </div>
               <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
                 {have.toLocaleString('en-IN')} have · {missing.toLocaleString('en-IN')} missing

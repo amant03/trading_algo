@@ -109,7 +109,7 @@ function LegPanel({
     <div className="panel reveal" style={{ padding: '14px 18px' }}>
       <div className="panel-title" style={{ flexWrap: 'wrap', gap: 10 }}>
         <h3>
-          <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', color: '#ffb020', background: 'rgba(255,176,32,0.12)', borderRadius: 4, padding: '2px 7px', marginRight: 8 }}>
+          <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', color: '#7aa2f7', background: 'rgba(122,162,247,0.12)', borderRadius: 4, padding: '2px 7px', marginRight: 8 }}>
             NSE
           </span>
           India · NSE — fresh {money(leg.startCapital)}

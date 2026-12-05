@@ -125,7 +125,7 @@ function VerdictBar({ mid, low, high, price }: { mid: number | null; low: number
   const pos = (v: number) => `${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`;
   return (
     <div style={{ margin: '10px 0 2px' }}>
-      <div style={{ position: 'relative', height: 10, borderRadius: 6, background: 'linear-gradient(90deg,#ff5c5c,#ffb020 40%,#00d68f 75%,#00d68f)' }}>
+      <div style={{ position: 'relative', height: 10, borderRadius: 6, background: 'linear-gradient(90deg,#ff5c5c,#7aa2f7 40%,#00d68f 75%,#00d68f)' }}>
         <div style={{ position: 'absolute', left: pos(low), top: -2, height: 14, width: 2, background: 'rgba(232,239,246,0.7)' }} title={`Fair low ${fmt(low)}`} />
         <div style={{ position: 'absolute', left: pos(high), top: -2, height: 14, width: 2, background: 'rgba(232,239,246,0.7)' }} title={`Fair high ${fmt(high)}`} />
         <div
@@ -983,7 +983,7 @@ export default function Stock() {
                     <defs>
                       <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
                         <stop offset="0%" stopColor="#ff5c5c" />
-                        <stop offset="50%" stopColor="#ffb020" />
+                        <stop offset="50%" stopColor="#7aa2f7" />
                         <stop offset="100%" stopColor="#00d68f" />
                       </linearGradient>
                     </defs>

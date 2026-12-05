@@ -6,14 +6,14 @@ import { useToast } from '../components/Toasts';
 import type { AlgorithmConfig } from '../types';
 
 const META: Record<string, { desc: string; accent: string }> = {
-  ma_cross: { desc: 'Trend-following cross of fast vs slow moving averages. Longs on golden cross, shorts on death cross.', accent: '#ffb020' },
+  ma_cross: { desc: 'Trend-following cross of fast vs slow moving averages. Longs on golden cross, shorts on death cross.', accent: '#7aa2f7' },
   rsi_reversal: { desc: 'Mean-reversion signals when RSI leaves overbought / oversold extremes with momentum confirmation.', accent: 'var(--accent2)' },
   macd_cross: { desc: 'Momentum MACD crossovers on the histogram with volume confirmation for higher confidence entries.', accent: '#9d7bff' },
   bb_breakout: { desc: 'Volatility breakouts — entries on strong closes beyond the upper or lower Bollinger bands.', accent: '#00d68f' },
   supertrend: { desc: 'SuperTrend trend-flip system — rides trends while the ATF-based band holds its direction.', accent: '#ff5c5c' },
   stoch_cross: { desc: 'Stochastic momentum — %K crossing %D out of oversold / overbought zones for timing entries.', accent: 'var(--accent2)' },
   vwap_reversion: { desc: 'Institutional VWAP reclaim — entries when price reclaims or loses the volume-weighted average.', accent: '#f72585' },
-  donchian_breakout: { desc: 'Donchian channel breakout — classic trend-following entries on N-bar high/low breaks.', accent: '#ffd166' },
+  donchian_breakout: { desc: 'Donchian channel breakout - classic trend-following entries on N-bar high/low breaks.', accent: '#5eead4' },
 };
 
 /** Mirrors the engine's DEFAULT_CONFIGS so the page still renders when the

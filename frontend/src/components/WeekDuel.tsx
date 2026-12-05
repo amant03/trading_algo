@@ -62,7 +62,7 @@ const STRAT_LABELS = new Map([
 const EXIT_CHIP: Record<WeekTrade['exitClass'], { label: string; color: string; bg: string }> = {
   entry: { label: 'Entry', color: 'var(--accent2)', bg: 'color-mix(in srgb, var(--accent2) 10%, transparent)' },
   eod: { label: 'Square-off', color: '#94a3b8', bg: 'rgba(148,163,184,0.1)' },
-  'signal-exit': { label: 'Signal exit', color: '#ffb020', bg: 'rgba(255,176,32,0.1)' },
+  'signal-exit': { label: 'Signal exit', color: '#7aa2f7', bg: 'rgba(122,162,247,0.1)' },
   'stop-loss': { label: 'Stop-loss', color: '#ff5c5c', bg: 'rgba(255,92,92,0.12)' },
   'news-exit': { label: 'News exit', color: '#f72585', bg: 'rgba(247,37,133,0.12)' },
 };
@@ -101,10 +101,10 @@ function WeekSpark({ cards }: { cards: DayCard[] }) {
     <div style={{ minWidth: 220 }}>
       <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: '100%', height: 64, display: 'block' }}>
         <line x1="0" x2={w} y1={zeroY} y2={zeroY} stroke="rgba(148,163,184,0.25)" strokeWidth="1" strokeDasharray="3 3" />
-        <polyline points={pts} fill="none" stroke="#ffb020" strokeWidth="2" />
+        <polyline points={pts} fill="none" stroke="#7aa2f7" strokeWidth="2" />
       </svg>
       <div style={{ fontSize: 11 }} className="muted">
-        <span style={{ color: '#ffb020' }}>━</span> India cumulative P&L
+        <span style={{ color: '#7aa2f7' }}>━</span> India cumulative P&L
       </div>
     </div>
   );
@@ -225,7 +225,7 @@ export default function WeekDuel() {
                 </div>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                    <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', color: '#ffb020', background: 'rgba(255,176,32,0.12)', borderRadius: 4, padding: '2px 6px' }}>
+                    <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', color: '#7aa2f7', background: 'rgba(122,162,247,0.12)', borderRadius: 4, padding: '2px 6px' }}>
                       NSE
                     </span>
                     <span className="muted" style={{ fontSize: 11 }}>{inr(card.startCapital)} fresh</span>

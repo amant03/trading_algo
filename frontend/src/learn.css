@@ -91,7 +91,7 @@
 .learn-bar {
   height: 3px;
   margin-top: 12px;
-  background: rgba(226, 196, 150, 0.12);
+  background: rgba(148, 163, 184, 0.12);
   border-radius: 99px;
   overflow: hidden;
 }
@@ -99,7 +99,7 @@
 .learn-bar > span {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #a97832, var(--amber));
+  background: linear-gradient(90deg, #5d82c9, var(--amber));
 }
 
 .learn-continue {
@@ -111,7 +111,7 @@
 }
 
 .btn.amber-fill {
-  background: linear-gradient(160deg, #f3ddb0, #e2b15a 46%, #a97832);
+  background: linear-gradient(160deg, #dbe6ff, #7aa2f7 46%, #5d82c9);
   color: var(--ink);
   border-color: transparent;
 }
@@ -192,7 +192,7 @@
 }
 
 .learn-row:hover {
-  background: rgba(226, 177, 90, 0.05);
+  background: rgba(122, 162, 247, 0.05);
 }
 
 .learn-row:hover .learn-row-title {
@@ -242,7 +242,7 @@
 }
 
 .learn-level.beginner { color: var(--up); border-color: rgba(61, 190, 134, 0.35); }
-.learn-level.intermediate { color: var(--amber); border-color: rgba(226, 177, 90, 0.4); }
+.learn-level.intermediate { color: var(--amber); border-color: rgba(122, 162, 247, 0.4); }
 .learn-level.advanced { color: var(--violet); border-color: rgba(196, 162, 122, 0.45); }
 
 .learn-foot {
@@ -389,7 +389,7 @@
   margin: 8px 0 18px;
   padding: 12px 14px;
   border-left: 3px solid var(--amber);
-  background: rgba(226, 177, 90, 0.06);
+  background: rgba(122, 162, 247, 0.06);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   color: var(--muted);
   font-size: 14.5px;

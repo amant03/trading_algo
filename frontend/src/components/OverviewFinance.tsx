@@ -3,24 +3,24 @@ import { overviewModel, type FlowStep, type YearBar } from '../lib/overviewModel
 
 const BLUE = '#6aa7ff';
 const GREEN = '#3dbe86';
-const GOLD = '#e2b15a';
-const RED = '#e07a68';
-const INK = '#f6f1e7';
-const DIM = '#7e7464';
+const ACCENT = '#7aa2f7';
+const RED = '#e56b6f';
+const INK = '#e8ebef';
+const DIM = '#727c89';
 
 function crLabel(cr: number | null): string {
-  if (cr == null || !Number.isFinite(cr)) return '—';
+  if (cr == null || !Number.isFinite(cr)) return 'â€”';
   if (Math.abs(cr) >= 100000) return `${(cr / 100000).toFixed(2)}L Cr`;
   return `${Math.round(cr).toLocaleString('en-IN')} Cr`;
 }
 
 function xLabel(v: number | null, digits = 1): string {
-  if (v == null || !Number.isFinite(v)) return '—';
-  return `${v.toFixed(digits)}×`;
+  if (v == null || !Number.isFinite(v)) return 'â€”';
+  return `${v.toFixed(digits)}Ã—`;
 }
 
 function pct(v: number | null): string {
-  if (v == null || !Number.isFinite(v)) return '—';
+  if (v == null || !Number.isFinite(v)) return 'â€”';
   return `${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}%`;
 }
 
@@ -41,7 +41,7 @@ function Ring({ parts, center }: { parts: { name: string; value: number; color: 
   return (
     <div className="ov-ring">
       <svg viewBox="0 0 120 120" width="128" height="128" aria-hidden="true">
-        <circle cx="60" cy="60" r={r} fill="none" stroke="rgba(226,196,150,0.12)" strokeWidth="12" />
+        <circle cx="60" cy="60" r={r} fill="none" stroke="rgba(148,163,184,0.16)" strokeWidth="12" />
         {arcs.map((a, i) => (
           <circle
             key={i}
@@ -89,7 +89,7 @@ function LineChart({ years, a, b }: { years: YearBar[]; a: { key: 'margin' | 'ro
         const label = max - t * span;
         return (
           <g key={t}>
-            <line x1={pad.l} x2={w - pad.r} y1={yy} y2={yy} stroke="rgba(226,196,150,0.12)" />
+            <line x1={pad.l} x2={w - pad.r} y1={yy} y2={yy} stroke="rgba(148,163,184,0.14)" />
             <text x={pad.l - 4} y={yy + 3} textAnchor="end" fill={DIM} fontSize="9">{Math.round(label)}</text>
           </g>
         );
@@ -127,12 +127,12 @@ function Performance({ years }: { years: YearBar[] }) {
           <g key={row.label}>
             {row.sales != null && <rect x={cx - barW - 1} y={yBar(row.sales)} width={barW} height={Math.max(0, pad.t + innerH - yBar(row.sales))} fill={BLUE} rx="1" />}
             {row.profit != null && <rect x={cx + 1} y={yBar(row.profit)} width={barW} height={Math.max(0, pad.t + innerH - yBar(row.profit))} fill={GREEN} rx="1" />}
-            {row.margin != null && <circle cx={cx} cy={yLine(row.margin)} r="3" fill={GOLD} />}
+            {row.margin != null && <circle cx={cx} cy={yLine(row.margin)} r="3" fill={ACCENT} />}
             <text x={cx} y={h - 6} textAnchor="middle" fill={DIM} fontSize="10">{row.label}</text>
           </g>
         );
       })}
-      <path d={line} fill="none" stroke={GOLD} strokeWidth="1.6" />
+      <path d={line} fill="none" stroke={ACCENT} strokeWidth="1.6" />
     </svg>
   );
 }
@@ -171,7 +171,7 @@ function Flow({ steps }: { steps: FlowStep[] }) {
           </g>
         );
       })}
-      <line x1={pad.l} x2={w - pad.r} y1={base} y2={base} stroke="rgba(226,196,150,0.18)" />
+      <line x1={pad.l} x2={w - pad.r} y1={base} y2={base} stroke="rgba(148,163,184,0.2)" />
     </svg>
   );
 }
@@ -229,7 +229,7 @@ function Position({ year }: { year: YearBar | undefined }) {
   const rows = [
     { name: 'Assets', value: year?.assets ?? null, color: BLUE },
     { name: 'Equity', value: year?.equity ?? null, color: GREEN },
-    { name: 'Borrowings', value: year?.debt ?? null, color: GOLD },
+    { name: 'Borrowings', value: year?.debt ?? null, color: ACCENT },
   ].filter((r) => r.value != null && r.value > 0) as { name: string; value: number; color: string }[];
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
@@ -263,7 +263,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
   const parts = [
     { name: 'Market cap', value: model.marketCapCr ?? 0, color: BLUE },
     { name: 'Revenue', value: revenue ?? 0, color: GREEN },
-    { name: 'Net income', value: profit ?? 0, color: GOLD },
+    { name: 'Net income', value: profit ?? 0, color: ACCENT },
   ].filter((p) => p.value > 0);
 
   return (
@@ -271,7 +271,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Valuation</h3>
-          <span className="hint">what you pay per unit of earnings, sales and book value · annual</span>
+          <span className="hint">what you pay per unit of earnings, sales and book value Â· annual</span>
         </div>
         <div className="ov-split">
           <div>
@@ -292,9 +292,9 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
                 <LineChart
                   years={model.years}
                   a={{ key: 'roe', name: 'ROE', color: BLUE }}
-                  b={{ key: 'margin', name: 'Net margin', color: GOLD }}
+                  b={{ key: 'margin', name: 'Net margin', color: ACCENT }}
                 />
-                <Legend items={[{ name: 'ROE %', color: BLUE }, { name: 'Net margin %', color: GOLD }]} />
+                <Legend items={[{ name: 'ROE %', color: BLUE }, { name: 'Net margin %', color: ACCENT }]} />
               </>
             ) : <div className="empty">Not enough annual years for a ratio chart.</div>}
           </div>
@@ -304,16 +304,16 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Growth and profitability</h3>
-          <span className="hint">is revenue and profit compounding, and at what margin · Rs. Cr · annual</span>
+          <span className="hint">is revenue and profit compounding, and at what margin Â· Rs. Cr Â· annual</span>
         </div>
         <div className="ov-split">
           <div>
             <div className="ov-kicker">Performance</div>
             <Performance years={model.years} />
-            <Legend items={[{ name: 'Revenue', color: BLUE }, { name: 'Net income', color: GREEN }, { name: 'Net margin %', color: GOLD }]} />
+            <Legend items={[{ name: 'Revenue', color: BLUE }, { name: 'Net income', color: GREEN }, { name: 'Net margin %', color: ACCENT }]} />
           </div>
           <div>
-            <div className="ov-kicker">Revenue to profit · {latest?.label ?? ''}</div>
+            <div className="ov-kicker">Revenue to profit Â· {latest?.label ?? ''}</div>
             {model.flow.length > 1 ? <Flow steps={model.flow} /> : <div className="empty">Profit bridge is not on this statement.</div>}
             <Legend items={[{ name: 'Total', color: BLUE }, { name: 'Added', color: GREEN }, { name: 'Deducted', color: RED }]} />
           </div>
@@ -323,15 +323,15 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Earnings</h3>
-          <span className="hint">revenue and profit per share, year by year · reported — estimates are not in this feed</span>
+          <span className="hint">revenue and profit per share, year by year Â· reported â€” estimates are not in this feed</span>
         </div>
         <div className="ov-split">
           <div>
-            <div className="ov-kicker">Revenue · Rs. Cr</div>
+            <div className="ov-kicker">Revenue Â· Rs. Cr</div>
             <Dots years={model.years} field="sales" color={GREEN} />
           </div>
           <div>
-            <div className="ov-kicker">EPS · Rs.</div>
+            <div className="ov-kicker">EPS Â· Rs.</div>
             <Dots years={model.years} field="eps" color={BLUE} />
           </div>
         </div>
@@ -340,12 +340,12 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Dividends</h3>
-          <span className="hint">cash returned to shareholders · from earnings and the reported payout</span>
+          <span className="hint">cash returned to shareholders Â· from earnings and the reported payout</span>
         </div>
         <div className="ov-split">
           <div className="ov-metrics ov-metrics-block">
             <div><span>Dividend yield</span><b>{pct(model.yieldPct)}</b></div>
-            <div><span>Dividend / share · {latest?.label ?? 'latest'}</span><b>{latest?.dps != null ? `₹${latest.dps.toFixed(1)}` : '—'}</b></div>
+            <div><span>Dividend / share Â· {latest?.label ?? 'latest'}</span><b>{latest?.dps != null ? `â‚¹${latest.dps.toFixed(1)}` : 'â€”'}</b></div>
             <div><span>Payout</span><b>{pct(latest?.payout ?? null)}</b></div>
           </div>
           <div>
@@ -359,7 +359,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Financial health</h3>
-          <span className="hint">how much it owes vs what it generates · Rs. Cr · annual</span>
+          <span className="hint">how much it owes vs what it generates Â· Rs. Cr Â· annual</span>
         </div>
         <div className="ov-split">
           <div>
@@ -368,7 +368,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
             <Legend items={[{ name: 'Borrowings', color: BLUE }, { name: 'Free cash flow', color: GREEN }]} />
           </div>
           <div>
-            <div className="ov-kicker">Financial position · {latest?.label ?? ''}</div>
+            <div className="ov-kicker">Financial position Â· {latest?.label ?? ''}</div>
             <Position year={latest} />
           </div>
         </div>

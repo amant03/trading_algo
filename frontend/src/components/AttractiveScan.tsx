@@ -173,7 +173,7 @@ export default function AttractiveScan({
                       <td>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ display: 'inline-block', width: 56, height: 6, borderRadius: 3, background: 'rgba(148,163,184,0.15)', overflow: 'hidden' }}>
-                            <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, r.score))}%`, background: r.score >= 60 ? 'var(--up)' : r.score >= 40 ? 'var(--amber, #ffb020)' : 'var(--down)', borderRadius: 3 }} />
+                            <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, r.score))}%`, background: r.score >= 60 ? 'var(--up)' : r.score >= 40 ? 'var(--amber, #7aa2f7)' : 'var(--down)', borderRadius: 3 }} />
                           </span>
                           <b>{r.score.toFixed(0)}</b>
                         </span>

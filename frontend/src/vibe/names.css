@@ -24,7 +24,7 @@
   letter-spacing: 0;
   text-transform: none;
 }
-.vibe-names input:focus { outline: 1px solid rgba(226, 177, 90, 0.7); }
+.vibe-names input:focus { outline: 1px solid rgba(122, 162, 247, 0.7); }
 .vibe-card textarea {
   width: 100%;
   margin-top: 6px;

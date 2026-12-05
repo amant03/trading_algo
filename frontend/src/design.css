@@ -1,7 +1,7 @@
 /* ==========================================================================
-   TradeAlgo — product design layer
+   TradeAlgo â€” product design layer
    A restrained research-terminal look. Flat surfaces, hairline dividers,
-   one warm accent, tabular numbers. Loaded after index.css.
+   one cool accent, tabular numbers. Loaded after index.css.
    ========================================================================== */
 
 body {
@@ -184,14 +184,14 @@ h1, h2, h3, .panel-title h3 {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #17130c;
+  color: #08101f;
   background-image: none;
   box-shadow: none;
 }
 .btn.primary:hover {
   filter: none;
-  background: #e4c692;
-  color: #17130c;
+  background: #9dbdf9;
+  color: #08101f;
 }
 .btn.slim { padding: 6px 10px; font-size: 11.5px; }
 
@@ -206,7 +206,7 @@ input, select, textarea,
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--line2);
-  box-shadow: 0 0 0 3px rgba(216, 182, 126, 0.08);
+  box-shadow: 0 0 0 3px rgba(122, 162, 247, 0.08);
 }
 
 /* ---------- stock header ---------- */
@@ -700,11 +700,11 @@ input:focus, select:focus, textarea:focus {
 .peer-table tbody tr:nth-child(even) td.peer-co { background: var(--bg2); }
 .peer-table tr.is-self td {
   background: var(--accent-soft);
-  box-shadow: inset 0 -1px 0 rgba(216, 182, 126, 0.3), inset 0 1px 0 rgba(216, 182, 126, 0.3);
+  box-shadow: inset 0 -1px 0 rgba(122, 162, 247, 0.3), inset 0 1px 0 rgba(122, 162, 247, 0.3);
 }
 .peer-table tr.is-self td.peer-co {
   background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent), inset 0 -1px 0 rgba(216, 182, 126, 0.3), inset 0 1px 0 rgba(216, 182, 126, 0.3);
+  box-shadow: inset 2px 0 0 var(--accent), inset 0 -1px 0 rgba(122, 162, 247, 0.3), inset 0 1px 0 rgba(122, 162, 247, 0.3);
 }
 .peer-table tfoot td { background: var(--bg2); border-top-color: var(--line2); }
 
@@ -736,8 +736,8 @@ input:focus, select:focus, textarea:focus {
 .peer-table-snapshot tr.is-self td {
   background: var(--accent-soft);
   box-shadow: none;
-  border-top: 1px solid rgba(216, 182, 126, 0.22);
-  border-bottom: 1px solid rgba(216, 182, 126, 0.22);
+  border-top: 1px solid rgba(122, 162, 247, 0.22);
+  border-bottom: 1px solid rgba(122, 162, 247, 0.22);
 }
 .peer-table-snapshot tr.is-self td.peer-co {
   background: var(--accent-soft);
@@ -770,7 +770,7 @@ input:focus, select:focus, textarea:focus {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
-  border: 1px solid rgba(216, 182, 126, 0.3);
+  border: 1px solid rgba(122, 162, 247, 0.3);
   border-radius: 999px;
   padding: 2px 6px;
 }
@@ -922,7 +922,7 @@ input:focus, select:focus, textarea:focus {
   background: var(--bg2);
   color: var(--dim);
 }
-::selection { background: rgba(216, 182, 126, 0.25); color: var(--text); }
+::selection { background: rgba(122, 162, 247, 0.25); color: var(--text); }
 
 @media (max-width: 800px) {
   .stock-header { align-items: flex-start; }
