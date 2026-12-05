@@ -243,7 +243,7 @@
 
 .learn-level.beginner { color: var(--up); border-color: rgba(61, 190, 134, 0.35); }
 .learn-level.intermediate { color: var(--amber); border-color: rgba(122, 162, 247, 0.4); }
-.learn-level.advanced { color: var(--violet); border-color: rgba(196, 162, 122, 0.45); }
+.learn-level.advanced { color: var(--violet); border-color: rgba(125, 211, 252, 0.35); }
 
 .learn-foot {
   margin-top: 22px;
