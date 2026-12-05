@@ -363,6 +363,13 @@ The read-only H audit of the mandated-kept features found 15 issues (1 P0, 6 P1)
 - **Primary navigation**: removed the Labs menu; added direct **India Paper Lab** and **Bot Brain** links that deep-link to the correct Paper Lab tab. Only the matching tab highlights. Experimental routes remain intact but are no longer advertised in the main nav or About tour.
 - **Verification**: stock company Read more opens in place; no external Screener CTA remains; `/paper?tab=brain` and `/paper?tab=paper` open and highlight the matching tab; Vercel Hobby function count remains 12.
 
+### Follow-up visual bug report — Watchlist / Paper Lab — 2026-12-06
+- **Root cause**: `App.tsx` omitted the sidebar on non-home routes but still applied `.main`'s two-column `238px 1fr` grid. As a result Watchlist and Paper were placed in the empty 238px sidebar track, leaving almost the whole viewport blank.
+- **Fix**: Added `.main-no-sidebar { grid-template-columns: minmax(0, 1fr) }` and apply it on every no-sidebar, non-stock route. Watchlist and Paper Lab now fill the available content width.
+- **Watchlist redesign**: full-width heading + following/up/down summary; clear add-stock panel; helpful one-click starter stocks when empty; readable responsive table when populated; distinct View analysis / Remove actions.
+- **Paper Lab redesign**: clear simulated/India hero with no-real-money notice; four large, explanatory section cards; Bot Brain and India Paper Lab retained as main-nav direct links.
+- **Verification**: 14/14 tests, full build/typecheck pass; browser measured `/watchlist` and `/paper` content at the full 991px viewport width (no horizontal overflow); tested empty and populated watchlist plus Live/India Paper Lab/Bot Brain tabs.
+
 1. **G1/G2/G3/F4** build health ✅ — workspace install, `.nvmrc` 20.18.1, lazy routes + vendor chunks (initial JS 833KB/258KB gzip → **334KB/112KB gzip**, per-route chunks), dead `ScreenInline` deleted, README Node note
 2. **A1/A2/A7** IA ✅ — nav = Insights · Screener · Learn · Paper Lab · Watchlist + **Labs** overflow (Trading/Strategy lab/TV lab/Vibe/US, routes kept); new `/screener` page hosting LensBoard + extracted `AttractiveScan` (Test's "Most attractive now"); footer aligned; `ScreenerPanel` → `FundamentalsFinancials`
 3. **A3-A6, A10, A18(partial), A11** ✅ — insights-first Dashboard (TopPicks hero, "Strong on both" stat, fixed news-tone stat, FeatureReel → About, SnapshotMeta removed, quiet `<details>` sections for flows/signals); Stock Overview slimmed (signals moved to Technical, WhyScreens collapsed, OverviewFinance/Competition/Reports → Fundamentals, finology ratios deduped); tabs reordered plain + `?tab=` URL persistence; sidebar scoped to home; watchlist visible to all

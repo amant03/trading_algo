@@ -53,7 +53,17 @@ export default function App() {
       <Topbar />
       <StatusBanner />
       <Ticker />
-      <div className={learning ? 'main learn-main' : stock ? 'main main-stock' : 'main'}>
+      <div
+        className={
+          home
+            ? 'main'
+            : learning
+              ? 'main main-no-sidebar learn-main'
+              : stock
+                ? 'main main-stock'
+                : 'main main-no-sidebar'
+        }
+      >
         {home && <Sidebar />}
         <main className="content" id="main">
           <Suspense fallback={<RouteFallback />}>

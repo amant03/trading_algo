@@ -316,6 +316,10 @@ h3 { font-size: 15px; }
   grid-template-columns: 1fr;
 }
 
+.main.main-no-sidebar {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .main.main-stock .content {
   max-width: 1680px;
 }

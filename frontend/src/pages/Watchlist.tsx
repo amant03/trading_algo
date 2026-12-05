@@ -5,6 +5,8 @@ import { fmt, fmtPct, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import type { Instrument } from '../types';
 
+const STARTER_SYMBOLS = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY'];
+
 export default function Watchlist() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -16,8 +18,7 @@ export default function Watchlist() {
   const toggleWatch = useLive((s) => s.toggleWatch);
   const [addSymbol, setAddSymbol] = useState('');
 
-  // union of every name we know about, so the picker always has options even
-  // before the snapshot lands
+  // Union every locally known name so the picker works before the live feed lands.
   const all = useMemo(() => {
     const map = new Map<string, Instrument>();
     for (const u of universe) {
@@ -57,8 +58,8 @@ export default function Watchlist() {
     return [...map.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
   }, [instruments, universe, fundamentals, snapshots]);
 
-  const add = () => {
-    const sym = addSymbol.trim().toUpperCase();
+  const add = (value = addSymbol) => {
+    const sym = value.trim().toUpperCase();
     if (!sym) return;
     if (!/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(sym)) {
       toast(`"${sym}" is not a valid ticker`, 'err');
@@ -91,47 +92,115 @@ export default function Watchlist() {
 
   const filtered = all
     .filter((i) => !watchlist.includes(i.symbol))
-    .filter((i) => !addSymbol || i.symbol.startsWith(addSymbol) || i.name.toUpperCase().includes(addSymbol))
+    .filter((i) => !addSymbol || i.symbol.startsWith(addSymbol.toUpperCase()) || i.name.toUpperCase().includes(addSymbol.toUpperCase()))
     .slice(0, 40);
+  const gainers = items.filter((item) => item.changePct > 0).length;
+  const losers = items.filter((item) => item.changePct < 0).length;
 
   return (
-    <div>
-      <h1 style={{ marginBottom: 4 }}>Watchlist</h1>
-      <p className="muted" style={{ marginBottom: 20, fontSize: 13 }}>
-        Track your favourite names. Saved locally so it works even without the backend.
-      </p>
+    <div className="watchlist-page">
+      <header className="watchlist-hero">
+        <div className="watchlist-heading">
+          <div className="watchlist-eyebrow">YOUR MARKET SHORTLIST</div>
+          <h1>Watchlist</h1>
+          <p>Keep the stocks you care about together. Open any name for its chart, business quality and recent news.</p>
+        </div>
+        <div className="watchlist-stats" aria-label="Watchlist summary">
+          <div className="watchlist-stat">
+            <span className="watchlist-stat-label">Following</span>
+            <strong>{items.length}</strong>
+            <small>stocks</small>
+          </div>
+          <div className="watchlist-stat">
+            <span className="watchlist-stat-label">Up today</span>
+            <strong className="up">{gainers}</strong>
+            <small>stocks</small>
+          </div>
+          <div className="watchlist-stat">
+            <span className="watchlist-stat-label">Down today</span>
+            <strong className="down">{losers}</strong>
+            <small>stocks</small>
+          </div>
+        </div>
+      </header>
 
-      <div className="panel reveal" style={{ marginBottom: 16, display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <label className="mono dim" style={{ fontSize: 10, letterSpacing: '0.1em', textTransform: 'uppercase', display: 'block', marginBottom: 6 }}>Add symbol</label>
-          <input className="input" list="all-instruments" value={addSymbol} placeholder="e.g. RELIANCE or TCS" onChange={(e) => setAddSymbol(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && add()} />
+      <section className="watchlist-add panel" aria-labelledby="watchlist-add-title">
+        <div className="watchlist-add-copy">
+          <span className="watchlist-step">01 / BUILD YOUR LIST</span>
+          <h2 id="watchlist-add-title">Add a stock</h2>
+          <p>Search by symbol or company name. Your list is saved on this device.</p>
+        </div>
+        <div className="watchlist-add-controls">
+          <label className="sr-only" htmlFor="watchlist-symbol">Stock symbol or company</label>
+          <input
+            id="watchlist-symbol"
+            className="input"
+            list="all-instruments"
+            value={addSymbol}
+            placeholder="Try RELIANCE or Tata Consultancy…"
+            onChange={(e) => setAddSymbol(e.target.value.toUpperCase())}
+            onKeyDown={(e) => e.key === 'Enter' && add()}
+          />
           <datalist id="all-instruments">
             {filtered.map((i) => <option key={i.symbol} value={i.symbol}>{i.name}</option>)}
           </datalist>
+          <button className="btn primary" onClick={() => add()} disabled={!addSymbol.trim()}>
+            Add to watchlist
+          </button>
         </div>
-        <button className="btn primary" onClick={add} disabled={!addSymbol.trim()}>Add</button>
-      </div>
+      </section>
 
-      <div className="panel reveal reveal-1">
-        <div className="panel-title"><h3>Watching</h3><span className="hint">{items.length} symbols · local-first</span></div>
-        {items.length ? (
+      {items.length ? (
+        <section className="watchlist-list panel" aria-labelledby="watchlist-list-title">
+          <div className="watchlist-list-head">
+            <div>
+              <span className="watchlist-step">02 / YOUR SHORTLIST</span>
+              <h2 id="watchlist-list-title">Stocks you’re following</h2>
+            </div>
+            <span className="watchlist-count">{items.length} {items.length === 1 ? 'stock' : 'stocks'}</span>
+          </div>
           <div className="table-wrap">
-            <table>
+            <table className="watchlist-table">
               <thead>
-                <tr><th>Symbol</th><th>Name</th><th>Sector</th><th>Last</th><th>Change</th><th>Action</th></tr>
+                <tr><th>Company</th><th>Sector</th><th>Last price</th><th>Today</th><th><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody>
                 {items.map((w) => (
-                  <tr key={w.symbol} onClick={() => navigate(`/stock/${w.symbol}`)}>
-                    <td className="sym-cell">{w.symbol}</td>
-                    <td className="name-cell">{w.name}</td>
-                    <td className="muted">{w.sector}</td>
-                    <td className="mono">{fmt(w.price)}</td>
-                    <td className={cls('mono', w.changePct >= 0 ? 'up' : 'down')}>{fmtPct(w.changePct)}</td>
+                  <tr
+                    key={w.symbol}
+                    className="watchlist-row"
+                    onClick={() => navigate(`/stock/${w.symbol}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') navigate(`/stock/${w.symbol}`);
+                    }}
+                    tabIndex={0}
+                    aria-label={`Open ${w.name} (${w.symbol})`}
+                  >
                     <td>
+                      <div className="watchlist-company">
+                        <span className="watchlist-symbol">{w.symbol}</span>
+                        <span className="watchlist-name">{w.name}</span>
+                      </div>
+                    </td>
+                    <td className="watchlist-sector">{w.sector || '—'}</td>
+                    <td className="mono watchlist-price">{w.price > 0 ? `₹${fmt(w.price)}` : '—'}</td>
+                    <td>
+                      <span className={cls('watchlist-change', w.changePct >= 0 ? 'up' : 'down')}>
+                        {w.price > 0 ? fmtPct(w.changePct) : '—'}
+                      </span>
+                    </td>
+                    <td className="watchlist-actions">
                       <button
-                        className="btn"
-                        style={{ padding: '4px 10px', fontSize: 11 }}
+                        className="watchlist-open"
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); navigate(`/stock/${w.symbol}`); }}
+                      >
+                        View analysis <span aria-hidden="true">→</span>
+                      </button>
+                      <button
+                        className="watchlist-remove"
+                        type="button"
+                        aria-label={`Remove ${w.symbol} from watchlist`}
                         onClick={(e) => { e.stopPropagation(); remove(w.symbol); }}
                       >
                         Remove
@@ -142,10 +211,25 @@ export default function Watchlist() {
               </tbody>
             </table>
           </div>
-        ) : (
-          <div className="empty">Your watchlist is empty. Add a symbol above or from any stock page.</div>
-        )}
-      </div>
+          <p className="watchlist-footnote">Quotes update when market data is available. Your watchlist stays on this device; sign in when account sync is available.</p>
+        </section>
+      ) : (
+        <section className="watchlist-empty panel" aria-labelledby="watchlist-empty-title">
+          <div className="watchlist-empty-mark" aria-hidden="true">☆</div>
+          <div className="watchlist-empty-copy">
+            <span className="watchlist-step">02 / YOUR SHORTLIST</span>
+            <h2 id="watchlist-empty-title">Start with a few names</h2>
+            <p>Your shortlist is empty. Add a company above, or start with one of these popular NSE stocks.</p>
+            <div className="watchlist-starters">
+              {STARTER_SYMBOLS.filter((symbol) => !watchlist.includes(symbol)).map((symbol) => (
+                <button key={symbol} type="button" className="watchlist-starter" onClick={() => add(symbol)}>
+                  <span>{symbol}</span><span aria-hidden="true">+</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

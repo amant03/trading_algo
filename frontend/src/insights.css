@@ -252,6 +252,502 @@
   padding-top: 4px;
 }
 
+/* ---------- Watchlist: full-width personal tracker ---------- */
+.watchlist-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+.watchlist-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 0.8fr);
+  gap: 28px;
+  align-items: end;
+  margin-bottom: 24px;
+}
+
+.watchlist-eyebrow,
+.watchlist-step,
+.paper-eyebrow {
+  display: block;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.watchlist-heading h1 {
+  margin: 6px 0 7px;
+  font-size: clamp(30px, 4vw, 42px);
+  letter-spacing: -0.035em;
+}
+
+.watchlist-heading p {
+  max-width: 610px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.watchlist-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(90px, 1fr));
+  gap: 10px;
+}
+
+.watchlist-stat {
+  min-height: 88px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background:
+    linear-gradient(145deg, rgba(226, 177, 90, 0.08), transparent 70%),
+    var(--panel);
+}
+
+.watchlist-stat-label,
+.watchlist-stat small {
+  display: block;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.watchlist-stat strong {
+  display: inline-block;
+  margin: 4px 5px 0 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.watchlist-stat small {
+  display: inline-block;
+}
+
+.watchlist-add {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.7fr) minmax(300px, 1.3fr);
+  gap: 28px;
+  align-items: center;
+  padding: 22px 24px;
+  margin-bottom: 18px;
+  background:
+    radial-gradient(ellipse at 0% 50%, rgba(226, 177, 90, 0.09), transparent 62%),
+    var(--panel);
+}
+
+.watchlist-add-copy h2,
+.watchlist-list-head h2,
+.watchlist-empty-copy h2 {
+  margin: 5px 0;
+  color: var(--text);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+
+.watchlist-add-copy p,
+.watchlist-empty-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.watchlist-add-controls {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.watchlist-add-controls .input {
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+}
+
+.watchlist-add-controls .btn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.watchlist-list {
+  padding: 20px 22px 14px;
+}
+
+.watchlist-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.watchlist-list-head h2 {
+  margin-bottom: 0;
+}
+
+.watchlist-count {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.watchlist-table {
+  min-width: 720px;
+}
+
+.watchlist-table th {
+  color: var(--dim);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.watchlist-row {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.watchlist-row:hover,
+.watchlist-row:focus-visible {
+  background: rgba(226, 177, 90, 0.045);
+}
+
+.watchlist-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.watchlist-company {
+  display: grid;
+  gap: 3px;
+  min-width: 170px;
+}
+
+.watchlist-symbol {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.watchlist-name,
+.watchlist-sector {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.watchlist-price {
+  white-space: nowrap;
+}
+
+.watchlist-change {
+  display: inline-flex;
+  min-width: 78px;
+  justify-content: center;
+  padding: 5px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.watchlist-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.watchlist-open,
+.watchlist-remove {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.watchlist-open {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.watchlist-open:hover {
+  color: var(--text);
+}
+
+.watchlist-remove {
+  margin-left: 14px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.watchlist-remove:hover {
+  color: var(--down);
+}
+
+.watchlist-footnote {
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.watchlist-empty {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  padding: 28px;
+  border-style: dashed;
+  background:
+    radial-gradient(ellipse at 0% 0%, rgba(226, 177, 90, 0.09), transparent 65%),
+    var(--panel);
+}
+
+.watchlist-empty-mark {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  border: 1px solid rgba(226, 177, 90, 0.25);
+  border-radius: 18px;
+  color: var(--accent);
+  font-size: 31px;
+  background: rgba(226, 177, 90, 0.06);
+}
+
+.watchlist-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 17px;
+}
+
+.watchlist-starter {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 11px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.watchlist-starter span:last-child {
+  color: var(--accent);
+  font-size: 15px;
+}
+
+.watchlist-starter:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+  background: rgba(226, 177, 90, 0.08);
+}
+
+/* ---------- Paper Lab: strategy studio ---------- */
+.paper-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+.paper-hero {
+  align-items: center;
+  padding: 22px 24px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 0% 50%, rgba(226, 177, 90, 0.12), transparent 58%),
+    linear-gradient(130deg, var(--panel), rgba(19, 17, 14, 0.94));
+}
+
+.paper-hero .stock-title .sym {
+  margin-top: 3px;
+}
+
+.paper-hero .stock-title .nm {
+  max-width: 560px;
+  line-height: 1.5;
+}
+
+.paper-safety {
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  margin-left: auto;
+  padding: 9px 12px;
+  border: 1px solid rgba(61, 190, 134, 0.22);
+  border-radius: 999px;
+  background: rgba(61, 190, 134, 0.055);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.paper-safety-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--up);
+  box-shadow: 0 0 10px rgba(61, 190, 134, 0.45);
+}
+
+.paper-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  overflow: visible;
+  border: 0;
+  margin-bottom: 22px;
+}
+
+.paper-tabs button {
+  display: grid;
+  gap: 4px;
+  min-height: 68px;
+  align-content: center;
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.025);
+  text-align: left;
+}
+
+.paper-tabs button:hover {
+  border-color: var(--line2);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.paper-tabs button.active {
+  border-color: rgba(226, 177, 90, 0.55);
+  background:
+    linear-gradient(125deg, rgba(226, 177, 90, 0.12), rgba(226, 177, 90, 0.035)),
+    var(--panel);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(226, 177, 90, 0.08);
+}
+
+.paper-tabs button.active::after {
+  display: none;
+}
+
+.paper-tab-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.paper-tabs button.active .paper-tab-title {
+  color: var(--accent);
+}
+
+.paper-tab-help {
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.paper-page .stock-price-block {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+@media (max-width: 900px) {
+  .watchlist-hero {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .watchlist-add {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .paper-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .watchlist-add,
+  .watchlist-list {
+    padding: 16px;
+  }
+
+  .watchlist-add-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .watchlist-stats {
+    gap: 7px;
+  }
+
+  .watchlist-stat {
+    min-height: 77px;
+    padding: 11px;
+  }
+
+  .watchlist-stat strong {
+    font-size: 20px;
+  }
+
+  .watchlist-empty {
+    grid-template-columns: 1fr;
+    padding: 20px;
+  }
+
+  .paper-hero {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 18px;
+  }
+
+  .paper-safety {
+    margin-left: 0;
+    white-space: normal;
+  }
+
+  .paper-tabs {
+    gap: 7px;
+  }
+
+  .paper-tabs button {
+    min-height: 64px;
+    padding: 10px;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---------- Technical tab: deck summary line + group headers ---------- */
 .ind-summary {
   font-family: var(--font-mono);

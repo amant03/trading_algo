@@ -584,18 +584,23 @@ export default function Paper() {
 
   // Each tab is a different book with different rules — say which one you're on.
   const TAB_PURPOSE: Record<string, string> = {
-    live: 'Live session — simulated fills while the market runs',
-    paper: 'India Paper Lab — the published strategy books, day by day',
-    week: 'Week backtest — historical replay of the same rules',
-    brain: 'Bot Brain — how the methods learn from losses',
+    live: 'Today’s simulated session',
+    paper: 'India’s published strategy books, day by day',
+    week: 'Five-session replay of the same rules',
+    brain: 'How strategies learn from wins and losses',
   };
 
   return (
-    <div>
-      <div className="stock-header">
+    <div className="paper-page">
+      <div className="stock-header paper-hero">
         <div className="stock-title">
+          <span className="paper-eyebrow">SIMULATED · INDIA</span>
           <h1 className="sym">Paper Lab</h1>
           <div className="nm">{TAB_PURPOSE[tab] ?? 'Simulated trading — nothing here touches an exchange'}</div>
+        </div>
+        <div className="paper-safety">
+          <span className="paper-safety-dot" />
+          No real money. No orders sent to an exchange.
         </div>
         {tab === 'paper' && (
           <div className="stock-price-block" style={{ textAlign: 'right' }}>
@@ -607,18 +612,22 @@ export default function Paper() {
         )}
       </div>
 
-      <div className="tabs" style={{ marginBottom: 16 }}>
-        <button className={tab === 'live' ? 'active' : ''} onClick={() => setTab('live')}>
-          Live
+      <div className="tabs paper-tabs" role="tablist" aria-label="Paper Lab sections" style={{ marginBottom: 20 }}>
+        <button type="button" role="tab" aria-selected={tab === 'live'} className={tab === 'live' ? 'active' : ''} onClick={() => setTab('live')}>
+          <span className="paper-tab-title">Live session</span>
+          <span className="paper-tab-help">Today’s simulated activity</span>
         </button>
-        <button className={tab === 'paper' ? 'active' : ''} onClick={() => setTab('paper')}>
-          India Paper Lab
+        <button type="button" role="tab" aria-selected={tab === 'paper'} className={tab === 'paper' ? 'active' : ''} onClick={() => setTab('paper')}>
+          <span className="paper-tab-title">India Paper Lab</span>
+          <span className="paper-tab-help">Strategy books and results</span>
         </button>
-        <button className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
-          Week Backtest
+        <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
+          <span className="paper-tab-title">Week replay</span>
+          <span className="paper-tab-help">Five sessions, replayed</span>
         </button>
-        <button className={tab === 'brain' ? 'active' : ''} onClick={() => setTab('brain')}>
-          Bot Brain
+        <button type="button" role="tab" aria-selected={tab === 'brain'} className={tab === 'brain' ? 'active' : ''} onClick={() => setTab('brain')}>
+          <span className="paper-tab-title">Bot Brain</span>
+          <span className="paper-tab-help">Learning, risk and decisions</span>
         </button>
       </div>
 
