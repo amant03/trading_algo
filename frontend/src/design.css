@@ -974,6 +974,173 @@ input:focus, select:focus, textarea:focus {
   overflow-wrap: anywhere;
 }
 
+/* ---------- technical / analyst rating gauges ---------- */
+.rating-gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.rating-gauge {
+  min-width: 0;
+  padding: 10px 10px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg2);
+  text-align: center;
+}
+
+.rg-title {
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.rating-gauge svg {
+  display: block;
+  width: 100%;
+  max-width: 190px;
+  height: auto;
+  margin: 1px auto -2px;
+}
+
+.rg-label {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.rg-caption {
+  margin-top: 3px;
+  color: var(--dim);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.rg-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 6px;
+  color: var(--dim);
+  font-size: 9.5px;
+}
+.rg-target b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rg-target em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.rg-more {
+  margin-top: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  padding: 4px 8px;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+.rg-more:hover { border-color: var(--line2); color: var(--text); }
+
+.rating-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg2);
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+.rating-counts b { font-weight: 600; }
+.rating-counts .buy { color: var(--up); }
+.rating-counts .sell { color: var(--down); }
+
+.rating-model-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  color: var(--dim);
+  font-size: 10.5px;
+}
+.rating-model-line b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.rating-breakdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+.rating-breakdown h4 {
+  margin: 0 0 6px;
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+.rating-breakdown ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rating-breakdown li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.rating-breakdown li:last-child { border-bottom: none; }
+.rating-breakdown li b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+}
+.rating-breakdown li.buy b { color: var(--up); }
+.rating-breakdown li.sell b { color: var(--down); }
+
+.tech-rating-panel {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+.tech-rating-panel .rating-gauge { background: transparent; border: none; padding: 0; }
+.tech-rating-panel .rating-gauge svg { max-width: 200px; }
+
+@media (max-width: 720px) {
+  .rating-breakdown,
+  .tech-rating-panel { grid-template-columns: 1fr; }
+}
+
 /* ---------- misc ---------- */
 .footer {
   border-top: 1px solid var(--line);

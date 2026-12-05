@@ -19,6 +19,8 @@ import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
 import CompanyBrief from '../components/CompanyBrief';
 import PeerSnapshot from '../components/PeerSnapshot';
+import RatingGauge from '../components/RatingGauge';
+import { technicalRating, analystRating } from '../lib/ratings';
 import OverviewFinance from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
@@ -337,6 +339,7 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
   };
 
   const price = livePrice ?? rows[rows.length - 1]?.c;
+  const techRating = useMemo(() => technicalRating(computeTech(rows)), [rows]);
 
   const cards: { name: string; value: string; bias: 'bullish' | 'bearish' | 'neutral'; why: string }[] = [];
   if (ind) {
@@ -482,6 +485,43 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
       <AdvChart symbol={upper} rows={rows} livePrice={livePrice} range={range} onRangeChange={setRange} />
       {loading && <div className="dim" style={{ fontSize: 12, marginTop: 8, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>loading {range} candles…</div>}
       {!loading && err && <div className="empty">{err}</div>}
+
+      <div className="panel" style={{ marginTop: 16 }}>
+        <div className="panel-title">
+          <h3>Technical rating</h3>
+          <span className="hint">oscillators + moving averages · {BAR_LABEL[range]} bars</span>
+        </div>
+        <div className="tech-rating-panel">
+          <RatingGauge
+            title="Technicals"
+            label={techRating.label}
+            score={techRating.score}
+            caption={`${techRating.buy} buy · ${techRating.neutral} neutral · ${techRating.sell} sell`}
+          />
+          <div className="rating-breakdown">
+            <div>
+              <h4>Oscillators</h4>
+              <ul>
+                {(techRating.oscillators.length ? techRating.oscillators : [{ name: 'Waiting for candles', value: '—', signal: 'neutral' as const }]).map((item) => (
+                  <li key={item.name} className={item.signal}>
+                    <span>{item.name}</span><b>{item.value}</b>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h4>Moving averages</h4>
+              <ul>
+                {(techRating.movingAverages.length ? techRating.movingAverages : [{ name: 'Waiting for candles', value: '—', signal: 'neutral' as const }]).map((item) => (
+                  <li key={item.name} className={item.signal}>
+                    <span>{item.name}</span><b>{item.value}</b>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div style={{ marginTop: 16 }}>
         <div className="panel-title">
@@ -699,6 +739,8 @@ export default function Stock() {
 
   const changePct = snap?.changePct;
   const tech = useMemo(() => computeTech(dayRows), [dayRows]);
+  const techRating = useMemo(() => technicalRating(tech), [tech]);
+  const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
 
   const toggleWatch = () => {
     const added = useLive.getState().toggleWatch(upper);
@@ -905,16 +947,44 @@ export default function Stock() {
 
             <div className="panel reveal reveal-1">
               <div className="panel-title">
-                <h3>Analyst verdict</h3>
-                <span className="hint">three checklists: quality · growth at a fair price · margin of safety</span>
+                <h3>Ratings &amp; verdict</h3>
+                <span className="hint">technical · analyst · model</span>
+              </div>
+              <div className="rating-gauges">
+                <RatingGauge
+                  title="Technicals"
+                  label={techRating.label}
+                  score={techRating.score}
+                  caption={tech ? `${techRating.buy} buy · ${techRating.neutral} neutral · ${techRating.sell} sell` : 'waiting on candles'}
+                  onMore={() => setTab('technical')}
+                  moreLabel="More technicals"
+                />
+                <RatingGauge
+                  title="Analyst rating"
+                  label={anRating.label}
+                  score={anRating.score}
+                  caption={anRating.covered ? `${anRating.rating} · ${anRating.scoreOutOf100}/100${anRating.analysts ? ` · ${anRating.analysts} analysts` : ''}` : 'no analyst coverage yet'}
+                  targetLabel={anRating.targetLabel}
+                  targetValue={anRating.target != null ? fmt(anRating.target) : undefined}
+                  upside={anRating.upside}
+                  onMore={analysis ? () => setTab('fundamentals') : undefined}
+                  moreLabel="See forecast"
+                />
+              </div>
+              <div className="rating-counts">
+                <span><b className="buy">{techRating.buy}</b> buy</span>
+                <span><b>{techRating.neutral}</b> neutral</span>
+                <span><b className="sell">{techRating.sell}</b> sell</span>
+                <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>
               </div>
               {analysis ? (
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <span className="mono dim" style={{ fontSize: 12 }}>Rating</span>
-                    <span className="mono" style={{ fontSize: 15, fontWeight: 800, color: RATING_COLOR[verdict?.rating ?? 'Hold'] }}>{verdict?.rating}</span>
+                  <div className="rating-model-line">
+                    <span>Model</span>
+                    <b>{verdict?.rating}</b>
                     <GradeBadge grade={verdict?.grade ?? 'C'} />
-                    <span className="mono dim" style={{ fontSize: 13, fontWeight: 700, marginLeft: 'auto' }}>{verdict?.score}/100</span>
+                    <span>{verdict?.score}/100</span>
+                    {verdict?.targetMean != null && <span>· Street target {fmt(verdict.targetMean)}</span>}
                   </div>
                   {verdict && <VerdictBar mid={verdict.fairValueMid} low={verdict.fairValueLow} high={verdict.fairValueHigh} price={analysis.price} />}
                   <div className="dual-verdict">
