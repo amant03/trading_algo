@@ -1127,6 +1127,139 @@ input:focus, select:focus, textarea:focus {
 .rating-breakdown li.buy b { color: var(--up); }
 .rating-breakdown li.sell b { color: var(--down); }
 
+/* ---------- actionable stock brief ---------- */
+.insight-brief-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+}
+
+.insight-call {
+  flex: 0 0 210px;
+  padding: 13px 15px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--bg2);
+}
+.insight-call span {
+  display: block;
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.insight-call strong {
+  display: block;
+  margin: 4px 0 3px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.insight-call em {
+  font-style: normal;
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.insight-call.buy strong { color: var(--up); }
+.insight-call.sell strong { color: var(--down); }
+.insight-call.hold strong { color: var(--amber); }
+.insight-call.neutral strong { color: var(--muted); }
+
+.insight-call-why {
+  margin: 16px 0 0 !important;
+  max-width: 88ch;
+  color: var(--muted) !important;
+  font-size: 12.5px !important;
+  line-height: 1.6 !important;
+}
+
+.insight-call-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px 18px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 10.5px;
+}
+.insight-call-meta b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.insight-call-meta em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  margin-left: 3px;
+}
+
+.insight-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.insight-source-line {
+  margin: 8px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.stock-insight-card-top .stock-insight-status {
+  max-width: 58%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.insight-positive-list { padding-left: 16px !important; }
+.insight-positive-list li::marker { color: var(--up); }
+
+.explore-tabs {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+  padding-bottom: 6px;
+}
+.explore-tabs button {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px 11px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.explore-tabs button:hover { color: var(--text); background: var(--panel2); }
+.explore-tabs button.active {
+  color: var(--text);
+  background: var(--panel2);
+  border-color: var(--line);
+}
+
+@media (max-width: 1100px) {
+  .insight-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .insight-brief-top { flex-direction: column; }
+  .insight-call { flex-basis: auto; width: 100%; }
+}
+@media (max-width: 620px) {
+  .insight-metrics { grid-template-columns: 1fr; }
+}
+
 .tech-rating-panel {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
