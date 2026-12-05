@@ -378,6 +378,9 @@ The read-only H audit of the mandated-kept features found 15 issues (1 P0, 6 P1)
 - Overview retains chart and compact verdict, then shows similar-company peer cards immediately below. Full comparison remains available under Fundamentals and the peer-card action switches tabs and scrolls directly to it.
 - **Validation**: frontend and full build/typecheck pass; 14/14 tests pass; browser verified default Insights, profile-first reading order, four peer cards, and the full-comparison jump landing at the peer comparison panel.
 
+### Chart default — 2026-12-06
+- Line is now the default style across ranges; the style switch is ordered **Line · Candle**. User-selected chart style remains saved across visits.
+
 1. **G1/G2/G3/F4** build health ✅ — workspace install, `.nvmrc` 20.18.1, lazy routes + vendor chunks (initial JS 833KB/258KB gzip → **334KB/112KB gzip**, per-route chunks), dead `ScreenInline` deleted, README Node note
 2. **A1/A2/A7** IA ✅ — nav = Insights · Screener · Learn · Paper Lab · Watchlist + **Labs** overflow (Trading/Strategy lab/TV lab/Vibe/US, routes kept); new `/screener` page hosting LensBoard + extracted `AttractiveScan` (Test's "Most attractive now"); footer aligned; `ScreenerPanel` → `FundamentalsFinancials`
 3. **A3-A6, A10, A18(partial), A11** ✅ — insights-first Dashboard (TopPicks hero, "Strong on both" stat, fixed news-tone stat, FeatureReel → About, SnapshotMeta removed, quiet `<details>` sections for flows/signals); Stock Overview slimmed (signals moved to Technical, WhyScreens collapsed, OverviewFinance/Competition/Reports → Fundamentals, finology ratios deduped); tabs reordered plain + `?tab=` URL persistence; sidebar scoped to home; watchlist visible to all

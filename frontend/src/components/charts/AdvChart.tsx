@@ -1,6 +1,6 @@
 // Google-Finance-style chart over real Yahoo OHLCV from /api/chart.
-// Candle is the default on daily ranges. 1D starts as a line. The Candle / Line
-// switch applies to every stock chart and is remembered for the next visit.
+// Line is the default across ranges. Users can switch to candles and their
+// choice is remembered for the next visit.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryRow, NewsArticle } from '../../types';
@@ -140,8 +140,8 @@ function fmtT(d: Date, range: RangeId): string {
 function ChartStyleTabs({ asLine, onChoose }: { asLine: boolean; onChoose: (next: ChartStyle) => void }) {
   return (
     <div className="range-tabs" role="group" aria-label="Chart type">
-      <button type="button" className={asLine ? '' : 'active'} onClick={() => onChoose('candle')}>Candle</button>
       <button type="button" className={asLine ? 'active' : ''} onClick={() => onChoose('line')}>Line</button>
+      <button type="button" className={asLine ? '' : 'active'} onClick={() => onChoose('candle')}>Candle</button>
     </div>
   );
 }
@@ -203,7 +203,7 @@ export default function AdvChart({
   }, [symbol]);
 
   const isDay = range === '1d';
-  const asLine = style ? style === 'line' : isDay;
+  const asLine = style ? style === 'line' : true;
   const closes = useMemo(() => rows.map((r) => r.c), [rows]);
   const sma20 = useMemo(() => sma(closes, 20), [closes]);
   const sma50 = useMemo(() => sma(closes, 50), [closes]);
