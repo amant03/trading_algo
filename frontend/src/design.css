@@ -866,6 +866,49 @@ input:focus, select:focus, textarea:focus {
 }
 .stock-insights-disclaimer { color: var(--dim); }
 
+/* ---------- page hero consistency ---------- */
+.paper-hero,
+.learn-status,
+.watchlist-add,
+.watchlist-empty,
+.watchlist-stat,
+.stock-insights-hero,
+.stock-insights-section {
+  background: var(--panel);
+  box-shadow: none;
+}
+
+.paper-hero { border-radius: var(--radius); }
+.paper-safety-dot { box-shadow: none; }
+.paper-tabs button { border-radius: 9px; }
+.paper-tabs button.active {
+  border-color: var(--line2);
+  background: var(--panel2);
+  box-shadow: none;
+}
+
+.learn h1 {
+  max-width: 16ch;
+  font-size: clamp(32px, 4vw, 46px);
+  font-weight: 700;
+  line-height: 1.02;
+}
+.learn h1 em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--accent);
+}
+.learn-lead { font-size: 14px; }
+.learn-status { box-shadow: none; }
+.learn-bar > span { background: var(--accent); }
+
+.watchlist-empty-mark {
+  border-radius: 12px;
+  border-color: var(--line2);
+  background: var(--panel2);
+  color: var(--muted);
+}
+
 /* ---------- misc ---------- */
 .footer {
   border-top: 1px solid var(--line);
