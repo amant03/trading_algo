@@ -24,8 +24,10 @@ const NEWS_RAW_URL = 'https://raw.githubusercontent.com/amant03/trading_algo/aut
 const SECTORS_RAW_URL = 'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sectors.json';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
-const PER_SECTOR = 30;
-const KEEP_DAYS = 7;
+// 90 days so the 3-month duration option on the stock page has headlines to
+// page through; 60 per sector keeps the file near ~400 KB.
+const PER_SECTOR = 60;
+const KEEP_DAYS = 90;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function abortAfter(ms: number): AbortSignal {

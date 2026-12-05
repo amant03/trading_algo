@@ -261,7 +261,9 @@ async function unionSectorNews() {
         console.log('merge-artifacts: sector-news.json <- upstream snapshot (was missing locally)');
       } else {
         const sectors = local.sectors ?? {};
-        const cutoff = Date.now() - 7 * 86_400_000;
+        // 90 days matches sector-news.ts KEEP_DAYS — the union must not prune
+        // back to a week and strand the stock page's 3-month window on ~7 days.
+        const cutoff = Date.now() - 90 * 86_400_000;
         const fresh = (item) => {
           const t = Date.parse(item?.publishedAt ?? '');
           return Number.isFinite(t) && t >= cutoff;
@@ -279,7 +281,7 @@ async function unionSectorNews() {
             }
           }
           mine.sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));
-          sectors[sector] = mine.slice(0, 30);
+          sectors[sector] = mine.slice(0, 60);
         }
         local.sectors = sectors;
         writeFileSync(join(PUBLIC, 'sector-news.json'), JSON.stringify(local));
