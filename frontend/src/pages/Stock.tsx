@@ -16,7 +16,8 @@ import KeyRatios from '../components/KeyRatios';
 import AIAnalyst from '../components/AIAnalyst';
 import DependenciesPanel from '../components/DependenciesPanel';
 import ConcallPanel from '../components/ConcallPanel';
-import CompanyBrief from '../components/CompanyBrief';
+import StockInsights from '../components/StockInsights';
+import PeerHighlights from '../components/PeerHighlights';
 import OverviewFinance from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
@@ -50,7 +51,7 @@ import type {
   PeerInfo,
 } from '../types';
 
-type Tab = 'overview' | 'fundamentals' | 'dependencies' | 'technical' | 'news' | 'concalls' | 'ai';
+type Tab = 'insights' | 'overview' | 'fundamentals' | 'dependencies' | 'technical' | 'news' | 'concalls' | 'ai';
 
 const RATING_COLOR: Record<string, string> = {
   'Strong Buy': 'var(--up)',
@@ -62,6 +63,7 @@ const RATING_COLOR: Record<string, string> = {
 
 /** Plain labels, ordered verdict-first; the deep dives sit to the right. */
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'insights', label: 'Insights' },
   { id: 'overview', label: 'Overview' },
   { id: 'fundamentals', label: 'Fundamentals' },
   { id: 'technical', label: 'Technical' },
@@ -561,12 +563,12 @@ export default function Stock() {
 
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   // Tab lives in the URL (?tab=fundamentals) so views are shareable; unknown
-  // or missing values fall back to the verdict-first default.
+  // or missing values open the plain-language Insights page.
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const tab: Tab = tabParam && (TABS as { id: Tab }[]).some((t) => t.id === tabParam) ? (tabParam as Tab) : 'overview';
+  const tab: Tab = tabParam && (TABS as { id: Tab }[]).some((t) => t.id === tabParam) ? (tabParam as Tab) : 'insights';
   const setTab = (next: Tab) => {
-    setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true });
+    setSearchParams(next === 'insights' ? {} : { tab: next }, { replace: true });
   };
   const [signals, setSignals] = useState<Signal[]>([]);
   const [stockNews, setStockNews] = useState<NewsItem[]>([]);
@@ -575,6 +577,7 @@ export default function Stock() {
   const [dayRows, setDayRows] = useState<HistoryRow[]>([]);
   const [dayLoading, setDayLoading] = useState(true);
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
+  const peerScrollPending = useRef(false);
 
   const [importState, setImportState] = useState<'idle' | 'busy' | 'queued' | 'error'>('idle');
   const requestImport = async () => {
@@ -608,6 +611,7 @@ export default function Stock() {
   const snap: Snapshot | undefined = snapshots[upper];
   const analysis: StockAnalysis | undefined = fundamentals[upper];
   const watch = watchlist.includes(upper);
+  const importAvailable = Boolean(import.meta.env.VITE_IMPORT_KEY);
 
   useEffect(() => {
     setInstrument((prev) => {
@@ -629,7 +633,7 @@ export default function Stock() {
     });
   }, [upper, storeInstruments, snapshots, fundamentals, universe]);
 
-  // Distinguishes a genuine symbol change (reset to Overview) from the initial
+  // Distinguishes a genuine symbol change (reset to Insights) from the initial
   // mount, so a shared deep link like /stock/X?tab=fundamentals survives reload.
   const prevUpper = useRef<string | null>(null);
 
@@ -639,7 +643,7 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    if (symbolChanged) setTab('overview');
+    if (symbolChanged) setTab('insights');
     setOvRange('6mo');
     setDayRows([]);
     void refreshSymbols([upper]);
@@ -700,6 +704,21 @@ export default function Stock() {
     toast(added ? `Added ${upper} to watchlist` : `Removed ${upper} from watchlist`, 'ok');
   };
 
+  const openPeerComparison = () => {
+    peerScrollPending.current = true;
+    setTab('fundamentals');
+  };
+
+  useEffect(() => {
+    if (tab !== 'fundamentals' || !peerScrollPending.current) return;
+    peerScrollPending.current = false;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.getElementById('peer-comparison')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }, [tab]);
+
   const { pathname } = useLocation();
   const listedShape = /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(upper);
   const seoName = instrument?.name && instrument.name !== upper
@@ -741,6 +760,28 @@ export default function Stock() {
         .filter((i) => i.symbol !== upper && sectorKey && i.sector === sectorKey)
         .slice(0, 8)
         .map((i) => ({ symbol: i.symbol, name: i.name, industry: null, sector: i.sector }));
+  const coverageMessage =
+    !analysis && tab === 'insights'
+      ? {
+          title: 'The company checks are not ready yet',
+          body: 'The stock profile can still show published company notes. Financial checks and peer coverage appear as verified data becomes available.',
+        }
+      : tab === 'fundamentals' && !analysis?.financials
+        ? {
+            title: 'Detailed financial statements are not available yet',
+            body: 'We’ll show the reported tables here when verified statements are published.',
+          }
+        : tab === 'news' && !stockNewsArt.length && !stockNews.length
+          ? {
+              title: `No recent headlines for ${upper}`,
+              body: 'There are no company headlines in the current news feed.',
+            }
+          : tab === 'technical' && !dayLoading && !dayRows.length
+            ? {
+                title: `No recent price history for ${upper}`,
+                body: 'The chart and indicators will appear when daily price data is available.',
+              }
+            : null;
 
   return (
     <div>
@@ -782,35 +823,41 @@ export default function Stock() {
         ))}
       </div>
 
-      {(!analysis || (!analysis.financials && tab === 'fundamentals') || (tab === 'news' && !stockNewsArt.length && !stockNews.length) || (tab === 'technical' && !dayLoading && !dayRows.length)) && (
+      {coverageMessage && (
         <div className="panel" style={{ marginBottom: 14, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 220 }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>
-              {!analysis
-                ? `${upper} is not in platform coverage yet`
-                : tab === 'technical'
-                  ? `No technical candles stored for ${upper}`
-                  : tab === 'news'
-                    ? `No news imported for ${upper} yet`
-                    : `${upper} is missing Screener financials`}
-            </div>
-            <div className="hint">
-              Import fetches fundamentals, competitors and recent news and publishes them for every visitor — not just this session.
-            </div>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>{coverageMessage.title}</div>
+            <div className="hint">{coverageMessage.body}</div>
           </div>
-          <button
-            className="btn primary"
-            disabled={importState === 'busy' || importState === 'queued'}
-            onClick={requestImport}
-          >
-            {importState === 'queued' ? 'Import queued' : importState === 'busy' ? 'Queuing…' : `Import ${upper}`}
-          </button>
+          {importAvailable && (
+            <button
+              className="btn primary"
+              disabled={importState === 'busy' || importState === 'queued'}
+              onClick={requestImport}
+            >
+              {importState === 'queued' ? 'Import queued' : importState === 'busy' ? 'Queuing…' : `Request coverage`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {tab === 'insights' && (
+        <div className="stock-insights-page">
+          <StockInsights
+            symbol={upper}
+            companyName={name}
+            analysis={analysis}
+            snapshot={snap}
+            tech={tech}
+            headlines={stockNewsArt}
+            onOpenTab={setTab}
+          />
+          <ConcallPanel symbol={upper} compact onOpen={() => setTab('concalls')} />
         </div>
       )}
 
       {tab === 'overview' && (
         <div>
-          <ConcallPanel symbol={upper} compact onOpen={() => setTab('concalls')} />
           <div className="grid-2-1" style={{ marginBottom: 16 }}>
             <div className="chart-box reveal">
               <div className="panel-title">
@@ -895,8 +942,11 @@ export default function Stock() {
               )}
             </div>
           </div>
-
-          <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
+          <PeerHighlights
+            symbol={upper}
+            peers={peerList}
+            onFullComparison={openPeerComparison}
+          />
         </div>
       )}
 
@@ -993,7 +1043,9 @@ export default function Stock() {
                 </div>
               </div>
 
-              <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
+              <div id="peer-comparison">
+                <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
+              </div>
 
               <ReportsPanel symbol={upper} name={name} reports={analysis?.reports ?? null} />
 
