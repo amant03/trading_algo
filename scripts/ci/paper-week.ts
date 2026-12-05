@@ -67,7 +67,7 @@ interface MarketCfg {
   minPrice: number;
 }
 
-const MARKETS: MarketCfg[] = [
+const ALL_MARKETS: MarketCfg[] = [
   {
     key: 'in',
     label: 'India',
@@ -92,7 +92,13 @@ const MARKETS: MarketCfg[] = [
     session: [9 * 60 + 30, 16 * 60],
     minPrice: 1,
   },
-].filter((m) => (process.env.PAPER_WEEK_MARKETS ?? 'in,us').split(',').map((s) => s.trim()).includes(m.key));
+];
+
+// Filtering the literal in place widened `key` to string (and dropped the tuple
+// `session` type) — annotate the literal first, then filter.
+const MARKETS: MarketCfg[] = ALL_MARKETS.filter((m) =>
+  (process.env.PAPER_WEEK_MARKETS ?? 'in,us').split(',').map((s) => s.trim()).includes(m.key),
+);
 
 const SL_PCT = 0.01; // 1% hard stop — the ONLY exit besides the closing square-off
 const SLIPPAGE = 0.0005;
@@ -272,7 +278,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; why: s
 
   switch (strategy) {
     case 'ma_cross': {
-      const { fast, slow } = STRAT_META.get('ma_cross')!;
+      const { fast, slow } = STRAT_META.get('ma_cross')! as { fast: number; slow: number };
       const f = sma(c, fast);
       const s = sma(c, slow);
       const pF = f[f.length - 2];
@@ -287,7 +293,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; why: s
       return null;
     }
     case 'rsi_reversal': {
-      const { period, oversold, overbought } = STRAT_META.get('rsi_reversal')!;
+      const { period, oversold, overbought } = STRAT_META.get('rsi_reversal')! as { period: number; oversold: number; overbought: number };
       const r = rsi(c, period);
       const p = r[r.length - 2];
       const x = r[r.length - 1];
@@ -299,7 +305,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; why: s
       return null;
     }
     case 'macd_cross': {
-      const { fast, slow, signal } = STRAT_META.get('macd_cross')!;
+      const { fast, slow, signal } = STRAT_META.get('macd_cross')! as { fast: number; slow: number; signal: number };
       const line = macd(c, fast, slow, signal).map((m) => m.histogram);
       const p = line[line.length - 2];
       const x = line[line.length - 1];
@@ -309,7 +315,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; why: s
       return null;
     }
     case 'bb_breakout': {
-      const { period, mult } = STRAT_META.get('bb_breakout')!;
+      const { period, mult } = STRAT_META.get('bb_breakout')! as { period: number; mult: number };
       const bb = bollinger(c, period, mult);
       const pB = bb[bb.length - 2];
       const cB = bb[bb.length - 1];
@@ -321,7 +327,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; why: s
       return null;
     }
     case 'supertrend': {
-      const { period, mult } = STRAT_META.get('supertrend')!;
+      const { period, mult } = STRAT_META.get('supertrend')! as { period: number; mult: number };
       const ohlc = bars.map((b) => ({ high: b.h, low: b.l, close: b.c }));
       const st = supertrend(ohlc, period, mult);
       const p = st[st.length - 2];
@@ -456,9 +462,14 @@ function replayDay(
         let exitClass: Trade['exitClass'] = 'eod';
         let reason = '';
         if (bar.l <= entryStop) {
-          exitPrice = entryStop;
+          // Gap-through-stop: the bar OPENED below the stop, so the stop order
+          // fills at the open — never at the (better) stop price itself.
+          exitPrice = Math.min(entryStop, bar.o);
           exitClass = 'stop-loss';
-          reason = `STOP-LOSS 1%: bar low ${bar.l.toFixed(2)} pierced stop ${entryStop.toFixed(2)} (entry ${pos.entryPrice.toFixed(2)})`;
+          reason =
+            bar.o < entryStop
+              ? `STOP-LOSS 1%: gapped through the stop — open ${bar.o.toFixed(2)} already below stop ${entryStop.toFixed(2)} (entry ${pos.entryPrice.toFixed(2)})`
+              : `STOP-LOSS 1%: bar low ${bar.l.toFixed(2)} pierced stop ${entryStop.toFixed(2)} (entry ${pos.entryPrice.toFixed(2)})`;
         } else if (!sessionLive && i === symBars!.length - 1) {
           exitPrice = bar.c;
           exitClass = 'eod';

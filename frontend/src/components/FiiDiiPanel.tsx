@@ -63,7 +63,7 @@ export default function FiiDiiPanel() {
   if (!file) {
     return (
       <div className="panel">
-        <div className="dim">{failed ? 'FII / DII tape is not available.' : 'Loading FII / DII cash flows…'}</div>
+        <div className="dim">{failed ? 'FII / DII flows are not available.' : 'Loading FII / DII cash flows…'}</div>
       </div>
     );
   }
@@ -91,12 +91,12 @@ export default function FiiDiiPanel() {
           <div className="stat-sub">domestic institutions net</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">FII F&O (latest)</div>
+          <div className="stat-label">FII derivatives (latest)</div>
           <div className="mono" style={{ fontSize: 13, lineHeight: 1.7 }}>
-            idx fut <span className={cls(latest.fiiIdxFut)}>{cr(latest.fiiIdxFut)}</span><br />
-            idx opt <span className={cls(latest.fiiIdxOpt)}>{cr(latest.fiiIdxOpt)}</span>
+            Index futures <span className={cls(latest.fiiIdxFut)}>{cr(latest.fiiIdxFut)}</span><br />
+            Index options <span className={cls(latest.fiiIdxOpt)}>{cr(latest.fiiIdxOpt)}</span>
           </div>
-          <div className="stat-sub">stock fut {cr(latest.fiiStkFut)} · stock opt {cr(latest.fiiStkOpt)}</div>
+          <div className="stat-sub">Stock futures {cr(latest.fiiStkFut)} · stock options {cr(latest.fiiStkOpt)}</div>
         </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

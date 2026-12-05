@@ -3,6 +3,18 @@ import { DirectionBadge } from './Badge';
 import { fmt, fmtTime, cls } from '../format';
 import type { Signal } from '../types';
 
+/** Plain-language strategy names — raw ids like `ma_cross` mean nothing to a new user. */
+export const STRAT_LABEL: Record<string, string> = {
+  ma_cross: 'MA cross',
+  rsi_reversal: 'RSI reversal',
+  macd_cross: 'MACD cross',
+  bb_breakout: 'Bollinger breakout',
+  supertrend: 'Supertrend',
+  stoch_cross: 'Stochastic cross',
+  vwap_reversion: 'VWAP reversion',
+  donchian_breakout: 'Donchian breakout',
+};
+
 export function SignalRow({ s }: { s: Signal }) {
   const navigate = useNavigate();
   return (
@@ -14,7 +26,7 @@ export function SignalRow({ s }: { s: Signal }) {
         </div>
         <div className="feed-reason">{s.reason}</div>
         <div className="feed-meta">
-          <span className="strat">{s.strategy}</span>
+          <span className="strat" title={`Strategy id: ${s.strategy}`}>{STRAT_LABEL[s.strategy] ?? s.strategy}</span>
           <span className="px">@{fmt(s.price)}</span>
           <span className="t">{fmtTime(s.ts)}</span>
         </div>
@@ -33,7 +45,7 @@ export function SignalRow({ s }: { s: Signal }) {
 }
 
 export default function SignalFeed({ signals, limit = 30 }: { signals: Signal[]; limit?: number }) {
-  if (!signals.length) return <div className="empty">Waiting for the algorithm engine to fire signalsâ€¦</div>;
+  if (!signals.length) return <div className="empty">Waiting for the algorithm engine to fire signals…</div>;
   return (
     <div className="feed">
       {signals.slice(0, limit).map((s) => (

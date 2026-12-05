@@ -1800,6 +1800,16 @@ const EMPTY_PEERS: PeerComparison = {
 
 const pageCache = new Map<string, { at: number; body: PeersBody }>();
 
+/** Serverless instances live long enough for per-symbol caches to grow without
+ *  bound — evict the oldest entries past a fixed ceiling (issues.md D5). */
+function capCache(cache: Map<string, { at: number }>, max: number): void {
+  if (cache.size <= max) return;
+  const oldest = [...cache.entries()].sort((a, b) => a[1].at - b[1].at);
+  for (let i = 0; i < cache.size - max; i++) cache.delete(oldest[i][0]);
+}
+const PAGE_CACHE_MAX = 500;
+const READ_CACHE_MAX = 300;
+
 function peersJson(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -1881,6 +1891,7 @@ async function peersResponse(request: Request): Promise<Response> {
     }
     const empty: PeersBody = { ...EMPTY_PEERS, profile };
     pageCache.set(symbol, { at: Date.now(), body: empty });
+  capCache(pageCache, PAGE_CACHE_MAX);
     return peersJson(empty);
   }
 
@@ -1889,6 +1900,7 @@ async function peersResponse(request: Request): Promise<Response> {
   }
   const body: PeersBody = { ...parsed, profile };
   pageCache.set(symbol, { at: Date.now(), body });
+  capCache(pageCache, PAGE_CACHE_MAX);
   return peersJson(body);
 }
 
@@ -2057,6 +2069,7 @@ async function readAi(request: Request): Promise<Response> {
   const brief = parseAiBrief(reply.text, from);
   if (!brief) return aiJson({ error: 'reader returned an unusable brief' }, 502);
   readCache.set(url, { at: Date.now(), brief });
+  capCache(readCache, READ_CACHE_MAX);
   return aiJson(brief, 200, true);
 }
 

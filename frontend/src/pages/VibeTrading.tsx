@@ -14,7 +14,6 @@ import {
   PortfolioDesk,
   SkillsDesk,
   Tutorial,
-  Workflow,
 } from '../vibe/VibeDesk';
 import {
   fundSlice,
@@ -44,6 +43,10 @@ interface Loaded {
 
 type Section = 'research' | 'backtest' | 'portfolio' | 'shadow' | 'swarm' | 'skills' | 'alpha' | 'data' | 'brokers' | 'lab' | 'memory' | 'tutorial';
 
+// Alpha-zoo and broker catalogs stay in the codebase but are off the default
+// nav: most zoos are "Not scored" without the China bar store and the broker
+// list has no integration behind it — ungrounded claims dilute the desk
+// (issues.md A14).
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'research', label: 'Research' },
   { id: 'backtest', label: 'Backtest' },
@@ -51,9 +54,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'shadow', label: 'Shadow' },
   { id: 'swarm', label: 'Swarm' },
   { id: 'skills', label: 'Skills' },
-  { id: 'alpha', label: 'Alpha' },
   { id: 'data', label: 'Data' },
-  { id: 'brokers', label: 'Brokers' },
   { id: 'lab', label: 'Lab' },
   { id: 'memory', label: 'Memory' },
   { id: 'tutorial', label: 'Tutorial' },

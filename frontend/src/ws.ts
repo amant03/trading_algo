@@ -184,9 +184,11 @@ interface QuoteLike {
   basePrice?: number | null;
 }
 
-/** Map /api/instruments rows or snapshot.json quotes into Snapshot shape. */
-function quotesToSnapshots(list: QuoteLike[]): Snapshot[] {
-  const now = Date.now();
+/** Map /api/instruments rows or snapshot.json quotes into Snapshot shape.
+ *  `sourceTs` keeps the publish time of a snapshot file so hours-old quotes
+ *  don't get stamped as fresh (issues.md E2). */
+function quotesToSnapshots(list: QuoteLike[], sourceTs?: number): Snapshot[] {
+  const now = sourceTs ?? Date.now();
   return list
     .filter((q) => q.symbol)
     .map((q) => {
@@ -677,7 +679,8 @@ async function loadCiSnapshot(): Promise<boolean> {
   if (!viable) return false;
   const live = useLive.getState();
   if (data.instruments?.length) {
-    live.updateSnapshots(quotesToSnapshots(data.instruments));
+    const sourceTs = data.generatedAt ? new Date(data.generatedAt).getTime() : undefined;
+    live.updateSnapshots(quotesToSnapshots(data.instruments, sourceTs));
     applyQuoteInstruments(toInstruments(data.instruments));
   }
   if (data.overview) live.setOverview(data.overview);
@@ -719,7 +722,14 @@ export function connectLive() {
     void syncWatchlist();
     void loadAnalysis();
     void loadNews();
+    // Heavy JSON (news ~1MB, analysis ~10MB): every 10 min while the NSE
+    // session is live, every 30 min otherwise — the CI publishes on a
+    // schedule, so off-hours refetches only burn bandwidth (issues.md E3).
+    let lastHeavy = 0;
     setInterval(() => {
+      const gap = isIstSessionNow() ? 600_000 : 1_800_000;
+      if (Date.now() - lastHeavy < gap) return;
+      lastHeavy = Date.now();
       void loadNews();
       void loadAnalysis();
       ensureFundamentals(useLive.getState().watchlist.slice(0, 12));
@@ -747,6 +757,9 @@ function connectSocket() {
     startPolling();
     return;
   }
+  // Capture this connection: a later reconnect reassigns the module-level
+  // `socket`, and the old handler must never close the newer connection.
+  const conn = socket;
 
   socket.onopen = () => {
     retry = 0;
@@ -763,27 +776,30 @@ function connectSocket() {
     }
     const live = useLive.getState();
     live.touch();
+    // The hub may broadcast a batch (array) or a single item — accept both so
+    // a whole batch never lands as one malformed "signal" (issues.md C14).
+    const items = <T,>(p: unknown): T[] => (Array.isArray(p) ? (p as T[]) : p == null ? [] : [p as T]);
     switch (msg.type) {
       case 'ready':
         live.setReady(true);
         break;
       case 'snapshot':
-        live.updateSnapshots(msg.payload as Snapshot[]);
+        live.updateSnapshots(items<Snapshot>(msg.payload));
         break;
       case 'candle':
-        live.updateCandles(msg.payload as LiveCandle[]);
+        live.updateCandles(items<LiveCandle>(msg.payload));
         break;
       case 'signal':
-        live.addSignal(msg.payload as Signal);
+        for (const s of items<Signal>(msg.payload)) live.addSignal(s);
         break;
       case 'news':
-        live.addNews(msg.payload as NewsItem);
+        for (const n of items<NewsItem>(msg.payload)) live.addNews(n);
         break;
       case 'order':
-        live.addOrder(msg.payload as Order);
+        for (const o of items<Order>(msg.payload)) live.addOrder(o);
         break;
       case 'trade':
-        live.addTrade(msg.payload as Trade);
+        for (const t of items<Trade>(msg.payload)) live.addTrade(t);
         break;
       default:
         break;
@@ -801,5 +817,5 @@ function connectSocket() {
     setTimeout(connectLive, delay);
   };
 
-  socket.onerror = () => socket?.close();
+  conn.onerror = () => conn.close();
 }

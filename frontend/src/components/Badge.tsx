@@ -23,5 +23,9 @@ export const SentimentBadge = ({ sentiment }: { sentiment: string }) =>
 export const GradeBadge = ({ grade }: { grade: string }) => {
   const g = grade.toUpperCase();
   const kind = g.startsWith('A') ? 'grade-a' : g.startsWith('B') ? 'grade-b' : 'grade-c';
-  return <span className={cls('badge neutral', kind)}>{grade}</span>;
+  return (
+    <span className={cls('badge neutral', kind)} title={`Model grade — ${grade} · A+ strongest, C weakest`}>
+      {grade}
+    </span>
+  );
 };

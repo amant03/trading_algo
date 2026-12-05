@@ -177,7 +177,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; streng
 
   switch (strategy) {
     case 'ma_cross': {
-      const { fast, slow } = STRAT_META.get('ma_cross')!;
+      const { fast, slow } = STRAT_META.get('ma_cross')! as { fast: number; slow: number };
       const f = sma(c, fast);
       const s = sma(c, slow);
       const pF = f[f.length - 2];
@@ -190,7 +190,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; streng
       return null;
     }
     case 'rsi_reversal': {
-      const { period, oversold, overbought } = STRAT_META.get('rsi_reversal')!;
+      const { period, oversold, overbought } = STRAT_META.get('rsi_reversal')! as { period: number; oversold: number; overbought: number };
       const r = rsi(c, period);
       const p = r[r.length - 2];
       const x = r[r.length - 1];
@@ -200,7 +200,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; streng
       return null;
     }
     case 'macd_cross': {
-      const { fast, slow, signal } = STRAT_META.get('macd_cross')!;
+      const { fast, slow, signal } = STRAT_META.get('macd_cross')! as { fast: number; slow: number; signal: number };
       const line = macd(c, fast, slow, signal).map((m) => m.histogram);
       const p = line[line.length - 2];
       const x = line[line.length - 1];
@@ -210,7 +210,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; streng
       return null;
     }
     case 'bb_breakout': {
-      const { period, mult } = STRAT_META.get('bb_breakout')!;
+      const { period, mult } = STRAT_META.get('bb_breakout')! as { period: number; mult: number };
       const bb = bollinger(c, period, mult);
       const pB = bb[bb.length - 2];
       const cB = bb[bb.length - 1];
@@ -220,7 +220,7 @@ function signalFor(strategy: string, bars: Bar[]): { dir: 'BUY' | 'SELL'; streng
       return null;
     }
     case 'supertrend': {
-      const { period, mult } = STRAT_META.get('supertrend')!;
+      const { period, mult } = STRAT_META.get('supertrend')! as { period: number; mult: number };
       const ohlc = bars.map((b) => ({ high: b.h, low: b.l, close: b.c }));
       const st = supertrend(ohlc, period, mult);
       const p = st[st.length - 2];
@@ -277,10 +277,10 @@ async function main(): Promise<void> {
             positionEquity: pos ? Math.round(pos.qty * pos.entryPrice * 100) / 100 : 0,
             equity: Math.round((b.cash + (pos ? pos.qty * pos.entryPrice : 0)) * 100) / 100,
             pnl: Math.round(b.realized * 100) / 100,
-            trades: b.trades,
+            trades: b.wins + b.losses, // round trips — SELL legs only
             wins: b.wins,
             losses: b.losses,
-            winRate: b.trades ? Math.round((b.wins / b.trades) * 100) : null,
+            winRate: b.wins + b.losses > 0 ? Math.round((b.wins / (b.wins + b.losses)) * 100) : null,
             open: pos ? { symbol: pos.symbol, qty: pos.qty, entryPrice: pos.entryPrice, heldDays: pos.heldDays } : null,
           };
         }),
@@ -459,7 +459,8 @@ async function main(): Promise<void> {
             const cost = qty * price;
             state.cash -= cost;
             bucket.cash -= cost;
-            bucket.trades += 1;
+            // `bucket.trades` counts ROUND TRIPS (incremented on SELL only) —
+            // counting BUY legs too doubled it and halved the displayed win rate.
             state.positions[strat.id] = {
               symbol: pick.symbol,
               qty,
@@ -529,10 +530,10 @@ async function main(): Promise<void> {
       positionEquity: Math.round(posEquity * 100) / 100,
       equity: Math.round((b.cash + posEquity) * 100) / 100,
       pnl: Math.round((b.realized + (pos ? posEquity - pos.qty * pos.entryPrice : 0)) * 100) / 100,
-      trades: b.trades,
+      trades: wins + losses, // round trips — every SELL increments wins XOR losses
       wins,
       losses,
-      winRate: b.trades ? Math.round((wins / b.trades) * 100) : null,
+      winRate: wins + losses > 0 ? Math.round((wins / (wins + losses)) * 100) : null,
       open: pos ? { symbol: pos.symbol, qty: pos.qty, entryPrice: pos.entryPrice, heldDays: pos.heldDays } : null,
     };
   });
@@ -564,7 +565,10 @@ async function main(): Promise<void> {
     equity: Math.round(equity * 100) / 100,
     invested: Math.round((equity - state.cash) * 100) / 100,
     realizedPnl: Math.round(state.realizedPnl * 100) / 100,
-    unrealizedPnl: Math.round((equity - state.cash - state.realizedPnl) * 100) / 100,
+    // Identity: equity = INITIAL_CAPITAL + realized + unrealized, so
+    // unrealized = equity − INITIAL_CAPITAL − realized (NOT equity − cash …,
+    // which reported the whole invested book as "unrealised P&L").
+    unrealizedPnl: Math.round((equity - INITIAL_CAPITAL - state.realizedPnl) * 100) / 100,
     dayPnl: Math.round(dayPnl * 100) / 100,
     totalReturnPct: Math.round(((equity - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 1000) / 10,
     tradingDays: state.history.length,

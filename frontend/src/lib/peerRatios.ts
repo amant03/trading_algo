@@ -45,7 +45,10 @@ function snap(a: StockAnalysis) {
   return f.views[f.defaultView]?.snapshot ?? null;
 }
 
-/** Latest free-cash-flow figure, in rupees. Screener prints the cash-flow table in crores. */
+/** Latest free-cash-flow figure, in rupees. Screener prints the cash-flow table
+ *  in crores — the unit comes from the parsed row (`RatioUnit`), never from the
+ *  value's magnitude; an unknown unit refuses to convert instead of guessing
+ *  1e7× (C15). */
 function freeCashFlowRs(a: StockAnalysis): number | null {
   const f = a.financials;
   const cf = f ? f.views[f.defaultView]?.cf : null;
@@ -54,7 +57,9 @@ function freeCashFlowRs(a: StockAnalysis): number | null {
   for (let i = row.values.length - 1; i >= 0; i -= 1) {
     const v = row.values[i];
     if (v == null || !Number.isFinite(v)) continue;
-    return Math.abs(v) >= 1e6 ? v : v * 1e7;
+    if (row.unit === 'cr') return v * 1e7; // ₹ crore → rupees
+    if (row.unit === 'rs') return v; // already rupees
+    return null; // unit unknown — refuse to convert rather than guess
   }
   return null;
 }
@@ -103,7 +108,14 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Market capitalization',
     aliases: ['mar cap', 'market cap', 'mcap', 'market capitalization'],
     format: 'cr',
-    read: (a) => pick(a.marketCap, snap(a)?.marketCap),
+    // read() contract: always RUPEES. The Screener strip prints crores —
+    // normalize here so formatRatio('cr') can convert without guessing units.
+    read: (a) => {
+      const direct = a.marketCap;
+      if (direct != null && Number.isFinite(direct)) return direct;
+      const sm = snap(a)?.marketCap;
+      return sm != null && Number.isFinite(sm) ? sm * 1e7 : null;
+    },
   },
   {
     id: 'roe',
@@ -342,8 +354,10 @@ export function formatRatio(v: number | null, format: RatioFormat): string {
     return `${v.toFixed(digits)}%`;
   }
   if (format === 'cr') {
-    const cr = Math.abs(v) >= 1e7 ? v / 1e7 : v;
-    return Math.round(cr).toLocaleString('en-IN');
+    // Contract: 'cr' formats a RUPEES-denominated value into ₹ crore (every
+    // 'cr' RatioDef.read returns rupees — see the mcap def). No magnitude-based
+    // unit inference (the old `>= 1e7 ? v / 1e7 : v` guess, C15).
+    return Math.round(v / 1e7).toLocaleString('en-IN');
   }
   if (format === 'inr') {
     const digits = Math.abs(v) >= 100 ? 0 : 2;

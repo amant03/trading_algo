@@ -16,7 +16,7 @@ export const fmtCompact = (n: number | null | undefined): string => {
 
 export const fmtTime = (ts: number | string): string => {
   const d = new Date(ts);
-  return d.toLocaleTimeString('en-IN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return d.toLocaleTimeString('en-IN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
 };
 
 export const fmtDate = (ts: number | string): string => {

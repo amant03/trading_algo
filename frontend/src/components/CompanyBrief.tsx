@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CompanyProfile } from '../lib/companyProfile';
+import { sanitizeBrief, type CompanyProfile } from '../lib/companyProfile';
 
 const EMPTY: CompanyProfile = { aboutHtml: '', pointsHtml: '', prosHtml: '', consHtml: '' };
 
@@ -45,7 +45,7 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
       <div className="brief-scroll">
         {state === 'loading' && !about && <div className="empty">Loading the company note…</div>}
         {about ? (
-          <div className="brief-copy" dangerouslySetInnerHTML={{ __html: about }} />
+          <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(about) }} />
         ) : state !== 'loading' && fallback ? (
           <div className="brief-copy">{fallback}</div>
         ) : state === 'miss' ? (
@@ -56,7 +56,7 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
           <h3>Key points</h3>
         </div>
         {points ? (
-          <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: points }} />
+          <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: sanitizeBrief(points) }} />
         ) : state !== 'loading' ? (
           <div className="empty">No key points on the company page yet.</div>
         ) : null}
@@ -71,13 +71,13 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
               {pros && (
                 <div className="brief-pc-col">
                   <strong className="brief-pc-pros">Pros</strong>
-                  <div className="brief-copy" dangerouslySetInnerHTML={{ __html: pros }} />
+                  <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(pros) }} />
                 </div>
               )}
               {cons && (
                 <div className="brief-pc-col">
                   <strong className="brief-pc-cons">Cons</strong>
-                  <div className="brief-copy" dangerouslySetInnerHTML={{ __html: cons }} />
+                  <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(cons) }} />
                 </div>
               )}
             </div>

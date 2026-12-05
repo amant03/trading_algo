@@ -122,7 +122,9 @@ const TEMPLATES: Template[] = [
   },
 ];
 
-const SOURCES = ['NSE Wire', 'Moneycontrol', 'Reuters India', 'ET Markets', 'Bloomberg Quint', 'CNBC-TV18', 'Business Standard', 'Mint'];
+// Headlines here are template-generated demo data. They must NEVER be
+// attributed to a real news outlet — every event carries this source instead.
+const SIMULATED_SOURCE = 'SIMULATED';
 
 const CATEGORY_BASE_SENTIMENT: Record<Category, Sentiment> = {
   EARNINGS: 'BULLISH',
@@ -165,7 +167,7 @@ export function generateNewsEvent(
     symbol: inst?.symbol ?? null,
     headline,
     summary,
-    source: rng.pick(SOURCES),
+    source: SIMULATED_SOURCE,
     sentiment,
     impact,
     category,

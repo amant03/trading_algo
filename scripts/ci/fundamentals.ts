@@ -77,6 +77,14 @@ interface Row {
   fii_holding: number | null;
 }
 
+/** Build a Metrics object from the instruments/fundamentals row.
+ *
+ *  The `fundamentals` table is written by services/fundamentals, which is a
+ *  SEEDED-RANDOM generator (demo data: fabricated P/E, ROE, margins, 52-week
+ *  range, promoter/FII holdings, …). Only identity + the real price are taken
+ *  from that row — every value field stays null until applyYahoo/applyScreener
+ *  fill it from real sources. Shipping the seeded numbers as company financials
+ *  would put fabricated figures on user-facing screens (issues.md B3). */
 function metricsFromRow(r: Row, price: number) {
   const m = emptyMetrics(r.symbol, {
     name: r.symbol,
@@ -84,30 +92,6 @@ function metricsFromRow(r: Row, price: number) {
     industry: r.industry ?? null,
   });
   m.price = price;
-  if (r.pe != null) m.pe = Number(r.pe);
-  if (r.pb != null) m.pb = Number(r.pb);
-  if (r.ps != null) m.ps = Number(r.ps);
-  if (r.peg != null) m.peg = Number(r.peg);
-  if (r.roe != null) m.roe = Number(r.roe);
-  if (r.roce != null) m.roce = Number(r.roce);
-  if (r.roa != null) m.roa = Number(r.roa);
-  if (r.net_margin != null) m.netMargin = Number(r.net_margin);
-  if (r.operating_margin != null) m.operatingMargin = Number(r.operating_margin);
-  if (r.gross_margin != null) m.grossMargin = Number(r.gross_margin);
-  if (r.revenue_growth != null) m.revenueGrowth = Number(r.revenue_growth);
-  if (r.net_income_growth != null) m.earningsGrowth = Number(r.net_income_growth);
-  if (r.debt_to_equity != null) m.debtToEquity = Number(r.debt_to_equity);
-  if (r.current_ratio != null) m.currentRatio = Number(r.current_ratio);
-  if (r.quick_ratio != null) m.quickRatio = Number(r.quick_ratio);
-  if (r.dividend_yield != null) m.dividendYield = Number(r.dividend_yield);
-  if (r.eps != null) m.eps = Number(r.eps);
-  if (r.book_value != null) m.bookValue = Number(r.book_value);
-  if (r.beta != null) m.beta = Number(r.beta);
-  if (r.fifty_two_week_high != null) m.fiftyTwoWeekHigh = Number(r.fifty_two_week_high);
-  if (r.fifty_two_week_low != null) m.fiftyTwoWeekLow = Number(r.fifty_two_week_low);
-  if (r.avg_volume != null) m.avgVolume = Number(r.avg_volume);
-  if (r.promoter_holding != null) m.promoterHolding = Number(r.promoter_holding);
-  if (r.fii_holding != null) m.fiiHolding = Number(r.fii_holding);
   m.growth = m.earningsGrowth ?? m.revenueGrowth;
   return m;
 }

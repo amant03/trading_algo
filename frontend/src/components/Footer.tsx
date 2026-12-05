@@ -1,25 +1,20 @@
 import { Link } from 'react-router-dom';
 
 export const DISCLAIMER =
-  'Simulated paper trading platform for educational purposes. Not investment advice. No real money or real order execution involved.';
+  'Insights, screeners and analysis on this site are for education only — not investment advice. Paper trading is simulated: no real money and no real order execution.';
 
-// Build tag rendered in the footer: lets anyone verify which commit is live
-// (and makes stuck-deployment diagnosis trivial — compare with GitHub main).
-const BUILD_TAG = 'paper-intraday-10L-20261003';
-
+/** Footer mirrors the topbar's primary destinations (Labs live behind the topbar menu). */
 export default function Footer() {
   return (
     <footer className="footer">
       <span className="dim">{DISCLAIMER}</span>
       <nav className="footer-nav" aria-label="Footer">
-        <Link to="/">Dashboard</Link>
+        <Link to="/">Insights</Link>
+        <Link to="/screener">Screener</Link>
         <Link to="/learn">Learn</Link>
-        <Link to="/paper">Paper trading</Link>
-        <Link to="/algorithms">Algorithms</Link>
-        <Link to="/us">US market</Link>
+        <Link to="/paper">Paper Lab</Link>
         <Link to="/about">About</Link>
         <Link to="/signup">Sign up</Link>
-        <span className="mono dim" style={{ fontSize: 10.5 }} title="Deployed build tag">{BUILD_TAG}</span>
       </nav>
     </footer>
   );

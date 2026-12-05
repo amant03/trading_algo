@@ -53,6 +53,7 @@ import { pathToFileURL } from 'url';
 import { join } from 'path';
 import { sma, rsi, macd, bollinger, supertrend, stochastic } from '@trading/shared';
 import { INSTRUMENTS as SEED } from '../../services/shared/src/instruments-data.js';
+import { classifySentiment } from '../../frontend/src/lib/sentiment.js';
 
 const INITIAL_CAPITAL = 1_000_000; // ₹10,00,000 fresh every IST trading day
 const SLIPPAGE = 0.0005;
@@ -232,9 +233,10 @@ function archiveDay(store: Store, day: DayState): void {
 }
 
 // ---- news fuse ------------------------------------------------------------------
-// Deterministic, explainable headline sentiment (no LLM, no key): whole-word
-// keyword scoring over the title. Bullish headlines boost entries, bearish
-// headlines block entries and force exits. Timestamps come from news.json
+// The headline tone itself is NOT re-implemented here: it comes from the ONE
+// shared engine in `frontend/src/lib/sentiment.ts` (word-boundary matching +
+// negation — issues.md H6), so a headline can never get opposite labels from
+// the UI badges and the paper fuse. Timestamps come from news.json
 // (Google News RSS automation), matched to the session being replayed.
 
 interface NewsItem {
@@ -244,34 +246,9 @@ interface NewsItem {
   sentiment: 'bullish' | 'bearish' | 'neutral';
 }
 
-const BULL_WORDS = [
-  'surge', 'surged', 'surges', 'surging', 'rally', 'rallies', 'rallied', 'jump', 'jumps', 'jumped',
-  'soar', 'soars', 'soared', 'record', 'profits', 'profit', 'beats', 'beat', 'upgrade', 'upgrades',
-  'upgraded', 'outperform', 'buyback', 'dividend', 'bonus', 'split', 'approval', 'approves', 'approved',
-  'wins', 'bags', 'breakout', 'growth', 'grows', 'doubles', 'triples', 'multibagger', 'hits high',
-  'all-time high', '52-week high', 'order win', 'deal win', 'turnaround', 'bullish',
-];
-const BEAR_WORDS = [
-  'fall', 'falls', 'fell', 'falling', 'drop', 'drops', 'dropped', 'dropping', 'plunge', 'plunged',
-  'crash', 'crashed', 'loss', 'losses', 'misses', 'missed', 'downgrade', 'downgraded', 'downgrades',
-  'selloff', 'sell-off', 'fraud', 'scam', 'probe', 'raid', 'raided', 'default', 'bankrupt',
-  'penalty', 'fined', 'fine', 'fire', 'strike', 'recall', 'weak', 'slump', 'slumps', 'slumped',
-  'sinks', 'sink', 'tumble', 'tumbles', 'tumbled', 'concern', 'warning', 'warns', 'cuts', 'cut',
-  'fires', 'layoff', 'layoffs', 'scandal', 'bearish', 'all-time low', '52-week low', 'crisis',
-];
-
+/** Thin wrapper over the shared classifier — callers keep the local name/type. */
 function newsSentiment(title: string): 'bullish' | 'bearish' | 'neutral' {
-  const t = ` ${title.toLowerCase()} `;
-  let score = 0;
-  for (const w of BULL_WORDS) {
-    if (t.includes(w.length > 4 ? ` ${w} ` : w)) score += 1;
-  }
-  for (const w of BEAR_WORDS) {
-    if (t.includes(w.length > 4 ? ` ${w} ` : w)) score -= 1;
-  }
-  if (score > 0) return 'bullish';
-  if (score < 0) return 'bearish';
-  return 'neutral';
+  return classifySentiment(title);
 }
 
 async function loadNews(): Promise<Map<string, NewsItem[]>> {
@@ -1010,9 +987,14 @@ function replayDay(
         let newsDriven = false;
 
         if (bar.l <= entryStop) {
-          exitPrice = entryStop;
+          // Gap-through-stop: the bar OPENED below the stop, so the stop order
+          // fills at the open — never at the (better) stop price itself.
+          exitPrice = Math.min(entryStop, bar.o);
           exitClass = 'stop-loss';
-          reason = `Hard stop 1%: bar low hit stop ${fmtInr(entryStop)} (entry ${fmtInr(pos.entryPrice)}) — loss kept tiny by design`;
+          reason =
+            bar.o < entryStop
+              ? `Hard stop 1%: gapped through the stop — open ${fmtInr(bar.o)} already below stop ${fmtInr(entryStop)} (entry ${fmtInr(pos.entryPrice)})`
+              : `Hard stop 1%: bar low hit stop ${fmtInr(entryStop)} (entry ${fmtInr(pos.entryPrice)}) — loss kept tiny by design`;
         } else if (bar.h >= takeProfit && !pos.ratchetArmed) {
           exitPrice = takeProfit;
           exitClass = 'take-profit';

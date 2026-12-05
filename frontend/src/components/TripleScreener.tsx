@@ -158,7 +158,7 @@ export default function TripleScreener({ onInspect, active }: { onInspect?: (sym
                 <th>Buffett</th>
                 <th>Lynch</th>
                 <th>Graham</th>
-                <th>Floor</th>
+                <th>Weakest</th>
                 <th>Last</th>
                 <th>Fair value</th>
                 <th>MoS</th>
@@ -219,7 +219,8 @@ export default function TripleScreener({ onInspect, active }: { onInspect?: (sym
       )}
       {rows.length > 0 && (
         <div className="hint" style={{ padding: '8px 4px 0', lineHeight: 1.55 }}>
-          Floor is the weakest of the three scores, shown for context — ranking is by the blended verdict, identical to the stock page.
+          Weakest is the lowest of the three scores — the chain's weak link, shown for context. The ranking
+          uses the blended verdict, the same number the stock page shows.
           {rows[0] ? ` Top blended right now: ${rows[0].symbol} (${rows[0].verdict.score}).` : ''}
         </div>
       )}

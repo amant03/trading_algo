@@ -5,9 +5,11 @@ import { timeAgo } from '../format';
 export default function StatusBanner() {
   const mode = useLive((s) => s.mode);
   const overview = useLive((s) => s.overview);
+  const snapshotAt = useLive((s) => s.snapshotAt);
   if (mode === 'live' || mode === 'relay') return null;
 
   const updated = overview?.updatedAt ?? null;
+  const snapshotTs = snapshotAt ?? updated;
 
   return (
     <div className={`status-banner status-${mode}`}>
@@ -21,10 +23,10 @@ export default function StatusBanner() {
       )}
       {mode === 'snapshot' && (
         <span>
-          No live feed right now — showing the last automation snapshot.
-          The GitHub Actions pipeline refreshes this data on every run,
-          and live prices kick in during market hours.
-          {updated ? <em> Snapshot from {timeAgo(updated)}</em> : null}
+          No live feed — quotes are the last published snapshot, not live prices.
+          Index and signal figures in it are simulated unless from real daily
+          data; nothing here is investment advice.
+          {snapshotTs ? <em> Snapshot from {timeAgo(snapshotTs)}</em> : null}
         </span>
       )}
       {mode === 'offline' && (

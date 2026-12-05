@@ -290,7 +290,7 @@ function DailyTradesTable({ trades }: { trades: TradeRow[] }) {
         };
       case 'eod':
         return {
-          why: `The trade never reached the +1.5% target or the 1% stop, so it stayed open until the 15:15 square-off. The loss is the round-trip cost plus the move into that flat.`,
+          why: `The trade never reached the +1.5% target or the 1% stop, so it stayed open until the 15:15 square-off. The loss is the move plus the simulated slippage; brokerage, STT, stamp duty and market impact are not modelled.`,
           ...base,
           next: 'New longs need the last 30 minutes to still have room — a close pinned to that high, or a half-hour that already ran 0.55%, is skipped. Bot Brain scores the after-cost return, and a bench stays on until expectancy has healed.',
         };
@@ -380,7 +380,7 @@ function DailyTradesTable({ trades }: { trades: TradeRow[] }) {
               <div style={{ borderLeft: '2px solid rgba(255,92,92,0.4)', margin: '2px 0 8px 8px', padding: '8px 12px', background: 'rgba(255,92,92,0.04)', borderRadius: '0 8px 8px 0', fontSize: 12, lineHeight: 1.6 }}>
                 <div><b className="down">WHY it lost:</b> <span className="muted">{pm.why}</span></div>
                 <div><b>HOW it happened:</b> <span className="muted">{pm.how}</span></div>
-                <div><b style={{ color: 'var(--cyan)' }}>WHAT NEXT:</b> <span className="muted">{pm.next}</span></div>
+                <div><b style={{ color: 'var(--accent)' }}>WHAT NEXT:</b> <span className="muted">{pm.next}</span></div>
               </div>
             )}
           </div>
@@ -486,7 +486,7 @@ function MethodGuide() {
               lineHeight: 1.5,
             }}
           >
-            <div style={{ fontWeight: 600, marginBottom: 2, color: 'var(--cyan)' }}>{info.name} ↗</div>
+            <div style={{ fontWeight: 600, marginBottom: 2, color: 'var(--accent)' }}>{info.name} ↗</div>
             <div className="muted" style={{ fontSize: 11.5 }}>{info.desc}</div>
           </a>
         ))}
@@ -571,21 +571,29 @@ export default function Paper() {
   const r = report;
   const d = daily?.today;
 
+  // Each tab is a different book with different rules — say which one you're on.
+  const TAB_PURPOSE: Record<string, string> = {
+    live: 'Live session — simulated fills while the market runs',
+    paper: 'India Paper Lab — the published strategy books, day by day',
+    week: 'Week backtest — historical replay of the same rules',
+    brain: 'Bot Brain — how the methods learn from losses',
+  };
+
   return (
     <div>
       <div className="stock-header">
         <div className="stock-title">
-          <h1 className="sym">PAPER</h1>
-          <div className="nm">
-            {r?.account ?? 'Paper Lab'} · virtual ₹1,00,000 · 5 methods
-          </div>
+          <h1 className="sym">Paper Lab</h1>
+          <div className="nm">{TAB_PURPOSE[tab] ?? 'Simulated trading — nothing here touches an exchange'}</div>
         </div>
-        <div className="stock-price-block" style={{ textAlign: 'right' }}>
-          <div className={clsPnL(r ? r.equity - r.initialCapital : null)}>{r ? inr(r.equity) : '…'}</div>
-          <div className={clsPnL(r?.totalReturnPct ?? null)}>
-            {r ? `${r.totalReturnPct >= 0 ? '+' : ''}${r.totalReturnPct}% total · ${r.asOf || '—'}` : 'loading'}
+        {tab === 'paper' && (
+          <div className="stock-price-block" style={{ textAlign: 'right' }}>
+            <div className={clsPnL(r ? r.equity - r.initialCapital : null)}>{r ? inr(r.equity) : '…'}</div>
+            <div className={clsPnL(r?.totalReturnPct ?? null)}>
+              {r ? `${r.totalReturnPct >= 0 ? '+' : ''}${r.totalReturnPct}% total · ${r.asOf || '—'}` : 'loading'}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div className="tabs" style={{ marginBottom: 16 }}>
@@ -593,7 +601,7 @@ export default function Paper() {
           Live
         </button>
         <button className={tab === 'paper' ? 'active' : ''} onClick={() => setTab('paper')}>
-          📈 India Paper Lab
+          India Paper Lab
         </button>
         <button className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
           Week Backtest
@@ -641,6 +649,8 @@ export default function Paper() {
                 {d.status === 'closed' && ' · session closed'}
                 {d.status === 'holiday' && ' · no session today'}
                 {d.status === 'pre-open' && ' · pre-open'}
+                <br />
+                Simulated fills: 0.05% slippage per side; brokerage, STT, stamp duty, impact and circuit limits are not modelled.
               </span>
             </div>
             <div className="stat-grid" style={{ marginBottom: 12 }}>
@@ -681,7 +691,7 @@ export default function Paper() {
                     <div key={o.strategy} className="tr">
                       <span className="muted">
                         {info ? (
-                          <a href={info.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--cyan)', textDecoration: 'none' }}>
+                          <a href={info.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
                             {STRAT_META_LABELS.get(o.strategy) ?? o.strategy} ↗
                           </a>
                         ) : STRAT_META_LABELS.get(o.strategy) ?? o.strategy}
@@ -766,7 +776,11 @@ export default function Paper() {
           <div className="panel reveal" style={{ marginBottom: 12, padding: '10px 12px' }}>
             <div className="panel-title" style={{ marginBottom: 0 }}>
               <h3>Swing Lab</h3>
-              <span className="hint">₹1,00,000 · 5 buckets · multi-day hold · daily close replay</span>
+              <span className="hint">
+                ₹1,00,000 · 5 buckets · multi-day hold · daily close replay
+                <br />
+                Simulated fills: 0.05% slippage per side; brokerage, STT, stamp duty, impact and circuit limits are not modelled.
+              </span>
             </div>
           </div>
           <div className="stat-grid" style={{ marginBottom: 16 }}>
@@ -806,7 +820,7 @@ export default function Paper() {
             <div className="panel reveal">
               <div className="panel-title">
                 <h3>Method scorecards</h3>
-                <span className="hint">₹20,000 allocated to each</span>
+                <span className="hint">₹20,000 starting envelope each (it grows or shrinks with its own results — see Equity)</span>
               </div>
               <div className="strat-grid">
                 {r.strategies.map((s) => {
@@ -879,7 +893,7 @@ export default function Paper() {
               </span>
             </div>
             <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55, padding: '0 4px 10px' }}>
-              Think of each method as a separate ₹20,000 envelope. A <b>BUY</b> spends the envelope on one stock when its rule fires.
+              Think of each method as a separate ₹20,000 starting envelope (it grows or shrinks with its own results — see Equity). A <b>BUY</b> spends the envelope on one stock when its rule fires.
               A <b>SELL</b> is either the rule reversing, the 8% safety-net (stop-loss) cutting a loser, the trailing stop locking a winner,
               or the 20-day time limit recycling the cash. The "plain English" column is the same decision, without the jargon.
             </div>

@@ -89,7 +89,7 @@ export default function FillFundaStrip({ symbol }: { symbol: string }) {
   ];
 
   return (
-    <div style={{ margin: '0 16px 12px', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(76,201,240,0.25)', background: 'rgba(76,201,240,0.04)' }}>
+    <div style={{ margin: '0 16px 12px', padding: '10px 14px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--accent2) 25%, transparent)', background: 'color-mix(in srgb, var(--accent2) 4%, transparent)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
         <b style={{ fontSize: 13 }}>Starter ratios {fill.name ? `· ${fill.name}` : ''} {fill.sector ? <span className="muted">· {fill.sector}</span> : null}</b>
         <span className="hint">via {fill.source} · {new Date(fill.asOf).toLocaleDateString('en-IN')} · full model arrives with Import</span>

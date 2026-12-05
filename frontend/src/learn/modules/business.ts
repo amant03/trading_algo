@@ -104,6 +104,10 @@ export const business: Module = {
         p('Any of these can be distorted by a one-time gain, a change in share count, or a sector that simply lives with different margins. A bank and a software firm do not share a sensible P/E range. The ratio did not fail. The comparison did.'),
         note('Key ratios on a stock page are a starting list, computed from the fundamentals feed. If a figure looks impossible, suspect a stale filing or a one-off, and read the source before you trade it.'),
       ],
+      related: [
+        { to: '/stock/RELIANCE?tab=fundamentals', label: 'See the ratios on a real stock' },
+        { to: '/screener', label: 'Screen by fundamentals' },
+      ],
       quiz: [
         {
           prompt: 'A low P/E means',

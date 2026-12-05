@@ -95,6 +95,16 @@ function nseRelay(): Plugin {
 
 export default defineConfig({
   plugins: [react(), seoOrigin(), nseRelay()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-charts': ['lightweight-charts'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     host: '0.0.0.0',

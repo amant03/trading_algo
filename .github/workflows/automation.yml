@@ -483,5 +483,23 @@ jobs:
           # can race, so force the ref to the latest snapshot (last-writer-wins).
           git push --force origin HEAD:automation-data
           if [ "${{ env.MODE }}" = "full" ] && { [ "${{ github.event.schedule }}" = "30 21 * * *" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; }; then
-            git push origin HEAD:main || echo "main moved concurrently — snapshot stays on automation-data branch"
+            # Promote ONLY the build inputs (signals.json feeds prebuild →
+            # /sig/*.json) and the small audit trail to main. The multi-MB
+            # runtime JSON (analysis/concalls/news/…) stays on automation-data,
+            # where the UI reads it jsDelivr-first — committing it to main
+            # nightly added ~25MB/day of near-duplicate blobs to history
+            # (issues.md F1). Same-origin copies become stale fallbacks only.
+            AUTO_SHA=$(git rev-parse HEAD)
+            git fetch origin main
+            if git switch -c promote origin/main; then
+              git checkout "$AUTO_SHA" -- frontend/public/signals.json reports/ 2>/dev/null || true
+              if git diff --cached --quiet; then
+                echo "main already has the latest build inputs"
+              else
+                git commit -m "chore(automation): refresh build inputs #$GITHUB_RUN_NUMBER"
+                git push origin promote:main || echo "main moved concurrently — build inputs stay on automation-data"
+              fi
+            else
+              echo "could not create promote branch — skipping main promotion"
+            fi
           fi

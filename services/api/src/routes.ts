@@ -156,7 +156,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
       const bb = bollinger(closes, 20, 2);
       const atrs = atr(ohlc, 14);
       const stoch = stochastic(ohlc, 14, 3, 3);
-      const st = supertrend(ohlc, 10, 3);
+      const st = supertrend(ohlc, 14, 3);
 
       return {
         symbol: inst.symbol,

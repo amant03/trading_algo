@@ -167,7 +167,9 @@ function computeIndicators(closes: number[], ohlc: { high: number; low: number; 
 
 function evaluateStrategy(
   strategy: string,
-  params: Record<string, number | boolean | string>,
+  // Params come from the STRATEGIES table where absent keys are `undefined`
+  // (union of per-strategy shapes) — accept them; every branch uses `?? default`.
+  params: Record<string, number | boolean | string | undefined>,
   bars: YahooBar[],
   closes: number[],
   ind: ReturnType<typeof computeIndicators>,

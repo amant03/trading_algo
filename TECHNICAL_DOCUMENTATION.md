@@ -1,6 +1,8 @@
-# Kite Aurora — Algorithmic Trading Terminal — Complete Technical Documentation
+# TradeAlgo — Streaming Architecture: Complete Technical Documentation
 
-> Generated: 2026-09-11 | Workspace root: `C:\projects\backend`
+> Generated: 2026-09-11 | Last updated: 2026-12-05 | Workspace root: `D:\opencode_projects\backend`
+> Deep reference for the Kafka + PostgreSQL microservice layer (local live mode + CI snapshot source).
+> Product overview and quick start live in `README.md`; live issue tracker in `issues.md`.
 > Stack: Apache Kafka 3.9 (KRaft) + PostgreSQL 16 + Node.js 20 + TypeScript microservices + React 18 + Vite + Zustand + lightweight-charts
 
 ---

@@ -14,16 +14,10 @@ import {
   type TechPoint,
   type TechRow,
 } from '../lib/lenses';
+import { loadTech } from '../lib/screenData';
 import type { StockAnalysis } from '../types';
 
 type Lens = 'technical' | 'fundamental' | 'combined';
-
-interface TechFile {
-  asOf?: string;
-  source?: string;
-  rows?: TechRow[];
-  error?: string;
-}
 
 const PAGE = 8;
 
@@ -114,43 +108,6 @@ function PointTable({ title, weight, rows }: { title: string; weight: string; ro
       </div>
     </div>
   );
-}
-
-// Published by scripts/ci/tech-screen.ts on every automation run.
-// Same order as the other snapshot files: automation-data first (no redeploy),
-// then main, then the file shipped with this build.
-const TECH_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/tech-screen.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/tech-screen.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/tech-screen.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/tech-screen.json',
-  '/tech-screen.json',
-];
-
-async function loadTech(): Promise<TechFile> {
-  for (const url of TECH_URLS) {
-    try {
-      const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      if (!res.ok) continue;
-      const ct = res.headers.get('content-type') ?? '';
-      if (ct.includes('text/html')) continue;
-      const data = (await res.json()) as TechFile;
-      if (data.rows?.length) return data;
-    } catch {
-      continue;
-    }
-  }
-  try {
-    const res = await fetch('/api/techscreen?limit=200', { cache: 'no-store' });
-    const ct = res.headers.get('content-type') ?? '';
-    if (res.ok && !ct.includes('text/html')) {
-      const data = (await res.json()) as TechFile;
-      if (data.rows?.length) return data;
-    }
-  } catch {
-    /* published file is the source of truth */
-  }
-  throw new Error('Technical screen has not been published yet. The automation scrape fills it.');
 }
 
 export default function LensBoard() {
@@ -329,9 +286,9 @@ export default function LensBoard() {
       {loading && !techRows.length && <div className="dim" style={{ marginBottom: 10, fontSize: 12 }}>Loading TradingView India technicals…</div>}
 
       <div className="grid-3" style={{ marginBottom: 16 }}>
-        <ScoreChart title="Technical" hint="0–100 · TV daily" rows={techChart} active={picked} onPick={(s) => pick(s, 'technical')} />
-        <ScoreChart title="Fundamental" hint="0–100 · verdict" rows={fundaChart} active={picked} onPick={(s) => pick(s, 'fundamental')} />
-        <ScoreChart title="Techno + fundamental" hint="50 / 50" rows={combinedChart} active={picked} onPick={(s) => pick(s, 'combined')} />
+        <ScoreChart title="Technical" hint="0–100 · daily chart rating" rows={techChart} active={picked} onPick={(s) => pick(s, 'technical')} />
+        <ScoreChart title="Fundamental" hint="0–100 · quality checklists" rows={fundaChart} active={picked} onPick={(s) => pick(s, 'fundamental')} />
+        <ScoreChart title="Blended" hint="technical + fundamental · 50/50" rows={combinedChart} active={picked} onPick={(s) => pick(s, 'combined')} />
       </div>
 
       {open && picked && (
@@ -357,6 +314,11 @@ export default function LensBoard() {
             </div>
           </div>
 
+          <div className="hint" style={{ margin: '10px 0 0', textTransform: 'none', letterSpacing: 0, lineHeight: 1.55 }}>
+            One number, built from two: how the chart reads today and how the business checks out — weighted
+            equally. Everything below is the detail behind that number.
+          </div>
+
           <div className="lens-formula">
             <div>
               <div className="lens-k">Technical</div>
@@ -364,7 +326,7 @@ export default function LensBoard() {
                 {selectedTech?.techScore ?? '—'}
                 <span>/100</span>
               </div>
-              <div className="dim">{selectedTech?.rating ?? 'Not in the NSE market-cap scan'} · osc {selectedTech?.osc?.toFixed(2) ?? '—'} · ma {selectedTech?.ma?.toFixed(2) ?? '—'}</div>
+              <div className="dim">{selectedTech?.rating ?? 'Not in the NSE market-cap scan'} · oscillators {selectedTech?.osc?.toFixed(2) ?? '—'} · averages {selectedTech?.ma?.toFixed(2) ?? '—'}</div>
             </div>
             <div className="lens-op">× {COMBINED_HALF}</div>
             <div>
@@ -381,7 +343,7 @@ export default function LensBoard() {
             </div>
             <div className="lens-op">=</div>
             <div>
-              <div className="lens-k">Techno + fundamental</div>
+              <div className="lens-k">Blended score</div>
               <div className={cls('lens-v', selectedCombined == null ? 'amber' : toneOf(selectedCombined >= 58 ? 'Buy' : selectedCombined >= 44 ? 'Neutral' : 'Sell'))}>
                 {selectedCombined ?? '—'}
                 <span>/100</span>
@@ -437,7 +399,7 @@ export default function LensBoard() {
           {([
             ['technical', 'Technical table'],
             ['fundamental', 'Fundamental table'],
-            ['combined', 'Techno + fundamental'],
+            ['combined', 'Blended'],
           ] as const).map(([id, label]) => (
             <button key={id} type="button" className={lens === id ? 'active' : ''} onClick={() => setLens(id)}>
               {label}
@@ -460,7 +422,7 @@ export default function LensBoard() {
         <div className="panel" style={{ marginBottom: 16 }}>
           <div className="panel-title">
             <h3>Technical ranking</h3>
-            <span className="hint">{techVisibleSrc.length} NSE names · daily</span>
+            <span className="hint">{techVisibleSrc.length} NSE names · daily · oscillator and average readings run −1 (sell) to +1 (buy)</span>
           </div>
           <RankTable
             rows={techVisibleSrc.slice(0, limit).map((r) => ({
@@ -477,7 +439,7 @@ export default function LensBoard() {
                 { k: 'Signals', v: `${r.buy} / ${r.neutral} / ${r.sell}`, tone: 'amber' as const },
               ],
             }))}
-            headers={['Osc −1..1', 'MAs −1..1', 'Technical', 'Rating', 'Buy / Neutral / Sell']}
+            headers={['Oscillators', 'Moving averages', 'Score', 'Rating', 'Buy / Neutral / Sell']}
             active={picked}
             onPick={(s) => pick(s)}
             onOpen={(s) => navigate(`/stock/${s}`)}
@@ -494,9 +456,10 @@ export default function LensBoard() {
         <div className="panel" style={{ marginBottom: 16 }}>
           <div className="panel-title">
             <div>
-              <h3>Techno + fundamental</h3>
+              <h3>Blended ranking</h3>
               <div className="hint" style={{ marginTop: 4, textTransform: 'none', letterSpacing: 0 }}>
-                Sorted by 50% technical + 50% fundamental. Strong on both means a TradingView Buy (score above 55) and a fundamental Buy (58+).
+                Sorted by 50% technical + 50% fundamental — one number for "how good does this name look on both reads".
+                "Strong on both" means the technical rating is Buy (above 55) and the fundamental verdict is also a Buy (58+).
               </div>
             </div>
             <span className="hint">{combinedVisibleSrc.length} with both scores</span>
@@ -515,7 +478,7 @@ export default function LensBoard() {
                 { k: 'Agree', v: r.both ? 'Both buy' : 'Split', tone: r.both ? 'up' as const : 'amber' as const },
               ],
             }))}
-            headers={['Technical 50%', 'Fundamental 50%', 'Combined', 'Agreement']}
+            headers={['Technical', 'Fundamental', 'Blended', 'Do they agree?']}
             active={picked}
             onPick={(s) => pick(s)}
             onOpen={(s) => navigate(`/stock/${s}`)}
@@ -568,7 +531,20 @@ function RankTable({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.symbol} className={active === r.symbol ? 'lens-active' : ''} onClick={() => onPick(r.symbol)}>
+            <tr
+              key={r.symbol}
+              className={active === r.symbol ? 'lens-active' : ''}
+              onClick={() => onPick(r.symbol)}
+              tabIndex={0}
+              role="link"
+              aria-label={`Inspect ${r.symbol}`}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPick(r.symbol);
+                }
+              }}
+            >
               <td>
                 <div className="sym-cell">{r.symbol}</div>
                 <div className="name-cell">{r.name}{r.sub ? ` · ${r.sub}` : ''}</div>

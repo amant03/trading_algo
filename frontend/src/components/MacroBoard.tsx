@@ -94,7 +94,7 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
       <section id="correlation" className="dash-section">
         <header className="dash-head">
           <h2>Correlation</h2>
-          <p>How today’s commodity tape usually lands on Indian equities. These are direct desk reads, not a fitted model.</p>
+          <p>How today’s commodity moves usually land on Indian equities. These are direct desk reads, not a fitted model.</p>
         </header>
         <div className="panel">
           <p className="corr-summary">{summary}</p>

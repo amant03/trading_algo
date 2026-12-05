@@ -6,8 +6,8 @@ import { useAuth } from '../auth';
 import { fmt, fmtPct, fmtMoney, fmtTime, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, StatusBadge } from '../components/Badge';
-import { createChart, ColorType, type IChartApi, type ISeriesApi, type LineData, type UTCTimestamp } from 'lightweight-charts';
-import type { Portfolio, Position, Order, Trade, Instrument } from '../types';
+import { createChart, ColorType, type IChartApi, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts';
+import type { Portfolio, Order, Trade, Instrument } from '../types';
 
 const U = (ts: number) => Math.floor(ts / 1000) as UTCTimestamp;
 
@@ -27,6 +27,7 @@ function EquityChart({ points }: { points: { ts: number; equity: number }[] }) {
       autoSize: true,
     });
     const s = chart.addAreaSeries({
+      // Canvas-bound (lightweight-charts) — must stay a real hex; matches --accent2 in index.css.
       lineColor: '#3fd0ea',
       topColor: 'rgba(63,208,234,0.25)',
       bottomColor: 'rgba(63,208,234,0.02)',
@@ -59,6 +60,10 @@ export default function Trading() {
   const user = useAuth((s) => s.user);
   const liveOrders = useLive((s) => s.orders);
   const liveTrades = useLive((s) => s.trades);
+  const mode = useLive((s) => s.mode);
+  // Order placement needs the account backend; relay/snapshot deployments are
+  // quotes-only, so the console goes read-only there instead of failing on POST.
+  const canTrade = mode === 'live' || mode === 'polling';
 
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -96,6 +101,10 @@ export default function Trading() {
   const estTotal = qty * (orderType === 'LIMIT' && Number(limitPrice) > 0 ? Number(limitPrice) : estPrice);
 
   const placeOrder = async () => {
+    if (!canTrade) {
+      toast('Order placement needs the live backend — this deployment is read-only.', 'err');
+      return;
+    }
     setBusy(true);
     try {
       const o = await post<Order>('/api/orders', {
@@ -133,12 +142,21 @@ export default function Trading() {
   return (
     <div>
       <h1 style={{ marginBottom: 4 }}>Trading Console</h1>
-      <p className="muted" style={{ marginBottom: 20, fontSize: 13 }}>
-        Paper trading — every signal from the algorithm engine is auto-executed with a 30 bps cost model.
+      <p className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
+        Place virtual orders against your paper portfolio — simulated fills, nothing sent to any exchange.
         {user && (
           <> Signed in as <b style={{ color: 'var(--text)' }}>{user.displayName}</b> · your paper portfolio persists across sessions.</>
         )}
       </p>
+      {!canTrade && (
+        <div className="panel" style={{ marginBottom: 16, padding: '10px 14px' }}>
+          <span className="hint" style={{ letterSpacing: 0, textTransform: 'none' }}>
+            Read-only mode: this deployment is streaming published data without the account backend, so
+            order placement is disabled. For virtual order placement, run the local backend or Paper Lab's
+            published books.
+          </span>
+        </div>
+      )}
 
       <div className="stat-grid">
         <div className="stat-card reveal">
@@ -211,8 +229,8 @@ export default function Trading() {
             <span className="dim" style={{ fontSize: 12 }}>Estimated notional</span>
             <span className={cls('mono', 'up')} style={{ fontWeight: 700 }}>{fmtMoney(estTotal)}</span>
           </div>
-          <button className={cls('btn', side === 'BUY' ? 'primary' : 'danger')} style={{ width: '100%' }} onClick={placeOrder} disabled={busy}>
-            {busy ? 'Placing…' : `${side === 'BUY' ? 'Buy' : 'Sell'} ${qty} ${symbol.toUpperCase()} @ ${orderType}`}
+          <button className={cls('btn', side === 'BUY' ? 'primary' : 'danger')} style={{ width: '100%' }} onClick={placeOrder} disabled={busy || !canTrade}>
+            {!canTrade ? 'Read-only — live backend required' : busy ? 'Placing…' : `${side === 'BUY' ? 'Buy' : 'Sell'} ${qty} ${symbol.toUpperCase()} @ ${orderType}`}
           </button>
         </div>
       </div>

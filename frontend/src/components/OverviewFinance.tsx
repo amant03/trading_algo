@@ -271,7 +271,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Valuation</h3>
-          <span className="hint">annual · reported</span>
+          <span className="hint">what you pay per unit of earnings, sales and book value · annual</span>
         </div>
         <div className="ov-split">
           <div>
@@ -304,7 +304,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Growth and profitability</h3>
-          <span className="hint">Rs. Cr · annual</span>
+          <span className="hint">is revenue and profit compounding, and at what margin · Rs. Cr · annual</span>
         </div>
         <div className="ov-split">
           <div>
@@ -323,7 +323,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Earnings</h3>
-          <span className="hint">reported · estimates are not in this feed</span>
+          <span className="hint">revenue and profit per share, year by year · reported — estimates are not in this feed</span>
         </div>
         <div className="ov-split">
           <div>
@@ -340,7 +340,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Dividends</h3>
-          <span className="hint">from earnings and the reported payout</span>
+          <span className="hint">cash returned to shareholders · from earnings and the reported payout</span>
         </div>
         <div className="ov-split">
           <div className="ov-metrics ov-metrics-block">
@@ -359,7 +359,7 @@ export default function OverviewFinance({ analysis }: { analysis: StockAnalysis 
       <section className="panel">
         <div className="panel-title">
           <h3>Financial health</h3>
-          <span className="hint">Rs. Cr · annual</span>
+          <span className="hint">how much it owes vs what it generates · Rs. Cr · annual</span>
         </div>
         <div className="ov-split">
           <div>

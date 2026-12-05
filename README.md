@@ -1,59 +1,47 @@
-# Kite Aurora — Algorithmic Trading Terminal
+# TradeAlgo — Indian Stock Screener & Analysis
 
-A high-throughput, event-driven trading platform for the Indian stock market (extensible to any tradable asset). Market data is simulated and streamed through **Apache Kafka**, persisted to **PostgreSQL**, consumed by a **strategy engine** that emits signals, executed by a **paper-trading engine**, and surfaced through a **real-time React dashboard** (REST + WebSocket).
+An insights-first website for the Indian market (NSE/BSE): **screen** stocks by technical and fundamental
+scores, **open any name** for charts, ratios, peers, supply-chain detail and news tone, **learn** the
+craft in eight modules, then **practise** it in the Paper Lab with simulated cash.
 
-> **Live preview** (when the stack is running locally): frontend on `http://127.0.0.1:5173`, API on `http://127.0.0.1:8080`.
+Progressive disclosure is the design rule: the verdict and the top ideas come first — the full
+formulas, indicator decks and ledgers are one click deeper.
+
+> **Live site**: static build on Vercel, fed by the nightly GitHub Actions pipeline (data refreshes
+> automatically; the top bar always says how fresh it is).
+> **Local dev**: frontend on `http://127.0.0.1:5173`, API on `http://127.0.0.1:8080`.
+
+## Product surface
+
+| Where | What |
+|---|---|
+| **Insights** (`/`) | Market pulse strip, today's top blended ideas, movers, news tone; FII/DII, signals and macro behind one-click disclosure |
+| **Screener** (`/screener`) | Score boards (technical / fundamental / blended 50-50) + live TradingView scan with per-row reasons |
+| **Stock page** | Verdict-first tabs: Overview → Fundamentals → Technical → News → Earnings calls → Supply chain → AI Analyst (tab in the URL, shareable) |
+| **Learn** (`/learn`) | Eight modules, quizzes, progress in-browser |
+| **Paper Lab** (`/paper`) | Live session · India Paper Lab (published books) · Week backtest · Bot Brain — all four kept |
+| **Labs menu** | Trading console, Strategy lab, TV paper lab, Vibe desk, US market — reachable, not advertised |
+
+Data honesty: the top-bar mode pill (Live / Live delayed / Updating / Delayed data / Offline) and the
+footer disclaimer always tell you what you're looking at. Nothing here is investment advice.
 
 ## Stack
 
 | Layer | Technology |
 |---|---|
-| Streaming | Apache Kafka 3.9 (single-node KRaft) |
+| Streaming | Apache Kafka 3.9 (single-node KRaft) — powers the local live mode + CI snapshot |
 | Database | PostgreSQL 16 |
 | Backend | Node.js 20 + TypeScript microservices (KafkaJS, Fastify, `pg`) |
 | Frontend | React 18 + Vite + TypeScript + Zustand + TradingView lightweight-charts |
+| CI | GitHub Actions → JSON snapshots on the `automation-data` branch (jsDelivr-backed) |
+| Hosting | Vercel (static + serverless relays for live Yahoo/Screener/TradingView data) |
 | Language | TypeScript (strict, ESM) — run with `tsx` |
 
-## Architecture
-
-```
-                            ┌───────────────────────────────┐
-                            │        algorithm-engine       │
-                            │  5 strategies on 1m candles   │
-                            └──────────────┬────────────────┘
-                                           │ market.signals
-┌──────────────┐  market.candles  ┌───────▼────────┐  market.orders   ┌──────────────┐
-│  market-data │ ───────────────▶ │    executor    │ ───────────────▶ │  PostgreSQL  │
-│  simulator   │ ───────────────▶ │  paper broker  │  market.trades   │              │
-└──────────────┘  market.ticks    └───────▲────────┘                  └──────▲───────┘
-┌──────────────┐  market.news     │      │                                  │
-│    news      │ ───────────────▶ └──────┼──────────────────────────────────┘
-└──────────────┘                         │
-┌──────────────┐  market.fundamentals    │
-│ fundamentals │ ───────────────────────▶│
-└──────────────┘                         ▼
-                                 ┌───────────────┐  REST + WebSocket
-                                 │  api gateway  │ ◀────────────────── ▶ React dashboard
-                                 └───────────────┘        (Vite dev proxy :5173 → :8080)
-```
-
-**Topics** (`market.*`): `ticks`, `candles`, `snapshots`, `signals`, `orders`, `trades`, `news`, `fundamentals`, `equity`. All topics are created automatically on boot by `kafkaReady()`.
-
-## Services
-
-| Service | Responsibility |
-|---|---|
-| `market-data` | Seeds 52 NSE instruments, backfills ~29k candles, simulates live 1m bars every 3s (aggregated to 5m/15m/1h/1d), publishes snapshots incl. a synthetic NIFTY50 index |
-| `fundamentals` | Deterministic company profiles: ratios, investability score/grade, supplier/vendor/buyer/peer graph |
-| `news` | Streaming market news/events with sentiment (BULLISH/BEARISH/NEUTRAL) and impact (HIGH/MEDIUM/LOW) |
-| `algorithm-engine` | 5 strategies — `ma_cross`, `rsi_reversal`, `macd_cross`, `bb_breakout`, `supertrend` — emit BUY/SELL signals with reasons and strength |
-| `executor` | Paper broker: atomic order fill, limit orders, slippage model, positions, equity curve, auto-trades signals (risk 3% per trade, max 15 concurrent positions) |
-| `api` | Fastify REST + WebSocket hub; in-memory live market store fed by Kafka consumers |
-| `frontend` | Vite dev server proxying `/api` and `/ws` to the API |
+**Node 20+ is required** (`.nvmrc` pins 20.18.1; Node 16 breaks the Vite build).
 
 ## Quick Start (Windows)
 
-Prerequisites: Node 20+, PostgreSQL 16 running on `127.0.0.1:5432`, Java 21+ for Kafka.
+Prerequisites: Node 20+ (use `nvm use`), PostgreSQL 16 running on `127.0.0.1:5432`, Java 21+ for Kafka.
 
 ```powershell
 # 1. Environment — copy and adjust credentials
@@ -80,7 +68,25 @@ start http://127.0.0.1:5173
 
 Service lifecycle: `scripts/restart.ps1 -Name api,frontend`, `scripts/stop-all.ps1`. Logs land in `.infra\logs\`, pids in `.infra\service-pids.json`.
 
-## REST API (highlights)
+Typecheck everything: `npm run typecheck` (root services + frontend build).
+
+## How data flows
+
+```
+Local live:   market-data → Kafka → algorithm-engine → executor → PostgreSQL → api → WebSocket → React
+Static prod:  GitHub Actions (real Yahoo/Screener/Finology data) → JSON snapshots on automation-data
+              → jsDelivr CDN + Vercel relays (live quotes) → React, degrading live → relay → polling → snapshot → offline
+```
+
+Key honesty rules baked into the pipeline:
+
+- Snapshot **news** is never fabricated — the feed is real Google News; generated lab news is tagged `SIMULATED`.
+- The snapshot **NIFTY index** is the real Yahoo `^NSEI` quote, or `null` — never a pinned synthetic level.
+- Snapshot **signals** come from strategies run on real Yahoo daily bars (tagged `yahoo-daily-bars`).
+- Company fundamentals come from Screener.in + Finology + Yahoo — the seeded-random generator is not
+  part of the shipped product.
+
+## REST API (local backend)
 
 | Endpoint | Description |
 |---|---|
@@ -100,7 +106,7 @@ Service lifecycle: `scripts/restart.ps1 -Name api,frontend`, `scripts/stop-all.p
 
 ## WebSocket
 
-`/ws` streams `{ type, payload, ts }` events: `ready`, `snapshot` (52 quotes per tick), `candle`, `signal`, `news`, `order`, `trade`, `equity`.
+`/ws` streams `{ type, payload, ts }` events: `ready`, `snapshot` (quotes per tick), `candle`, `signal`, `news`, `order`, `trade`, `equity`.
 
 ## Simulation Tuning (`.env`)
 
@@ -112,10 +118,14 @@ Service lifecycle: `scripts/restart.ps1 -Name api,frontend`, `scripts/stop-all.p
 ## Repository Layout
 
 ```
+issues.md                    # live audit + fix tracker (product, domain, technical)
 scripts/db/schema.sql        # full PostgreSQL schema
 scripts/kafka/               # Kafka KRaft setup + start script
 scripts/run-all.ps1          # start all 7 services
+scripts/ci/                  # nightly pipeline: fundamentals, signals, paper books, snapshots
 services/shared/src/         # config, logger, kafka/db helpers, indicators, instrument data
-services/*/src/              # microservices
-frontend/src/                # React dashboard (pages, charts, live WS store)
+services/*/src/              # microservices (local live mode + CI snapshot source)
+frontend/src/                # React app (pages, components, insights.css design tokens)
+frontend/api/                # Vercel serverless relays (live, chart, search, news, funda, import, auth)
+TECHNICAL_DOCUMENTATION.md   # deep reference for the streaming architecture
 ```

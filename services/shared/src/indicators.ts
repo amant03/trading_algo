@@ -46,7 +46,8 @@ export function ema(values: number[], period: number): number[] {
   return out;
 }
 
-/** Relative Strength Index (Wilder smoothing). */
+/** Relative Strength Index (Wilder smoothing). Flat series (no gains, no
+ *  losses) reads 50, not 100. */
 export function rsi(values: number[], period = 14): number[] {
   const out = new Array<number>(values.length).fill(NaN);
   if (values.length <= period) return out;
@@ -59,12 +60,12 @@ export function rsi(values: number[], period = 14): number[] {
   }
   let avgGain = gain / period;
   let avgLoss = loss / period;
-  out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  out[period] = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss);
   for (let i = period + 1; i < values.length; i++) {
     const ch = values[i] - values[i - 1];
     avgGain = (avgGain * (period - 1) + Math.max(ch, 0)) / period;
     avgLoss = (avgLoss * (period - 1) + Math.max(-ch, 0)) / period;
-    out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+    out[i] = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss);
   }
   return out;
 }
@@ -135,37 +136,47 @@ export interface StochPoint {
   d: number;
 }
 
+/** SMA that treats NaN as "not yet available": output stays NaN until the
+ *  window holds `period` real values (no 0/50-fill). */
+function smaSkipWarmup(src: number[], period: number): number[] {
+  const out = new Array<number>(src.length).fill(NaN);
+  let sum = 0;
+  let blanks = 0;
+  for (let i = 0; i < src.length; i++) {
+    const v = src[i];
+    if (Number.isNaN(v)) blanks += 1;
+    else sum += v;
+    if (i >= period) {
+      const drop = src[i - period];
+      if (Number.isNaN(drop)) blanks -= 1;
+      else sum -= drop;
+    }
+    if (i >= period - 1 && blanks === 0) out[i] = sum / period;
+  }
+  return out;
+}
+
+/** Stochastic (14, 3, 3). %K/%D stay NaN through warm-up and each output is
+ *  aligned to its own bar — no NaN→0 fill, no extra shift (C9). */
 export function stochastic(
   candles: OHLC[],
   period = 14,
   smoothK = 3,
   smoothD = 3,
 ): StochPoint[] {
-  const out: StochPoint[] = new Array(candles.length);
-  for (let i = 0; i < candles.length; i++) {
-    if (i < period - 1) {
-      out[i] = { k: NaN, d: NaN };
-      continue;
-    }
+  const raw = new Array<number>(candles.length).fill(NaN);
+  for (let i = period - 1; i < candles.length; i++) {
     let ll = Infinity;
     let hh = -Infinity;
     for (let j = i - period + 1; j <= i; j++) {
       ll = Math.min(ll, candles[j].low);
       hh = Math.max(hh, candles[j].high);
     }
-    out[i] = { k: hh === ll ? 50 : ((candles[i].close - ll) / (hh - ll)) * 100, d: NaN };
+    raw[i] = hh === ll ? 50 : ((candles[i].close - ll) / (hh - ll)) * 100;
   }
-  // smooth K
-  const kRaw = out.map((p) => p.k);
-  const kSmooth = sma(kRaw.map((v) => (Number.isNaN(v) ? 0 : v)).slice(), smoothK);
-  for (let i = 0; i < candles.length; i++) {
-    const offset = smoothK - 1;
-    out[i].k = i >= offset && !Number.isNaN(kSmooth[i - offset]) ? kSmooth[i - offset] : NaN;
-  }
-  // D = SMA of K
-  const kArr = out.map((p) => (Number.isNaN(p.k) ? NaN : p.k));
-  const dArr = sma(kArr, smoothD);
-  for (let i = 0; i < candles.length; i++) out[i].d = dArr[i];
+  const kSmooth = smaSkipWarmup(raw, smoothK);
+  const dSmooth = smaSkipWarmup(kSmooth, smoothD);
+  const out: StochPoint[] = candles.map((_, i) => ({ k: kSmooth[i], d: dSmooth[i] }));
   return out;
 }
 
@@ -174,7 +185,9 @@ export interface SuperTrendPoint {
   direction: 'up' | 'down';
 }
 
-export function supertrend(candles: OHLC[], period = 10, multiplier = 3): SuperTrendPoint[] {
+/** SuperTrend (ATR 14, factor 3 by default — same defaults as the frontend
+ *  copy so UI and engine flip on the same bar; C9). */
+export function supertrend(candles: OHLC[], period = 14, multiplier = 3): SuperTrendPoint[] {
   const out: SuperTrendPoint[] = new Array(candles.length);
   const atrs = atr(candles, period);
   let prevFinalUpper = NaN;

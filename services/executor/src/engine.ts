@@ -130,8 +130,15 @@ export class PaperBroker {
       if (pos && pos.quantity > 0) return; // already long, no pyramiding
       if (this.positions.size >= MAX_POSITIONS) return; // portfolio cap reached
       const notional = this.equity * AUTO_RISK_PCT;
-      let qty = Math.max(1, Math.floor(notional / price));
-      qty = Math.min(qty, Math.floor(this.cash / price));
+      // NO Math.max(1, …): forcing one share when the 3% slice cannot afford it
+      // let a single position swallow ~100% of the account. Below one share at
+      // the 3% cap, the signal is simply not tradeable — reject it.
+      const cappedQty = Math.floor(notional / price);
+      if (cappedQty <= 0) {
+        logger.warn({ symbol: signal.symbol, price, notional: round2(notional) }, '3% cap buys < 1 share — rejecting auto BUY');
+        return;
+      }
+      const qty = Math.min(cappedQty, Math.floor(this.cash / price));
       if (qty <= 0) {
         logger.warn({ symbol: signal.symbol }, 'insufficient cash for auto BUY');
         return;
@@ -201,7 +208,23 @@ export class PaperBroker {
 
   /** Core fill logic — atomic transaction updating cash, positions, order, trades. */
   async fillOrder(order: Order, marketPrice: number): Promise<void> {
-    const price = round4(marketPrice * (1 + (order.side === 'BUY' ? SLIPPAGE : -SLIPPAGE)));
+    // No quote (or a corrupt one) → never fill: a MARKET fill at 0 books a
+    // fake 100% loss/gain. Reject instead of "filling" at nothing.
+    if (!(marketPrice > 0)) {
+      logger.warn({ symbol: order.symbol, side: order.side, orderType: order.orderType, marketPrice }, 'rejecting fill: no valid market price');
+      await query(`UPDATE orders SET status = 'REJECTED', updated_at = now() WHERE id = $1`, [order.id]).catch(() => void 0);
+      throw new Error(`cannot fill ${order.side} ${order.symbol}: no valid market price (${marketPrice})`);
+    }
+    // Slippage is an adverse MARKET-fill cost only. A LIMIT order must never
+    // fill through its own price: BUY at min(fill, limit), SELL at max(fill, limit).
+    const slip = marketPrice * (1 + (order.side === 'BUY' ? SLIPPAGE : -SLIPPAGE));
+    const capped =
+      order.orderType === 'LIMIT' && order.limitPrice != null
+        ? order.side === 'BUY'
+          ? Math.min(marketPrice, order.limitPrice)
+          : Math.max(marketPrice, order.limitPrice)
+        : slip;
+    const price = round4(capped);
 
     try {
       await withTransaction(async (client) => {
@@ -273,8 +296,10 @@ export class PaperBroker {
         [order.quantity, price, order.id],
       );
       await client.query(
+        // equity = recomputed mark-to-market, not cash: writing cash here made
+        // the accounts row contradict the equity_curve the throttled save writes.
         `UPDATE accounts SET cash_balance = $1, equity = $2 WHERE id = $3`,
-        [this.cash, this.cash, this.accountId],
+        [this.cash, this.recomputeEquity(), this.accountId],
       );
     });
     } catch (err) {

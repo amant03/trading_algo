@@ -297,7 +297,7 @@ export default function SectorNews({ symbol }: { symbol: string }) {
                 <SentimentBadge sentiment={classifySentiment(a.title)} />
                 <span>{new Date(a.publishedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}</span>
                 {a.kind === 'sector' ? (
-                  <span style={{ color: 'var(--cyan)' }}>{a.viaSector} wire</span>
+                  <span style={{ color: 'var(--accent)' }}>{a.viaSector} wire</span>
                 ) : (
                   <span className="muted">{a.symbols.slice(0, 3).join(' · ')}</span>
                 )}

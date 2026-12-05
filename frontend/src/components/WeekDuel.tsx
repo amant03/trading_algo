@@ -35,14 +35,12 @@ interface WeekStore {
   ts: string;
   config: {
     inCapital: number;
-    usCapital: number;
     stopLossPct: number;
     takeProfit: null;
     strategies: string[];
     note: string;
   };
   in: DayCard[];
-  us?: DayCard[];
 }
 
 const WEEK_URLS = [
@@ -62,7 +60,7 @@ const STRAT_LABELS = new Map([
 ]);
 
 const EXIT_CHIP: Record<WeekTrade['exitClass'], { label: string; color: string; bg: string }> = {
-  entry: { label: 'Entry', color: '#4cc9f0', bg: 'rgba(76,201,240,0.1)' },
+  entry: { label: 'Entry', color: 'var(--accent2)', bg: 'color-mix(in srgb, var(--accent2) 10%, transparent)' },
   eod: { label: 'Square-off', color: '#94a3b8', bg: 'rgba(148,163,184,0.1)' },
   'signal-exit': { label: 'Signal exit', color: '#ffb020', bg: 'rgba(255,176,32,0.1)' },
   'stop-loss': { label: 'Stop-loss', color: '#ff5c5c', bg: 'rgba(255,92,92,0.12)' },
@@ -73,6 +71,14 @@ const inr = (n: number | null | undefined, digits = 0): string =>
   n == null || !isFinite(n) ? '—' : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: digits })}`;
 
 const cls = (n: number | null | undefined): string => (n == null ? '' : n > 0.004 ? 'up' : n < -0.004 ? 'down' : '');
+
+/** Percent of fresh capital, sign taken from the P&L itself — the stored
+ *  dayPnlPct can be 0 while dayPnl is not, so derive it here (3 dp). */
+const pctOf = (part: number, whole: number): string => {
+  if (!whole || !isFinite(part)) return '0%';
+  const v = Math.round((part / whole) * 100_000) / 1000;
+  return `${v > 0 ? '+' : ''}${v}%`;
+};
 
 const prettyDate = (date: string): string => {
   const d = new Date(`${date}T12:00:00`);
@@ -209,7 +215,7 @@ export default function WeekDuel() {
                   minWidth: 0,
                   cursor: 'pointer',
                   borderTop: `3px solid ${card.dayPnl >= 0 ? 'var(--up)' : 'var(--down)'}`,
-                  outline: active ? '2px solid var(--cyan)' : 'none',
+                  outline: active ? '2px solid var(--accent)' : 'none',
                   outlineOffset: -1,
                 }}
               >
@@ -227,7 +233,7 @@ export default function WeekDuel() {
                   <div className={cls(card.dayPnl)} style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.1 }}>
                     {inr(card.dayPnl)}{' '}
                     <small style={{ fontSize: 12, fontWeight: 600 }}>
-                      ({card.dayPnlPct >= 0 ? '+' : ''}{card.dayPnlPct}%)
+                      ({pctOf(card.dayPnl, card.startCapital)})
                     </small>
                   </div>
                   <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
@@ -265,7 +271,7 @@ export default function WeekDuel() {
             <div className="stat-card">
               <div className="stat-label">Day P&L</div>
               <div className={cls(selCard.dayPnl)}>{inr(selCard.dayPnl)}</div>
-              <div className="stat-sub">{selCard.dayPnlPct >= 0 ? '+' : ''}{selCard.dayPnlPct}% of fresh capital</div>
+              <div className="stat-sub">{pctOf(selCard.dayPnl, selCard.startCapital)} of fresh capital</div>
             </div>
             <div className="stat-card">
               <div className="stat-label">Round trips</div>
@@ -335,8 +341,12 @@ export default function WeekDuel() {
         </div>
       )}
 
-      <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
+      <div className="muted" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.65 }}>
         Generated {new Date(store.ts).toLocaleString('en-IN')} · 5-min NSE bars via Yahoo Finance · intraday only, squared off daily
+        <br />
+        Simulated fills: 0.05% slippage per side; brokerage, STT, stamp duty, impact and circuit limits are not modelled.
+        <br />
+        universe = today’s large-cap list (mild survivorship)
       </div>
     </div>
   );

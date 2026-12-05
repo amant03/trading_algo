@@ -68,13 +68,20 @@ export interface Verdict {
   score: number;
   grade: string;
   rating: 'Strong Buy' | 'Buy' | 'Hold' | 'Sell' | 'Strong Sell';
-  fairValueMid: number;
-  fairValueLow: number;
-  fairValueHigh: number;
+  /** null = no usable estimator (or the band failed the sanity rail) — the UI
+   *  must render "insufficient data"; never fabricated from the price (C5). */
+  fairValueMid: number | null;
+  fairValueLow: number | null;
+  fairValueHigh: number | null;
+  /** True margin of safety: (V − P) / V (C4). 0 when suppressed/absent. */
   marginOfSafety: number;
   targetMean: number | null;
   analysts: number | null;
   summary: string;
+  /** Sanity rails failed (negative net worth, absurd margin, |MoS| > 100%,
+   *  or no estimator). Stance is suppressed to HOLD and conviction is capped —
+   *  the "+2972% MoS / BUY / 95% conviction" bundle can never ship (C1). */
+  modelUnreliable?: boolean;
 }
 
 export interface EntryPeer {
@@ -244,7 +251,6 @@ export function applyYahoo(m: Metrics, y: Record<string, any> | null): { updated
   const sp = r.summaryProfile ?? {};
   const price = r.price ?? {};
   const pct = (v: unknown) => (num(v) == null ? null : num(v)! * 100);
-  const pctRaw = (v: unknown) => (num(v) == null ? null : num(v)); // some fields already in %
   const set = (k: keyof Metrics, v: number | string | null) => {
     if (v != null && v !== '') {
       (m[k] as number | string | null) = v;
@@ -272,9 +278,17 @@ export function applyYahoo(m: Metrics, y: Record<string, any> | null): { updated
   set('netMargin', pct(ks.profitMargins));
   set('eps', num(ks.trailingEps));
   set('bookValue', num(ks.bookValue));
-  set('debtToEquity', num(ks.debtToEquity));
+  // Yahoo's defaultKeyStatistics.debtToEquity is a PERCENT (45.2 = 0.45×);
+  // normalize to the ratio every screen/flag expects. The Screener path later
+  // overwrites this with a true ratio (applyScreener). |D/E| > 50 is junk.
+  const deYahoo = num(ks.debtToEquity) == null ? null : num(ks.debtToEquity)! / 100;
+  set('debtToEquity', deYahoo != null && Math.abs(deYahoo) <= 50 ? deYahoo : null);
   set('currentRatio', num(ks.currentRatio));
   set('quickRatio', num(ks.quickRatio));
+  // NOTE: fd.revenueGrowth / fd.earningsGrowth from Yahoo are QUARTERLY YoY,
+  // while the Screener-derived values that overwrite them in applyScreener are
+  // annual. When only the Yahoo path exists, growth should be read as "latest
+  // quarter YoY" (labeling is display-side).
   set('revenueGrowth', pct(fd.revenueGrowth ?? ks.revenueGrowth));
   set('earningsGrowth', pct(fd.earningsGrowth ?? ks.earningsGrowth));
   set('grossMargin', pct(fd.grossMargins));
@@ -287,8 +301,18 @@ export function applyYahoo(m: Metrics, y: Record<string, any> | null): { updated
   set('description', sp.longBusinessSummary ?? null);
   if (typeof sp.sector === 'string') set('sector', sp.sector);
   if (typeof sp.industry === 'string') set('industry', sp.industry);
-  set('promoterHolding', pctRaw(ks.heldPercentInsiders));
-  set('fiiHolding', pctRaw(ks.heldPercentInstitutions));
+  // Yahoo heldPercentInsiders / heldPercentInstitutions are FRACTIONS (0.50 =
+  // 50%) — scale ×100 (C2). Semantics note: Yahoo "insiders" ≈ promoter /
+  // promoter-group holdings for Indian filers but is NOT identical to it, and
+  // "institutions" lumps FIIs + DIIs together — labels stay as-is per the
+  // types.ts contract. A 0 is a "missing" sentinel in this feed: drop it so the
+  // UI shows "—" instead of a fabricated 0%.
+  const holdPct = (v: unknown): number | null => {
+    const p = pct(v);
+    return p != null && p > 0 ? p : null;
+  };
+  set('promoterHolding', holdPct(ks.heldPercentInsiders));
+  set('fiiHolding', holdPct(ks.heldPercentInstitutions));
 
   // fill gaps with derived values
   if (m.bookValue != null && m.bookValue > 0 && m.price > 0 && m.pb == null) {
@@ -551,6 +575,9 @@ export function unitFromLabel(label: string): RatioUnit {
   if (/\bdays\b/.test(k) || /conversion cycle/.test(k)) return 'days';
   if (/coverage|current ratio|quick ratio|debt to equity|peg|debt\/equity/.test(k)) return 'x';
   if (/\beps\b/.test(k) || /book value|face value|current price/.test(k)) return 'rs';
+  // Absolute-money rows Screener prints in ₹ crore (cash-flow statement).
+  // Carrying the unit here lets consumers convert without magnitude guessing.
+  if (/free cash flow/.test(k)) return 'cr';
   return 'number';
 }
 
@@ -829,8 +856,15 @@ function deriveScreener(
     const pi = years.indexOf(prevKey);
     return pi >= 0 ? byYear[pi] : byYear[li - 1];
   })();
-  const g = (cur: number | null, prv: number | null): number | null =>
-    cur != null && prv != null && prv !== 0 ? ((cur - prv) / Math.abs(prv)) * 100 : null;
+  const g = (cur: number | null, prv: number | null): number | null => {
+    if (cur == null || prv == null || prv === 0) return null;
+    // Growth off a negative base (loss-narrowing / turnaround swings) is a
+    // one-off, not a sustainable rate — return null so PEG / fair value can
+    // never run on it (C1). prv > 0 here, so no abs() needed.
+    if (prv < 0) return null;
+    const growth = ((cur - prv) / prv) * 100;
+    return Number.isFinite(growth) ? growth : null;
+  };
 
   const rnd = (v: number | null, d = 1): number | null =>
     v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d;
@@ -923,11 +957,17 @@ async function screenerViewFetch(url: string): Promise<string | null> {
 export function sectorKindOf(sector: string | null, industry: string | null): SectorKind {
   const s = `${sector ?? ''} ${industry ?? ''}`.toLowerCase();
   if (/\binsurance\b/.test(s)) return 'insurance';
-  if (/\bbank\b/.test(s)) return 'bank';
-  if (/\bnbfc\b/.test(s) || /housing finance/.test(s) || /non.?banking/.test(s)) return 'nbfc';
+  if (/\bbank(?:s|ing)?\b/.test(s)) return 'bank';
+  if (/\bnbfc(?:s)?\b/.test(s) || /housing finance/.test(s) || /non.?banking/.test(s)) return 'nbfc';
   if (/asset management|mutual fund|\bamc\b/.test(s)) return 'amc';
   if (/real estate|realty|construction|developer/.test(s)) return 'realty';
   return 'generic';
+}
+
+/** Sector kind for a Metrics object — industry AND company name feed the same
+ *  classifier the Screener ingest uses (brand names like "HDFC Bank" count). */
+export function metricsSectorKind(m: Pick<Metrics, 'sector' | 'industry' | 'name'>): SectorKind {
+  return sectorKindOf(m.sector, `${m.industry ?? ''} ${m.name ?? ''}`);
 }
 
 function bankFromScreenerRows(view: ScreenerView | undefined): ScreenerBankRatios | null {
@@ -1253,8 +1293,19 @@ export function buffettScreen(m: Metrics): Screen {
     else { score -= 8; flags.push(`Net margin ${margin.toFixed(1)}% — thin`) }
   }
 
+  // Lenders (banks/NBFCs): deposits and wholesale borrowings ARE their raw
+  // material, so D/E bands are meaningless (HDFCBANK at D/E 7.5 is normal) —
+  // score asset returns (ROA) instead; NPA quality lives in ScreenerBankRatios.
+  const isLender = ['bank', 'nbfc'].includes(metricsSectorKind(m));
   const de = m.debtToEquity;
-  if (de == null) flags.push('debt data missing');
+  if (isLender) {
+    const roa = m.roa;
+    if (roa == null) flags.push('Leverage band skipped for lenders — ROA data missing');
+    else if (roa >= 1.2) { score += 15; flags.push(`ROA ${roa.toFixed(1)}% — strong asset returns for a lender`) }
+    else if (roa >= 0.8) { score += 10; flags.push(`ROA ${roa.toFixed(1)}% — adequate for a lender`) }
+    else if (roa >= 0.5) { score += 4; flags.push(`ROA ${roa.toFixed(1)}% — thin for a lender`) }
+    else { score -= 8; flags.push(`ROA ${roa.toFixed(1)}% — weak asset returns`) }
+  } else if (de == null) flags.push('debt data missing');
   else {
     if (de <= 0.5) { score += 15; flags.push(`D/E ${de.toFixed(2)} — low leverage`) }
     else if (de <= 1) { score += 10 }
@@ -1331,10 +1382,24 @@ export function grahamScreen(m: Metrics, price: number): Screen {
   else if (m.pe != null && m.pe > 0) flags.push(`P/E ${m.pe.toFixed(1)} — above defensive ceiling`);
   if (m.pb != null && m.pb <= 1.5) { score += 14; flags.push('P/B ≤ 1.5 (defensive)') }
   else if (m.pb != null) flags.push(`P/B ${m.pb.toFixed(1)} — not bargain territory`);
-  if (m.currentRatio != null && m.currentRatio >= 2) { score += 14; flags.push('Current ratio ≥ 2') }
-  if (m.debtToEquity != null && m.debtToEquity <= 1) { score += 14; flags.push('Leverage within Graham limits') }
+  // Lenders (banks/NBFCs): current-ratio ≥ 2 and D/E ≤ 1 are structurally
+  // impossible/meaningless tests — substitute an asset-quality proxy (ROA)
+  // instead of silently failing them (C8).
+  const isLender = ['bank', 'nbfc'].includes(metricsSectorKind(m));
+  if (!isLender) {
+    if (m.currentRatio != null && m.currentRatio >= 2) { score += 14; flags.push('Current ratio ≥ 2') }
+    if (m.debtToEquity != null && m.debtToEquity <= 1) { score += 14; flags.push('Leverage within Graham limits') }
+  } else if (m.roa != null && m.roa >= 1) {
+    score += 14;
+    flags.push('ROA ≥ 1% — asset-quality test standing in for leverage/current ratio');
+  } else if (m.roa != null) {
+    flags.push(`ROA ${m.roa.toFixed(1)}% — below the 1% asset-return bar for lenders`);
+  } else {
+    flags.push('Leverage / current-ratio tests skipped for lenders — ROA data missing');
+  }
   if (grahamValue != null && price > 0) {
-    const mos = (grahamValue - price) / price;
+    // True margin of safety: (V − P) / V, not upside over price (C4).
+    const mos = (grahamValue - price) / grahamValue;
     if (mos >= 0.15) { score += 14; flags.push(`~${Math.round(mos * 100)}% margin of safety vs Graham number`) }
     else if (mos >= 0) { score += 6; flags.push(`Near Graham value (₹${grahamValue.toFixed(0)})`) }
     else flags.push(`Above Graham number ₹${grahamValue.toFixed(0)}`);
@@ -1374,34 +1439,76 @@ export function computeVerdict(
   const grade = gradeFor(score);
   const rating = score >= 72 ? 'Strong Buy' : score >= 58 ? 'Buy' : score >= 44 ? 'Hold' : score >= 32 ? 'Sell' : 'Strong Sell';
 
+  // ---- Fair value ----------------------------------------------------------
+  // Three independent estimators: [1] Street consensus target, [2] earnings
+  // power with a PEG=1-style growth multiplier — growth FLOORED at 5% and CAPPED
+  // at 25% so a one-off swing (loss-narrowing, cyclical spike) can never dominate
+  // the band (C1), [3] Graham's defensive number. A single estimator is allowed
+  // but the band is explicitly marked single-estimate (never silently averaged).
+  const growthForValuation =
+    m.growth != null && Number.isFinite(m.growth) ? Math.min(Math.max(m.growth, 5), 25) : null;
   const estimates = [
     m.targetMean != null && m.targetMean > 0 ? m.targetMean : null,
-    m.eps != null && m.eps > 0 && m.growth != null ? m.eps * Math.max(m.growth, 5) * 1.0 : null,
+    m.eps != null && m.eps > 0 && growthForValuation != null ? m.eps * growthForValuation : null,
     m.eps != null && m.bookValue != null && m.eps > 0 && m.bookValue > 0 ? Math.sqrt(22.5 * m.eps * m.bookValue) : null,
-  ].filter((v): v is number => v != null && v > 0);
-  const fairMid = estimates.length ? estimates.reduce((a, b) => a + b, 0) / estimates.length : price;
-  const fairLow = estimates.length ? Math.min(...estimates) : fairMid * 0.88;
-  const fairHigh = estimates.length ? Math.max(...estimates) : fairMid * 1.12;
-  const mos = price > 0 ? (fairMid - price) / price : 0;
-  const moS = Math.round(mos * 100);
+  ].filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
 
-  const summary =
+  const insufficient = estimates.length === 0;
+  const singleEstimate = estimates.length === 1;
+  const fairMidFull = insufficient ? null : estimates.reduce((a, b) => a + b, 0) / estimates.length;
+  const fairLowFull = insufficient ? null : Math.min(...estimates);
+  const fairHighFull = insufficient ? null : Math.max(...estimates);
+
+  // True margin of safety: (V − P) / V (C4). Bounds: ≤ 100% always, unbounded
+  // below when fair value collapses toward zero.
+  const mosFull = fairMidFull != null && price > 0 ? (fairMidFull - price) / fairMidFull : 0;
+
+  // ---- Sanity rails (C1) ---------------------------------------------------
+  const negativeEquity = m.debtToEquity != null && m.debtToEquity < 0; // negative net worth
+  const absurdMargin =
+    (m.netMargin != null && Math.abs(m.netMargin) > 100) ||
+    (m.operatingMargin != null && Math.abs(m.operatingMargin) > 100);
+  const outOfBand = fairMidFull != null && Math.abs(mosFull) > 1; // |MoS| > 100%
+  const suppress = insufficient || outOfBand;
+  const railsFailed = negativeEquity || absurdMargin || outOfBand;
+  const modelUnreliable = railsFailed || insufficient;
+
+  // Reported values: no fabrication — fair value goes null when there is no
+  // usable estimator or the band failed the rail (C5); a suppressed/absent MoS
+  // reports 0 with modelUnreliable set, never an extreme number.
+  const fairMid = suppress ? null : Math.round(fairMidFull! * 100) / 100;
+  const fairLow = suppress ? null : Math.round(fairLowFull! * 100) / 100;
+  const fairHigh = suppress ? null : Math.round(fairHighFull! * 100) / 100;
+  const moS = suppress ? 0 : Math.round(mosFull * 100);
+
+  const fairTxt =
+    fairMid != null
+      ? `Fair value ₹${Math.round(fairMid).toLocaleString('en-IN')} vs ₹${Math.round(price).toLocaleString('en-IN')} ` +
+        `(${moS >= 0 ? '+' : ''}${moS}% margin of safety)${singleEstimate ? ' — single-estimate band, not a model range' : ''}.`
+      : insufficient
+        ? 'Fair value: insufficient data (no usable estimator — not estimated from price).'
+        : 'Fair value: suppressed (margin of safety outside the ±100% sanity rail).';
+  let summary =
     `${symbol}: ${rating.toLowerCase()} (${score}/100, ${grade}). ` +
-    `Fair value ₹${Math.round(fairMid).toLocaleString('en-IN')} vs ₹${Math.round(price).toLocaleString('en-IN')} ` +
-    `(${moS >= 0 ? '+' : ''}${moS}% margin of safety). ` +
+    `${fairTxt} ` +
     `Buffett ${buffett.grade} · Lynch ${lynch.grade} · Graham ${graham.grade}.`;
+  if (insufficient) summary += ' No usable estimator — stance withheld (insufficient data).';
+  if (railsFailed) {
+    summary += ' Model inputs failed sanity rails (negative net worth / absurd margin / out-of-range fair value) — valuation verdict suppressed.';
+  }
 
   return {
     score,
     grade,
     rating,
-    fairValueMid: Math.round(fairMid * 100) / 100,
-    fairValueLow: Math.round(fairLow * 100) / 100,
-    fairValueHigh: Math.round(fairHigh * 100) / 100,
+    fairValueMid: fairMid,
+    fairValueLow: fairLow,
+    fairValueHigh: fairHigh,
     marginOfSafety: moS,
     targetMean: m.targetMean,
     analysts: m.analysts,
     summary: name ? `${name} — ${summary}` : summary,
+    modelUnreliable,
   };
 }
 
@@ -1412,22 +1519,42 @@ export function buildOpinion(
   price: number,
 ): Opinion {
   const { score, marginOfSafety: mos, fairValueMid, rating } = verdict;
+  const unreliable = verdict.modelUnreliable === true;
   const strong = score >= 72;
   const good = score >= 56;
   const bad = score < 44;
+  // BUY needs BOTH value and quality: minimum score 50 and never on a
+  // Sell/Strong-Sell rating (C6), never on unreliable inputs (C1).
+  const buyQuality = score >= 50 && rating !== 'Sell' && rating !== 'Strong Sell';
 
   let stance: Opinion['stance'] = 'HOLD';
-  if (strong && mos >= -5) stance = 'BUY';
-  else if (good && mos >= 8) stance = 'BUY';
-  else if (mos >= 20) stance = 'BUY';
-  else if (bad && mos <= -8) stance = 'SELL';
-  else if (mos <= -25) stance = 'SELL';
+  if (buyQuality && !unreliable) {
+    if (strong && mos >= -5) stance = 'BUY';
+    else if (good && mos >= 8) stance = 'BUY';
+    else if (mos >= 20) stance = 'BUY';
+  }
+  if (stance === 'HOLD') {
+    // SELL must agree with quality too: a Buy/Strong-Buy rating on a rich
+    // multiple is a HOLD, never a contradictory SELL headline (C6).
+    if (bad && mos <= -8) stance = 'SELL';
+    else if (mos <= -25 && score < 58) stance = 'SELL';
+  }
 
-  const conviction = Math.round(Math.max(5, Math.min(95, score * 0.6 + ((mos + 30) / 60) * 40)));
+  // Uncalibrated heuristic — a linear score blend presented as "% conviction",
+  // NOT a probability (C15). Capped to neutral when inputs failed sanity rails.
+  const rawConviction = Math.round(Math.max(5, Math.min(95, score * 0.6 + ((mos + 30) / 60) * 40)));
+  const conviction = unreliable ? Math.min(rawConviction, 50) : rawConviction;
 
   const bits: string[] = [];
   bits.push(`Long-term stance: ${stance} (${conviction}% conviction, horizon 3-5 yrs).`);
-  bits.push(`Blended valuation score ${score}/100 ("${rating}") with fair value ≈ ₹${Math.round(fairValueMid).toLocaleString('en-IN')} vs price ₹${Math.round(price).toLocaleString('en-IN')} — ${mos >= 0 ? '+' : ''}${mos}% margin of safety.`);
+  if (fairValueMid != null) {
+    bits.push(`Blended valuation score ${score}/100 ("${rating}") with fair value ≈ ₹${Math.round(fairValueMid).toLocaleString('en-IN')} vs price ₹${Math.round(price).toLocaleString('en-IN')} — ${mos >= 0 ? '+' : ''}${mos}% margin of safety.`);
+  } else {
+    bits.push(`Blended valuation score ${score}/100 ("${rating}") — fair value unavailable (insufficient estimator data) vs price ₹${Math.round(price).toLocaleString('en-IN')}.`);
+  }
+  if (verdict.modelUnreliable) {
+    bits.push('Model inputs failed sanity checks or lack a usable fair-value estimator — treat fair value / margin of safety as unavailable; stance withheld.');
+  }
   const drv: string[] = [];
   if (m.roe != null) drv.push(`ROE ${m.roe.toFixed(1)}%`);
   if (m.netMargin != null) drv.push(`net margin ${m.netMargin.toFixed(1)}%`);
@@ -1439,12 +1566,16 @@ export function buildOpinion(
   bits.push(`Screens — Buffett ${screens.buffett.grade} · Lynch ${screens.lynch.grade} · Graham ${screens.graham.grade}.`);
 
   const risks: string[] = [];
-  if (m.debtToEquity != null && m.debtToEquity > 1.5) risks.push(`Elevated leverage (D/E ${m.debtToEquity.toFixed(2)})`);
+  const isLender = ['bank', 'nbfc'].includes(metricsSectorKind(m));
+  if (m.debtToEquity != null && m.debtToEquity < 0) risks.push(`Negative net worth (D/E ${m.debtToEquity.toFixed(2)})`);
+  else if (!isLender && m.debtToEquity != null && m.debtToEquity > 1.5) risks.push(`Elevated leverage (D/E ${m.debtToEquity.toFixed(2)})`);
+  if (isLender && m.roa != null && m.roa < 0.5) risks.push(`Weak asset returns for a lender (ROA ${m.roa.toFixed(2)}%)`);
   if (m.netMargin != null && m.netMargin < 5) risks.push(`Thin net margin (${m.netMargin.toFixed(1)}%)`);
   if (m.roe != null && m.roe < 10) risks.push(`Low return on equity (${m.roe.toFixed(1)}%)`);
   if ((m.revenueGrowth ?? 0) < 0) risks.push('Revenue contracting');
   if ((m.earningsGrowth ?? 0) < 0) risks.push('Earnings declining');
-  if (m.promoterHolding != null && m.promoterHolding < 40) risks.push(`Promoter holding only ${m.promoterHolding.toFixed(0)}%`);
+  // A 0 here is a missing-feed sentinel, not a real zero holding — never flag it.
+  if (m.promoterHolding != null && m.promoterHolding > 0 && m.promoterHolding < 40) risks.push(`Promoter holding only ${m.promoterHolding.toFixed(0)}%`);
   if (m.beta != null && m.beta > 1.5) risks.push(`High beta ${m.beta.toFixed(2)}`);
   if (m.peg != null && m.peg > 2.5) risks.push(`Expensive growth (PEG ${m.peg.toFixed(2)})`);
   if (!risks.length) risks.push('No material red flags in the current fundamentals.');
@@ -1538,8 +1669,10 @@ export function buildEntry(opts: {
       fiftyTwoWeekHigh: m.fiftyTwoWeekHigh == null ? null : Math.round(m.fiftyTwoWeekHigh * 100) / 100,
       fiftyTwoWeekLow: m.fiftyTwoWeekLow == null ? null : Math.round(m.fiftyTwoWeekLow * 100) / 100,
       avgVolume: m.avgVolume,
-      promoterHolding: m.promoterHolding == null ? null : Math.round(m.promoterHolding),
-      fiiHolding: m.fiiHolding == null ? null : Math.round(m.fiiHolding),
+      // Yahoo's 0 = "missing", never a real zero holding — render as null so
+      // the UI shows "—" instead of a fabricated 0% (C2).
+      promoterHolding: m.promoterHolding == null || m.promoterHolding <= 0 ? null : Math.round(m.promoterHolding),
+      fiiHolding: m.fiiHolding == null || m.fiiHolding <= 0 ? null : Math.round(m.fiiHolding),
     },
     screens,
     financials: opts.financials ?? null,

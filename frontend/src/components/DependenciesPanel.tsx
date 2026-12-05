@@ -294,6 +294,9 @@ function DepColumn({
   const weighted = useMemo(() => weightRows(rows), [rows]);
   const known = weighted.filter((w) => w.pct != null);
   const top = known[0];
+  // Progressive disclosure: the headline count and the largest name are always
+  // visible; the full counterparty list opens on demand (issues.md A18).
+  const [shown, setShown] = useState(8);
   return (
     <section className="dep-col">
       <div className="dep-side-h">
@@ -307,11 +310,18 @@ function DepColumn({
         </p>
       )}
       {weighted.length ? (
-        <div className="dep-list">
-          {weighted.map((w, i) => (
-            <DepCard key={`${w.row.side}-${w.row.symbol ?? w.row.name}-${i}`} self={self} w={w} />
-          ))}
-        </div>
+        <>
+          <div className="dep-list">
+            {weighted.slice(0, shown).map((w, i) => (
+              <DepCard key={`${w.row.side}-${w.row.symbol ?? w.row.name}-${i}`} self={self} w={w} />
+            ))}
+          </div>
+          {weighted.length > shown && (
+            <button type="button" className="btn" style={{ marginTop: 10 }} onClick={() => setShown((n) => n + 12)}>
+              Show {Math.min(12, weighted.length - shown)} more · {weighted.length - shown} hidden
+            </button>
+          )}
+        </>
       ) : (
         <div className="dep-empty">{empty}</div>
       )}

@@ -108,7 +108,11 @@ export const market: Module = {
         p('In the cash segment you buy or sell the share itself. Buy and hold it, and you are a part-owner, last in line after employees, suppliers, lenders, and the tax office. Sell it the same day and you were only in the price for a few hours. The chart looks identical either way. The risk is not.'),
         h('An index is not a share'),
         p('Nifty 50 and Sensex are averages with published rules. You cannot take delivery of "one Nifty" the way you take delivery of one share. People trade the index through futures, options, and funds that track it. When the terminal shows an index, read it as a summary of many prints, not as a thing you own.'),
-        note('Symbols on the dashboard are instruments this app knows how to quote. A quote is not a recommendation, and a missing symbol is not a verdict on the company.'),
+        note('Symbols on the Insights home are instruments this app knows how to quote. A quote is not a recommendation, and a missing symbol is not a verdict on the company.'),
+      ],
+      related: [
+        { to: '/screener', label: 'Screen the market' },
+        { to: '/', label: 'Open market insights' },
       ],
       quiz: [
         {

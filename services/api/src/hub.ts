@@ -6,6 +6,11 @@ type EventType =
 export class WsHub {
   private clients = new Set<WebSocket>();
 
+  /** A consumer this far behind is dropped instead of growing the server's
+   *  send queue without bound (issues.md E2). 4 MB ≈ tens of thousands of
+   *  frames — no healthy browser client gets there. */
+  private static readonly MAX_BUFFERED = 4 * 1024 * 1024;
+
   add(ws: WebSocket): void {
     this.clients.add(ws);
     ws.on('close', () => this.clients.delete(ws));
@@ -18,6 +23,15 @@ export class WsHub {
     const frame = JSON.stringify({ type, payload, ts: Date.now() });
     for (const ws of this.clients) {
       if (ws.readyState === WebSocket.OPEN) {
+        if (ws.bufferedAmount > WsHub.MAX_BUFFERED) {
+          this.clients.delete(ws);
+          try {
+            ws.terminate();
+          } catch {
+            /* already gone */
+          }
+          continue;
+        }
         try {
           ws.send(frame);
         } catch {

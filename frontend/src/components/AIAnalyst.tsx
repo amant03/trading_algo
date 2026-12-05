@@ -28,7 +28,9 @@ export default function AIAnalyst({ upper, prompt, onPromptConsumed }: { upper: 
 
   useEffect(() => {
     let live = true;
-    get<{ rows: HistoryRow[] }>(`/api/chart?symbol=${encodeURIComponent(upper)}&range=1mo`)
+    // Daily bars: the verdict's gap/SMA50/200/ATR claims are daily semantics
+    // (issues.md C10) — hourly bars made "gap" and "structure" read wrong.
+    get<{ rows: HistoryRow[] }>(`/api/chart?symbol=${encodeURIComponent(upper)}&range=6mo`)
       .then((r) => {
         if (live && Array.isArray(r.rows)) setRows(r.rows);
       })
@@ -61,17 +63,15 @@ export default function AIAnalyst({ upper, prompt, onPromptConsumed }: { upper: 
     if (!qq || busy) return;
     setBusy(true);
     setMsgs((m) => [...m, { role: 'user', text: qq }]);
-    // tiny delay so the UI paints the question first
-    setTimeout(() => {
-      let a: AiAnswer;
-      try {
-        a = answer(qq, ctx);
-      } catch (e) {
-        a = { text: `Couldn't answer that yet — ${e instanceof Error ? e.message : 'unknown error'}. Try one of the quick questions.`, tone: 'HOLD' };
-      }
-      setMsgs((m) => [...m, { role: 'ai', text: a.text, bullets: a.bullets, tone: a.tone }]);
-      setBusy(false);
-    }, 320);
+    // Deterministic local rules — answer immediately, no simulated thinking.
+    let a: AiAnswer;
+    try {
+      a = answer(qq, ctx);
+    } catch (e) {
+      a = { text: `Couldn't answer that yet — ${e instanceof Error ? e.message : 'unknown error'}. Try one of the quick questions.`, tone: 'HOLD' };
+    }
+    setMsgs((m) => [...m, { role: 'ai', text: a.text, bullets: a.bullets, tone: a.tone }]);
+    setBusy(false);
   };
 
   useEffect(() => {
@@ -103,8 +103,8 @@ export default function AIAnalyst({ upper, prompt, onPromptConsumed }: { upper: 
             <div className="ai-view-card">
               <div className="ai-view-head">
                 <span className="ai-view-ttl">Technical — short term</span>
-                <span className="ai-stance" style={{ color: stanceColor(tech?.verdict.stance ?? 'UNKNOWN'), borderColor: stanceColor(tech?.verdict.stance ?? 'UNKNOWN') }}>
-                  {tech ? `${tech.verdict.stance} · ${tech.verdict.conviction}%` : 'pending'}
+                <span className="ai-stance" title="Strength is a model heuristic, not a probability" style={{ color: stanceColor(tech?.verdict.stance ?? 'UNKNOWN'), borderColor: stanceColor(tech?.verdict.stance ?? 'UNKNOWN') }}>
+                  {tech ? `${tech.verdict.stance} · strength ${tech.verdict.conviction}%` : 'pending'}
                 </span>
               </div>
               {tech ? (
@@ -119,15 +119,15 @@ export default function AIAnalyst({ upper, prompt, onPromptConsumed }: { upper: 
                   </ul>
                 </div>
               ) : (
-                <div className="dim" style={{ fontSize: 12 }}>Load candles to unlock the short-term read (chart L2 via relay or Technical tab).</div>
+                <div className="dim" style={{ fontSize: 12 }}>Open the Technical tab (or wait for the chart to load) to unlock the short-term read.</div>
               )}
             </div>
 
             <div className="ai-view-card">
               <div className="ai-view-head">
                 <span className="ai-view-ttl">Fundamental — long term (3–5y)</span>
-                <span className="ai-stance" style={{ color: stanceColor(opinion?.stance ?? 'UNKNOWN'), borderColor: stanceColor(opinion?.stance ?? 'UNKNOWN') }}>
-                  {opinion ? `${opinion.stance} · ${opinion.conviction}%` : analysis ? `${analysis.verdict.rating} · ${analysis.verdict.score}/100` : 'pending'}
+                <span className="ai-stance" title="Strength is a model heuristic, not a probability" style={{ color: stanceColor(opinion?.stance ?? 'UNKNOWN'), borderColor: stanceColor(opinion?.stance ?? 'UNKNOWN') }}>
+                  {opinion ? `${opinion.stance} · strength ${opinion.conviction}%` : analysis ? `${analysis.verdict.rating} · ${analysis.verdict.score}/100` : 'pending'}
                 </span>
               </div>
               {opinion ? (
@@ -148,7 +148,7 @@ export default function AIAnalyst({ upper, prompt, onPromptConsumed }: { upper: 
         <div className="panel ai-patterns">
           <div className="panel-title">
             <h3>Hidden patterns &amp; data points</h3>
-            <span className="hint">deterministic scan of price, valuation, governance &amp; news</span>
+            <span className="hint">deterministic scan of daily bars, valuation, governance &amp; news</span>
           </div>
           {patterns.length ? (
             <ul className="ai-pattern-list">
@@ -168,7 +168,7 @@ export default function AIAnalyst({ upper, prompt, onPromptConsumed }: { upper: 
         <div className="panel ai-chat">
           <div className="panel-title">
             <h3>Ask the analyst</h3>
-            <span className="hint">answers computed locally from live &amp; CI data — free, no API keys</span>
+            <span className="hint">rules-based answers computed in your browser — no LLM, no API keys</span>
           </div>
           <div className="ai-chips">
             {CHIPS.map((c) => (

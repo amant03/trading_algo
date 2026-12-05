@@ -46,8 +46,8 @@ export default function FeatureReel() {
         </p>
         <ol className="reel-list">
           <li>
-            <Link to="/">Market dashboard</Link>
-            <span> — movers, sectors, FII/DII, and the day’s news sentiment.</span>
+            <Link to="/">Market insights</Link>
+            <span> — today's top ideas, movers, sectors, FII/DII, and the day's news tone.</span>
           </li>
           <li>
             <Link to="/learn">Learn</Link>

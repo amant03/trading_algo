@@ -11,6 +11,8 @@
 
 import type { HistoryRow, StockAnalysis, Snapshot, NewsArticle, PeerInfo } from './types';
 import { sma, ema, rsi, macd, bollinger, atr, stochastic, supertrend } from './indicators';
+import { pegFromPeAndGrowth } from './lib/funda';
+import { headlineTone } from './lib/sentiment';
 import { fmt, fmtPct } from './format';
 
 export type Stance = 'BUY' | 'HOLD' | 'SELL' | 'UNKNOWN';
@@ -169,6 +171,8 @@ export function computeTech(rows: HistoryRow[]): TechComputation | null {
   else if (trend === 'DOWNTREND' && (downPoints > upPoints) && !oversold) stance = 'SELL';
   else if (upPoints >= downPoints + 2) stance = 'BUY';
   else if (downPoints >= upPoints + 2) stance = 'SELL';
+  // Uncalibrated heuristic "signal strength" — a linear function of bullish vs
+  // bearish signal counts presented as a percentage. NOT a probability (C15).
   const conviction = Math.round(Math.max(5, Math.min(95, 45 + (upPoints - downPoints) * 8)));
 
   const verdict: TradeVerdict = { stance, trend, conviction, why: signals.map((s) => `${s.label}: ${s.detail}`) };
@@ -193,8 +197,13 @@ export function patternList(ctx: StockContext): TechSignal[] {
   const m = a?.metrics;
   if (m) {
     if (m.pe != null && m.growth != null && m.growth > 0) {
-      const peg = m.pe / (m.growth * 100);
-      out.push({ label: 'Valuation', detail: `P/E ${m.pe.toFixed(1)} on earnings growth ${m.growth.toFixed(1)}% → PEG ≈ ${peg.toFixed(2)} (${peg < 1 ? 'underpriced vs growth' : peg < 2 ? 'fairly priced for growth' : 'expensive for its growth'}).`, bias: peg < 1 ? 'bullish' : peg < 2 ? 'neutral' : 'bearish' });
+      // PEG = P/E ÷ growth-% — growth is ALREADY in percent here. The old
+      // `pe / (growth * 100)` was 100× too small and flagged every growing
+      // stock "underpriced" (C3). Reuses the canonical helper.
+      const peg = pegFromPeAndGrowth(m.pe, m.growth);
+      if (peg != null) {
+        out.push({ label: 'Valuation', detail: `P/E ${m.pe.toFixed(1)} on earnings growth ${m.growth.toFixed(1)}% → PEG ≈ ${peg.toFixed(2)} (${peg < 1 ? 'underpriced vs growth' : peg < 2 ? 'fairly priced for growth' : 'expensive for its growth'}).`, bias: peg < 1 ? 'bullish' : peg < 2 ? 'neutral' : 'bearish' });
+      }
     }
     if (m.debtToEquity != null) {
       out.push({ label: 'Leverage', detail: `D/E ${m.debtToEquity.toFixed(2)} — ${m.debtToEquity <= 0.5 ? 'clean balance sheet, plenty of capacity' : m.debtToEquity <= 1 ? 'moderate leverage' : 'elevated leverage, watch interest costs'}.`, bias: m.debtToEquity <= 0.5 ? 'bullish' : m.debtToEquity <= 1 ? 'neutral' : 'bearish' });
@@ -220,8 +229,13 @@ export function patternList(ctx: StockContext): TechSignal[] {
   }
 
   if (ctx.news.length) {
-    const bull = ctx.news.filter((n) => n.title.toLowerCase().includes('profit') || n.title.toLowerCase().includes('growth') || n.title.toLowerCase().includes('wins') || n.title.toLowerCase().includes('approval')).length;
-    const bear = ctx.news.filter((n) => n.title.toLowerCase().includes('probe') || n.title.toLowerCase().includes('loss') || n.title.toLowerCase().includes('penalty') || n.title.toLowerCase().includes('slump')).length;
+    let bull = 0;
+    let bear = 0;
+    for (const n of ctx.news) {
+      const tone = headlineTone(n.title);
+      if (tone.bull) bull += 1;
+      if (tone.bear) bear += 1;
+    }
     if (bull + bear > 0) out.push({ label: 'News', detail: `${bull} positive / ${bear} negative headline(s) in the current window — ${bull > bear ? 'net-positive flow' : bull < bear ? 'net-negative flow' : 'balanced flow'}.`, bias: bull > bear ? 'bullish' : bull < bear ? 'bearish' : 'neutral' });
   }
 
@@ -252,7 +266,9 @@ function verdictAnswer(ctx: StockContext): AiAnswer {
   if (!a) return { text: `Not enough data on ${ctx.symbol} for a verdict yet — fundamentals build with each automation run.`, tone: 'HOLD' };
   const o = a.opinion;
   const lt = o?.stance ?? shortStance(a.verdict.rating);
-  const ltConv = o?.conviction ?? a.verdict.score;
+  // Never substitute the 0–100 quality score for conviction — they are
+  // different scales; absent an opinion, conviction is simply unknown (C15).
+  const ltConv = o?.conviction ?? 50;
   const st = t?.verdict.stance ?? 'HOLD';
   const stConv = t?.verdict.conviction ?? 50;
   const m = a.metrics;
@@ -306,7 +322,7 @@ function levelsAnswer(ctx: StockContext): AiAnswer {
   const supTxt = [...new Set(sup.map((x) => fmt(x)))]; 
   const resTxt = [...new Set(res.map((x) => fmt(x)))];
   return {
-    text: `Key levels for ${ctx.symbol} (last ${t.closes.length} bars):\nSupport zone: ${supTxt.join(' / ')}.\nResistance zone: ${resTxt.join(' / ')}.\n\nA close ${t.price >= t.recentHigh * 0.995 ? 'is' : 'needs to break'} above ${fmt(t.recentHigh)} for a confirmed breakout${t.gapPct >= 0 ? `; today opened ${fmtPct(t.gapPct)} up` : `; today opened ${fmtPct(t.gapPct)} down`}. ATR ${fmt(t.atrVal ?? 0)} gives you typical intraday wiggle.`,
+    text: `Key levels for ${ctx.symbol} (last ${t.closes.length} daily bars):\nSupport zone: ${supTxt.join(' / ')}.\nResistance zone: ${resTxt.join(' / ')}.\n\nA close ${t.price >= t.recentHigh * 0.995 ? 'is' : 'needs to break'} above ${fmt(t.recentHigh)} for a confirmed breakout${t.gapPct >= 0 ? `; today opened ${fmtPct(t.gapPct)} up` : `; today opened ${fmtPct(t.gapPct)} down`}. ATR ${fmt(t.atrVal ?? 0)} is the typical daily range.`,
     tone: t.price >= t.recentHigh * 0.995 ? 'BUY' : 'HOLD',
   };
 }

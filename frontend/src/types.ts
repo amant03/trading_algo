@@ -461,9 +461,9 @@ export interface StockAnalysis {
     score: number;
     grade: string;
     rating: 'Strong Buy' | 'Buy' | 'Hold' | 'Sell' | 'Strong Sell';
-    fairValueMid: number;
-    fairValueLow: number;
-    fairValueHigh: number;
+    fairValueMid: number | null;
+    fairValueLow: number | null;
+    fairValueHigh: number | null;
     marginOfSafety: number;
     targetMean: number | null;
     analysts: number | null;

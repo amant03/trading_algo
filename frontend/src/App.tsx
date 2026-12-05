@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Topbar from './components/Topbar';
 import Ticker from './components/Ticker';
@@ -5,30 +6,45 @@ import Sidebar from './components/Sidebar';
 import StatusBanner from './components/StatusBanner';
 import Footer from './components/Footer';
 import RequireAuth from './components/RequireAuth';
-import Dashboard from './pages/Dashboard';
-import Stock from './pages/Stock';
-import Trading from './pages/Trading';
-import Algorithms from './pages/Algorithms';
-import Watchlist from './pages/Watchlist';
-import Paper from './pages/Paper';
-import Test from './pages/Test';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
-import About from './pages/About';
-import VibeTrading from './pages/VibeTrading';
-import US from './pages/US';
-import NotFound from './pages/NotFound';
-import LearnHome from './pages/LearnHome';
-import LearnModulePage from './pages/LearnModule';
-import LearnChapterPage from './pages/LearnChapter';
 import Seo from './components/Seo';
 import { Toasts } from './components/Toasts';
+import Dashboard from './pages/Dashboard';
 import './learn.css';
+import './insights.css';
+
+// Route-level code splitting: only the shell + landing page load up front.
+const Screener = lazy(() => import('./pages/Screener'));
+const Stock = lazy(() => import('./pages/Stock'));
+const Trading = lazy(() => import('./pages/Trading'));
+const Algorithms = lazy(() => import('./pages/Algorithms'));
+const Watchlist = lazy(() => import('./pages/Watchlist'));
+const Paper = lazy(() => import('./pages/Paper'));
+const Test = lazy(() => import('./pages/Test'));
+const Login = lazy(() => import('./pages/Login'));
+const Signup = lazy(() => import('./pages/Signup'));
+const About = lazy(() => import('./pages/About'));
+const VibeTrading = lazy(() => import('./pages/VibeTrading'));
+const US = lazy(() => import('./pages/US'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const LearnHome = lazy(() => import('./pages/LearnHome'));
+const LearnModulePage = lazy(() => import('./pages/LearnModule'));
+const LearnChapterPage = lazy(() => import('./pages/LearnChapter'));
+
+function RouteFallback() {
+  return (
+    <div className="empty" style={{ padding: '48px 16px', textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
+      loading…
+    </div>
+  );
+}
 
 export default function App() {
   const path = useLocation().pathname;
   const learning = path.startsWith('/learn');
   const stock = path.startsWith('/stock/');
+  // The section rail only makes sense on the Insights home — elsewhere it
+  // offered scroll targets for a page the user isn't on.
+  const home = path === '/';
   return (
     <div className="app">
       <div className="grain" />
@@ -38,26 +54,29 @@ export default function App() {
       <StatusBanner />
       <Ticker />
       <div className={learning ? 'main learn-main' : stock ? 'main main-stock' : 'main'}>
-        {!learning && !stock && <Sidebar />}
+        {home && <Sidebar />}
         <main className="content" id="main">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/learn" element={<LearnHome />} />
-            <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
-            <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />
-            <Route path="/stock/:symbol" element={<Stock />} />
-            <Route path="/trading" element={<RequireAuth><Trading /></RequireAuth>} />
-            <Route path="/algorithms" element={<RequireAuth><Algorithms /></RequireAuth>} />
-            <Route path="/watchlist" element={<RequireAuth><Watchlist /></RequireAuth>} />
-            <Route path="/test" element={<Test />} />
-            <Route path="/paper" element={<Paper />} />
-            <Route path="/vibe" element={<VibeTrading />} />
-            <Route path="/us" element={<US />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/about" element={<About />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/screener" element={<Screener />} />
+              <Route path="/learn" element={<LearnHome />} />
+              <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
+              <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />
+              <Route path="/stock/:symbol" element={<Stock />} />
+              <Route path="/trading" element={<RequireAuth><Trading /></RequireAuth>} />
+              <Route path="/algorithms" element={<RequireAuth><Algorithms /></RequireAuth>} />
+              <Route path="/watchlist" element={<RequireAuth><Watchlist /></RequireAuth>} />
+              <Route path="/test" element={<Test />} />
+              <Route path="/paper" element={<Paper />} />
+              <Route path="/vibe" element={<VibeTrading />} />
+              <Route path="/us" element={<US />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Signup />} />
+              <Route path="/about" element={<About />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
         </main>
       </div>
       <Footer />

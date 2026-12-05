@@ -178,7 +178,7 @@ export default function USMarket() {
         </div>
         <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
           Same data source as the{' '}
-          <a href="https://github.com/deepentropy/tvscreener" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--cyan)', textDecoration: 'none' }}>
+          <a href="https://github.com/deepentropy/tvscreener" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
             tvscreener
           </a>{' '}
           Python library (TradingView scanner <span className="mono">global/scan</span>, market <span className="mono">america</span>, sorted by market cap).
@@ -213,14 +213,14 @@ export default function USMarket() {
         <div className="panel reveal">
           <div className="table" style={{ minWidth: 760 }}>
             <div className="tr head">
-              <span onClick={() => toggle('symbol')} style={{ cursor: 'pointer' }}>Symbol{arrow('symbol')}</span>
+              <button type="button" className="sort-btn" onClick={() => toggle('symbol')}>Symbol{arrow('symbol')}</button>
               <span>Company</span>
-              <span onClick={() => toggle('price')} style={{ cursor: 'pointer' }}>Price{arrow('price')}</span>
-              <span onClick={() => toggle('changePct')} style={{ cursor: 'pointer' }}>Chg %{arrow('changePct')}</span>
-              <span onClick={() => toggle('volume')} style={{ cursor: 'pointer' }}>Volume{arrow('volume')}</span>
-              <span onClick={() => toggle('marketCap')} style={{ cursor: 'pointer' }}>Mkt Cap{arrow('marketCap')}</span>
-              <span onClick={() => toggle('pe')} style={{ cursor: 'pointer' }}>P/E{arrow('pe')}</span>
-              <span onClick={() => toggle('rating')} style={{ cursor: 'pointer' }}>Rating{arrow('rating')}</span>
+              <button type="button" className="sort-btn" onClick={() => toggle('price')}>Price{arrow('price')}</button>
+              <button type="button" className="sort-btn" onClick={() => toggle('changePct')}>Chg %{arrow('changePct')}</button>
+              <button type="button" className="sort-btn" onClick={() => toggle('volume')}>Volume{arrow('volume')}</button>
+              <button type="button" className="sort-btn" onClick={() => toggle('marketCap')}>Mkt Cap{arrow('marketCap')}</button>
+              <button type="button" className="sort-btn" onClick={() => toggle('pe')}>P/E{arrow('pe')}</button>
+              <button type="button" className="sort-btn" onClick={() => toggle('rating')}>Rating{arrow('rating')}</button>
             </div>
             {filtered.map((r) => (
               <div key={r.symbol} className="tr">

@@ -47,7 +47,6 @@ interface LiveLeg {
 interface LiveStore {
   ts: string;
   in: LiveLeg | null;
-  us?: LiveLeg | null;
 }
 
 const LIVE_URLS = [
@@ -80,6 +79,14 @@ const moneyIn = (n: number | null | undefined, digits = 0): string =>
 const money = moneyIn;
 
 const cls = (n: number | null | undefined): string => (n == null ? '' : n > 0.004 ? 'up' : n < -0.004 ? 'down' : '');
+
+/** Percent of fresh capital, sign taken from the P&L itself — the stored
+ *  dayPnlPct can be 0 while dayPnl is not, so derive it here (3 dp). */
+const pctOf = (part: number, whole: number): string => {
+  if (!whole || !isFinite(part)) return '0%';
+  const v = Math.round((part / whole) * 100_000) / 1000;
+  return `${v > 0 ? '+' : ''}${v}%`;
+};
 
 const prettyDate = (date: string): string => {
   const d = new Date(`${date}T12:00:00`);
@@ -117,9 +124,9 @@ function LegPanel({
 
       <div className="stat-grid" style={{ marginBottom: 12 }}>
         <div className="stat-card">
-          <div className="stat-label">Day P&L (live)</div>
+          <div className="stat-label">{live ? 'Day P&L (live)' : 'Day P&L'}</div>
           <div className={cls(leg.dayPnl)} style={{ fontSize: 22, fontWeight: 800 }}>{money(leg.dayPnl)}</div>
-          <div className="stat-sub">{leg.dayPnlPct >= 0 ? '+' : ''}{leg.dayPnlPct}% of fresh {money(leg.startCapital)}</div>
+          <div className="stat-sub">{pctOf(leg.dayPnl, leg.startCapital)} of fresh {money(leg.startCapital)}</div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Realised / Open</div>

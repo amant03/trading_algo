@@ -188,9 +188,12 @@ function bucketOf(s: string): keyof Swot | null {
   const pressure = /headwind|wage|compensation|pricing intensity|cost inflation|raw material|input cost/.test(l);
   const response = /offset|mitigat|absorb|manage|working on|we will|continue|project /.test(l);
   if (pressure && response) return 'willEndure';
-  if (/guidance (is|remains|of|for|at)\b|\bwe (will|plan|aim|expect|intend)\b|\bcapex\b|commissioning|order book|we are expanding/.test(l)) return 'willDo';
+  // Warned-about outcomes must be read before commitment phrasing: "We expect
+  // revenue to decline this quarter" matches "we expect" but is a weakness,
+  // not a plan the company is committing to.
   if (/uncertain|slowdown|geopolitic|tariff|macro|weak demand|pricing intensity|headwind|intensifying competition/.test(l)) return 'threats';
   if (/softer|declin|muted|downward|lower than|narrowed|delay|missed|weaker/.test(l)) return 'weaknesses';
+  if (/guidance (is|remains|of|for|at)\b|\bwe (will|plan|aim|expect|intend)\b|\bcapex\b|commissioning|order book|we are expanding/.test(l)) return 'willDo';
   if (/opportunit|pipeline|mega deal|new market|expansion|ai revenue|export order/.test(l)) return 'opportunities';
   if (/record|strong|healthy|stable at|robust|standout|improved|highest|free cash/.test(l)) return 'strengths';
   return null;

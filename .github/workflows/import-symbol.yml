@@ -10,6 +10,13 @@ on:
 permissions:
   contents: write
 
+# Same group as automation.yml: both force-push automation-data, so they must
+# never run at the same time (an import landing mid-automation was orphaned by
+# the automation force-push — issues.md E1).
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
 jobs:
   import:
     runs-on: ubuntu-latest
@@ -55,5 +62,7 @@ jobs:
             echo "Nothing new to commit"
             exit 0
           fi
-          git commit -m "chore(import): add ${{ github.event.inputs.symbol }} to platform coverage"
+          git commit -m "chore(import): add $SYMBOL to platform coverage"
           git push --force origin HEAD:automation-data
+        env:
+          SYMBOL: ${{ github.event.inputs.symbol }}

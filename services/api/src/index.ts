@@ -60,6 +60,13 @@ async function loadInstruments(): Promise<{ instruments: Instrument[]; bySymbol:
   return { instruments, bySymbol };
 }
 
+const ALLOWED_DEV_ORIGINS = ['http://127.0.0.1:5173', 'http://localhost:5173'];
+const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+// Comma-separated allowlist, e.g. CORS_ORIGINS="https://app.example.com"
+const CONFIGURED_ORIGINS = new Set(
+  (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+);
+
 async function main(): Promise<void> {
   logger.info('api gateway starting...');
   if (!(await dbReady())) throw new Error('PostgreSQL unavailable');
@@ -68,8 +75,22 @@ async function main(): Promise<void> {
   const store = new MarketStore();
   const { instruments, bySymbol } = await loadInstruments();
 
+  // NOTE: auth rate limits key on req.ip — correct with no proxy in front.
+  // If a load balancer is ever added, set `trustProxy: true` (or the hop
+  // count) here so per-client limits key on the real client address.
   const app = Fastify({ logger: false, bodyLimit: 1_048_576 });
-  await app.register(cors, { origin: true });
+  // CORS: only configured origins — CORS_ORIGINS (comma-separated) plus the
+  // local Vite dev defaults; in development any localhost origin also passes.
+  // Never reflect arbitrary origins back, and allow no-Origin requests
+  // (same-origin, curl, server-to-server) through untouched.
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin || CONFIGURED_ORIGINS.has(origin) || ALLOWED_DEV_ORIGINS.includes(origin)) return cb(null, true);
+      if (config.nodeEnv !== 'production' && LOCAL_ORIGIN_RE.test(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  });
   await app.register(websocket);
 
   app.register(async (fastify) => {

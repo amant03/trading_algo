@@ -1,16 +1,17 @@
-﻿import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, CAP_LABEL } from '../ws';
 import { fmt, fmtPct, fmtCompact, fmtMoney, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge, SentimentBadge } from '../components/Badge';
 import { classifySentiment } from '../lib/sentiment';
-import AdvChart, { type AdvRangeId } from '../components/charts/AdvChart';
+import AdvChart, { ADV_RANGES, type AdvRangeId } from '../components/charts/AdvChart';
 import NewsFeed from '../components/NewsFeed';
+import { STRAT_LABEL } from '../components/SignalFeed';
 import CompetitionPanel from '../components/CompetitionPanel';
 import ReportsPanel from '../components/ReportsPanel';
-import ScreenerPanel from '../components/ScreenerPanel';
+import FundamentalsFinancials from '../components/FundamentalsFinancials';
 import KeyRatios from '../components/KeyRatios';
 import AIAnalyst from '../components/AIAnalyst';
 import DependenciesPanel from '../components/DependenciesPanel';
@@ -59,14 +60,15 @@ const RATING_COLOR: Record<string, string> = {
   'Strong Sell': 'var(--down)',
 };
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'overview', label: 'Overview', icon: '◈' },
-  { id: 'concalls', label: 'Concalls', icon: '☎' },
-  { id: 'fundamentals', label: 'Fundamentals', icon: '◉' },
-  { id: 'dependencies', label: 'Dependencies', icon: '⇄' },
-  { id: 'technical', label: 'Technical', icon: '〄' },
-  { id: 'ai', label: 'AI Analyst', icon: '✦' },
-  { id: 'news', label: 'News', icon: '✉' },
+/** Plain labels, ordered verdict-first; the deep dives sit to the right. */
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'fundamentals', label: 'Fundamentals' },
+  { id: 'technical', label: 'Technical' },
+  { id: 'news', label: 'News' },
+  { id: 'concalls', label: 'Earnings calls' },
+  { id: 'dependencies', label: 'Supply chain' },
+  { id: 'ai', label: 'AI Analyst' },
 ];
 
 const signalsCache = new Map<string, Signal[]>();
@@ -102,7 +104,19 @@ async function loadSignalsFromJson(symbol: string): Promise<Signal[]> {
   return task;
 }
 
-function VerdictBar({ mid, low, high, price }: { mid: number; low: number; high: number; price: number }) {
+function VerdictBar({ mid, low, high, price }: { mid: number | null; low: number | null; high: number | null; price: number }) {
+  // The engine nulls the band when no usable estimator exists — say so rather
+  // than inventing a range from the current price (issues.md C5).
+  if (mid == null || low == null || high == null) {
+    return (
+      <div style={{ margin: '10px 0 2px' }}>
+        <div className="empty" style={{ padding: '10px 12px', fontSize: 12 }}>
+          Fair-value range unavailable — no usable estimator for this name. It is not estimated from the
+          current price, so there is nothing honest to plot here.
+        </div>
+      </div>
+    );
+  }
   const lo = Math.min(low, high, mid, price) - 1;
   const hi = Math.max(low, high, mid, price) + 1;
   const pos = (v: number) => `${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`;
@@ -115,7 +129,7 @@ function VerdictBar({ mid, low, high, price }: { mid: number; low: number; high:
           style={{ position: 'absolute', left: `calc(${pos(price)} - 5px)`, top: -5, width: 10, height: 10, borderRadius: 10, background: '#fff', border: '2px solid #0b0f17' }}
           title={`Current ${fmt(price)}`}
         />
-        <div style={{ position: 'absolute', left: pos(mid), top: -4, height: 18, width: 2, background: '#3fd0ea', opacity: 0.8 }} title={`Fair mid ${fmt(mid)}`} />
+        <div style={{ position: 'absolute', left: pos(mid), top: -4, height: 18, width: 2, background: 'var(--accent2)', opacity: 0.8 }} title={`Fair mid ${fmt(mid)}`} />
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginTop: 4, color: '#8b98ab' }}>
         <span>Fair low {fmt(low)}</span>
@@ -244,8 +258,34 @@ function IndCard({ name, value, bias, why }: { name: string; value: string; bias
   );
 }
 
+/** Which bar size each range actually loads (mirrors api/chart.ts RANGES). */
+const BAR_LABEL: Record<AdvRangeId, string> = {
+  '1d': '1-minute',
+  '5d': '15-minute',
+  '1mo': 'hourly',
+  '6mo': 'daily',
+  '1y': 'daily',
+  '5y': 'weekly',
+};
+
+/** Deck grouping: plain-language sections so nine cards aren't one wall. */
+const IND_GROUPS = ['Momentum', 'Trend', 'Volatility', 'Volume'] as const;
+const GROUP_OF: Record<string, (typeof IND_GROUPS)[number]> = {
+  'RSI (14)': 'Momentum',
+  'MACD (12,26,9)': 'Momentum',
+  'Stochastic (14,3,3)': 'Momentum',
+  'Trend (SMA50/200)': 'Trend',
+  'Supertrend (14,3)': 'Trend',
+  'Anchored VWAP (range)': 'Trend',
+  'Bollinger %B (20,2)': 'Volatility',
+  'ATR (14)': 'Volatility',
+  'Volume': 'Volume',
+};
+
 function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number | null }) {
-  const [range, setRange] = useState<AdvRangeId>('1d');
+  // Daily bars by default: the indicator deck (SMA50/200, ATR, trend) is
+  // calibrated for daily data, not 1-minute noise.
+  const [range, setRange] = useState<AdvRangeId>('6mo');
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -353,19 +393,23 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
     }
     const aVal = lastValid(ind.a);
     if (aVal != null) {
+      // Daily bars: >4% typical range is high volatility. Intraday bars are
+      // far smaller, so scale the threshold to the bar size.
+      const hotThreshold = (price ?? 0) * (range === '6mo' || range === '1y' || range === '5y' ? 0.04 : 0.005);
+      const hot = aVal > hotThreshold && (price ?? 0) > 0;
       cards.push({
         name: 'ATR (14)',
         value: fmt(aVal),
-        bias: aVal > (price ?? 0) * 0.04 ? 'bearish' : 'neutral',
-        why: `Volatility ${aVal > (price ?? 0) * 0.04 ? 'high' : 'normal'} — ${aVal > (price ?? 0) * 0.04 ? 'wider swings, size positions smaller' : 'calmer tape, tighter stops work'}.`,
+        bias: hot ? 'bearish' : 'neutral',
+        why: hot
+          ? `Volatility high for ${BAR_LABEL[range]} bars — wider swings, size positions smaller.`
+          : `Volatility normal for ${BAR_LABEL[range]} bars — calmer trade, tighter stops work.`,
       });
     }
     const stv = last(ind.stx.line);
     const stdir = last(ind.stx.dir);
-    const firstSt = ind.stx.line.find((v) => v != null);
     if (stv != null && stdir != null) {
       const b = stdir === 1 ? 'bullish' : 'bearish';
-      const flipped = firstSt != null ? (price != null && firstSt < price ? 'downtrend' : 'uptrend') : '';
       cards.push({
         name: 'Supertrend (14,3)',
         value: `${stdir === 1 ? 'UP' : 'DOWN'} @ ${fmt(stv)}`,
@@ -381,30 +425,54 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
         name: 'Trend (SMA50/200)',
         value: `SMA50 ${st50 != null ? fmt(st50) : '—'} · SMA200 ${st200 != null ? fmt(st200) : '—'}`,
         bias: b,
-        why: b === 'bullish' ? 'Golden setup — price above rising averages (older SMA below recent).' : b === 'bearish' ? 'Death setup — price below the averages.' : 'Averages mixed — chop; wait for alignment.',
+        why: b === 'bullish'
+          ? 'Price is above both moving averages — uptrend intact.'
+          : b === 'bearish'
+            ? 'Price is below both moving averages — downtrend intact.'
+            : 'The averages disagree — no clear trend; wait for them to align.',
       });
     }
-    if (price != null) {
+    if (price != null && ind.vw > 0) {
       const b = price > ind.vw ? 'bullish' : price < ind.vw ? 'bearish' : 'neutral';
       cards.push({
-        name: 'VWAP (range)',
+        name: 'Anchored VWAP (range)',
         value: fmt(ind.vw),
         bias: b,
-        why: `Price ${b === 'bullish' ? 'above' : b === 'bearish' ? 'below' : 'at'} volume-weighted average — intraday ${b} lean.`,
+        why: `Price ${b === 'bullish' ? 'above' : b === 'bearish' ? 'below' : 'at'} the volume-weighted average price paid over this range.`,
+      });
+    } else if (ind && ind.vw <= 0) {
+      cards.push({
+        name: 'Anchored VWAP (range)',
+        value: '—',
+        bias: 'neutral',
+        why: 'No volume in this range — VWAP unavailable.',
       });
     }
     const vol = rows[rows.length - 1]?.v;
     const avgVol = rows.length > 1 ? rows.reduce((a, r) => a + r.v, 0) / rows.length : 0;
     if (vol != null && avgVol > 0) {
       const ratio = vol / avgVol;
+      const upBar = (rows[rows.length - 1]?.c ?? 0) >= (rows[rows.length - 1]?.o ?? 0);
+      // Volume is a confirmation signal, never a stance on its own: heavy
+      // participation confirms the bar's direction; thin volume is just thin.
+      const heavy = ratio >= 1.5;
+      const thin = ratio <= 0.6;
       cards.push({
         name: 'Volume',
         value: `${ratio.toFixed(2)}× avg`,
-        bias: ratio > 2 ? 'bearish' : ratio < 0.6 ? 'bullish' : 'neutral',
-        why: ratio > 2 ? `Last bar trades at ${ratio.toFixed(1)}× the average — heavy participation (often climax / reversal risk).` : ratio < 0.6 ? `Last bar is quiet, ${ratio.toFixed(1)}× average — thin tape, low conviction.` : 'Volume in line with the average — healthy.',
+        bias: heavy ? (upBar ? 'bullish' : 'bearish') : 'neutral',
+        why: heavy
+          ? `Last bar trades at ${ratio.toFixed(1)}× average volume — heavy participation confirms the ${upBar ? 'up' : 'down'} move.`
+          : thin
+            ? `Thin volume (${ratio.toFixed(1)}× average) — low conviction, moves are easier to reverse.`
+            : 'Volume in line with the average — normal participation.',
       });
     }
   }
+
+  const up = cards.filter((c) => c.bias === 'bullish').length;
+  const down = cards.filter((c) => c.bias === 'bearish').length;
+  const flat = cards.length - up - down;
 
   return (
     <div>
@@ -415,10 +483,29 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
       <div style={{ marginTop: 16 }}>
         <div className="panel-title">
           <h3>Indicator deck</h3>
-          <span className="hint">computed client-side on real {range.toUpperCase()} candles · logic included</span>
+          <span className="hint">computed in your browser on {BAR_LABEL[range]} bars · no server involved</span>
         </div>
         {cards.length ? (
-          <div className="ind-grid">{cards.map((c, i) => <IndCard key={i} {...c} />)}</div>
+          <>
+            <div className="ind-summary">
+              <span className="up">{up} bullish</span>
+              <span className="dim"> · </span>
+              <span className="muted">{flat} neutral</span>
+              <span className="dim"> · </span>
+              <span className="down">{down} bearish</span>
+              <span className="dim"> — across {cards.length} indicators</span>
+            </div>
+            <div className="ind-grid">
+              {IND_GROUPS.flatMap((g) => {
+                const items = cards.filter((c) => GROUP_OF[c.name] === g);
+                if (!items.length) return [];
+                return [
+                  <div key={`${g}-h`} className="ind-group-h">{g}</div>,
+                  ...items.map((c) => <IndCard key={c.name} {...c} />),
+                ];
+              })}
+            </div>
+          </>
         ) : (
           <div className="empty">No indicators yet — need at least ~30 candles for this range.</div>
         )}
@@ -449,7 +536,7 @@ function SignalFeed({ signals, empty }: { signals: Signal[]; empty: string }) {
             </div>
             <div className="feed-reason">{s.reason}</div>
             <div className="feed-meta">
-              <span className="strat">{s.strategy}</span>
+              <span className="strat" title={`Strategy id: ${s.strategy}`}>{STRAT_LABEL[s.strategy] ?? s.strategy}</span>
               <span className="px">@{fmt(s.price)}</span>
               <span className="sig-time">{when.time}</span>
             </div>
@@ -473,7 +560,14 @@ export default function Stock() {
   const watchlist = useLive((s) => s.watchlist);
 
   const [instrument, setInstrument] = useState<Instrument | null>(null);
-  const [tab, setTab] = useState<Tab>('overview');
+  // Tab lives in the URL (?tab=fundamentals) so views are shareable; unknown
+  // or missing values fall back to the verdict-first default.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: Tab = tabParam && (TABS as { id: Tab }[]).some((t) => t.id === tabParam) ? (tabParam as Tab) : 'overview';
+  const setTab = (next: Tab) => {
+    setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true });
+  };
   const [signals, setSignals] = useState<Signal[]>([]);
   const [stockNews, setStockNews] = useState<NewsItem[]>([]);
   const [stockNewsArt, setStockNewsArt] = useState<NewsArticle[]>([]);
@@ -487,11 +581,20 @@ export default function Stock() {
     if (importState === 'busy' || importState === 'queued') return;
     setImportState('busy');
     try {
-      const r = await fetch(`/api/import?symbol=${encodeURIComponent(upper)}`, { cache: 'no-store' });
-      const j = (await r.json().catch(() => null)) as { queued?: boolean; error?: string; detail?: string } | null;
+      // The relay fails closed without a key (IMPORT_KEY). Deployments that
+      // opt in embed VITE_IMPORT_KEY at build time; everyone else gets the
+      // honest "nightly batch will cover it" path below.
+      const key = (import.meta.env.VITE_IMPORT_KEY as string | undefined) ?? '';
+      const qs = new URLSearchParams({ symbol: upper });
+      if (key) qs.set('key', key);
+      const r = await fetch(`/api/import?${qs.toString()}`, { cache: 'no-store' });
+      const j = (await r.json().catch(() => null)) as { queued?: boolean; deduped?: boolean; error?: string; detail?: string } | null;
       if (r.ok && j?.queued) {
         setImportState('queued');
-        toast(`Import queued — ${upper} will be fully covered in ~2 minutes`, 'ok');
+        toast(j.deduped ? `Import for ${upper} is already queued` : `Import queued — ${upper} will be fully covered in ~2 minutes`, 'ok');
+      } else if (r.status === 503 || r.status === 403 || j?.error === 'import disabled') {
+        setImportState('error');
+        toast(`Import is ${r.status === 503 ? 'off' : 'protected'} on this deployment — the nightly coverage batch will reach ${upper}.`, 'err');
       } else {
         setImportState('error');
         toast(j?.error ?? `Import failed${j?.detail ? `: ${j.detail}` : ''}`, 'err');
@@ -526,11 +629,17 @@ export default function Stock() {
     });
   }, [upper, storeInstruments, snapshots, fundamentals, universe]);
 
+  // Distinguishes a genuine symbol change (reset to Overview) from the initial
+  // mount, so a shared deep link like /stock/X?tab=fundamentals survives reload.
+  const prevUpper = useRef<string | null>(null);
+
   useEffect(() => {
+    const symbolChanged = prevUpper.current !== null && prevUpper.current !== upper;
+    prevUpper.current = upper;
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    setTab('overview');
+    if (symbolChanged) setTab('overview');
     setOvRange('6mo');
     setDayRows([]);
     void refreshSymbols([upper]);
@@ -651,11 +760,11 @@ export default function Stock() {
             {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : '—'}
           </div>
           <div className="ohlc-quiet">
-            <span>O {fmt(snap?.dayOpen)}</span>
-            <span>H {fmt(snap?.dayHigh)}</span>
-            <span>L {fmt(snap?.dayLow)}</span>
-            <span>Prev {fmt(snap?.prevClose)}</span>
-            <span>Vol {fmtCompact(snap?.dayVolume)}</span>
+            <span title="Today's opening price">O {fmt(snap?.dayOpen)}</span>
+            <span title="Today's high">H {fmt(snap?.dayHigh)}</span>
+            <span title="Today's low">L {fmt(snap?.dayLow)}</span>
+            <span title="Previous close — the last price of the prior session">Prev {fmt(snap?.prevClose)}</span>
+            <span title="Volume traded today">Vol {fmtCompact(snap?.dayVolume)}</span>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -668,7 +777,7 @@ export default function Stock() {
       <div className="tabs">
         {TABS.map((t) => (
           <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
-            {t.icon} {t.label}
+            {t.label}
           </button>
         ))}
       </div>
@@ -730,8 +839,8 @@ export default function Stock() {
                     No candles for {ovRange.toUpperCase()} yet. Open Technical or pick another range.
                     <div style={{ marginTop: 10 }}>
                       <div className="range-tabs" style={{ justifyContent: 'center' }}>
-                        {(['1d', '5d', '1mo', '6mo', '1y', '5y'] as AdvRangeId[]).map((r) => (
-                          <button key={r} className={ovRange === r ? 'active' : ''} onClick={() => setOvRange(r)}>{r.toUpperCase()}</button>
+                        {ADV_RANGES.map((r) => (
+                          <button key={r.id} className={ovRange === r.id ? 'active' : ''} onClick={() => setOvRange(r.id)}>{r.label}</button>
                         ))}
                       </div>
                     </div>
@@ -743,7 +852,7 @@ export default function Stock() {
             <div className="panel reveal reveal-1">
               <div className="panel-title">
                 <h3>Analyst verdict</h3>
-                <span className="hint">Buffett · Lynch · Graham</span>
+                <span className="hint">three checklists: quality · growth at a fair price · margin of safety</span>
               </div>
               {analysis ? (
                 <div>
@@ -756,24 +865,29 @@ export default function Stock() {
                   {verdict && <VerdictBar mid={verdict.fairValueMid} low={verdict.fairValueLow} high={verdict.fairValueHigh} price={analysis.price} />}
                   <div className="dual-verdict">
                     <div className="dv-card">
-                      <div className="dv-k">Technical (short-term)</div>
+                      <div className="dv-k" title="Read from the chart: trend, momentum and volume over the last few days to weeks">Technical read · days to weeks</div>
                       <div className="dv-v" style={{ color: tech?.verdict.stance === 'BUY' ? 'var(--up)' : tech?.verdict.stance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
                         {tech ? `${tech.verdict.stance} · ${tech.verdict.trend}` : 'loading…'}
                       </div>
-                      <div className="dv-why">{tech?.verdict.why[0] ?? 'Waiting on 1D candles for breakout / trend read.'}</div>
+                      <div className="dv-why">{tech?.verdict.why[0] ?? 'Waiting on daily candles for the breakout / trend read.'}</div>
                     </div>
                     <div className="dv-card">
-                      <div className="dv-k">Fundamental (3–5y)</div>
-                      <div className="dv-v" style={{ color: ltStance === 'BUY' ? 'var(--up)' : ltStance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
-                        {ltStance ?? 'pending'}{analysis?.opinion ? ` · ${analysis.opinion.conviction}%` : verdict ? ` · ${verdict.score}/100` : ''}
+                      <div className="dv-k" title="Read from the business: the scorecards, valuation and growth over the next 3–5 years">Fundamental read · 3–5 years</div>
+                      <div className="dv-v" title="Strength is a model heuristic, not a probability" style={{ color: ltStance === 'BUY' ? 'var(--up)' : ltStance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
+                        {ltStance ?? 'pending'}{analysis?.opinion ? ` · strength ${analysis.opinion.conviction}%` : verdict ? ` · ${verdict.score}/100` : ''}
                       </div>
                       <div className="dv-why">{analysis?.opinion?.thesis ?? verdict?.summary ?? 'Long-term screen pending.'}</div>
                     </div>
                   </div>
-                  <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                    <WhyScreen icon="🧊" name="Buffett" result={analysis.screens.buffett} />
-                    <WhyScreen icon="⚡" name="Lynch" result={analysis.screens.lynch} />
-                    <WhyScreen icon="🛡" name="Graham" result={analysis.screens.graham} />
+                  <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 12 }}>
+                    <details className="disclosure">
+                      <summary>Why this rating? Quality (Buffett) · growth at a fair price (Lynch) · margin of safety (Graham)</summary>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
+                        <WhyScreen icon="🧊" name="Buffett" result={analysis.screens.buffett} />
+                        <WhyScreen icon="⚡" name="Lynch" result={analysis.screens.lynch} />
+                        <WhyScreen icon="🛡" name="Graham" result={analysis.screens.graham} />
+                      </div>
+                    </details>
                   </div>
                 </div>
               ) : (
@@ -782,26 +896,22 @@ export default function Stock() {
             </div>
           </div>
 
-          <div className="overview-split">
-            <div className="panel reveal">
-              <div className="panel-title"><h3>Signal history — {upper}</h3><span className="hint">algorithm engine</span></div>
-              <div className="sig-scroll">
-                <SignalFeed signals={signals} empty={`No signals yet for ${upper}.`} />
-              </div>
-            </div>
-            <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
-          </div>
-
-          <OverviewFinance analysis={analysis} />
-
-          <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
-          <ReportsPanel symbol={upper} name={name} reports={analysis?.reports ?? null} />
+          <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
         </div>
       )}
 
       {tab === 'technical' && (
         <div>
           <TechnicalTab upper={upper} livePrice={livePrice} />
+          <div className="panel" style={{ marginTop: 16 }}>
+            <div className="panel-title">
+              <h3>Recent signals — {upper}</h3>
+              <span className="hint">eight strategies · latest first</span>
+            </div>
+            <div className="sig-scroll">
+              <SignalFeed signals={signals} empty={`No signals yet for ${upper}.`} />
+            </div>
+          </div>
         </div>
       )}
 
@@ -867,12 +977,14 @@ export default function Stock() {
                 </div>
               </div>
 
-              <ScreenerPanel symbol={upper} financials={analysis.financials ?? null} />
+              <FundamentalsFinancials symbol={upper} financials={analysis.financials ?? null} />
+
+              <OverviewFinance analysis={analysis} />
 
               <div className="panel">
                 <div className="panel-title">
                   <h3>Screen breakdown — why the score</h3>
-                  <span className="hint">three classic disciplines</span>
+                  <span className="hint">quality (Buffett) · growth at a fair price (Lynch) · margin of safety (Graham)</span>
                 </div>
                 <div className="grid-3">
                   <ScreenBox title="Warren Buffett" icon="🧊" result={analysis.screens.buffett} />
@@ -880,6 +992,10 @@ export default function Stock() {
                   <ScreenBox title="Benjamin Graham" icon="🛡" result={analysis.screens.graham} />
                 </div>
               </div>
+
+              <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
+
+              <ReportsPanel symbol={upper} name={name} reports={analysis?.reports ?? null} />
 
               <div className="panel">
                 <div className="panel-title">
@@ -935,7 +1051,6 @@ export default function Stock() {
       {tab === 'news' && (
         <>
           <SectorNews symbol={upper} />
-          <div className="grid-2">
           <div className="panel">
             <div className="panel-title">
               <h3>News — {upper}</h3>
@@ -962,26 +1077,8 @@ export default function Stock() {
               <div className="empty">No recent headlines for {upper} from Google News.</div>
             )}
           </div>
-
-          <div className="panel">
-            <div className="panel-title"><h3>Signal history</h3><span className="hint">algorithm engine</span></div>
-            <div className="sig-scroll sig-scroll-tall">
-              <SignalFeed signals={signals} empty={`No signals yet for ${upper}.`} />
-            </div>
-          </div>
-          </div>
         </>
       )}
-    </div>
-  );
-}
-
-function ScreenInline({ label, score, grade }: { label: string; score: number; grade: string }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'center', fontSize: 11 }}>
-      <span className="dim" style={{ fontFamily: 'var(--font-mono)', letterSpacing: '0.06em' }}>{label}</span>
-      <span style={{ fontWeight: 800 }}>{score}<span className="dim">/100</span></span>
-      <GradeBadge grade={grade} />
     </div>
   );
 }

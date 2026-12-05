@@ -35,9 +35,9 @@ export interface PageMeta {
   jsonLd?: unknown;
 }
 
-const HOME_TITLE = 'TradeAlgo — NSE & BSE Paper Trading Terminal';
+const HOME_TITLE = 'TradeAlgo — Indian Stock Screener & Analysis';
 const HOME_DESC =
-  'Paper-trade NSE and BSE stocks with charts, peer comparison, eight algo strategies, news sentiment, and virtual cash. No real orders.';
+  'Screen NSE stocks on technical and fundamental scores, open any name for charts, peers, ratios, news and supply-chain detail, and practise with simulated cash. Educational, not investment advice.';
 
 const BRAND = 'TradeAlgo';
 
@@ -48,6 +48,11 @@ interface StaticPage {
 
 const STATIC: Record<string, StaticPage> = {
   '/': { title: HOME_TITLE, description: HOME_DESC },
+  '/screener': {
+    title: 'Stock Screener — Technical & Fundamental | TradeAlgo',
+    description:
+      'Rank NSE stocks by technical, fundamental, or blended 50/50 scores with sector and market-cap filters. Click through to the full analysis. Educational, not advice.',
+  },
   '/about': {
     title: 'How TradeAlgo Works — Indian Paper Trading',
     description:
@@ -276,7 +281,7 @@ export function applyPageMeta(meta: PageMeta): void {
   setMeta('property', 'og:locale', 'en_IN');
   const image = abs('/og.png');
   setMeta('property', 'og:image', image);
-  setMeta('property', 'og:image:alt', 'TradeAlgo — NSE and BSE paper trading terminal');
+  setMeta('property', 'og:image:alt', 'TradeAlgo — Indian stock screener and analysis');
   setMeta('name', 'twitter:card', 'summary_large_image');
   setMeta('name', 'twitter:title', meta.title);
   setMeta('name', 'twitter:description', description);

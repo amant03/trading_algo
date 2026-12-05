@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useLive } from '../ws';
-import { useAuth } from '../auth';
 import { fmtPct, cls } from '../format';
 import type { Snapshot } from '../types';
 import { DASH_SECTIONS } from '../lib/dashSections';
@@ -9,7 +8,6 @@ import { DASH_SECTIONS } from '../lib/dashSections';
 export default function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
-  const user = useAuth((s) => s.user);
   const snapshots = useLive((s) => s.snapshots);
   const watchlist = useLive((s) => s.watchlist);
   const [active, setActive] = useState<string>(DASH_SECTIONS[0].id);
@@ -66,30 +64,29 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      {user && (
-        <>
-          <div className="side-label">Watchlist</div>
-          {watchlist.length === 0 && (
-            <div className="dim" style={{ fontSize: 12, padding: '0 8px' }}>
-              Nothing yet — use the search bar on top or add from a stock page.
+      {/* Local-first: the watchlist works without an account (login adds cross-device sync). */}
+      <>
+        <div className="side-label">Watchlist</div>
+        {watchlist.length === 0 && (
+          <div className="dim" style={{ fontSize: 12, padding: '0 8px' }}>
+            Nothing yet — use the search bar on top or add from a stock page.
+          </div>
+        )}
+        {watchlist.map((sym) => {
+          const s = snap(sym);
+          return (
+            <div key={sym} className={cls('watch-row', symbol === sym && 'active')} onClick={() => navigate(`/stock/${sym}`)}>
+              <span className="sym">{sym}</span>
+              {s && (
+                <div className="meta">
+                  <span className="px">{s.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className={s.changePct >= 0 ? 'up' : 'down'} style={{ fontSize: 11 }}>{fmtPct(s.changePct)}</span>
+                </div>
+              )}
             </div>
-          )}
-          {watchlist.map((sym) => {
-            const s = snap(sym);
-            return (
-              <div key={sym} className={cls('watch-row', symbol === sym && 'active')} onClick={() => navigate(`/stock/${sym}`)}>
-                <span className="sym">{sym}</span>
-                {s && (
-                  <div className="meta">
-                    <span className="px">{s.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                    <span className={s.changePct >= 0 ? 'up' : 'down'} style={{ fontSize: 11 }}>{fmtPct(s.changePct)}</span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </>
-      )}
+          );
+        })}
+      </>
     </aside>
   );
 }

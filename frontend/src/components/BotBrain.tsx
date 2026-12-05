@@ -69,7 +69,13 @@ export default function BotBrain() {
 
   const agg = useMemo(() => {
     if (!learn) return null;
-    const days = learn.history.slice(-learn.windowDays);
+    // Mirror the brain's own window (windowStats in paper-daily.ts): empty
+    // sessions (no round trip from any method) are not memory — they are
+    // filtered out before the window is sliced, so scorecards can't show
+    // "0 trips" against a reason written from a trades-only window.
+    const days = learn.history
+      .filter((d) => Object.values(d.per ?? {}).some((p) => p.n > 0))
+      .slice(-learn.windowDays);
     const per: Record<string, { n: number; win: number; net: number; sumRet: number }> = {};
     let totN = 0;
     let totW = 0;
@@ -87,7 +93,7 @@ export default function BotBrain() {
         totNet = Math.round((totNet + p.net) * 100) / 100;
       }
     }
-    // Since tracking began (full memory, not just the window).
+    // Full stored memory (capped at 30 sessions by the writer), not just the window.
     let allN = 0;
     let allW = 0;
     let allNet = 0;
@@ -116,6 +122,7 @@ export default function BotBrain() {
           <h3>Bot brain — loss-first, self-improving</h3>
           <span className="hint">
             {learn.history.length} sessions of memory · updated {new Date(learn.updatedAt).toLocaleString('en-IN')}
+            {' · '}source: paper/learning.json
           </span>
         </div>
         <div className="stat-grid" style={{ marginBottom: 10 }}>
@@ -127,7 +134,7 @@ export default function BotBrain() {
           <div className="stat-card">
             <div className="stat-label">Window net</div>
             <div className={cls(agg.totNet)} style={{ fontSize: 22, fontWeight: 800 }}>{inr(agg.totNet)}</div>
-            <div className="stat-sub">small certain gains, tiny capped losses</div>
+            <div className="stat-sub">the bot’s rule: bank small wins fast, cap losses at 1%.</div>
           </div>
           <div className="stat-card">
             <div className="stat-label">Methods active</div>
@@ -135,9 +142,12 @@ export default function BotBrain() {
             <div className="stat-sub">losers benched automatically</div>
           </div>
           <div className="stat-card">
-            <div className="stat-label">News fuse</div>
+            <div className="stat-label" title="A circuit-breaker on headlines: fresh bearish news blocks new buys.">News fuse</div>
             <div className={cls(learn.newsTotals.net)} style={{ fontSize: 22, fontWeight: 800 }}>{inr(learn.newsTotals.net)}</div>
             <div className="stat-sub">{learn.newsTotals.actions} news actions · {learn.newsTotals.blocked} entries blocked</div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 3, lineHeight: 1.5 }}>
+              A circuit-breaker on headlines: fresh bearish news blocks new buys.
+            </div>
           </div>
         </div>
         <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
@@ -146,7 +156,7 @@ export default function BotBrain() {
           day. Bearish headlines block entries and force exits. Nothing here is a black box — every decision is logged below.
         </div>
         <div className="mono muted" style={{ fontSize: 12, marginTop: 8 }}>
-          Since tracking began: <b className={cls(agg.allNet)}>{inr(Math.round(agg.allNet))}</b> net · {agg.allN} round trips · {allWr.toFixed(0)}% win rate
+          In the last 30 sessions of memory: <b className={cls(agg.allNet)}>{inr(Math.round(agg.allNet))}</b> net · {agg.allN} round trips · {allWr.toFixed(0)}% win rate
         </div>
       </div>
 
@@ -167,6 +177,9 @@ export default function BotBrain() {
                 <div className="strat-head">
                   <span className="strat-name">{STRAT_LABELS.get(id) ?? id}</span>
                   <span
+                    title={paused
+                      ? 'Paused from trading — no capital until its recent numbers recover.'
+                      : 'Capital multiplier: 1.00× = normal share, 0× = benched.'}
                     style={{
                       fontSize: 10.5, fontWeight: 800, letterSpacing: '0.06em',
                       color: paused ? '#ff5c5c' : '#00d68f',
@@ -181,13 +194,21 @@ export default function BotBrain() {
                   <span style={{ display: 'block', height: '100%', width: `${Math.min(100, (s.weight / 2) * 100)}%`, background: paused ? '#ff5c5c' : '#00d68f' }} />
                 </div>
                 <div className="strat-row"><span>Window</span><b className="mono">{a.n} trips · {wr.toFixed(0)}% win</b></div>
-                <div className="strat-row"><span>Expectancy</span><b className={cls(exp)}>{exp >= 0 ? '+' : ''}{exp.toFixed(2)}%/trade</b></div>
+                <div className="strat-row"><span title="Average % gained or lost per completed trade in this window.">Expectancy</span><b className={a.n > 0 ? cls(exp) : ''}>{a.n > 0 ? `${exp >= 0 ? '+' : ''}${exp.toFixed(2)}%/trade` : '—'}</b></div>
                 <div className="strat-row"><span>Net</span><b className={cls(a.net)}>{inr(a.net)}</b></div>
-                <div className="strat-row"><span>Capital share</span><b className="mono">{(alloc * 100).toFixed(0)}%</b></div>
+                <div className="strat-row"><span title="Percent of today’s cash this method may deploy.">Capital share</span><b className="mono">{(alloc * 100).toFixed(0)}%</b></div>
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.5 }}>{s.reason}</div>
               </div>
             );
           })}
+        </div>
+        <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.65, marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(148,163,184,0.08)' }}>
+          <b>Expectancy</b> — Average % gained or lost per completed trade in this window.
+          <b> · Weight (1.00×)</b> — Capital multiplier: 1.00× = normal share, 0× = benched.
+          <b> · Capital share</b> — Percent of today’s cash this method may deploy.
+          <b> · BENCHED</b> — Paused from trading, no capital until its recent numbers recover.
+          <b> · Bucket</b> — The slice of today’s ₹10,00,000 this method is allowed to spend.
+          <b> · Parole</b> — Scheduled release date from the bench; it can trade again only after that date.
         </div>
       </div>
 
@@ -195,7 +216,7 @@ export default function BotBrain() {
         <div className="panel reveal">
           <div className="panel-title">
             <h3>Accuracy by day</h3>
-            <span className="hint">win rate climbs as losers get benched</span>
+            <span className="hint">losers are benched — watch whether the rate follows</span>
           </div>
           <div className="table">
             <div className="tr head"><span>Date</span><span>Trips</span><span>Win %</span><span>Net</span></div>
@@ -235,7 +256,7 @@ export default function BotBrain() {
           {learn.lessons.length === 0 && <div className="empty">No lessons yet — the brain is still warming up.</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 380, overflowY: 'auto' }}>
             {[...learn.lessons].reverse().slice(0, 14).map((l, i) => (
-              <div key={i} style={{ fontSize: 12.5, lineHeight: 1.55, borderLeft: '2px solid rgba(63,208,234,0.35)', paddingLeft: 10 }}>
+              <div key={i} style={{ fontSize: 12.5, lineHeight: 1.55, borderLeft: '2px solid color-mix(in srgb, var(--accent2) 35%, transparent)', paddingLeft: 10 }}>
                 <span className="mono muted" style={{ fontSize: 11 }}>{l.date}</span>
                 <div>{l.text}</div>
               </div>

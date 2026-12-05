@@ -81,7 +81,7 @@ function pct(n: number | null): string {
 function toneColor(tone: ConcallBrief['tone']): string {
   if (tone === 'confident') return 'var(--up)';
   if (tone === 'cautious') return 'var(--amber)';
-  return 'var(--cyan)';
+  return 'var(--accent)';
 }
 
 function when(iso: string | null): string {
@@ -421,6 +421,9 @@ export default function ConcallPanel({
   const ai = call?.url ? reads[call.url] ?? cachedRead(call.url) ?? undefined : undefined;
   const shown = call ? withRead(call, ai) : null;
   const phaseNow = call?.url ? phase[call.url] : undefined;
+  // Where the tone chip's value came from: the stored nightly keyword score,
+  // or a free-AI read made this session (withRead swaps the tone in).
+  const toneSource = ai ? 'AI read' : 'keyword heuristic';
 
   // Reading is opt-in. Firing this on render burned the free provider's quota
   // before anyone had asked for a summary, and left a cooldown notice on
@@ -470,22 +473,8 @@ export default function ConcallPanel({
     );
   }
 
-  if (compact) {
-    if (!call || !shown) return null;
-    if (!isUsableSummary(shown.summary) && !isUsableSummary(call.summary)) return null;
-    const lead = isUsableSummary(shown.summary) ? shown.summary : call.summary;
-    return (
-      <div className="panel reveal" style={{ marginBottom: 16 }}>
-        <div className="panel-title">
-          <h3>Concall · {shown.period ?? 'latest'}</h3>
-          <span className="cc-tone" style={{ color: toneColor(shown.tone) }}>{shown.tone}</span>
-        </div>
-        <p className="cc-lead">{lead}</p>
-        {onOpen && <button className="btn slim" type="button" onClick={onOpen}>Open concalls</button>}
-      </div>
-    );
-  }
-
+  // Provenance of what is on screen: which source produced the summary shown
+  // below (AI read, filing extract, or a read that is still running).
   const status = phaseNow === 'reading'
     ? 'Reading the transcript with free AI…'
     : phaseNow === 'cool'
@@ -497,6 +486,23 @@ export default function ConcallPanel({
           : ai?.from === 'extract'
             ? 'Free AI read of the filing extract. The transcript file did not open.'
             : '';
+
+  if (compact) {
+    if (!call || !shown) return null;
+    if (!isUsableSummary(shown.summary) && !isUsableSummary(call.summary)) return null;
+    const lead = isUsableSummary(shown.summary) ? shown.summary : call.summary;
+    return (
+      <div className="panel reveal" style={{ marginBottom: 16 }}>
+        <div className="panel-title">
+          <h3>Concall · {shown.period ?? 'latest'}</h3>
+          <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span>
+        </div>
+        <p className="cc-lead">{lead}</p>
+        {status && <div className="cc-status" style={{ marginTop: -4, marginBottom: 8 }}>{status}</div>}
+        {onOpen && <button className="btn slim" type="button" onClick={onOpen}>Open concalls</button>}
+      </div>
+    );
+  }
 
   // Documents tab inputs: filings newest-first, then filtered per sub-tab.
   const anns = [...(entry.announcements ?? [])].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
@@ -534,7 +540,7 @@ export default function ConcallPanel({
           </div>
           <div className="panel-title">
             <h3>Concall · {shown.period ?? symbol}</h3>
-            {isUsableSummary(shown.summary) ? <span className="cc-tone" style={{ color: toneColor(shown.tone) }}>{shown.tone}</span> : null}
+            {isUsableSummary(shown.summary) ? <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span> : null}
           </div>
           {isUsableSummary(shown.summary) ? <p className="cc-lead">{shown.summary}</p> : (
             <>

@@ -144,7 +144,7 @@ export class AlgorithmEngine {
     const boll = bollinger(closes, 20, 2);
     const atrs = atr(ohlc, 14);
     const stoch = stochastic(ohlc, 14, 3, 3);
-    const st = supertrend(ohlc, 10, 3);
+    const st = supertrend(ohlc, 14, 3);
 
     const lastNum = (arr: number[]) => (Number.isNaN(arr[arr.length - 1]) ? null : round2(arr[arr.length - 1]));
     const lb = boll[boll.length - 1] as { upper: number; middle: number; lower: number } | undefined;

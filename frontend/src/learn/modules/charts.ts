@@ -148,7 +148,10 @@ export const charts: Module = {
         p('A 14-period RSI on a daily chart looks at a different past than a 14-period RSI on a 5-minute chart. People quote "RSI is 75" as if it were a fact about the company. It is a fact about one window of closes. Change the window and the number changes.'),
         note('This terminal plots RSI from the candles it has loaded. Compare it with the same window you used when you studied the rule. A number without a window is not a signal.'),
       ],
-      related: [{ to: '/', label: 'Open the dashboard' }],
+      related: [
+        { to: '/stock/RELIANCE?tab=technical', label: 'See RSI on a live chart' },
+        { to: '/screener', label: 'Open the screener' },
+      ],
       quiz: [
         {
           prompt: 'RSI above 70 means',

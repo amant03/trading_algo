@@ -1,7 +1,7 @@
 ﻿import { createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import type { BinaryLike, ScryptOptions } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { config, isDev, logger, query, type User } from '@trading/shared';
+import { assertJwtSecret, config, isDev, logger, query, type User } from '@trading/shared';
 
 function scryptAsync(password: BinaryLike, salt: BinaryLike, keylen: number, options: ScryptOptions): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -161,9 +161,47 @@ export async function ensureAccount(userId: number): Promise<number> {
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 
+// ---------------------------------------------------------------------------
+// signup/login rate limit — sliding window, per caller IP, in memory.
+// scrypt makes each attempt CPU-expensive, so an unauthenticated caller could
+// otherwise grind the API with unlimited login/signups.
+// ---------------------------------------------------------------------------
+
+const AUTH_WINDOW_MS = 10 * 60_000;
+const AUTH_MAX_ATTEMPTS = 10;
+const AUTH_MAX_TRACKED_IPS = 1000;
+/** ip -> epoch ms of recent signup/login attempts. */
+const authAttempts = new Map<string, number[]>();
+
+function pruneAuthAttempts(now: number): void {
+  for (const [ip, ts] of authAttempts) {
+    const live = ts.filter((t) => now - t < AUTH_WINDOW_MS);
+    if (live.length) authAttempts.set(ip, live);
+    else authAttempts.delete(ip);
+  }
+}
+
+/** Returns true (and records the attempt) when this IP has burned its budget. */
+function authRateLimited(ip: string): boolean {
+  const now = Date.now();
+  // Bound memory: once enough IPs are tracked, drop every stale window.
+  if (authAttempts.size > AUTH_MAX_TRACKED_IPS) pruneAuthAttempts(now);
+  const recent = (authAttempts.get(ip) ?? []).filter((t) => now - t < AUTH_WINDOW_MS);
+  if (recent.length >= AUTH_MAX_ATTEMPTS) {
+    authAttempts.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  authAttempts.set(ip, recent);
+  return false;
+}
+
 type HandlerResult = { status: number; body: unknown };
 
-async function doSignup(emailIn: string, passwordIn: string, displayNameIn: string): Promise<HandlerResult> {
+async function doSignup(emailIn: string, passwordIn: string, displayNameIn: string, ip: string): Promise<HandlerResult> {
+  if (authRateLimited(ip)) {
+    return { status: 429, body: { error: 'too many attempts — please wait a few minutes and try again' } };
+  }
   const email = (emailIn ?? '').trim().toLowerCase();
   const password = passwordIn ?? '';
   const displayName = (displayNameIn ?? '').trim() || email.split('@')[0] || 'Trader';
@@ -184,7 +222,10 @@ async function doSignup(emailIn: string, passwordIn: string, displayNameIn: stri
   return { status: 201, body: { token: signToken(user.id, user.email), user, accountId } };
 }
 
-async function doLogin(emailIn: string, passwordIn: string): Promise<HandlerResult> {
+async function doLogin(emailIn: string, passwordIn: string, ip: string): Promise<HandlerResult> {
+  if (authRateLimited(ip)) {
+    return { status: 429, body: { error: 'too many attempts — please wait a few minutes and try again' } };
+  }
   const email = (emailIn ?? '').trim().toLowerCase();
   const password = passwordIn ?? '';
   if (!EMAIL_RE.test(email) || !password) {
@@ -235,16 +276,21 @@ async function doPatchMe(userId: number, patch: { displayName?: string; hasOnboa
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
+  // Boot guard: production must never sign session tokens with the well-known
+  // dev secret (anyone could forge one). Throwing here means the API refuses
+  // to start, instead of only logging a warning while running.
+  assertJwtSecret();
+
   app.post<{ Body: { email?: string; password?: string; displayName?: string } }>(
     '/auth/signup',
     async (req, reply) => {
-      const r = await doSignup(req.body?.email ?? '', req.body?.password ?? '', req.body?.displayName ?? '');
+      const r = await doSignup(req.body?.email ?? '', req.body?.password ?? '', req.body?.displayName ?? '', req.ip);
       return reply.code(r.status).send(r.body);
     },
   );
 
   app.post<{ Body: { email?: string; password?: string } }>('/auth/login', async (req, reply) => {
-    const r = await doLogin(req.body?.email ?? '', req.body?.password ?? '');
+    const r = await doLogin(req.body?.email ?? '', req.body?.password ?? '', req.ip);
     return reply.code(r.status).send(r.body);
   });
 
@@ -274,11 +320,11 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     async (req, reply) => {
       const op = (req.query.op ?? '').toLowerCase();
       if (op === 'signup') {
-        const r = await doSignup(req.body?.email ?? '', req.body?.password ?? '', req.body?.displayName ?? '');
+        const r = await doSignup(req.body?.email ?? '', req.body?.password ?? '', req.body?.displayName ?? '', req.ip);
         return reply.code(r.status).send(r.body);
       }
       if (op === 'login') {
-        const r = await doLogin(req.body?.email ?? '', req.body?.password ?? '');
+        const r = await doLogin(req.body?.email ?? '', req.body?.password ?? '', req.ip);
         return reply.code(r.status).send(r.body);
       }
       if (op === 'logout') return { ok: true };

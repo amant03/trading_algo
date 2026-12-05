@@ -20,7 +20,7 @@ export default function NewsFeed({ items, limit = 15 }: { items: NewsItem[]; lim
               {n.symbol ? (
                 <span
                   className="sym mono"
-                  style={{ fontWeight: 600, cursor: 'pointer', color: 'var(--cyan)', fontSize: 12 }}
+                  style={{ fontWeight: 600, cursor: 'pointer', color: 'var(--accent)', fontSize: 12 }}
                   onClick={(e) => {
                     e.stopPropagation();
                     navigate(`/stock/${n.symbol}`);
