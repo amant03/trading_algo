@@ -1899,7 +1899,36 @@ async function peersResponse(request: Request): Promise<Response> {
 // POST /api/macro?concallAi=read     { url, excerpt? }
 // POST /api/macro?concallAi=compare  { symbol, company: [2], competitors: [2] }
 
-const AI_URL = 'https://text.pollinations.ai/openai';
+// Free first, keyed providers behind it. A cooldown or outage on one provider
+// falls through to the next; cooling is reported only when every provider is
+// cooling, so one dead endpoint does not take the reader down. Keyed providers
+// are optional — set OPENAI_API_KEY / OPENROUTER_API_KEY / GEMINI_API_KEY in
+// the deployment and they become the fallback.
+interface AiProvider {
+  kind: 'openai' | 'gemini';
+  url: string;
+  model: string;
+  key?: string;
+}
+
+// Read through globalThis so this file stays type-checkable without Node
+// types (the frontend tsconfig does not carry @types/node); absent at
+// runtime means "no keyed providers configured".
+const AI_ENV = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+
+function aiProviders(): AiProvider[] {
+  const out: AiProvider[] = [
+    { kind: 'openai', url: 'https://text.pollinations.ai/openai', model: 'openai-fast' },
+  ];
+  const openai = AI_ENV.OPENAI_API_KEY;
+  if (openai) out.push({ kind: 'openai', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', key: openai });
+  const openrouter = AI_ENV.OPENROUTER_API_KEY;
+  if (openrouter) out.push({ kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini', key: openrouter });
+  const gemini = AI_ENV.GEMINI_API_KEY;
+  if (gemini) out.push({ kind: 'gemini', url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${gemini}`, model: 'gemini-2.0-flash' });
+  return out;
+}
+
 const readCache = new Map<string, { at: number; brief: AiBrief }>();
 const READ_TTL = 24 * 3600 * 1000;
 
@@ -1936,29 +1965,46 @@ function retrySeconds(res: Response): number {
   return 45;
 }
 
-async function freeAi(system: string, user: string): Promise<{ text: string } | { retrySec: number } | null> {
+async function callAiProvider(p: AiProvider, system: string, user: string): Promise<{ text: string } | { retrySec: number } | null> {
   try {
-    const res = await fetch(AI_URL, {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (p.key) headers.Authorization = `Bearer ${p.key}`;
+    const prompt = user.slice(0, 14000);
+    const body = p.kind === 'gemini'
+      ? { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }] }
+      : { model: p.model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], stream: false };
+    const res = await fetch(p.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        model: 'openai-fast',
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user.slice(0, 14000) },
-        ],
-        stream: false,
-      }),
+      headers,
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(18_000),
     });
     if (res.status === 402 || res.status === 429) return { retrySec: retrySeconds(res) };
     if (!res.ok) return null;
-    const json = await res.json() as { choices?: { message?: { content?: unknown } }[] };
-    const content = json.choices?.[0]?.message?.content;
+    const json = await res.json() as {
+      choices?: { message?: { content?: unknown } }[];
+      candidates?: { content?: { parts?: { text?: unknown }[] } }[];
+    };
+    const content = p.kind === 'gemini'
+      ? json.candidates?.[0]?.content?.parts?.[0]?.text
+      : json.choices?.[0]?.message?.content;
     return typeof content === 'string' && content.trim() ? { text: content } : null;
   } catch {
     return null;
   }
+}
+
+async function freeAi(system: string, user: string): Promise<{ text: string } | { retrySec: number } | null> {
+  let cooling: { retrySec: number } | null = null;
+  for (const provider of aiProviders()) {
+    const out = await callAiProvider(provider, system, user);
+    if (out && 'text' in out) return out;
+    if (out && 'retrySec' in out) {
+      cooling = cooling ? { retrySec: Math.min(cooling.retrySec, out.retrySec) } : out;
+    }
+    // null = hard failure (network, 5xx, unusable payload): try the next one.
+  }
+  return cooling;
 }
 
 function sideOf(value: unknown): CompareSide | null {
