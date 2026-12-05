@@ -19,6 +19,24 @@ assert.equal(sanitizeBrief('<img src=x onerror=alert(1)>'), '');
 const longNote = `<div class="company-profile">${'x'.repeat(25000)}<div class="commentary"><p>TAIL_MARKER still in the note</p></div></div>`;
 assert.match(parseCompanyProfile(longNote).pointsHtml, /TAIL_MARKER/);
 
+// Pros/cons live in the separate #analysis card, not in company-profile, and
+// their own "Pros"/"Cons" heading must not be rendered twice.
+const pcSample = `
+<div class="company-profile"><div class="sub show-more-box about"><p>A description long enough for the parser to keep around.</p></div></div>
+<section id="analysis" class="card card-large">
+  <div class="pros" style="flex-basis: 50%;"><p class="title">Pros</p><ul><li>Good ROE track record</li></ul></div>
+  <div class="cons" style="flex-basis: 50%;"><p class="title">Cons</p><ul><li>Trading at 7 times book value</li></ul></div>
+</section>`;
+const pc = parseCompanyProfile(pcSample);
+assert.match(pc.prosHtml, /Good ROE track record/);
+assert.match(pc.consHtml, /7 times book value/);
+assert.doesNotMatch(pc.prosHtml, /<p[^>]*>\s*Pros\s*<\/p>/i);
+assert.doesNotMatch(pc.consHtml, /<p[^>]*>\s*Cons\s*<\/p>/i);
+// A page with no #analysis card still answers with strings, not undefined.
+const bare = parseCompanyProfile('<div class="company-profile"><div class="about"><p>Only the description is here.</p></div></div>');
+assert.equal(bare.prosHtml, '');
+assert.equal(bare.consHtml, '');
+
 const live = '.scratch/bosch.html';
 if (fs.existsSync(live)) {
   const html = fs.readFileSync(live, 'utf8');
@@ -26,6 +44,8 @@ if (fs.existsSync(live)) {
   assert.ok(real.aboutHtml.length > 40, real.aboutHtml.slice(0, 80));
   assert.match(real.aboutHtml, /Bosch/i);
   assert.ok(real.pointsHtml.length > 40, real.pointsHtml.slice(0, 120));
+  assert.equal(typeof real.prosHtml, 'string');
+  assert.equal(typeof real.consHtml, 'string');
   assert.doesNotMatch(real.aboutHtml + real.pointsHtml, /<script|onclick=/i);
   console.log('live about', real.aboutHtml.slice(0, 140).replace(/\s+/g, ' '));
   console.log('live points', real.pointsHtml.slice(0, 140).replace(/\s+/g, ' '));

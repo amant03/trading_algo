@@ -1660,34 +1660,73 @@ async function loadUniverse(base: string): Promise<Map<string, UniverseRow>> {
   return map;
 }
 
+interface SectorRow {
+  sector?: string;
+  industry?: string;
+}
+
+// Symbol -> { sector, industry } from sectors.json (TradingView scanner). Used
+// to keep peer lists inside one industry.
+async function loadSectors(base: string): Promise<Map<string, { sector: string; industry: string }>> {
+  const map = new Map<string, { sector: string; industry: string }>();
+  try {
+    const res = await fetch(`${base}/sectors.json`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return map;
+    const data = (await res.json()) as { sectors?: Record<string, SectorRow> };
+    for (const [sym, row] of Object.entries(data.sectors ?? {})) {
+      const sector = typeof row?.sector === 'string' ? row.sector.trim() : '';
+      if (!sector) continue;
+      const industry = typeof row?.industry === 'string' ? row.industry.trim() : '';
+      map.set(sym, { sector, industry });
+    }
+  } catch {
+    // sectors unavailable — peers then come from Screener's table only
+  }
+  return map;
+}
+
+type Peer = { symbol: string; name: string | null; industry: string | null; sector: string | null };
+
+function toPeer(symbol: string, universe: Map<string, UniverseRow>, sectors: Map<string, { sector: string; industry: string }>): Peer {
+  const s = sectors.get(symbol);
+  return {
+    symbol,
+    name: universe.get(symbol)?.name ?? null,
+    industry: s?.industry ?? null,
+    sector: s?.sector ?? null,
+  };
+}
+
 async function peersFor(
   symbol: string,
   universe: Map<string, UniverseRow>,
-): Promise<{ symbol: string; name: string | null; industry: null; sector: string | null }[]> {
-  // Real competitors from Screener.in's peer table first.
+  sectors: Map<string, { sector: string; industry: string }>,
+): Promise<Peer[]> {
+  // Real competitors from Screener.in's peer table first — that table is
+  // already scoped to one industry by Screener.
   try {
     const scr = await screenerPeers(symbol);
-    if (scr.length) {
-      return scr.slice(0, 8).map((p) => {
-        const u = universe.get(p);
-        return { symbol: p, name: u?.name ?? null, industry: null as null, sector: u?.cap ?? null };
-      });
-    }
+    if (scr.length) return scr.slice(0, 8).map((p) => toPeer(p, universe, sectors));
   } catch {
-    // fall through to market-cap proximity
+    // fall through to our own book
   }
+
+  // Same-industry neighbours only. Widening by market-cap proximity is how
+  // Dixon, IDBI and MCX were offered as competitors to an IT services firm:
+  // being worth a similar amount does not make two companies rivals.
+  const mySector = sectors.get(symbol)?.sector;
+  if (!mySector) return [];
   const me = universe.get(symbol);
-  if (!me) {
-    return NSE_UNIVERSE.filter((s) => s.symbol !== symbol)
-      .slice(0, 6)
-      .map((s) => ({ symbol: s.symbol, name: s.name, industry: null as null, sector: s.sector }));
-  }
-  const sameCap = [...universe.values()]
-    .filter((u) => u.symbol !== symbol && (u.cap ?? '') === (me.cap ?? ''))
-    .sort((a, b) => Math.abs((a.mktCap ?? 0) - (me.mktCap ?? 0)) - Math.abs((b.mktCap ?? 0) - (me.mktCap ?? 0)));
-  return (sameCap.length ? sameCap : [...universe.values()].filter((u) => u.symbol !== symbol))
-    .slice(0, 6)
-    .map((u) => ({ symbol: u.symbol, name: u.name, industry: null as null, sector: u.cap ?? null }));
+  const same = [...universe.values()]
+    .filter((u) => u.symbol !== symbol && sectors.get(u.symbol)?.sector === mySector)
+    .sort(
+      (a, b) =>
+        Math.abs((a.mktCap ?? 0) - (me?.mktCap ?? 0)) -
+        Math.abs((b.mktCap ?? 0) - (me?.mktCap ?? 0)),
+    );
+  return same.slice(0, 6).map((u) => toPeer(u.symbol, universe, sectors));
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -1712,6 +1751,7 @@ export async function GET(request: Request): Promise<Response> {
     const yahoo = await makeYahoo();
     const base = url.origin;
     const universe = await loadUniverse(base);
+    const sectors = await loadSectors(base);
     await Promise.all(
       need.map(async (sym) => {
         const m = emptyMetrics(sym, { name: NSE_UNIVERSE.find((s) => s.symbol === sym)?.name ?? sym });
@@ -1728,7 +1768,7 @@ export async function GET(request: Request): Promise<Response> {
           m,
           price: m.price,
           financials: sf ?? null,
-          peers: await peersFor(sym, universe),
+          peers: await peersFor(sym, universe, sectors),
           quarterEnd: extractCompanion(yahooData).quarterEnd,
         });
         cache.set(sym, { at: Date.now(), hash: JSON.stringify(entry) });

@@ -159,14 +159,25 @@ function symbolFrom(html: string): string | null {
   }
 }
 
-function valueTds(rowHtml: string): RegExpExecArray[] {
-  const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
-  // Column 0 is the checkbox, column 1 is the company name. Ratio cells follow.
-  return tds.slice(2);
+// The company-name cell carries class="text". Screener used to prefix it with
+// a checkbox column (also class="text") and no longer does, so skip any header
+// holding a checkbox and take the first remaining one - column 1 on the old
+// markup, column 0 on the current. Rows share the header's layout.
+function nameColumnIndex(ths: RegExpExecArray[]): number {
+  const at = ths.findIndex(
+    (th) => /\bclass="[^"]*\btext\b/.test(th[1]) && !/<input\b[^>]*type=["']?checkbox/i.test(th[2]),
+  );
+  return at >= 0 ? at : 0;
 }
 
-function cellsFromRow(rowHtml: string, count: number): PeerCell[] {
-  const valueTdsOnly = valueTds(rowHtml);
+function valueTds(rowHtml: string, nameIdx: number): RegExpExecArray[] {
+  const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+  // Everything after the company-name cell is a ratio cell.
+  return tds.slice(nameIdx + 1);
+}
+
+function cellsFromRow(rowHtml: string, count: number, nameIdx: number): PeerCell[] {
+  const valueTdsOnly = valueTds(rowHtml, nameIdx);
   const cells: PeerCell[] = [];
   for (let i = 0; i < count; i += 1) {
     const td = valueTdsOnly[i];
@@ -179,11 +190,11 @@ function cellsFromRow(rowHtml: string, count: number): PeerCell[] {
   return cells;
 }
 
-function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count: number): PeerRow | null {
+function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count: number, nameIdx: number): PeerRow | null {
   const idm = attrs.match(/data-row-company-id="(\d+)"/);
   if (!idm) return null;
   const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
-  const nameHtml = tds[1]?.[2] ?? '';
+  const nameHtml = tds[nameIdx]?.[2] ?? '';
   const noteRaw = firstBlockInner(nameHtml, 'tooltip');
   const name = innerText(removeClassBlocks(nameHtml, 'tooltip'));
   if (!name) return null;
@@ -194,7 +205,7 @@ function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count
     name,
     self,
     note: noteRaw ? innerText(noteRaw) : null,
-    cells: cellsFromRow(rowHtml, count),
+    cells: cellsFromRow(rowHtml, count, nameIdx),
   };
 }
 
@@ -208,7 +219,8 @@ export function parsePeerComparison(html: string): PeerComparison | null {
   const header = section.match(/<tr\b[^>]*>([\s\S]*?)<\/tr>/i);
   if (!header) return null;
   const ths = [...header[1].matchAll(/<th\b([^>]*)>([\s\S]*?)<\/th>/gi)];
-  const nameTh = ths.find((th) => /\bclass="[^"]*\btext\b/.test(th[1]) && /wrap-to-column|company/i.test(th[2]));
+  const nameIdx = nameColumnIndex(ths);
+  const nameTh = ths[nameIdx];
   const nameHeader = nameTh ? innerText(nameTh[2]) : 'Company';
   const used = new Set<string>();
   const columns: PeerColumn[] = [];
@@ -225,7 +237,7 @@ export function parsePeerComparison(html: string): PeerComparison | null {
   const rows: PeerRow[] = [];
   for (const tr of section.matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi)) {
     if (!/data-row-company-id=/.test(tr[1])) continue;
-    const row = rowFrom(tr[2], tr[1], companyId, columns.length);
+    const row = rowFrom(tr[2], tr[1], companyId, columns.length, nameIdx);
     if (row) rows.push(row);
   }
   if (!rows.length) return null;
@@ -237,9 +249,9 @@ export function parsePeerComparison(html: string): PeerComparison | null {
     const ftr = foot[1].match(/<tr\b[^>]*>([\s\S]*?)<\/tr>/i);
     if (ftr) {
       const tds = [...ftr[1].matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
-      const labelTd = tds[1];
+      const labelTd = tds[nameIdx];
       if (labelTd) medianLabel = innerText(labelTd[2].split(/<div\b/i)[0]) || medianLabel;
-      const medianValues = tds.slice(2);
+      const medianValues = tds.slice(nameIdx + 1);
       median = columns.map((_, i) => {
         const td = medianValues[i];
         return td ? parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))) : { text: '—', value: null };

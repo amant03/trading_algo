@@ -338,6 +338,9 @@ interface ConcallDoc {
   period: string | null;
   url: string;
   kind: 'transcript' | 'ppt';
+  /** companion links shown on the same concall row, when the page has them */
+  pptUrl?: string | null;
+  recUrl?: string | null;
 }
 
 function isFilingError(text: string): boolean {
@@ -368,11 +371,12 @@ function absUrl(href: string): string {
   return href.replace(/&amp;/g, '&');
 }
 
-function anchorKind(anchor: string, url: string): 'transcript' | 'ppt' | null {
+function anchorKind(anchor: string, url: string): 'transcript' | 'ppt' | 'rec' | null {
   const title = (anchor.match(/title="([^"]*)"/i) ?? [])[1] ?? '';
   const text = anchor.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   if (/raw transcript/i.test(title) || /^transcript$/i.test(text)) return 'transcript';
-  if (/\.mp3(?:$|\?)/i.test(url) || /^rec$/i.test(text)) return null;
+  // Screener labels the recording link "REC"; it is often an mp3 or a video.
+  if (/^rec$/i.test(text) || /\.mp3(?:$|\?)/i.test(url)) return 'rec';
   if (/^ppt$/i.test(text) || /presentation/i.test(title)) return 'ppt';
   return null;
 }
@@ -429,6 +433,7 @@ function parseConcallDocs(html: string): ConcallDoc[] {
     const period = periodOf(li);
     let transcript: string | null = null;
     let ppt: string | null = null;
+    let rec: string | null = null;
     for (const m of li.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)) {
       const href = (m[0].match(/href="([^"]+)"/i) ?? [])[1];
       if (!href) continue;
@@ -437,9 +442,13 @@ function parseConcallDocs(html: string): ConcallDoc[] {
       const kind = anchorKind(m[0], url);
       if (kind === 'transcript' && !transcript) transcript = url;
       if (kind === 'ppt' && !ppt) ppt = url;
+      if (kind === 'rec' && !rec) rec = url;
     }
-    if (transcript) out.push({ period, url: transcript, kind: 'transcript' });
-    else if (ppt) out.push({ period, url: ppt, kind: 'ppt' });
+    // The row's own file stays the primary url; the other links ride along as
+    // companions so the Documents tab can show Transcript / PPT / REC like
+    // Screener does.
+    if (transcript) out.push({ period, url: transcript, kind: 'transcript', pptUrl: ppt, recUrl: rec });
+    else if (ppt) out.push({ period, url: ppt, kind: 'ppt', recUrl: rec });
     if (out.length >= 16) break;
   }
   return out;
@@ -969,23 +978,63 @@ function titleCase(s: string): string {
   });
 }
 
+// The company description plus the Key Points beside it. The Dependencies
+// panel used to receive one paragraph cut at 600 characters, which read as a
+// broken About; this takes every paragraph in the about block (clipped only
+// for sanity) and the key-point lines next to it.
 function mineAbout(html: string): { text: string; highlights: string[] } | null {
   const ci = html.indexOf('company-profile');
   if (ci < 0) return null;
-  const sec = html.slice(ci, ci + 9000);
-  const end = sec.search(/Read More/i);
-  const scope = end > 0 ? sec.slice(0, end) : sec;
+  const sec = html.slice(ci, ci + 120000);
+  const strip = (s: string): string => s
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCharCode(Number(d)))
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\[\d+\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const about = divInner(sec, 'about');
   const paras: string[] = [];
-  for (const m of scope.matchAll(/<p[^>]*>([\s\S]{20,1500}?)<\/p>/gi)) {
-    const t = m[1].replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-    if (t.length >= 60) paras.push(t);
-    if (paras.length >= 2) break;
+  if (about) {
+    for (const m of about.matchAll(/<p[^>]*>([\s\S]{20,4000}?)<\/p>/gi)) {
+      const t = strip(m[1]);
+      if (t.length >= 60) paras.push(t);
+    }
+    // A page that renders the description without paragraph tags.
+    if (!paras.length) {
+      const t = strip(about);
+      if (t.length >= 80) paras.push(t);
+    }
   }
-  if (!paras.length || paras[0].length < 80) return null;
-  const highlights = paras.length > 1
-    ? paras[1].split(/(?<=[.!?])\s+(?=[A-Z0-9("])/g).map((s) => s.trim()).filter((s) => s.length > 30 && s.length <= 200).slice(0, 4)
-    : [];
-  return { text: paras[0].slice(0, 600), highlights };
+  const text = clip(paras.join(' '), 2400);
+  if (text.length < 80) return null;
+
+  const points = divInner(sec, 'commentary');
+  const highlights: string[] = [];
+  const seen = new Set<string>();
+  if (points) {
+    for (const m of points.matchAll(/<p[^>]*>([\s\S]{20,4000}?)<\/p>/gi)) {
+      const chunks = m[1].split(/<br\s*\/?>/i);
+      let kept = 0;
+      for (const chunk of chunks) {
+        const t = strip(chunk).replace(/^[–—-]\s*/, '').trim();
+        // A label-only chunk ("Revenue Breakup (Q2 FY27):") says nothing on
+        // its own, and list rows too short to stand alone are skipped too.
+        if (t.length < 30 || t.length > 400 || /:$/.test(t)) continue;
+        const key = t.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        highlights.push(clip(t, 300));
+        kept += 1;
+        if (highlights.length >= 4 || kept >= 2) break;
+      }
+      if (highlights.length >= 4) break;
+    }
+  }
+  return { text, highlights };
 }
 
 const SCHED_LABELS: [RegExp, string][] = [
@@ -1231,6 +1280,8 @@ async function depsResponse(request: Request, symbol: string): Promise<Response>
 interface CompanyProfile {
   aboutHtml: string;
   pointsHtml: string;
+  prosHtml: string;
+  consHtml: string;
 }
 
 const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
@@ -1278,9 +1329,19 @@ function parseCompanyProfile(html: string): CompanyProfile {
   const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 120000) : html;
   const about = divInner(slice, 'about');
   const points = divInner(slice, 'commentary');
+  // Pros/cons sit in the separate #analysis card, not in company-profile, so
+  // they need their own anchor — scanning from the profile window alone would
+  // miss them on pages where the card falls outside it.
+  const analysisAt = slice.indexOf('id="analysis"');
+  const analysis = analysisAt >= 0 ? slice.slice(analysisAt) : slice;
+  const dropTitle = (s: string) => s.replace(/<p[^>]*>\s*(Pros|Cons)\s*<\/p>/i, '').trim();
+  const pros = divInner(analysis, 'pros');
+  const cons = divInner(analysis, 'cons');
   return {
     aboutHtml: about ? sanitizeBrief(about) : '',
     pointsHtml: points ? sanitizeBrief(points) : '',
+    prosHtml: pros ? dropTitle(sanitizeBrief(pros)) : '',
+    consHtml: cons ? dropTitle(sanitizeBrief(cons)) : '',
   };
 }
 
@@ -1323,12 +1384,20 @@ interface PeerComparison {
 }
 
 function decode(s: string): string {
+  // Numeric entities first: `&amp;#39;` must stay the literal text "&#39;",
+  // not collapse into an apostrophe on a second pass.
+  const cp = (n: number): string => {
+    if (!Number.isFinite(n) || n < 0 || n > 0x10ffff) return '';
+    try { return String.fromCodePoint(n); } catch { return ''; }
+  };
   return s
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => cp(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec: string) => cp(Number(dec)))
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&apos;/g, "'")
     .replace(/&nbsp;/g, ' ');
 }
 
@@ -1443,14 +1512,26 @@ function symbolFrom(html: string): string | null {
   }
 }
 
-function valueTds(rowHtml: string): RegExpExecArray[] {
-  const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
-  // Column 0 is the checkbox, column 1 is the company name. Ratio cells follow.
-  return tds.slice(2);
+// The company-name cell is the one carrying class="text". Screener used to
+// prefix it with a checkbox column (also class="text") and no longer does, so
+// skip any header holding a checkbox and take the first remaining one - that
+// is column 1 on the old markup, column 0 on the current. Rows share the
+// header's layout, so the index applies to them and to the footer too.
+function nameColumnIndex(ths: RegExpExecArray[]): number {
+  const at = ths.findIndex(
+    (th) => /\bclass="[^"]*\btext\b/.test(th[1]) && !/<input\b[^>]*type=["']?checkbox/i.test(th[2]),
+  );
+  return at >= 0 ? at : 0;
 }
 
-function cellsFromRow(rowHtml: string, count: number): PeerCell[] {
-  const valueTdsOnly = valueTds(rowHtml);
+function valueTds(rowHtml: string, nameIdx: number): RegExpExecArray[] {
+  const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+  // Everything after the company-name cell is a ratio cell.
+  return tds.slice(nameIdx + 1);
+}
+
+function cellsFromRow(rowHtml: string, count: number, nameIdx: number): PeerCell[] {
+  const valueTdsOnly = valueTds(rowHtml, nameIdx);
   const cells: PeerCell[] = [];
   for (let i = 0; i < count; i += 1) {
     const td = valueTdsOnly[i];
@@ -1463,11 +1544,11 @@ function cellsFromRow(rowHtml: string, count: number): PeerCell[] {
   return cells;
 }
 
-function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count: number): PeerRow | null {
+function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count: number, nameIdx: number): PeerRow | null {
   const idm = attrs.match(/data-row-company-id="(\d+)"/);
   if (!idm) return null;
   const tds = [...rowHtml.matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
-  const nameHtml = tds[1]?.[2] ?? '';
+  const nameHtml = tds[nameIdx]?.[2] ?? '';
   const noteRaw = firstBlockInner(nameHtml, 'tooltip');
   const name = innerText(removeClassBlocks(nameHtml, 'tooltip'));
   if (!name) return null;
@@ -1478,7 +1559,7 @@ function rowFrom(rowHtml: string, attrs: string, companyId: string | null, count
     name,
     self,
     note: noteRaw ? innerText(noteRaw) : null,
-    cells: cellsFromRow(rowHtml, count),
+    cells: cellsFromRow(rowHtml, count, nameIdx),
   };
 }
 
@@ -1492,7 +1573,8 @@ function parsePeerComparison(html: string): PeerComparison | null {
   const header = section.match(/<tr\b[^>]*>([\s\S]*?)<\/tr>/i);
   if (!header) return null;
   const ths = [...header[1].matchAll(/<th\b([^>]*)>([\s\S]*?)<\/th>/gi)];
-  const nameTh = ths.find((th) => /\bclass="[^"]*\btext\b/.test(th[1]) && /wrap-to-column|company/i.test(th[2]));
+  const nameIdx = nameColumnIndex(ths);
+  const nameTh = ths[nameIdx];
   const nameHeader = nameTh ? innerText(nameTh[2]) : 'Company';
   const used = new Set<string>();
   const columns: PeerColumn[] = [];
@@ -1509,7 +1591,7 @@ function parsePeerComparison(html: string): PeerComparison | null {
   const rows: PeerRow[] = [];
   for (const tr of section.matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi)) {
     if (!/data-row-company-id=/.test(tr[1])) continue;
-    const row = rowFrom(tr[2], tr[1], companyId, columns.length);
+    const row = rowFrom(tr[2], tr[1], companyId, columns.length, nameIdx);
     if (row) rows.push(row);
   }
   if (!rows.length) return null;
@@ -1521,9 +1603,9 @@ function parsePeerComparison(html: string): PeerComparison | null {
     const ftr = foot[1].match(/<tr\b[^>]*>([\s\S]*?)<\/tr>/i);
     if (ftr) {
       const tds = [...ftr[1].matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
-      const labelTd = tds[1];
+      const labelTd = tds[nameIdx];
       if (labelTd) medianLabel = innerText(labelTd[2].split(/<div\b/i)[0]) || medianLabel;
-      const medianValues = tds.slice(2);
+      const medianValues = tds.slice(nameIdx + 1);
       median = columns.map((_, i) => {
         const td = medianValues[i];
         return td ? parseCell(innerText(removeClassBlocks(td[2], 'tooltip'))) : { text: '—', value: null };
@@ -1644,6 +1726,8 @@ async function concallResponse(request: Request): Promise<Response> {
       swot: mined?.swot ?? { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] },
       tone: mined?.tone ?? 'mixed',
       kind,
+      pptUrl: doc.pptUrl ?? null,
+      recUrl: doc.recUrl ?? null,
     });
   }
   if (!calls.length && docs[0]) {
@@ -1657,6 +1741,8 @@ async function concallResponse(request: Request): Promise<Response> {
       swot: { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] },
       tone: 'mixed' as const,
       kind: doc.kind === 'ppt' ? 'presentation' as const : 'transcript' as const,
+      pptUrl: doc.pptUrl ?? null,
+      recUrl: doc.recUrl ?? null,
     });
   }
   const withText = calls.filter((c) => c.summary);
@@ -1699,6 +1785,19 @@ const PEERS_TTL = 6 * 3600 * 1000;
 
 type PeersBody = PeerComparison & { profile: CompanyProfile };
 
+// Sent when the company page is readable but #peers is not. The About section
+// rides on the same response, so it must not be swallowed by a 404 here.
+const EMPTY_PEERS: PeerComparison = {
+  companyId: null,
+  nameHeader: 'Company',
+  broad: null,
+  industry: null,
+  columns: [],
+  rows: [],
+  medianLabel: 'Median',
+  median: [],
+};
+
 const pageCache = new Map<string, { at: number; body: PeersBody }>();
 
 function peersJson(body: unknown, status = 200): Response {
@@ -1725,7 +1824,9 @@ async function companyHtml(symbol: string): Promise<string | null> {
       });
       if (!res.ok) continue;
       const html = await res.text();
-      if (html.includes('id="peers"')) return html;
+      // The About section and the peer table come from the same page, but
+      // either can be missing on its own. Take the page when it has either.
+      if (html.includes('id="peers"') || html.includes('class="company-profile"')) return html;
     } catch {
       // try the other consolidation view
     }
@@ -1767,13 +1868,26 @@ async function peersResponse(request: Request): Promise<Response> {
   if (hit && Date.now() - hit.at < PEERS_TTL) return peersJson(hit.body);
 
   const html = await companyHtml(symbol);
-  const parsed = html ? parsePeerComparison(html) : null;
-  if (!parsed) return peersJson({ error: 'peer comparison unavailable' }, 404);
+  if (!html) return peersJson({ error: 'company page unavailable' }, 404);
+
+  const profile = parseCompanyProfile(html);
+  const parsed = parsePeerComparison(html);
+  if (!parsed) {
+    // The About section does not depend on the peer table. Answer with the
+    // profile alone so a markup change in #peers cannot blank the company
+    // note; the peer panel falls back to its own list on an empty table.
+    if (!profile.aboutHtml && !profile.pointsHtml) {
+      return peersJson({ error: 'peer comparison unavailable' }, 404);
+    }
+    const empty: PeersBody = { ...EMPTY_PEERS, profile };
+    pageCache.set(symbol, { at: Date.now(), body: empty });
+    return peersJson(empty);
+  }
 
   for (const row of parsed.rows) {
     if (row.self) row.symbol = symbol;
   }
-  const body: PeersBody = { ...parsed, profile: parseCompanyProfile(html ?? '') };
+  const body: PeersBody = { ...parsed, profile };
   pageCache.set(symbol, { at: Date.now(), body });
   return peersJson(body);
 }

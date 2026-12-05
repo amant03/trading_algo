@@ -6,6 +6,8 @@
 export interface CompanyProfile {
   aboutHtml: string;
   pointsHtml: string;
+  prosHtml: string;
+  consHtml: string;
 }
 
 const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
@@ -53,8 +55,18 @@ export function parseCompanyProfile(html: string): CompanyProfile {
   const slice = profileAt >= 0 ? html.slice(profileAt, profileAt + 120000) : html;
   const about = divInner(slice, 'about');
   const points = divInner(slice, 'commentary');
+  // Pros/cons sit in the separate #analysis card, not in company-profile, so
+  // they need their own anchor — scanning from the profile window alone would
+  // miss them on pages where the card falls outside it.
+  const analysisAt = slice.indexOf('id="analysis"');
+  const analysis = analysisAt >= 0 ? slice.slice(analysisAt) : slice;
+  const dropTitle = (s: string) => s.replace(/<p[^>]*>\s*(Pros|Cons)\s*<\/p>/i, '').trim();
+  const pros = divInner(analysis, 'pros');
+  const cons = divInner(analysis, 'cons');
   return {
     aboutHtml: about ? sanitizeBrief(about) : '',
     pointsHtml: points ? sanitizeBrief(points) : '',
+    prosHtml: pros ? dropTitle(sanitizeBrief(pros)) : '',
+    consHtml: cons ? dropTitle(sanitizeBrief(cons)) : '',
   };
 }
