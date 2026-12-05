@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { SentimentBadge } from './Badge';
 import { classifySentiment } from '../lib/sentiment';
+import { cls } from '../format';
 
 interface SectorItem {
   title: string;
@@ -50,11 +51,33 @@ const SENTIMENTS = [
   { id: 'neutral', label: 'Neutral', sent: 'neutral' },
 ] as const;
 
-const PAGE_SIZE = 24;
+// A page is exactly three rows of cards. The column count is measured from the
+// rendered grid (auto-fit means it changes with width), so a page holds
+// 3 × columns headlines and the panel never needs an inner scrollbar.
+const ROWS_PER_PAGE = 3;
+// Must match the grid template on the list below:
+// repeat(auto-fit, minmax(280px, 1fr)) with gap '4px 20px'.
+const MIN_COL_PX = 280;
+const COL_GAP_PX = 20;
 
 type WindowId = (typeof WINDOWS)[number]['id'];
 type SentId = (typeof SENTIMENTS)[number]['id'];
 type Mood = 'positive' | 'neutral' | 'negative';
+
+/** Page numbers for the pager: first, last and current±1, gaps as '…'. */
+function pageList(current: number, total: number): (number | '…')[] {
+  const wanted = [...new Set([1, total, current - 1, current, current + 1])]
+    .filter((p) => p >= 1 && p <= total)
+    .sort((a, b) => a - b);
+  const out: (number | '…')[] = [];
+  let prev = 0;
+  for (const p of wanted) {
+    if (p - prev > 1) out.push('…');
+    out.push(p);
+    prev = p;
+  }
+  return out;
+}
 
 function moodOf(items: SectorItem[]): { mood: Mood; score: number } {
   if (!items.length) return { mood: 'neutral', score: 0 };
@@ -137,6 +160,38 @@ export default function SectorNews({ symbol }: { symbol: string }) {
   const [windowId, setWindowId] = useState<WindowId>('1w');
   const [sentId, setSentId] = useState<SentId>('all');
   const [page, setPage] = useState(1);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // Cards per row of the auto-fit grid, so a page is always three rows
+  // whatever the viewport does. Four until the first measure.
+  const [cols, setCols] = useState(4);
+
+  // Count the tracks the grid actually creates: repeat(auto-fit,
+  // minmax(280px, 1fr)) with a 20px column gap. Derived from width only —
+  // counting rendered cards instead would read the short last page as "one
+  // column", shrink the page, and loop forever.
+  const measure = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const inner = el.clientWidth
+      - (parseFloat(cs.paddingLeft) || 0)
+      - (parseFloat(cs.paddingRight) || 0);
+    if (!(inner > 0)) return;
+    const n = Math.max(1, Math.floor((inner + COL_GAP_PX) / (MIN_COL_PX + COL_GAP_PX)));
+    setCols((prev) => (prev === n ? prev : n));
+  };
+
+  // Re-measure after each render (the list mounts once the first page exists)
+  // and on resize, so narrowing the window re-flows to three rows instead of
+  // clipping.
+  useLayoutEffect(() => { measure(); });
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
 
   useEffect(() => {
     let live = true;
@@ -185,10 +240,11 @@ export default function SectorNews({ symbol }: { symbol: string }) {
   const filtered = sent.sent
     ? inWindow.filter((a) => classifySentiment(a.title) === sent.sent)
     : inWindow;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageSize = Math.max(1, cols) * ROWS_PER_PAGE;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const current = Math.min(page, pageCount);
-  const start = (current - 1) * PAGE_SIZE;
-  const shown = filtered.slice(start, start + PAGE_SIZE);
+  const start = (current - 1) * pageSize;
+  const shown = filtered.slice(start, start + pageSize);
   return (
     <div className="panel sector-news" style={{ marginBottom: 16 }}>
       <div className="panel-title sector-news-title">
@@ -226,7 +282,7 @@ export default function SectorNews({ symbol }: { symbol: string }) {
         </div>
       ) : (
         <>
-        <div className="stock-news-list" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '4px 20px' }}>
+        <div ref={listRef} className="stock-news-list" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '4px 20px' }}>
           {shown.map((a, i) => {
             const href = /^https?:\/\//i.test(a.url) ? a.url : '';
             return (
@@ -257,19 +313,30 @@ export default function SectorNews({ symbol }: { symbol: string }) {
               className="news-pager-btn"
               disabled={current <= 1}
               onClick={() => setPage(current - 1)}
-              aria-label="Previous headlines"
+              aria-label="Previous page"
             >
               ←
             </button>
-            <span className="news-pager-count">
-              {start + 1}–{Math.min(start + PAGE_SIZE, filtered.length)} of {filtered.length}
-            </span>
+            {pageList(current, pageCount).map((p, i) => (p === '…' ? (
+              <span key={`gap-${i}`} className="news-pager-gap" aria-hidden="true">…</span>
+            ) : (
+              <button
+                key={p}
+                type="button"
+                className={cls('news-pager-page', p === current && 'active')}
+                onClick={() => setPage(p)}
+                aria-label={`Page ${p}`}
+                aria-current={p === current ? 'page' : undefined}
+              >
+                {p}
+              </button>
+            )))}
             <button
               type="button"
               className="news-pager-btn"
               disabled={current >= pageCount}
               onClick={() => setPage(current + 1)}
-              aria-label="Next headlines"
+              aria-label="Next page"
             >
               →
             </button>
