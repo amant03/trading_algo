@@ -19,8 +19,9 @@ formulas, indicator decks and ledgers are one click deeper.
 | **Screener** (`/screener`) | Score boards (technical / fundamental / blended 50-50) + live TradingView scan with per-row reasons |
 | **Stock page** | Verdict-first tabs: Overview → Fundamentals → Technical → News → Earnings calls → Supply chain → AI Analyst (tab in the URL, shareable) |
 | **Learn** (`/learn`) | Eight modules, quizzes, progress in-browser |
-| **Paper Lab** (`/paper`) | Live session · India Paper Lab (published books) · Week backtest · Bot Brain — all four kept |
-| **Labs menu** | Trading console, Strategy lab, TV paper lab, Vibe desk, US market — reachable, not advertised |
+| **India Paper Lab** (`/paper?tab=paper`) | Published Indian strategy books, day by day |
+| **Bot Brain** (`/paper?tab=brain`) | Why strategies are paused, what they learned, and how the paper book is doing |
+| **Other routes** | Trading console, Strategy lab, TV paper lab, Vibe desk, and US market remain available by direct URL but are removed from the primary navigation |
 
 Data honesty: the top-bar mode pill (Live / Live delayed / Updating / Delayed data / Offline) and the
 footer disclaimer always tell you what you're looking at. Nothing here is investment advice.

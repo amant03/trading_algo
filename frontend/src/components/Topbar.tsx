@@ -1,26 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useLive, type FeedMode } from '../ws';
 import { useAuth } from '../auth';
 import { fmtTime, timeAgo } from '../format';
 import StockSearch from './StockSearch';
 
-/** Insights-first nav: five primary destinations + one collapsed Labs menu. */
-const NAV = [
+/** Keep the primary analysis path up front; the two signature paper features
+ *  are direct links rather than tabs hidden behind Paper Lab. */
+const NAV: { to: string; label: string; search?: string }[] = [
   { to: '/', label: 'Insights' },
   { to: '/screener', label: 'Screener' },
   { to: '/learn', label: 'Learn' },
-  { to: '/paper', label: 'Paper Lab' },
+  { to: '/paper', search: '?tab=paper', label: 'India Paper Lab' },
+  { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
   { to: '/watchlist', label: 'Watchlist' },
-];
-
-/** Everything experimental or backend-bound lives here — reachable, not advertised. */
-const LABS = [
-  { to: '/trading', label: 'Trading console', hint: 'Place virtual orders' },
-  { to: '/algorithms', label: 'Strategy lab', hint: 'Configure the signal engine' },
-  { to: '/test', label: 'TV paper lab', hint: 'TradingView quotes + local wallet' },
-  { to: '/vibe', label: 'Vibe desk', hint: 'Experimental research desk' },
-  { to: '/us', label: 'US market', hint: 'US mega-cap screen' },
 ];
 
 const MODE_LABEL: Record<FeedMode, string> = {
@@ -61,70 +54,13 @@ function Clock() {
   );
 }
 
-function LabsMenu() {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    const onClick = (e: MouseEvent) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onClick);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onClick);
-    };
-  }, [open]);
-
-  const active = LABS.some((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));
-
-  return (
-    <div className="labs-menu" ref={wrap}>
-      <button
-        type="button"
-        className={active ? 'labs-toggle on' : 'labs-toggle'}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        onClick={() => setOpen((v) => !v)}
-      >
-        Labs ▾
-      </button>
-      {open && (
-        <div className="labs-pop" role="menu">
-          {LABS.map((l) => (
-            <button
-              key={l.to}
-              type="button"
-              role="menuitem"
-              className="labs-item"
-              onClick={() => {
-                setOpen(false);
-                navigate(l.to);
-              }}
-            >
-              <span className="labs-label">{l.label}</span>
-              <span className="labs-hint">{l.hint}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function Topbar() {
   const mode = useLive((s) => s.mode);
   const snapshotAt = useLive((s) => s.snapshotAt);
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const color = MODE_COLOR[mode];
   const hint =
@@ -145,11 +81,22 @@ export default function Topbar() {
       </Link>
       <nav className="nav">
         {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
+          <NavLink
+            key={`${n.to}${n.search ?? ''}`}
+            to={`${n.to}${n.search ?? ''}`}
+            end={n.to === '/'}
+            className={({ isActive }) => {
+              // NavLink matches pathname, not search params. The two Paper
+              // destinations share a route, so distinguish their selected tab.
+              if (n.to === '/paper' && n.search) {
+                return location.pathname === n.to && location.search === n.search ? 'active' : '';
+              }
+              return isActive && location.pathname !== '/paper' ? 'active' : '';
+            }}
+          >
             {n.label}
           </NavLink>
         ))}
-        <LabsMenu />
       </nav>
       <StockSearch />
       <div className="topbar-right">

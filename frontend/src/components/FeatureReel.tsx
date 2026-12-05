@@ -58,26 +58,20 @@ export default function FeatureReel() {
             <span> — chart, peer comparison, ratios, dependencies, AI notes, and headlines.</span>
           </li>
           <li>
-            <Link to="/paper">Paper Lab</Link>
-            <span> — simulated multi-day and intraday books. Nothing is sent to an exchange.</span>
+            <Link to="/screener">Screener</Link>
+            <span> — filter NSE stocks by chart signals, business quality, or both.</span>
           </li>
           <li>
-            <Link to="/trading">Trading console</Link>
-            <span> — virtual buys and sells against your paper portfolio.</span>
+            <Link to="/paper?tab=paper">India Paper Lab</Link>
+            <span> — simulated India strategy books. Nothing is sent to an exchange.</span>
           </li>
           <li>
-            <Link to="/algorithms">Algorithm engine</Link>
-            <span> — eight strategies and the signals they print.</span>
+            <Link to="/paper?tab=brain">Bot Brain</Link>
+            <span> — see how strategies learn from wins and losses.</span>
           </li>
           <li>
             <Link to="/watchlist">Watchlist</Link>
-            <span>, </span>
-            <Link to="/us">US screen</Link>
-            <span>, and </span>
-            <Link to="/vibe">vibe-trading desk</Link>
-            <span> — plus a </span>
-            <Link to="/test">TradingView paper lab</Link>
-            <span>.</span>
+            <span> — save names to revisit later on this device.</span>
           </li>
         </ol>
       </div>

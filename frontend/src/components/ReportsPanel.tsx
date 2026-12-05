@@ -8,7 +8,6 @@ function defaultReports(symbol: string, name: string): StockReports {
       label: 'Latest quarterly',
       period: null,
       links: [
-        { label: 'Screener — quarterly financials', url: `https://www.screener.in/company/${symbol}/#quarters`, kind: 'financials' },
         { label: 'Search latest quarter results', url: `https://www.google.com/search?q=${q}`, kind: 'search' },
       ],
     },
@@ -16,7 +15,6 @@ function defaultReports(symbol: string, name: string): StockReports {
       label: 'Latest annual',
       period: null,
       links: [
-        { label: 'Screener — annual financials', url: `https://www.screener.in/company/${symbol}/`, kind: 'financials' },
         { label: 'BSE filings search', url: `https://www.google.com/search?q=${a}+site%3Abseindia.com`, kind: 'search' },
         { label: 'Search annual report PDF', url: `https://www.google.com/search?q=${a}`, kind: 'search' },
       ],
@@ -33,6 +31,9 @@ function ReportCard({ title, group }: { title: string; group?: { label: string; 
       </div>
     );
   }
+  // Screener financial statements are already rendered inside the stock page;
+  // don't send a reader to a second company's page for this same data.
+  const links = group.links.filter((link) => !/screener\.in\/company\//i.test(link.url));
   return (
     <div className="report-card">
       <div className="report-head">
@@ -40,7 +41,7 @@ function ReportCard({ title, group }: { title: string; group?: { label: string; 
         {group.period ? <span className="mono dim">{group.period}</span> : null}
       </div>
       <div className="report-links">
-        {group.links.map((l) => (
+        {links.map((l) => (
           <a key={l.url} className="report-link" href={l.url} target="_blank" rel="noopener noreferrer">
             <span className={`rep-dot ${l.kind}`} />
             {l.label}
@@ -74,6 +75,9 @@ export default function ReportsPanel({ symbol, name, reports }: { symbol?: strin
         <ReportCard title="Latest quarterly report" group={resolved.quarterly} />
         <ReportCard title="Latest annual report" group={resolved.annual} />
       </div>
+      <a className="report-link" style={{ marginTop: 10 }} href="#company-financials">
+        View financial tables on this page ↓
+      </a>
     </div>
   );
 }

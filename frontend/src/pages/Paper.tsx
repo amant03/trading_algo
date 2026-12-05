@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout } from '../api';
 import WeekDuel from '../components/WeekDuel';
 import LivePaper from '../components/LivePaper';
@@ -500,7 +500,18 @@ export default function Paper() {
   const [daily, setDaily] = useState<DailyReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [openDay, setOpenDay] = useState<string | null>(null);
-  const [tab, setTab] = useState<'live' | 'paper' | 'week' | 'brain'>('live');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: 'live' | 'paper' | 'week' | 'brain' =
+    tabParam === 'paper' || tabParam === 'brain' || tabParam === 'week' || tabParam === 'live'
+      ? tabParam
+      : 'live';
+  const setTab = (next: 'live' | 'paper' | 'week' | 'brain') => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'live') params.delete('tab');
+    else params.set('tab', next);
+    setSearchParams(params, { replace: true });
+  };
 
   useEffect(() => {
     let live = true;

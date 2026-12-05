@@ -111,7 +111,7 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
   };
 
   return (
-    <div className="panel">
+    <div className="panel" id="company-financials">
       <div className="panel-title">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <h3>Screener fundamentals — {financials.name ?? symbol}</h3>
@@ -132,7 +132,7 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
             )}
           </div>
         </div>
-        <span className="hint">Screener.in · {view}{view === financials.defaultView ? ' · default' : ''}</span>
+        <span className="hint">Reported financials · {view}{view === financials.defaultView ? ' · default' : ''}</span>
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '12px 0 4px' }}>
@@ -153,8 +153,15 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
         </span>
       </div>
 
-      {/* Finology ratio tiles are rendered once, in KeyRatios — this panel
-          keeps the annual matrix, sector rows and derived ratios. */}
+      {/* Keep the headline numbers visible; the long annual matrix and
+          sector-specific ratios open only when the user asks for them. */}
+      <details className="disclosure fundamentals-more">
+        <summary>Read more: annual financials and sector ratios</summary>
+        <div className="fundamentals-more-body">
+          <p className="hint" style={{ margin: '10px 0', lineHeight: 1.55 }}>
+            Source: reported company financials from Screener.in. Use the consolidated/standalone switch above
+            to compare group accounts with the parent company alone.
+          </p>
 
       {(kind === 'bank' || kind === 'nbfc') && financials.bank && (
         <div className="card" style={{ marginTop: 8 }}>
@@ -237,10 +244,11 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
           <div className="hint" style={{ fontSize: 11, lineHeight: 1.6 }}>
             Ratios from Screener.in's reported P&amp;L, balance sheet &amp; ratios. Values marked “—” are not
             published or not derivable for this company's sector.
-            <a href={`https://www.screener.in/company/${symbol}/${view === 'consolidated' ? 'consolidated/' : ''}`} target="_blank" rel="noopener noreferrer"> Open on Screener.in ↗</a>
           </div>
         </div>
       </div>
+        </div>
+      </details>
     </div>
   );
 }

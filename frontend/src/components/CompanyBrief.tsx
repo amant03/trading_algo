@@ -52,50 +52,46 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
           <div className="empty">No company description published for {symbol} yet.</div>
         ) : null}
 
-        <div className="panel-title" style={{ marginTop: 16 }}>
-          <h3>Key points</h3>
-        </div>
-        {points ? (
-          <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: sanitizeBrief(points) }} />
-        ) : state !== 'loading' ? (
-          <div className="empty">No key points on the company page yet.</div>
-        ) : null}
-
-        {(pros || cons) && (
-          <>
+        <details className="disclosure company-brief-more">
+          <summary>Read more: key points, pros and cons</summary>
+          <div className="company-brief-more-body">
             <div className="panel-title" style={{ marginTop: 16 }}>
-              <h3>Pros &amp; cons</h3>
-              <span className="hint">machine generated on Screener</span>
+              <h3>Key points</h3>
             </div>
-            <div className="brief-pc">
-              {pros && (
-                <div className="brief-pc-col">
-                  <strong className="brief-pc-pros">Pros</strong>
-                  <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(pros) }} />
-                </div>
-              )}
-              {cons && (
-                <div className="brief-pc-col">
-                  <strong className="brief-pc-cons">Cons</strong>
-                  <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(cons) }} />
-                </div>
-              )}
-            </div>
-          </>
-        )}
+            {points ? (
+              <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: sanitizeBrief(points) }} />
+            ) : state !== 'loading' ? (
+              <div className="empty">No key points published for {symbol} yet.</div>
+            ) : null}
 
-        <div className="brief-more">
-          {/* Screener keeps the complete key-insights note behind its Read More
-              modal, which needs a Screener login — link out rather than show a
-              truncated version as if it were the whole thing. */}
-          <a
-            href={`https://www.screener.in/company/${encodeURIComponent(symbol)}/`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Full key insights &amp; company page on Screener ↗
-          </a>
-        </div>
+            {(pros || cons) && (
+              <>
+                <div className="panel-title" style={{ marginTop: 16 }}>
+                  <h3>Pros &amp; cons</h3>
+                  <span className="hint">screen-generated summary</span>
+                </div>
+                <div className="brief-pc">
+                  {pros && (
+                    <div className="brief-pc-col">
+                      <strong className="brief-pc-pros">Pros</strong>
+                      <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(pros) }} />
+                    </div>
+                  )}
+                  {cons && (
+                    <div className="brief-pc-col">
+                      <strong className="brief-pc-cons">Cons</strong>
+                      <div className="brief-copy" dangerouslySetInnerHTML={{ __html: sanitizeBrief(cons) }} />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            <p className="hint" style={{ marginTop: 12 }}>
+              Company description and highlights sourced from reported company data.
+            </p>
+          </div>
+        </details>
       </div>
     </div>
   );
