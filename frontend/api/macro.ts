@@ -1828,6 +1828,35 @@ async function concallResponse(request: Request): Promise<Response> {
 const PEERS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 const PEERS_SYM = /^[A-Z0-9&-]{1,20}$/;
 const PEERS_TTL = 6 * 3600 * 1000;
+const SCREENER_ENV = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const SCREENER_COOKIE = (SCREENER_ENV.SCREENER_COOKIE ?? SCREENER_ENV.SCREENER_SESSION ?? '').trim();
+
+/** The full key-points modal is gated. When a session cookie is configured,
+ *  read it server-side so every stock gets the complete note, not a heading. */
+async function fullKeyPoints(html: string): Promise<string | null> {
+  if (!SCREENER_COOKIE) return null;
+  const link = html.match(/data-url="(\/wiki\/company\/\d+\/commentary[^"]*)"/i);
+  if (!link) return null;
+  try {
+    const res = await fetch(`https://www.screener.in${link[1]}`, {
+      headers: {
+        'User-Agent': PEERS_UA,
+        Accept: 'text/html,application/xhtml+xml',
+        Referer: 'https://www.screener.in/',
+        Cookie: SCREENER_COOKIE,
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return null;
+    const page = await res.text();
+    if (/<title>\s*Register\b/i.test(page) || /id="id_username"/.test(page)) return null;
+    const inner = divInner(page, 'commentary') ?? divInner(page, 'modal-content') ?? divInner(page, 'modal-body');
+    const clean = inner ? sanitizeBrief(inner) : '';
+    return clean.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().length >= 120 ? clean : null;
+  } catch {
+    return null;
+  }
+}
 
 type PeersBody = PeerComparison & { profile: CompanyProfile };
 
@@ -1927,6 +1956,12 @@ async function peersResponse(request: Request): Promise<Response> {
   if (!html) return peersJson({ error: 'company page unavailable' }, 404);
 
   const profile = parseCompanyProfile(html);
+  const fullPoints = await fullKeyPoints(html);
+  if (fullPoints) {
+    const current = profile.pointsHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const next = fullPoints.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (next.length > current.length) profile.pointsHtml = fullPoints;
+  }
   const parsed = parsePeerComparison(html);
   if (!parsed) {
     // The About section does not depend on the peer table. Answer with the

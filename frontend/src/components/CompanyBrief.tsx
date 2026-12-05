@@ -38,6 +38,7 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
   const cons = profile?.consHtml ?? '';
   const ratios = profile?.ratios ?? [];
   const hasMore = Boolean(points || pros || cons || ratios.length);
+  const pointsPlain = points.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
   return (
     <section className="panel brief-panel" aria-labelledby={`about-${symbol}`}>
@@ -139,6 +140,21 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
               <div className="brief-copy brief-points" dangerouslySetInnerHTML={{ __html: sanitizeBrief(points) }} />
             ) : (
               <p className="brief-empty">No key points supplied for this company.</p>
+            )}
+            {pointsPlain.length > 0 && pointsPlain.length < 160 && (
+              <div className="brief-gated">
+                <p>
+                  Screener serves the complete key-points note only to signed-in visitors. This is the full public
+                  excerpt; the deeper note is gated behind their login.
+                </p>
+                <a
+                  href={`https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open the company page on Screener <span aria-hidden="true">↗</span>
+                </a>
+              </div>
             )}
           </section>
 

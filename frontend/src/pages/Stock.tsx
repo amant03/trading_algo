@@ -288,7 +288,7 @@ const GROUP_OF: Record<string, (typeof IND_GROUPS)[number]> = {
 function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number | null }) {
   // Daily bars by default: the indicator deck (SMA50/200, ATR, trend) is
   // calibrated for daily data, not 1-minute noise.
-  const [range, setRange] = useState<AdvRangeId>('6mo');
+  const [range, setRange] = useState<AdvRangeId>('1y');
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -574,7 +574,7 @@ export default function Stock() {
   const [signals, setSignals] = useState<Signal[]>([]);
   const [stockNews, setStockNews] = useState<NewsItem[]>([]);
   const [stockNewsArt, setStockNewsArt] = useState<NewsArticle[]>([]);
-  const [ovRange, setOvRange] = useState<AdvRangeId>('6mo');
+  const [ovRange, setOvRange] = useState<AdvRangeId>('1y');
   const [dayRows, setDayRows] = useState<HistoryRow[]>([]);
   const [dayLoading, setDayLoading] = useState(true);
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
@@ -645,7 +645,7 @@ export default function Stock() {
     setStockNews([]);
     setStockNewsArt([]);
     if (symbolChanged) setTab('overview');
-    setOvRange('6mo');
+    setOvRange('1y');
     setDayRows([]);
     void refreshSymbols([upper]);
     // any symbol — inside or outside the nightly universe — gets full

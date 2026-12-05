@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import './BotBrain.css';
 
 interface StratDay { n: number; win: number; net: number; sumRet: number; sumSq: number }
 interface StratLearn { weight: number; status: 'active' | 'paused'; reason: string; streak: number }
@@ -10,6 +11,15 @@ interface LearnFile {
   lessons: { date: string; text: string }[];
   history: { date: string; per: Record<string, StratDay>; news: { actions: number; net: number; blocked: number } }[];
   newsTotals: { actions: number; net: number; blocked: number };
+}
+
+interface MemoryDay {
+  date: string;
+  n: number;
+  w: number;
+  net: number;
+  wr: number;
+  cumWr: number;
 }
 
 const LEARN_URLS = [
@@ -32,6 +42,63 @@ const inr = (n: number | null | undefined, digits = 0): string =>
   n == null || !isFinite(n) ? '—' : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: digits })}`;
 
 const cls = (n: number | null | undefined): string => (n == null ? '' : n > 0.004 ? 'up' : n < -0.004 ? 'down' : '');
+
+function dayOf(d: LearnFile['history'][number]): MemoryDay {
+  const n = Object.values(d.per ?? {}).reduce((a, p) => a + p.n, 0);
+  const w = Object.values(d.per ?? {}).reduce((a, p) => a + p.win, 0);
+  const net = Object.values(d.per ?? {}).reduce((a, p) => a + p.net, 0);
+  return { date: d.date, n, w, net, wr: n > 0 ? (w / n) * 100 : 0, cumWr: 0 };
+}
+
+function AccuracyChart({ days }: { days: MemoryDay[] }) {
+  if (days.length < 2) {
+    return <div className="bb-empty">Two sessions of memory are needed to draw an accuracy line.</div>;
+  }
+
+  const W = 920;
+  const H = 238;
+  const pad = { l: 40, r: 14, t: 14, b: 28 };
+  const iw = W - pad.l - pad.r;
+  const ih = H - pad.t - pad.b;
+  const x = (i: number): number => pad.l + (days.length === 1 ? iw / 2 : (i / (days.length - 1)) * iw);
+  const y = (v: number): number => pad.t + ih - (Math.max(0, Math.min(100, v)) / 100) * ih;
+  const path = (pick: (d: MemoryDay) => number): string =>
+    days.map((d, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(pick(d)).toFixed(1)}`).join(' ');
+  const daily = path((d) => d.wr);
+  const cumulative = path((d) => d.cumWr);
+  const area = `${daily} L${x(days.length - 1).toFixed(1)},${(pad.t + ih).toFixed(1)} L${pad.l},${(pad.t + ih).toFixed(1)} Z`;
+  const ticks = [0, 25, 50, 75, 100];
+  const labelAt = [0, Math.floor((days.length - 1) / 2), days.length - 1];
+
+  return (
+    <svg
+      className="bb-chart"
+      viewBox={`0 0 ${W} ${H}`}
+      role="img"
+      aria-label={`Daily and cumulative accuracy across ${days.length} sessions`}
+    >
+      {ticks.map((tick) => (
+        <g key={tick}>
+          <line className="bb-grid" x1={pad.l} x2={W - pad.r} y1={y(tick)} y2={y(tick)} />
+          <text x={pad.l - 8} y={y(tick) + 3} textAnchor="end">{tick}%</text>
+        </g>
+      ))}
+      {labelAt.map((i) => (
+        <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === days.length - 1 ? 'end' : 'middle'}>
+          {days[i].date.slice(5)}
+        </text>
+      ))}
+      <path d={area} fill="var(--accent2)" opacity="0.07" />
+      <path d={cumulative} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={daily} fill="none" stroke="var(--accent2)" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      {days.map((d, i) => (
+        <circle key={d.date} cx={x(i)} cy={y(d.wr)} r="2.2" fill="var(--accent2)">
+          <title>{`${d.date} · ${d.wr.toFixed(0)}% daily · ${d.cumWr.toFixed(0)}% memory · ${d.n} trips · ${inr(Math.round(d.net))}`}</title>
+        </circle>
+      ))}
+    </svg>
+  );
+}
 
 export default function BotBrain() {
   const [learn, setLearn] = useState<LearnFile | null>(null);
@@ -69,10 +136,6 @@ export default function BotBrain() {
 
   const agg = useMemo(() => {
     if (!learn) return null;
-    // Mirror the brain's own window (windowStats in paper-daily.ts): empty
-    // sessions (no round trip from any method) are not memory — they are
-    // filtered out before the window is sliced, so scorecards can't show
-    // "0 trips" against a reason written from a trades-only window.
     const days = learn.history
       .filter((d) => Object.values(d.per ?? {}).some((p) => p.n > 0))
       .slice(-learn.windowDays);
@@ -93,18 +156,26 @@ export default function BotBrain() {
         totNet = Math.round((totNet + p.net) * 100) / 100;
       }
     }
-    // Full stored memory (capped at 30 sessions by the writer), not just the window.
+
+    // Every session the writer stored, not just the scorecard window.
     let allN = 0;
     let allW = 0;
     let allNet = 0;
+    let runningN = 0;
+    let runningW = 0;
+    const memory: MemoryDay[] = [];
     for (const d of learn.history) {
-      for (const p of Object.values(d.per ?? {})) {
-        allN += p.n;
-        allW += p.win;
-        allNet = Math.round((allNet + p.net) * 100) / 100;
-      }
+      const day = dayOf(d);
+      if (day.n === 0) continue;
+      allN += day.n;
+      allW += day.w;
+      allNet = Math.round((allNet + day.net) * 100) / 100;
+      runningN += day.n;
+      runningW += day.w;
+      memory.push({ ...day, cumWr: runningN > 0 ? (runningW / runningN) * 100 : 0 });
     }
-    return { per, totN, totW, totNet, days, allN, allW, allNet };
+
+    return { per, totN, totW, totNet, days, allN, allW, allNet, memory };
   }, [learn]);
 
   if (err) return <div className="empty">{err}</div>;
@@ -112,60 +183,81 @@ export default function BotBrain() {
 
   const winRate = agg.totN > 0 ? (agg.totW / agg.totN) * 100 : 0;
   const active = Object.entries(learn.strategies).filter(([, s]) => s.status === 'active').length;
-  const maxAbs = Math.max(1, ...agg.days.map((d) => Math.abs(Object.values(d.per ?? {}).reduce((a, p) => a + p.net, 0))));
   const allWr = agg.allN > 0 ? (agg.allW / agg.allN) * 100 : 0;
 
   return (
-    <div>
-      <div className="panel reveal" style={{ marginBottom: 12, padding: '12px 16px' }}>
-        <div className="panel-title" style={{ marginBottom: 8 }}>
-          <h3>Bot brain — loss-first, self-improving</h3>
-          <span className="hint">
-            {learn.history.length} sessions of memory · updated {new Date(learn.updatedAt).toLocaleString('en-IN')}
-            {' · '}source: paper/learning.json
-          </span>
+    <div className="botbrain">
+      <section className="panel bb-hero">
+        <div>
+          <span className="section-kicker">Paper Lab · learning engine</span>
+          <h2>Bot Brain</h2>
+          <p className="bb-lede">
+            A loss-first paper book: each method earns its capital from recent expectancy, bleeders are starved and
+            benched, and every decision is logged. Nothing here is a black box.
+          </p>
+          <p className="bb-note">
+            Benchmark rate is 1.00×. A stop-loss cools a method for 6 bars; two stop-outs on one symbol blacklist it
+            for the day. Bearish headlines block entries and force exits.
+          </p>
         </div>
-        <div className="stat-grid" style={{ marginBottom: 10 }}>
-          <div className="stat-card">
-            <div className="stat-label">Window accuracy</div>
-            <div className={winRate >= 50 ? 'up' : 'down'} style={{ fontSize: 22, fontWeight: 800 }}>{winRate.toFixed(0)}%</div>
-            <div className="stat-sub">{agg.totW}W / {agg.totN - agg.totW}L · {agg.totN} round trips</div>
+        <div className="bb-meta">
+          <div>
+            <span>Memory</span>
+            <b>{learn.history.length}</b>
+            <small>sessions</small>
           </div>
-          <div className="stat-card">
-            <div className="stat-label">Window net</div>
-            <div className={cls(agg.totNet)} style={{ fontSize: 22, fontWeight: 800 }}>{inr(agg.totNet)}</div>
-            <div className="stat-sub">the bot’s rule: bank small wins fast, cap losses at 1%.</div>
+          <div>
+            <span>Window</span>
+            <b>{learn.windowDays}</b>
+            <small>sessions</small>
           </div>
-          <div className="stat-card">
-            <div className="stat-label">Methods active</div>
-            <div className="mono" style={{ fontSize: 22, fontWeight: 800 }}>{active}/{Object.keys(learn.strategies).length}</div>
-            <div className="stat-sub">losers benched automatically</div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-label" title="A circuit-breaker on headlines: fresh bearish news blocks new buys.">News fuse</div>
-            <div className={cls(learn.newsTotals.net)} style={{ fontSize: 22, fontWeight: 800 }}>{inr(learn.newsTotals.net)}</div>
-            <div className="stat-sub">{learn.newsTotals.actions} news actions · {learn.newsTotals.blocked} entries blocked</div>
-            <div className="muted" style={{ fontSize: 11, marginTop: 3, lineHeight: 1.5 }}>
-              A circuit-breaker on headlines: fresh bearish news blocks new buys.
-            </div>
+          <div>
+            <span>Updated</span>
+            <b className="bb-updated">
+              {new Date(learn.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+            </b>
+            <small>{new Date(learn.updatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })} IST</small>
           </div>
         </div>
-        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
-          Every method earns its bucket from its recent expectancy — bleeders get starved then benched, steady winners
-          get more capital. A stop-loss cools the method for 6 bars; two stop-outs on one symbol blacklists it for the
-          day. Bearish headlines block entries and force exits. Nothing here is a black box — every decision is logged below.
-        </div>
-        <div className="mono muted" style={{ fontSize: 12, marginTop: 8 }}>
-          In the last 30 sessions of memory: <b className={cls(agg.allNet)}>{inr(Math.round(agg.allNet))}</b> net · {agg.allN} round trips · {allWr.toFixed(0)}% win rate
-        </div>
-      </div>
+      </section>
 
-      <div className="panel reveal" style={{ marginBottom: 12 }}>
-        <div className="panel-title">
-          <h3>Method scorecards — weight = trust</h3>
-          <span className="hint">1.00× is default · 0 = benched</span>
-        </div>
-        <div className="strat-grid">
+      <section className="bb-kpis" aria-label="Bot brain summary">
+        <article className="bb-kpi">
+          <div className="bb-kpi-label">Window accuracy</div>
+          <div className={`bb-kpi-value ${winRate >= 50 ? 'up' : 'down'}`}>{winRate.toFixed(0)}%</div>
+          <div className="bb-kpi-sub">{agg.totW}W / {agg.totN - agg.totW}L · {agg.totN} round trips</div>
+        </article>
+        <article className="bb-kpi">
+          <div className="bb-kpi-label">Window net</div>
+          <div className={`bb-kpi-value ${cls(agg.totNet)}`}>{inr(agg.totNet)}</div>
+          <div className="bb-kpi-sub">Bank small wins fast · cap losses at 1%.</div>
+        </article>
+        <article className="bb-kpi">
+          <div className="bb-kpi-label">Methods active</div>
+          <div className="bb-kpi-value">{active}/{Object.keys(learn.strategies).length}</div>
+          <div className="bb-kpi-sub">Losers benched automatically</div>
+        </article>
+        <article className="bb-kpi">
+          <div className="bb-kpi-label">News fuse</div>
+          <div className={`bb-kpi-value ${cls(learn.newsTotals.net)}`}>{inr(learn.newsTotals.net)}</div>
+          <div className="bb-kpi-sub">
+            {learn.newsTotals.actions} actions · {learn.newsTotals.blocked} entries blocked
+          </div>
+          <div className="bb-kpi-note">
+            Full memory: {inr(Math.round(agg.allNet))} net · {agg.allN} trips · {allWr.toFixed(0)}% win rate
+          </div>
+        </article>
+      </section>
+
+      <section className="panel">
+        <header className="bb-section-head">
+          <div>
+            <h3>Method scorecards</h3>
+            <p>Weight is trust. 1.00× is default; 0× is benched. Window is the last {learn.windowDays} active sessions.</p>
+          </div>
+          <span className="hint">Expectancy · weight · capital share</span>
+        </header>
+        <div className="bb-methods">
           {Object.entries(learn.strategies).map(([id, s]) => {
             const a = agg.per[id] ?? { n: 0, win: 0, net: 0, sumRet: 0 };
             const exp = a.n > 0 ? a.sumRet / a.n : 0;
@@ -173,97 +265,95 @@ export default function BotBrain() {
             const alloc = learn.allocation[id] ?? 0;
             const paused = s.status === 'paused';
             return (
-              <div key={id} className="strat-card" style={{ opacity: paused ? 0.75 : 1 }}>
-                <div className="strat-head">
-                  <span className="strat-name">{STRAT_LABELS.get(id) ?? id}</span>
-                  <span
-                    title={paused
-                      ? 'Paused from trading — no capital until its recent numbers recover.'
-                      : 'Capital multiplier: 1.00× = normal share, 0× = benched.'}
-                    style={{
-                      fontSize: 10.5, fontWeight: 800, letterSpacing: '0.06em',
-                      color: paused ? '#ff5c5c' : '#00d68f',
-                      background: paused ? 'rgba(255,92,92,0.12)' : 'rgba(0,214,143,0.1)',
-                      borderRadius: 4, padding: '2px 8px',
-                    }}
-                  >
-                    {paused ? 'BENCHED' : `${s.weight.toFixed(2)}×`}
+              <article key={id} className={`bb-method${paused ? ' paused' : ''}`}>
+                <header className="bb-method-head">
+                  <h4>{STRAT_LABELS.get(id) ?? id}</h4>
+                  <span className={`bb-status ${paused ? 'paused' : 'active'}`}>
+                    {paused ? 'Benched' : `${s.weight.toFixed(2)}×`}
                   </span>
+                </header>
+                <div className="bb-weight" aria-hidden="true">
+                  <span style={{ width: `${Math.min(100, (s.weight / 2) * 100)}%` }} />
                 </div>
-                <div style={{ height: 5, background: 'rgba(255,255,255,0.07)', borderRadius: 3, overflow: 'hidden', margin: '6px 0 8px' }}>
-                  <span style={{ display: 'block', height: '100%', width: `${Math.min(100, (s.weight / 2) * 100)}%`, background: paused ? '#ff5c5c' : '#00d68f' }} />
-                </div>
-                <div className="strat-row"><span>Window</span><b className="mono">{a.n} trips · {wr.toFixed(0)}% win</b></div>
-                <div className="strat-row"><span title="Average % gained or lost per completed trade in this window.">Expectancy</span><b className={a.n > 0 ? cls(exp) : ''}>{a.n > 0 ? `${exp >= 0 ? '+' : ''}${exp.toFixed(2)}%/trade` : '—'}</b></div>
-                <div className="strat-row"><span>Net</span><b className={cls(a.net)}>{inr(a.net)}</b></div>
-                <div className="strat-row"><span title="Percent of today’s cash this method may deploy.">Capital share</span><b className="mono">{(alloc * 100).toFixed(0)}%</b></div>
-                <div className="muted" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.5 }}>{s.reason}</div>
-              </div>
+                <dl>
+                  <div className="bb-stat"><dt>Window</dt><dd>{a.n} trips · {wr.toFixed(0)}% win</dd></div>
+                  <div className="bb-stat">
+                    <dt>Expectancy</dt>
+                    <dd className={a.n > 0 ? cls(exp) : ''}>{a.n > 0 ? `${exp >= 0 ? '+' : ''}${exp.toFixed(2)}%/trade` : '—'}</dd>
+                  </div>
+                  <div className="bb-stat"><dt>Net</dt><dd className={cls(a.net)}>{inr(a.net)}</dd></div>
+                  <div className="bb-stat"><dt>Capital share</dt><dd>{(alloc * 100).toFixed(0)}%</dd></div>
+                </dl>
+                <p className="bb-reason">{s.reason}</p>
+              </article>
             );
           })}
         </div>
-        <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.65, marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(148,163,184,0.08)' }}>
-          <b>Expectancy</b> — Average % gained or lost per completed trade in this window.
-          <b> · Weight (1.00×)</b> — Capital multiplier: 1.00× = normal share, 0× = benched.
-          <b> · Capital share</b> — Percent of today’s cash this method may deploy.
-          <b> · BENCHED</b> — Paused from trading, no capital until its recent numbers recover.
-          <b> · Bucket</b> — The slice of today’s ₹10,00,000 this method is allowed to spend.
-          <b> · Parole</b> — Scheduled release date from the bench; it can trade again only after that date.
-        </div>
-      </div>
+      </section>
 
-      <div className="grid-2" style={{ marginBottom: 16 }}>
-        <div className="panel reveal">
-          <div className="panel-title">
-            <h3>Accuracy by day</h3>
-            <span className="hint">losers are benched — watch whether the rate follows</span>
+      <section className="panel bb-accuracy">
+        <header className="bb-section-head">
+          <div>
+            <h3>Accuracy over the full memory</h3>
+            <p>Every stored session is on this chart — daily win rate and the cumulative memory rate.</p>
           </div>
-          <div className="table">
-            <div className="tr head"><span>Date</span><span>Trips</span><span>Win %</span><span>Net</span></div>
-            {[...agg.days].reverse().slice(0, 10).map((d) => {
-              const n = Object.values(d.per ?? {}).reduce((a, p) => a + p.n, 0);
-              const w = Object.values(d.per ?? {}).reduce((a, p) => a + p.win, 0);
-              const net = Object.values(d.per ?? {}).reduce((a, p) => a + p.net, 0);
-              const wr = n > 0 ? (w / n) * 100 : 0;
-              return (
-                <div key={d.date} className="tr">
-                  <span className="mono muted">{d.date.slice(5)}</span>
-                  <span className="mono">{n}</span>
-                  <span className={wr >= 50 ? 'up' : 'down'} style={{ fontWeight: 700 }}>{n > 0 ? `${wr.toFixed(0)}%` : '—'}</span>
-                  <span className={cls(net)}>{inr(Math.round(net))}</span>
-                </div>
-              );
-            })}
+          <div className="bb-legend">
+            <span><i className="bb-swatch daily" /> Daily win rate</span>
+            <span><i className="bb-swatch cumulative" /> Cumulative memory</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 64, marginTop: 10 }}>
-            {agg.days.slice(-14).map((d) => {
-              const net = Object.values(d.per ?? {}).reduce((a, p) => a + p.net, 0);
-              const hgt = Math.max(4, Math.min(64, (Math.abs(net) / maxAbs) * 64));
-              return (
-                <div key={d.date} title={`${d.date}: ${inr(Math.round(net))}`} style={{ flex: 1, display: 'flex', alignItems: 'flex-end', height: 64 }}>
-                  <span style={{ display: 'block', width: '100%', height: hgt, borderRadius: 2, background: net >= 0 ? 'var(--up)' : 'var(--down)', opacity: 0.85 }} />
-                </div>
-              );
-            })}
-          </div>
+        </header>
+        <div className="bb-chart-wrap">
+          <AccuracyChart days={agg.memory} />
         </div>
+        <div className="bb-table-scroll">
+          <table className="bb-table" aria-label="Accuracy by session">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Trips</th>
+                <th>Wins</th>
+                <th>Accuracy</th>
+                <th>Memory</th>
+                <th>Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...agg.memory].reverse().map((d) => (
+                <tr key={d.date}>
+                  <td className="bb-date">{d.date}</td>
+                  <td>{d.n}</td>
+                  <td>{d.w}</td>
+                  <td className={d.wr >= 50 ? 'up' : 'down'}>{d.wr.toFixed(0)}%</td>
+                  <td className={d.cumWr >= 50 ? 'up' : 'down'}>{d.cumWr.toFixed(0)}%</td>
+                  <td className={cls(d.net)}>{inr(Math.round(d.net))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-        <div className="panel reveal reveal-1">
-          <div className="panel-title">
+      <section className="panel bb-lessons">
+        <header className="bb-section-head">
+          <div>
             <h3>Lessons learned</h3>
-            <span className="hint">what the bot refuses to repeat</span>
+            <p>Every logged lesson, newest first.</p>
           </div>
-          {learn.lessons.length === 0 && <div className="empty">No lessons yet — the brain is still warming up.</div>}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 380, overflowY: 'auto' }}>
-            {[...learn.lessons].reverse().slice(0, 14).map((l, i) => (
-              <div key={i} style={{ fontSize: 12.5, lineHeight: 1.55, borderLeft: '2px solid color-mix(in srgb, var(--accent2) 35%, transparent)', paddingLeft: 10 }}>
-                <span className="mono muted" style={{ fontSize: 11 }}>{l.date}</span>
-                <div>{l.text}</div>
-              </div>
+          <span className="hint">{learn.lessons.length} lessons</span>
+        </header>
+        {learn.lessons.length === 0 ? (
+          <div className="bb-empty">No lessons yet — the brain is still warming up.</div>
+        ) : (
+          <ol className="bb-lessons-list">
+            {[...learn.lessons].reverse().map((l, i) => (
+              <li key={`${l.date}-${i}`} className="bb-lesson">
+                <time>{l.date}</time>
+                <p>{l.text}</p>
+              </li>
             ))}
-          </div>
-        </div>
-      </div>
+          </ol>
+        )}
+      </section>
     </div>
   );
 }

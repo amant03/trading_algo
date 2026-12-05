@@ -20,7 +20,7 @@ export function Sparkline({ points, width = 112, height = 32, up = true, fluid =
       height={height}
       preserveAspectRatio="none"
       role="img"
-      aria-label={`Daily close from ${first} to ${last}`}
+      aria-label={`Price path from ${first} to ${last}`}
       style={{ display: 'block' }}
     >
       <path d={area} style={{ fill: color, opacity: 0.16 }} />

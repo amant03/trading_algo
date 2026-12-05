@@ -31,13 +31,12 @@ function newsTone(n: NewsItem): 'bullish' | 'bearish' | 'neutral' | string {
   return n.url ? classifySentiment(n.headline) : n.sentiment;
 }
 
-function SparkHistory({ symbol, extra }: { symbol: string; extra?: number[] }) {
-  // Prefer a full daily series fetched for this row. The stored sparkline
+function SparkHistory({ symbol, extra, up }: { symbol: string; extra?: number[]; up: boolean }) {
+  // Prefer today's intraday path fetched for this row. The stored sparkline
   // is only a short session stub, and many movers have none at all.
   const stored = useLive((s) => s.sparklines[symbol]);
   const fromStore = sessionDailyCloses(stored);
   const closes = extra && extra.length >= 2 ? extra : fromStore;
-  const up = closes.length ? closes[closes.length - 1] >= closes[0] : true;
   return <Sparkline points={closes} up={up} fluid />;
 }
 
@@ -69,7 +68,7 @@ function MoverTable({
     let cancel = false;
     Promise.all(missing.map(async (sym) => {
       try {
-        const body = await get<{ rows?: { c: number }[] }>(`/api/chart?symbol=${encodeURIComponent(sym)}&range=6mo`);
+        const body = await get<{ rows?: { c: number }[] }>(`/api/chart?symbol=${encodeURIComponent(sym)}&range=1d`);
         const closes = (body.rows ?? []).map((row) => row.c).filter((c) => typeof c === 'number' && c > 0);
         return [sym, closes] as const;
       } catch {
@@ -95,7 +94,7 @@ function MoverTable({
           <tr>
             <th>Symbol</th>
             <th>Last</th>
-            <th title="Six-month daily close">Daily</th>
+            <th title="Today's intraday close">Today</th>
             <th>Chg %</th>
           </tr>
         </thead>
@@ -123,7 +122,7 @@ function MoverTable({
                   <div className="name-cell" title={full}>{name}</div>
                 </td>
                 <td className="mono">{fmt(s.price)}</td>
-                <td className="spark-cell"><SparkHistory symbol={s.symbol} extra={series[s.symbol]} /></td>
+                <td className="spark-cell"><SparkHistory symbol={s.symbol} extra={series[s.symbol]} up={s.changePct >= 0} /></td>
                 <td className="mono"><span className={s.changePct >= 0 ? 'up' : 'down'}>{fmtPct(s.changePct)}</span></td>
               </tr>
             );

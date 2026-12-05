@@ -9,6 +9,12 @@ body {
   letter-spacing: -0.005em;
 }
 
+/* Product default is 110% zoom on desktop, so the dense terminal is readable
+   without the user having to change browser zoom. */
+@media (min-width: 820px) {
+  html { zoom: 1.1; }
+}
+
 h1, h2, h3, .panel-title h3 {
   letter-spacing: -0.015em;
 }
@@ -546,6 +552,27 @@ input:focus, select:focus, textarea:focus {
   line-height: 1.55;
 }
 
+.brief-gated {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg2);
+}
+.brief-gated p {
+  margin: 0 0 7px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.brief-gated a {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.brief-gated a:hover { text-decoration: underline; }
+
 .brief-skeleton { display: flex; flex-direction: column; gap: 9px; }
 .brief-skeleton span {
   display: block;
@@ -933,6 +960,18 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--line2);
   background: var(--panel2);
   color: var(--muted);
+}
+
+/* The analyst read is prose, not a fixed-height tile — never clip it. */
+.dv-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dv-why {
+  max-height: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- misc ---------- */
