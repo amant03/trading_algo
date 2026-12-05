@@ -111,7 +111,7 @@ function parseLooseDate(s: string, today = new Date()): string | null {
   const noYear = s.match(/\b(\d{1,2})\s+([A-Za-z]{3,9})\b/);
   if (!noYear) return null;
   const todayIso = today.toISOString().slice(0, 10);
-  let year = today.getUTCFullYear();
+  const year = today.getUTCFullYear();
   let isoDay = toIso(noYear[2], noYear[1], String(year));
   if (isoDay && isoDay > todayIso) isoDay = toIso(noYear[2], noYear[1], String(year - 1));
   return isoDay;
@@ -1830,6 +1830,9 @@ const PEERS_SYM = /^[A-Z0-9&-]{1,20}$/;
 const PEERS_TTL = 6 * 3600 * 1000;
 const SCREENER_ENV = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 const SCREENER_COOKIE = (SCREENER_ENV.SCREENER_COOKIE ?? SCREENER_ENV.SCREENER_SESSION ?? '').trim();
+const SCREENER_COOKIE_HEADER = SCREENER_COOKIE
+  ? (SCREENER_COOKIE.includes('=') ? SCREENER_COOKIE : `sessionid=${SCREENER_COOKIE}`)
+  : '';
 
 /** The full key-points modal is gated. When a session cookie is configured,
  *  read it server-side so every stock gets the complete note, not a heading. */
@@ -1843,7 +1846,7 @@ async function fullKeyPoints(html: string): Promise<string | null> {
         'User-Agent': PEERS_UA,
         Accept: 'text/html,application/xhtml+xml',
         Referer: 'https://www.screener.in/',
-        Cookie: SCREENER_COOKIE,
+        Cookie: SCREENER_COOKIE_HEADER,
       },
       signal: AbortSignal.timeout(12_000),
     });
