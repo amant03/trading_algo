@@ -137,7 +137,10 @@ export default function StockInsights({
           .filter((result) => result.score < 50)
           .flatMap((result) => result.flags.slice(0, 1))
       : []),
-  ].filter((item, index, list) => Boolean(item) && list.indexOf(item) === index).slice(0, 4);
+  ]
+    .filter((item, index, list) => Boolean(item) && list.indexOf(item) === index)
+    .filter((item) => !/^(no|none|not)\b|no material|no major/i.test(item))
+    .slice(0, 4);
 
   const newsTones = headlines.map((article) => classifySentiment(article.title));
   const positive = newsTones.filter((tone) => tone === 'bullish').length;
@@ -178,7 +181,7 @@ export default function StockInsights({
   const watch = [
     ...cautions,
     negative > 0 ? `${negative} recent headline${negative === 1 ? '' : 's'} read negative.` : null,
-    positivePct != null && positivePct < 50
+    positivePct != null && positivePct < 50 && negative === 0
       ? `Only ${positivePct}% of recent headlines read positive.`
       : null,
     analysis?.verdict?.marginOfSafety != null && analysis.verdict.marginOfSafety < 0
