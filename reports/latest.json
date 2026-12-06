@@ -1,51 +1,51 @@
 {
-  "timestamp": "2026-12-05T07:45:03.509Z",
+  "timestamp": "2026-12-06T02:38:04.373Z",
   "instruments": 52,
-  "candles": 44528,
-  "signals": 651,
-  "orders": 105,
-  "trades": 105,
+  "candles": 44381,
+  "signals": 1018,
+  "orders": 253,
+  "trades": 253,
   "openPositions": 15,
-  "news": 311,
+  "news": 25,
   "account": {
-    "cash_balance": "64594.62",
-    "equity": "64594.62"
+    "cash_balance": "64990.03",
+    "equity": "108613.42"
   },
   "latestSignals": [
     {
-      "symbol": "ITC",
-      "direction": "SELL",
-      "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 301.30",
-      "ts": "2026-12-05T07:45:01.426Z"
+      "symbol": "BAJFINANCE",
+      "direction": "BUY",
+      "strategy": "stoch_cross",
+      "reason": "Stochastic %K crossed above %D from oversold (3.3)",
+      "ts": "2026-12-06T02:38:03.212Z"
     },
     {
-      "symbol": "AXISBANK",
+      "symbol": "M&M",
       "direction": "SELL",
-      "strategy": "ma_cross",
-      "reason": "Death cross: SMA20 crossed below SMA50",
-      "ts": "2026-12-05T07:45:01.426Z"
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 3391.20",
+      "ts": "2026-12-06T02:38:03.212Z"
+    },
+    {
+      "symbol": "TATACONSUM",
+      "direction": "SELL",
+      "strategy": "rsi_reversal",
+      "reason": "RSI(14) 68.3 fell out of overbought",
+      "ts": "2026-12-06T02:38:03.212Z"
+    },
+    {
+      "symbol": "ONGC",
+      "direction": "BUY",
+      "strategy": "rsi_reversal",
+      "reason": "RSI(14) 35.3 rebounded out of oversold",
+      "ts": "2026-12-06T02:38:03.212Z"
     },
     {
       "symbol": "TATAMOTORS",
       "direction": "SELL",
-      "strategy": "bb_breakout",
-      "reason": "Close broke below lower Bollinger band (2x std dev)",
-      "ts": "2026-12-05T07:45:01.426Z"
-    },
-    {
-      "symbol": "HDFCLIFE",
-      "direction": "BUY",
-      "strategy": "rsi_reversal",
-      "reason": "RSI(14) 34.7 rebounded out of oversold",
-      "ts": "2026-12-05T07:45:01.426Z"
-    },
-    {
-      "symbol": "INDUSINDBK",
-      "direction": "BUY",
-      "strategy": "donchian_breakout",
-      "reason": "Donchian breakout: close above 20-bar high 934.90",
-      "ts": "2026-12-05T07:45:01.426Z"
+      "strategy": "macd_cross",
+      "reason": "MACD histogram turned negative (bearish cross)",
+      "ts": "2026-12-06T02:38:03.212Z"
     }
   ]
 }
