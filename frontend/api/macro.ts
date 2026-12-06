@@ -884,6 +884,7 @@ async function getMacro(request?: Request): Promise<Response> {
     // /api/macro?suggest= read the company page. A bare ?symbol= is still deps.
     if (q.has('concall')) return concallResponse(request);
     if (q.has('profile')) return finologyResponse(request);
+    if (q.has('ownership')) return ownershipResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
@@ -1918,7 +1919,13 @@ async function companyHtml(symbol: string): Promise<string | null> {
       const html = await res.text();
       // The About section and the peer table come from the same page, but
       // either can be missing on its own. Take the page when it has either.
-      if (html.includes('id="peers"') || html.includes('class="company-profile"')) return html;
+      if (
+        html.includes('id="peers"') ||
+        html.includes('class="company-profile"') ||
+        html.includes('id="quarterly-shp"')
+      ) {
+        return html;
+      }
     } catch {
       // try the other consolidation view
     }
@@ -2072,6 +2079,32 @@ function firstParagraphs(html: string, maxChars = 700): string {
 
 /** Full Business Overview + Financial Analysis from Finology's public page.
  *  Fetched anonymously through the reader proxy, never with a user's session. */
+async function fetchFinologyMarkdown(symbol: string): Promise<string | null> {
+  const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+    headers: { 'User-Agent': PEERS_UA, Accept: 'text/plain' },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return null;
+  return res.text();
+}
+
+/** Only the shareholding section, so the pledge table arrives without the
+ *  whole 900 KB page. The reader translates the section to HTML; a narrow CSS
+ *  target keeps the response small and stable. */
+async function fetchFinologyPledgeHtml(symbol: string): Promise<string | null> {
+  const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+    headers: {
+      'User-Agent': PEERS_UA,
+      Accept: 'text/html',
+      'X-Return-Format': 'html',
+      'X-Target-Selector': '#mainContent_DivShp',
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return null;
+  return res.text();
+}
+
 async function finologyResponse(request: Request): Promise<Response> {
   const symbol = (new URL(request.url).searchParams.get('profile') ?? '').trim().toUpperCase();
   if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
@@ -2080,12 +2113,8 @@ async function finologyResponse(request: Request): Promise<Response> {
   if (hit && Date.now() - hit.at < FINOLOGY_TTL) return peersJson(hit.body);
 
   try {
-    const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
-      headers: { 'User-Agent': PEERS_UA, Accept: 'text/plain' },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) return peersJson({ error: `Finology reader returned ${res.status}` }, 502);
-    const markdown = await res.text();
+    const markdown = await fetchFinologyMarkdown(symbol);
+    if (!markdown) return peersJson({ error: 'Finology reader unavailable' }, 502);
     const html = extractFinologySection(markdown) ?? extractFinologyFallback(markdown);
     if (!html) return peersJson({ error: 'No Finology company note for this symbol' }, 404);
     const briefHtml = extractFinologyBrief(markdown);
@@ -2150,6 +2179,169 @@ async function peersResponse(request: Request): Promise<Response> {
   pageCache.set(symbol, { at: Date.now(), body });
   capCache(pageCache, PAGE_CACHE_MAX);
   return peersJson(body);
+}
+
+// GET /api/macro?ownership=TCS
+// Quarterly shareholding pattern for any covered symbol, with the promoter
+// pledge series read from the anonymous Finology reader. Both fetches are
+// cookie-free; the response is cached for six hours per symbol.
+
+type OwnershipRowKey = 'promoter' | 'fii' | 'dii' | 'government' | 'public' | 'shareholders';
+
+interface OwnershipRow {
+  key: OwnershipRowKey;
+  label: string;
+  values: (number | null)[];
+}
+
+interface OwnershipQuarter {
+  date: string;
+  label: string;
+}
+
+interface PledgePoint {
+  label: string;
+  promoter: number | null;
+  pledge: number | null;
+}
+
+interface OwnershipBody {
+  symbol: string;
+  asOf: string | null;
+  quarters: OwnershipQuarter[];
+  rows: OwnershipRow[];
+  pledge: { value: number | null; asOf: string | null; series: PledgePoint[] };
+  fetchedAt: string;
+}
+
+const OWNERSHIP_TTL = 6 * 3600 * 1000;
+const OWNERSHIP_QUARTERS = 12;
+const ownershipCache = new Map<string, { at: number; body: OwnershipBody }>();
+
+const SHP_ROWS: { key: OwnershipRowKey; label: string; aliases: string[] }[] = [
+  { key: 'promoter', label: 'Promoters', aliases: ['promoters'] },
+  { key: 'fii', label: 'FIIs', aliases: ['fiis'] },
+  { key: 'dii', label: 'DIIs', aliases: ['diis'] },
+  { key: 'government', label: 'Government', aliases: ['government'] },
+  { key: 'public', label: 'Public', aliases: ['public'] },
+  { key: 'shareholders', label: 'No. of Shareholders', aliases: ['no. of shareholders', 'shareholders'] },
+];
+
+function shpNumber(text: string): number | null {
+  const cleaned = text.replace(/%/g, '').replace(/,/g, '').trim();
+  if (!cleaned || cleaned === '-' || cleaned.toLowerCase() === 'na') return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function parseShareholdingPattern(html: string): { quarters: OwnershipQuarter[]; rows: OwnershipRow[] } | null {
+  const start = html.indexOf('id="quarterly-shp"');
+  if (start < 0) return null;
+  const table = html
+    .slice(start)
+    .match(/<table[^>]*class="[^"]*data-table[^"]*"[^>]*>[\s\S]*?<\/table>/i)?.[0];
+  if (!table) return null;
+
+  const head = table.match(/<thead>([\s\S]*?)<\/thead>/i)?.[1] ?? '';
+  const allQuarters = [...head.matchAll(/<th[^>]*data-date-key="([^"]+)"[^>]*>([\s\S]*?)<\/th>/gi)].map((match) => ({
+    date: match[1],
+    label: cleanHtml(match[2]),
+  }));
+  if (!allQuarters.length) return null;
+  const quarters = allQuarters.slice(-OWNERSHIP_QUARTERS);
+  const drop = allQuarters.length - quarters.length;
+
+  const body = table.match(/<tbody>([\s\S]*?)<\/tbody>/i)?.[1] ?? '';
+  const found = new Map<string, (number | null)[]>();
+  for (const rowMatch of body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...rowMatch[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => cleanHtml(cell[1]));
+    if (cells.length < 2) continue;
+    const label = cells[0].replace(/\s*\+\s*$/, '').trim().toLowerCase();
+    found.set(label, cells.slice(1).map(shpNumber));
+  }
+
+  const rows: OwnershipRow[] = [];
+  for (const row of SHP_ROWS) {
+    const values = row.aliases.map((alias) => found.get(alias)).find(Boolean);
+    if (!values) continue;
+    rows.push({ key: row.key, label: row.label, values: values.slice(drop, drop + quarters.length) });
+  }
+  if (!rows.length) return null;
+  return { quarters, rows };
+}
+
+export function parsePledgeHtml(html: string): { value: number | null; asOf: string | null; series: PledgePoint[] } {
+  const empty = { value: null, asOf: null, series: [] as PledgePoint[] };
+  const re = /Promoter\s*Pledging/gi;
+  let marker = -1;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) marker = match.index;
+  if (marker < 0) return empty;
+
+  const table = html.slice(marker).match(/<table[^>]*>([\s\S]*?)<\/table>/i)?.[0];
+  if (!table) return empty;
+
+  const headRow =
+    (table.match(/<thead>[\s\S]*?<\/thead>/i)?.[0] ?? table).match(/<tr[^>]*>([\s\S]*?)<\/tr>/i)?.[1] ?? '';
+  const header = [...headRow.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((cell) =>
+    cleanHtml(cell[1]).toLowerCase(),
+  );
+  const pledgeIndex = header.findIndex((cell) => cell.includes('pledge'));
+  if (pledgeIndex < 0) return empty;
+  const dateIndex = Math.max(0, header.findIndex((cell) => cell.includes('date')));
+  const promoterIndex = header.findIndex((cell) => cell.includes('promoter'));
+
+  const body = table.match(/<tbody>([\s\S]*?)<\/tbody>/i)?.[1] ?? table;
+  const series: PledgePoint[] = [];
+  for (const rowMatch of body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...rowMatch[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => cleanHtml(cell[1]));
+    if (cells.length <= pledgeIndex) continue;
+    const label = cells[dateIndex] ?? '';
+    const pledge = shpNumber(cells[pledgeIndex]);
+    if (!label || pledge === null) continue;
+    series.push({
+      label,
+      promoter: promoterIndex >= 0 ? shpNumber(cells[promoterIndex] ?? '') : null,
+      pledge,
+    });
+  }
+  if (!series.length) return empty;
+  return { value: series[0].pledge, asOf: series[0].label, series: series.slice(0, OWNERSHIP_QUARTERS) };
+}
+
+async function ownershipResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('ownership') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = ownershipCache.get(symbol);
+  if (hit && Date.now() - hit.at < OWNERSHIP_TTL) return peersJson(hit.body);
+
+  try {
+    const [screener, finology] = await Promise.allSettled([companyHtml(symbol), fetchFinologyPledgeHtml(symbol)]);
+    if (screener.status !== 'fulfilled' || !screener.value) {
+      return peersJson({ error: 'company page unavailable' }, 502);
+    }
+    const pattern = parseShareholdingPattern(screener.value);
+    if (!pattern) return peersJson({ error: 'shareholding pattern unavailable' }, 404);
+    const pledge =
+      finology.status === 'fulfilled' && finology.value
+        ? parsePledgeHtml(finology.value)
+        : { value: null, asOf: null, series: [] };
+
+    const body: OwnershipBody = {
+      symbol,
+      asOf: pattern.quarters[pattern.quarters.length - 1]?.label ?? null,
+      quarters: pattern.quarters,
+      rows: pattern.rows,
+      pledge,
+      fetchedAt: new Date().toISOString(),
+    };
+    ownershipCache.set(symbol, { at: Date.now(), body });
+    capCache(ownershipCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    return peersJson({ error: err instanceof Error ? err.message : 'shareholding lookup failed' }, 502);
+  }
 }
 
 // Free reader for one concall, and for a four-call industry comparison.
