@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
-import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, CAP_LABEL } from '../ws';
+import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, reloadFundamentals, CAP_LABEL } from '../ws';
 import { fmt, fmtPct, fmtMoney, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge } from '../components/Badge';
@@ -659,6 +659,23 @@ export default function Stock() {
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
   const [peerDetailed, setPeerDetailed] = useState(false);
   const peerScrollPending = useRef(false);
+  const [modelAttempted, setModelAttempted] = useState(false);
+  const [modelBusy, setModelBusy] = useState(false);
+  const [modelRetryFailed, setModelRetryFailed] = useState(false);
+
+  const retryModel = async () => {
+    setModelBusy(true);
+    setModelRetryFailed(false);
+    try {
+      const ok = await reloadFundamentals(upper);
+      if (!ok) setModelRetryFailed(true);
+    } catch {
+      setModelRetryFailed(true);
+    } finally {
+      setModelBusy(false);
+      setModelAttempted(true);
+    }
+  };
 
   const [importState, setImportState] = useState<'idle' | 'busy' | 'queued' | 'error'>('idle');
   const requestImport = async () => {
@@ -727,10 +744,16 @@ export default function Stock() {
     if (symbolChanged) setTab('overview', true);
     setOvRange('1y');
     setDayRows([]);
+    setModelAttempted(false);
+    setModelBusy(false);
+    setModelRetryFailed(false);
+    // Show the in-place retry only after the on-demand fetch has had its
+    // chance (or a slow relay has clearly stalled), never as a flash.
+    const modelTimer = setTimeout(() => setModelAttempted(true), 12_000);
     void refreshSymbols([upper]);
     // any symbol - inside or outside the nightly universe - gets full
     // fundamentals/AI/competition data on demand via the free relay
-    void ensureFundamentals([upper]);
+    void ensureFundamentals([upper]).finally(() => setModelAttempted(true));
     void fetchRelayNews(upper).then((arts) => {
       if (arts.length) setStockNewsArt(arts);
     });
@@ -748,6 +771,7 @@ export default function Stock() {
         // API 404 on the static host - one symbol file, never the full history dump
         loadSignalsFromJson(upper).then(setSignals).catch(() => {});
       });
+    return () => clearTimeout(modelTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [upper]);
 
@@ -1039,16 +1063,21 @@ export default function Stock() {
                 <span><b className="sell">{techRating.sell}</b> sell</span>
                 <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>
               </div>
-              {analysis ? (
+              {analysis && analysis.verdict?.rating ? (
                 <div>
                   <div className="rating-model-line">
                     <span>Our model</span>
-                    <b>{verdict?.rating}</b>
-                    <GradeBadge grade={verdict?.grade ?? 'C'} />
-                    <span>{verdict?.score}/100</span>
-                    {verdict?.targetMean != null && <span>Street target {fmt(verdict.targetMean)}</span>}
+                    <b>{analysis.verdict.rating}</b>
+                    <GradeBadge grade={analysis.verdict.grade ?? 'C'} />
+                    <span>{analysis.verdict.score}/100</span>
+                    {analysis.verdict.targetMean != null && <span>Street target {fmt(analysis.verdict.targetMean)}</span>}
                   </div>
-                  {verdict && <VerdictBar mid={verdict.fairValueMid} low={verdict.fairValueLow} high={verdict.fairValueHigh} price={analysis.price} />}
+                  <VerdictBar
+                    mid={analysis.verdict.fairValueMid}
+                    low={analysis.verdict.fairValueLow}
+                    high={analysis.verdict.fairValueHigh}
+                    price={analysis.price}
+                  />
                   <div className="dual-verdict">
                     <div className="dv-card">
                       <div className="dv-k" title="Read from the chart: trend, momentum and volume over the last few days to weeks">Technical read - days to weeks</div>
@@ -1060,9 +1089,9 @@ export default function Stock() {
                     <div className="dv-card">
                       <div className="dv-k" title="Read from the business: the scorecards, valuation and growth over the next 3-5 years">Fundamental read - 3-5 years</div>
                       <div className="dv-v" title="Strength is a model heuristic, not a probability" style={{ color: ltStance === 'BUY' ? 'var(--up)' : ltStance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
-                        {ltStance ?? 'pending'}{analysis?.opinion ? ` - strength ${analysis.opinion.conviction}%` : verdict ? ` - ${verdict.score}/100` : ''}
+                        {ltStance ?? 'pending'}{analysis.opinion ? ` - strength ${analysis.opinion.conviction}%` : ` - ${analysis.verdict.score}/100`}
                       </div>
-                      <div className="dv-why">{plain(analysis?.opinion?.thesis ?? verdict?.summary) || 'Long-term screen pending.'}</div>
+                      <div className="dv-why">{plain(analysis.opinion?.thesis ?? analysis.verdict.summary) || 'Long-term screen pending.'}</div>
                     </div>
                   </div>
                   <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 12 }}>
@@ -1077,7 +1106,22 @@ export default function Stock() {
                   </div>
                 </div>
               ) : (
-                <div className="empty">Analyst model pending - appears after the next automation run.</div>
+                <div className={`model-retry${modelRetryFailed ? ' failed' : ''}`} role="status" aria-live="polite">
+                  <div className="model-retry-copy">
+                    <b>{modelAttempted ? 'Model unavailable right now' : 'Loading our model...'}</b>
+                    <p>
+                      {modelAttempted
+                        ? 'The data relay did not return a rating. Retry this card; the rest of the page stays as it is.'
+                        : 'Fetching the latest rating and fair-value check.'}
+                    </p>
+                    {modelRetryFailed && <span className="model-retry-error">Still unavailable. Try again in a moment.</span>}
+                  </div>
+                  {modelAttempted && (
+                    <button type="button" className="btn slim" onClick={retryModel} disabled={modelBusy}>
+                      {modelBusy ? 'Reloading...' : 'Reload model'}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

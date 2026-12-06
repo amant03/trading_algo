@@ -702,15 +702,45 @@ const fundaFetching = new Set<string>();
 
 const fundaRefreshed = new Set<string>();
 
+const FUNDA_TIMEOUT_MS = 22_000;
+const FUNDA_REFRESH_TIMEOUT_MS = 28_000;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 function staleAnalysis(s: string): boolean {
   const existing = useLive.getState().fundamentals[s];
   if (!existing || !existing.financials) return true;
+  // Partial rows (older artifact entries, or a relay that answered without
+  // the model) must be fetched again instead of counting as complete.
+  if (!existing.verdict?.rating) return true;
   if (fundaRefreshed.has(s)) return false;
   const view = existing.financials.views?.[existing.financials.defaultView];
   const hasStatements = Boolean(view?.pl?.years?.length);
   if (!hasStatements) return true;
   if (!existing.financials.finology) return true;
   return false;
+}
+
+/** One /api/funda call. Returns the symbols that came back with a usable
+ *  verdict, so a partial/failed response never gets marked as refreshed. */
+async function fetchFundaBatch(
+  batch: string[],
+  options: { refresh?: boolean } = {},
+): Promise<Set<string>> {
+  const query =
+    `/api/funda?symbols=${encodeURIComponent(batch.join(','))}` +
+    (options.refresh ? '&refresh=1' : '');
+  const res = await fetchWithTimeout(
+    query,
+    { cache: 'no-store' },
+    options.refresh ? FUNDA_REFRESH_TIMEOUT_MS : FUNDA_TIMEOUT_MS,
+  );
+  if (!res.ok) return new Set();
+  const data = (await res.json()) as { stocks?: Record<string, StockAnalysis> };
+  const stocks = data?.stocks;
+  if (!stocks) return new Set();
+  useLive.getState().setAnalysis(stocks, {});
+  return new Set(Object.keys(stocks).filter((s) => Boolean(stocks[s]?.verdict?.rating)));
 }
 
 export async function ensureFundamentals(symbols: string[]): Promise<void> {
@@ -720,23 +750,54 @@ export async function ensureFundamentals(symbols: string[]): Promise<void> {
   });
   if (!missing.length) return;
   for (const s of missing) fundaFetching.add(s);
+  const settled = new Set<string>();
   try {
     for (let i = 0; i < missing.length; i += 8) {
       const batch = missing.slice(i, i + 8);
-      try {
-        const res = await fetchWithTimeout(`/api/funda?symbols=${encodeURIComponent(batch.join(','))}`, { cache: 'no-store' });
-        if (!res.ok) continue;
-        const data = (await res.json()) as { stocks?: Record<string, StockAnalysis> };
-        if (data?.stocks) useLive.getState().setAnalysis(data.stocks, {});
-      } catch {
-        // relay hiccup — a later ensure call retries
+      // A cold serverless start or a slow upstream is usually gone by the
+      // second attempt. Without this, one timeout blanked the model until a
+      // full page reload.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const got = await fetchFundaBatch(batch);
+          for (const sym of got) settled.add(sym);
+          if (batch.every((sym) => got.has(sym))) break;
+        } catch {
+          // fall through to the backoff retry
+        }
+        if (attempt === 0) await sleep(600);
       }
     }
   } finally {
     for (const s of missing) {
       fundaFetching.delete(s);
-      fundaRefreshed.add(s);
+      // Only a real row counts as refreshed; a failure stays retryable.
+      if (settled.has(s)) fundaRefreshed.add(s);
     }
+  }
+}
+
+/** Force a fresh model for one symbol. Used by the in-place reload button. */
+export async function reloadFundamentals(symbol: string): Promise<boolean> {
+  const sym = symbol.trim().toUpperCase();
+  if (!sym) return false;
+  fundaFetching.add(sym);
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const got = await fetchFundaBatch([sym], { refresh: true });
+        if (got.has(sym) && useLive.getState().fundamentals[sym]?.verdict?.rating) {
+          fundaRefreshed.add(sym);
+          return true;
+        }
+      } catch {
+        // retry below
+      }
+      if (attempt < 2) await sleep(700 * (attempt + 1));
+    }
+    return false;
+  } finally {
+    fundaFetching.delete(sym);
   }
 }
 

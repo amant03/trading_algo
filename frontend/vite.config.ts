@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import react from '@vitejs/plugin-react';
 import { GET as liveGet } from './api/live';
 import { GET as chartGet } from './api/chart';
+import { GET as fundaGet } from './api/funda';
 import { GET as searchGet } from './api/search';
 import { GET as newsGet } from './api/news';
 import { GET as usGet } from './api/us';
@@ -44,7 +45,7 @@ function nseRelay(): Plugin {
       next();
       return;
     }
-    if (path !== '/api/live' && path !== '/api/chart' && path !== '/api/search' && path !== '/api/news' && path !== '/api/us' && path !== '/api/attractive' && path !== '/api/techscreen' && path !== '/api/vibe' && path !== '/api/macro') {
+    if (path !== '/api/live' && path !== '/api/chart' && path !== '/api/funda' && path !== '/api/search' && path !== '/api/news' && path !== '/api/us' && path !== '/api/attractive' && path !== '/api/techscreen' && path !== '/api/vibe' && path !== '/api/macro') {
       next();
       return;
     }
@@ -64,6 +65,7 @@ function nseRelay(): Plugin {
       });
       const out =
         path === '/api/chart' ? await chartGet(request)
+        : path === '/api/funda' ? await fundaGet(request)
         : path === '/api/search' ? await searchGet(request)
         : path === '/api/news' ? await newsGet(request)
         : path === '/api/us' ? await usGet(request)
@@ -115,7 +117,7 @@ export default defineConfig({
         changeOrigin: true,
         bypass: (req) => {
           const url = req.url ?? '';
-          if (url.startsWith('/api/live') || url.startsWith('/api/chart') || url.startsWith('/api/search') || url.startsWith('/api/news') || url.startsWith('/api/us') || url.startsWith('/api/attractive') || url.startsWith('/api/techscreen') || url.startsWith('/api/vibe') || url.startsWith('/api/macro')) return false as unknown as string;
+          if (url.startsWith('/api/live') || url.startsWith('/api/chart') || url.startsWith('/api/funda') || url.startsWith('/api/search') || url.startsWith('/api/news') || url.startsWith('/api/us') || url.startsWith('/api/attractive') || url.startsWith('/api/techscreen') || url.startsWith('/api/vibe') || url.startsWith('/api/macro')) return false as unknown as string;
           return undefined;
         },
       },
