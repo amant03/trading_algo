@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import { get } from '../api';
 import { fmt, fmtPct, cls } from '../format';
@@ -163,6 +163,7 @@ function QuietSection({
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const location = useLocation();
   const snapshots = useLive((s) => s.snapshots);
   const signals = useLive((s) => s.signals);
   const news = useLive((s) => s.news);
@@ -174,6 +175,20 @@ export default function Dashboard() {
   useEffect(() => {
     setInstruments(storeInstruments);
   }, [storeInstruments]);
+
+  // Deep links from the landing page (`/insights#flows`) land on the section.
+  // Data above it loads asynchronously and shifts the page, so re-scroll once
+  // the tables and top picks have settled.
+  useEffect(() => {
+    if (!location.hash) return;
+    const id = location.hash.slice(1);
+    const timers = [100, 900, 1800].map((delay) =>
+      window.setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, delay),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [location.hash]);
 
   const live = useMemo(() => {
     const list = Object.values(snapshots).filter(Boolean) as Snapshot[];
@@ -327,6 +342,14 @@ export default function Dashboard() {
         </div>
       </section>
 
+      <section id="flows" className="dash-section">
+        <header className="dash-head">
+          <h2>Institutional activity</h2>
+          <p>Daily FII/DII cash flows and F&amp;O positioning, plus the stocks and sectors where their stakes moved most last quarter.</p>
+        </header>
+        <FiiDiiPanel />
+      </section>
+
       <section id="news" className="dash-section">
         <header className="dash-head">
           <h2>News</h2>
@@ -339,10 +362,6 @@ export default function Dashboard() {
           </div>
         </div>
       </section>
-
-      <QuietSection id="flows" title="FII, DII activity" note="Net cash-market flow — open for the day's numbers.">
-        <FiiDiiPanel />
-      </QuietSection>
 
       <QuietSection id="signals" title="Algorithmic signals" note="Latest signals from the eight strategies — open for the feed.">
         <div className="panel dash-signals">

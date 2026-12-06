@@ -1357,7 +1357,30 @@ a.news-headline:hover { color: var(--accent); }
 
 .sector-news-title { align-items: flex-start; gap: 16px; }
 .sector-news-title h3 { margin-bottom: 4px; }
-.sector-news-tools { display: flex; align-items: center; gap: 14px; flex: none; }
+.sector-news-tools { display: flex; align-items: center; gap: 14px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.sector-news-ranges {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--panel2);
+}
+.sector-news-range {
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--dim);
+  font: 600 10px var(--font-mono);
+  letter-spacing: 0.04em;
+  padding: 6px 9px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.sector-news-range:last-child { border-right: 0; }
+.sector-news-range:hover { color: var(--text); background: rgba(37, 99, 235, 0.06); }
+.sector-news-range.on { color: var(--accent); background: var(--accent-soft); }
+.sector-news-range-short { display: none; }
 .sector-news-select {
   background: var(--panel2);
   border: 1px solid var(--line);
@@ -1387,6 +1410,8 @@ a.news-headline:hover { color: var(--accent); }
 @media (max-width: 720px) {
   .sector-news-title { flex-direction: column; }
   .sector-news-tools { width: 100%; justify-content: space-between; }
+  .sector-news-range-full { display: none; }
+  .sector-news-range-short { display: inline; }
 }
 .stock-news-list { max-height: 480px; overflow-y: auto; }
 /* A sector-news page is exactly three rows, so the list never scrolls inside
@@ -1427,6 +1452,14 @@ a.news-headline:hover { color: var(--accent); }
 .news-pager-page:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .news-pager-page.active { background: var(--accent); border-color: var(--accent); color: var(--ink); }
 .news-pager-gap { color: var(--dim); font: 600 11px var(--font-mono); padding: 0 2px; }
+.news-pager-count {
+  font-size: 10.5px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+  min-width: 42px;
+  text-align: center;
+}
+.company-news-pager { margin-top: 10px; }
 .news-art { padding: 12px 0; border-bottom: 1px solid rgba(26, 36, 51, 0.55); }
 .news-art:last-child { border-bottom: none; }
 .news-art a { color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; line-height: 1.4; }
@@ -2469,7 +2502,11 @@ label {
 }
 
 /* ---------- dashboard sections ---------- */
-.dash-section { margin: 8px 0 28px; scroll-margin-top: 118px; }
+.dash-section { margin: 8px 0 28px; scroll-margin-top: 130px; }
+
+@media (max-width: 1400px) {
+  .dash-section { scroll-margin-top: 190px; }
+}
 .dash-head {
   display: flex;
   align-items: baseline;

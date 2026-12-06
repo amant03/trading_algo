@@ -2,7 +2,7 @@
 
 **Status:** design proposal + first implementation - **Audience:** product owner, data/CI owners - **Repo:** TradeAlgo (`D:\opencode_projects\backend`)
 
-> **Implemented:** `scripts/ci/shareholding.ts` reads promoter/FII/DII/public/shareholding from Screener.in and promoter pledge from Finology (unauthenticated, no cookies). It writes `frontend/public/shareholding.json`; the stock page renders it in `OwnershipPanel`. Screener.in is the conflict authority.
+> **Implemented:** `scripts/ci/shareholding.ts` reads promoter/FII/DII/public/shareholding from Screener.in and promoter pledge from Finology (unauthenticated, no cookies). It writes `frontend/public/shareholding.json`; the stock page renders it in `OwnershipPanel`. Screener.in is the conflict authority. `scripts/ci/institutional-activity.ts` derives the quarterly stock/sector FII-DII stake changes into `institutional-activity.json` for the dashboard — directional and quarterly, **not** daily cash-flow attribution.
 >
 > **Verified:** TCS 71.77% promoter / 9.01% FII / 13.57% DII / 0.00% pledge; RELIANCE 50.44 / 16.67 / 21.62 / 0.00; HDFCBANK and ICICIBANK have no promoter. TCS now reconciles to Screener: P/E 16.9, ROE 51.8%, ROCE 63.0%, book value 329.
 >

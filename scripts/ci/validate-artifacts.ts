@@ -701,9 +701,63 @@ function validateShareholding(data: unknown, file: string, issues: Issue[]): num
         issues.push(error(file, `data.${symbol}.${key}`, `${key} must be 0..100 or null`));
       }
     }
+    for (const key of ['fiiSeries', 'diiSeries']) {
+      const series = row[key];
+      if (series === undefined) continue;
+      if (!Array.isArray(series)) {
+        issues.push(error(file, `data.${symbol}.${key}`, `${key} must be an array`));
+        continue;
+      }
+      for (const [index, point] of series.entries()) {
+        if (!isRecord(point) || !isStr(point.date) || !isStr(point.label)) {
+          issues.push(error(file, `data.${symbol}.${key}.${index}`, 'point needs date and label'));
+          continue;
+        }
+        if (point.value !== null && (!isNum(point.value) || point.value < 0 || point.value > 100)) {
+          issues.push(error(file, `data.${symbol}.${key}.${index}.value`, 'value must be 0..100 or null'));
+        }
+      }
+    }
     if (!isRecord(row.sources)) issues.push(error(file, `data.${symbol}.sources`, 'sources map required'));
   }
   return Object.keys(rows).length;
+}
+
+function validateInstitutionalActivity(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'institutional-activity must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const stocks = Array.isArray(data.stocks) ? data.stocks : null;
+  const sectors = Array.isArray(data.sectors) ? data.sectors : null;
+  if (!stocks || !sectors) {
+    issues.push(error(file, 'root', 'stocks and sectors arrays are required'));
+    return null;
+  }
+  if (!isNum(data.coverage) || data.coverage < 0) {
+    issues.push(error(file, 'coverage', 'coverage must be a non-negative number'));
+  }
+  for (const [index, stock] of stocks.entries()) {
+    if (!isRecord(stock) || !isStr(stock.symbol) || !isStr(stock.name)) {
+      issues.push(error(file, `stocks.${index}`, 'stock needs symbol and name'));
+      continue;
+    }
+    for (const key of ['fiiDeltaPp', 'diiDeltaPp', 'fiiValueCr', 'diiValueCr']) {
+      const value = stock[key];
+      if (value !== null && value !== undefined && !isNum(value)) {
+        issues.push(error(file, `stocks.${index}.${key}`, `${key} must be a number or null`));
+      }
+    }
+  }
+  for (const [index, sector] of sectors.entries()) {
+    if (!isRecord(sector) || !isStr(sector.slug) || !isStr(sector.name)) {
+      issues.push(error(file, `sectors.${index}`, 'sector needs slug and name'));
+      continue;
+    }
+    if (!isNum(sector.stocks)) issues.push(error(file, `sectors.${index}.stocks`, 'stocks count required'));
+  }
+  return stocks.length;
 }
 
 function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): number | null {
@@ -842,6 +896,7 @@ const SPECS: Spec[] = [
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
+  { file: 'institutional-activity.json', core: false, validate: validateInstitutionalActivity },
   { file: 'finology-ratios.json', core: false, validate: validateFinologyRatios },
   { file: 'company-profiles.json', core: false, validate: validateCompanyProfiles },
   { file: 'paper/latest.json', core: false, validate: validatePaperLatest },

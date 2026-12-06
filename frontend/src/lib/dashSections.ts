@@ -3,7 +3,7 @@ export const DASH_SECTIONS = [
   { id: 'insights', label: 'Top insights' },
   { id: 'movers', label: 'Top movers' },
   { id: 'news', label: 'News' },
-  { id: 'flows', label: 'FII, DII activity' },
+  { id: 'flows', label: 'Institutional activity' },
   { id: 'signals', label: 'Algorithmic signals' },
   { id: 'commodities', label: 'Crude, metals, bullion' },
   { id: 'correlation', label: 'Correlation' },

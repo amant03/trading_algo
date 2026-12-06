@@ -48,6 +48,11 @@ interface StaticPage {
 
 const STATIC: Record<string, StaticPage> = {
   '/': { title: HOME_TITLE, description: HOME_DESC },
+  '/insights': {
+    title: 'Market Insights - Movers, Institutional Flows & Signals | TradeAlgo',
+    description:
+      'Today’s top technical-and-fundamental ideas, the strongest and weakest movers, FII/DII institutional flows, sector rotation and the latest algorithmic signals.',
+  },
   '/screener': {
     title: 'Stock Screener — Technical & Fundamental | TradeAlgo',
     description:
@@ -64,9 +69,9 @@ const STATIC: Record<string, StaticPage> = {
       'What TradeAlgo simulates: NSE and BSE research, peer comparison, algorithm signals, and a virtual portfolio. Educational, not advice.',
   },
   '/paper': {
-    title: 'Paper Lab — Simulated Strategy Books | TradeAlgo',
+    title: 'Paper Trades — 10 Simulated Agents | TradeAlgo',
     description:
-      'Watch simulated Indian strategy books: multi-day holds, a fresh intraday book, open positions, and week-by-week results. No real orders.',
+      'Ten simulated Indian trading agents, each starting with ₹10,000 a day. Compare profit, loss, win rate and the exact strategy logic behind every trade. No real orders.',
   },
   '/trading': {
     title: 'Trading Console — Virtual Portfolio | TradeAlgo',

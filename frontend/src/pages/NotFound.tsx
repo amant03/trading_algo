@@ -8,7 +8,7 @@ export default function NotFound() {
         That address is not part of TradeAlgo. The dashboard, paper lab, and stock pages are still here.
       </p>
       <p className="text-links">
-        <Link to="/">Dashboard</Link>
+        <Link to="/insights">Dashboard</Link>
         <Link to="/learn">Learn</Link>
         <Link to="/paper">Paper Lab</Link>
         <Link to="/about">About</Link>
