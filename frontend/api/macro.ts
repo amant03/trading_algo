@@ -2243,7 +2243,10 @@ async function filingText(url: string): Promise<string | null> {
   const attempts: { url: string; referer?: string }[] = [];
   try {
     const parsed = new URL(url);
-    if (parsed.hostname.endsWith('bseindia.com')) {
+    const host = parsed.hostname.toLowerCase();
+    const onBse = host === 'bseindia.com' || host.endsWith('.bseindia.com');
+    const onNse = host === 'nseindia.com' || host.endsWith('.nseindia.com');
+    if (onBse) {
       const pname = parsed.searchParams.get('Pname');
       if (pname) {
         for (const bucket of ['AttachHis', 'AttachLive', 'AttachCorp']) {
@@ -2254,7 +2257,7 @@ async function filingText(url: string): Promise<string | null> {
         }
       }
     }
-    if (parsed.hostname.endsWith('nseindia.com')) {
+    if (onNse) {
       attempts.push({ url, referer: 'https://www.nseindia.com/' });
     }
   } catch {
