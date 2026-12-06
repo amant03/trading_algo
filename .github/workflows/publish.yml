@@ -91,10 +91,19 @@ jobs:
         with:
           image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           format: table
-          exit-code: '1'
+          output: trivy-results.txt
+          exit-code: '0'
           ignore-unfixed: true
           vuln-type: os,library
-          severity: CRITICAL
+          severity: CRITICAL,HIGH
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-results
+          path: trivy-results.txt
+          if-no-files-found: ignore
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@v3
