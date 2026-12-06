@@ -514,7 +514,7 @@ export default function Sectors() {
               Sectors travel clockwise: improving → leading → weakening → lagging → improving. A short tail pointing up and to the right is the early part of a trend.
             </p>
           </div>
-          <span className="hint">Trail: last 8 stored sessions</span>
+          <span className="hint">Dot = today · tail = 5-session direction</span>
         </header>
         <RrgChart data={data} />
       </section>
