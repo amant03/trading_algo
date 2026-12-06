@@ -91,8 +91,8 @@ const RATING_COLOR: Record<string, string> = {
 
 /** Keep the first screen simple: make the decision, then open research only if needed. */
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'insights', label: 'Insights' },
   { id: 'overview', label: 'Overview' },
+  { id: 'insights', label: 'Insights' },
   { id: 'explore', label: 'Explore research' },
 ];
 
