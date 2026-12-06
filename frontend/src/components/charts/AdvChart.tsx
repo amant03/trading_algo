@@ -16,6 +16,8 @@ const RANGES = [
   { id: '6mo', label: '6M' },
   { id: '1y', label: '1Y' },
   { id: '5y', label: '5Y' },
+  { id: '10y', label: '10Y' },
+  { id: 'max', label: 'MAX' },
 ] as const;
 
 type RangeId = (typeof RANGES)[number]['id'];
@@ -133,6 +135,9 @@ function istDate(epochSec: number): Date {
 function fmtT(d: Date, range: RangeId): string {
   if (range === '1d' || range === '5d') {
     return d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  if (range === '10y' || range === 'max') {
+    return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' });
   }
   return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
 }

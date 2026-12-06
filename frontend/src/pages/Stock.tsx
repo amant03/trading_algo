@@ -23,6 +23,7 @@ import CompanyNewsCard from '../components/CompanyNewsCard';
 import DocumentsPanel from '../components/DocumentsPanel';
 import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
+import FundamentalCharts from '../components/FundamentalCharts';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import { technicalRating, analystRating } from '../lib/ratings';
@@ -281,6 +282,8 @@ const BAR_LABEL: Record<AdvRangeId, string> = {
   '6mo': 'daily',
   '1y': 'daily',
   '5y': 'weekly',
+  '10y': 'monthly',
+  max: 'monthly',
 };
 
 /** Deck grouping: plain-language sections so nine cards aren't one wall. */
@@ -1067,6 +1070,7 @@ export default function Stock() {
             <CompanyNewsCard articles={stockNewsArt} onOpenAll={() => setTab('news')} />
           </div>
           <RatioCharts symbol={upper} />
+          <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
           {peerDetailed ? (
             <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
               <div className="panel peer-detailed-head">
@@ -1177,6 +1181,7 @@ export default function Stock() {
                 </div>
 
                 <KeyRatios analysis={analysis} />
+                <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
                 <div className="dim" style={{ fontSize: 11, lineHeight: 1.8, marginBottom: 4 }}>
                   {instrument?.isin && <span>ISIN <span className="mono">{instrument.isin}</span> Â· </span>}
                   {instrument?.exchange && <span>listed on {instrument.exchange}</span>}
