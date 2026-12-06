@@ -74,19 +74,37 @@ export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
   const qParam = (url.searchParams.get('q') ?? '').trim();
+  const limitParam = Number(url.searchParams.get('limit') ?? 100);
+  const limit = Number.isFinite(limitParam) ? Math.min(100, Math.max(1, Math.floor(limitParam))) : 100;
   try {
     let hits: NewsHit[] = [];
     if (symbol && /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol)) {
-      const queries = [`"${symbol}" NSE`, `${symbol} share price India`];
-      for (const q of queries) {
-        hits = await fetchRss(q, symbol);
-        if (hits.length) break;
+      // Ask for the last month, then merge several query phrasings. The RSS
+      // feed often returns 50-100 items per query; returning only the first 20
+      // hid most of the company's coverage.
+      const queries = [
+        `"${symbol}" NSE when:30d`,
+        `${symbol} share price India when:30d`,
+        `${symbol} news when:30d`,
+      ];
+      const seen = new Set<string>();
+      const merged: NewsHit[] = [];
+      const batches = await Promise.all(queries.map((q) => fetchRss(q, symbol)));
+      for (const rows of batches) {
+        for (const row of rows) {
+          const key = row.title.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(row);
+        }
       }
+      merged.sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));
+      hits = merged;
     } else {
       const q = qParam || 'NSE OR "Nifty 50" OR "BSE Sensex" OR "Indian stock market"';
       hits = await fetchRss(q, null);
     }
-    return new Response(JSON.stringify({ symbol: symbol || null, source: 'google-news', hits: hits.slice(0, 20) }), {
+    return new Response(JSON.stringify({ symbol: symbol || null, source: 'google-news', hits: hits.slice(0, limit) }), {
       status: 200,
       headers: jsonHeaders(),
     });
