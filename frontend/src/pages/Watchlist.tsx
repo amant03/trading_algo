@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLive, refreshSymbols } from '../ws';
+import { useAuth } from '../auth';
 import { fmt, fmtPct, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import type { Instrument } from '../types';
@@ -16,6 +17,7 @@ export default function Watchlist() {
   const fundamentals = useLive((s) => s.fundamentals);
   const watchlist = useLive((s) => s.watchlist);
   const toggleWatch = useLive((s) => s.toggleWatch);
+  const user = useAuth((s) => s.user);
   const [addSymbol, setAddSymbol] = useState('');
 
   // Union every locally known name so the picker works before the live feed lands.
@@ -128,7 +130,7 @@ export default function Watchlist() {
         <div className="watchlist-add-copy">
           <span className="watchlist-step">01 / BUILD YOUR LIST</span>
           <h2 id="watchlist-add-title">Add a stock</h2>
-          <p>Search by symbol or company name. Your list is saved on this device.</p>
+          <p>Search by symbol or company name. Your list is saved to your profile on this device.</p>
         </div>
         <div className="watchlist-add-controls">
           <label className="sr-only" htmlFor="watchlist-symbol">Stock symbol or company</label>
@@ -195,7 +197,7 @@ export default function Watchlist() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); navigate(`/stock/${w.symbol}`); }}
                       >
-                        View analysis <span aria-hidden="true">→</span>
+                        View analysis
                       </button>
                       <button
                         className="watchlist-remove"
@@ -211,7 +213,11 @@ export default function Watchlist() {
               </tbody>
             </table>
           </div>
-          <p className="watchlist-footnote">Quotes update when market data is available. Your watchlist stays on this device; sign in when account sync is available.</p>
+          <p className="watchlist-footnote">
+            {user
+              ? `Quotes update when market data is available. This list is saved to ${user.displayName}'s profile in this browser.`
+              : 'Quotes update when market data is available. This list is saved on this device. Create a profile to keep a separate list for each person.'}
+          </p>
         </section>
       ) : (
         <section className="watchlist-empty panel" aria-labelledby="watchlist-empty-title">
