@@ -486,23 +486,27 @@ function stopRelay(): void {
 
 /** Live datasets: CI commits a fresh snapshot to the automation-data branch on
  *  every run (fetched live, no redeploy needed); the bundle's copies are a
- *  last-resort fallback only. Automation-data first, then the bundle. */
+ *  last-resort fallback only.
+ *
+ *  Raw GitHub is first: jsDelivr caches branch refs for hours and served stale
+ *  Screener-corrected ratios. Raw has a ~5-minute cache, which is acceptable for
+ *  accuracy-critical fundamentals. jsDelivr remains the fast fallback. */
 const SNAPSHOT_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/snapshot.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/snapshot.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/snapshot.json',
   'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/snapshot.json',
   '/snapshot.json',
 ];
 
 const ANALYSIS_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/analysis.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/analysis.json',
   '/analysis.json',
 ];
 
 const NEWS_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/news.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/news.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/news.json',
   '/news.json',
 ];
 
