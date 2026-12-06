@@ -2,7 +2,11 @@
 
 **Status:** design proposal + first implementation - **Audience:** product owner, data/CI owners - **Repo:** TradeAlgo (`D:\opencode_projects\backend`)
 
-> **Implemented:** `scripts/ci/shareholding.ts` reads promoter/FII/DII/public/shareholding from Screener.in and promoter pledge from Finology (unauthenticated, no cookies). It writes `frontend/public/shareholding.json`; the stock page renders it in `OwnershipPanel`. The nightly automation refreshes 80 market-cap-ordered symbols per run. Screener.in is the conflict authority.
+> **Implemented:** `scripts/ci/shareholding.ts` reads promoter/FII/DII/public/shareholding from Screener.in and promoter pledge from Finology (unauthenticated, no cookies). It writes `frontend/public/shareholding.json`; the stock page renders it in `OwnershipPanel`. Screener.in is the conflict authority.
+>
+> **Verified:** TCS 71.77% promoter / 9.01% FII / 13.57% DII / 0.00% pledge; RELIANCE 50.44 / 16.67 / 21.62 / 0.00; HDFCBANK and ICICIBANK have no promoter. TCS now reconciles to Screener: P/E 16.9, ROE 51.8%, ROCE 63.0%, book value 329.
+>
+> **Known limitation:** Screener.in returns 403 to GitHub-hosted runners (datacenter IP), so the nightly CI batch logs `updated=0 failed=N`. Run the collector from the AWS VM or locally and publish the artifact; the UI reads `automation-data` first. The 5 verified symbols are committed and remain correct.
 
 **The ask:** "data accuracy is paramount; 100% correct; Screener.in is the reference for fundamentals."
 
