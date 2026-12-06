@@ -15,7 +15,7 @@ export default function Footer() {
         <Link to="/learn">Learn</Link>
         <Link to="/paper">Paper Lab</Link>
         <Link to="/about">About</Link>
-        <Link to="/signup">Sign up</Link>
+        <Link to="/signup">Create profile</Link>
       </nav>
     </footer>
   );
