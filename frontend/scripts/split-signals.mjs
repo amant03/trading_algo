@@ -66,3 +66,36 @@ if (!n) {
 console.log(
   `split-signals: source=${source}; ${n} symbols, ${(bytes / 1024 / 1024).toFixed(2)} MB total, largest ${(max / 1024).toFixed(1)} KB`,
 );
+
+// Keep the Finology artifacts close to the deployment. The nightly workflows
+// publish them to `automation-data`; local builds keep any checked-in copy and
+// the live APIs still answer per symbol.
+async function syncArtifact(fileName, url) {
+  if (!(process.env.VERCEL || process.env.CI)) return;
+  const dest = join(root, 'public', fileName);
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'tradealgo-build' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const raw = JSON.parse(await res.text());
+    if (!raw?.data || typeof raw.data !== 'object' || !Object.keys(raw.data).length) {
+      throw new Error('missing data map');
+    }
+    writeFileSync(dest, JSON.stringify(raw));
+    console.log(`split-signals: ${fileName} synced (${Object.keys(raw.data).length} symbols)`);
+  } catch (err) {
+    console.warn(`split-signals: ${fileName} sync failed (${err.message}); keeping local artifact`);
+  }
+}
+
+const artifactBase = 'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public';
+await syncArtifact(
+  'finology-ratios.json',
+  process.env.RATIOS_URL ?? `${artifactBase}/finology-ratios.json`,
+);
+await syncArtifact(
+  'company-profiles.json',
+  process.env.PROFILES_URL ?? `${artifactBase}/company-profiles.json`,
+);

@@ -407,6 +407,70 @@ function validateSectors(data: unknown, file: string, issues: Issue[]): number |
   return Object.keys(sectors).length;
 }
 
+const QUADRANTS = new Set(['leading', 'improving', 'weakening', 'lagging']);
+
+function validateSectorAnalysis(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'sector-analysis must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.asOf, 'asOf', issues);
+  const sectors = Array.isArray(data.sectors) ? data.sectors : null;
+  if (!sectors || sectors.length === 0) {
+    issues.push(error(file, 'sectors', 'sectors must be a non-empty array'));
+    return null;
+  }
+  for (const [i, row] of sectors.entries()) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `sectors[${i}]`, 'sector row must be an object'));
+      continue;
+    }
+    if (!isStr(row.slug) || !isStr(row.name)) {
+      issues.push(error(file, `sectors[${i}]`, 'slug and name are required'));
+    }
+    if (!QUADRANTS.has(String(row.quadrant))) {
+      issues.push(error(file, `sectors[${i}].quadrant`, `unknown quadrant ${String(row.quadrant)}`));
+    }
+    for (const key of ['rsScore', 'momentumScore', 'rotationScore'] as const) {
+      if (!isNum(row[key])) issues.push(error(file, `sectors[${i}].${key}`, `${key} must be finite`));
+    }
+    if (isNum(row.rsScore) && isNum(row.momentumScore) && isNum(row.rotationScore)) {
+      const expected = 0.6 * row.rsScore + 0.4 * row.momentumScore;
+      if (Math.abs(expected - row.rotationScore) > 0.25) {
+        issues.push(
+          error(file, `sectors[${i}].rotationScore`, `rotation ${row.rotationScore} does not equal 0.6*RS + 0.4*momentum (${expected.toFixed(2)})`),
+        );
+      }
+      const expectedQuadrant =
+        row.rsScore >= 0 && row.momentumScore >= 0
+          ? 'leading'
+          : row.rsScore < 0 && row.momentumScore >= 0
+            ? 'improving'
+            : row.rsScore >= 0 && row.momentumScore < 0
+              ? 'weakening'
+              : 'lagging';
+      if (row.quadrant !== expectedQuadrant) {
+        issues.push(error(file, `sectors[${i}].quadrant`, `signs imply ${expectedQuadrant}, stored ${String(row.quadrant)}`));
+      }
+    }
+  }
+  const history = isRecord(data.history) ? data.history : null;
+  if (!history || !Array.isArray(history.dates) || !isRecord(history.snapshots)) {
+    issues.push(error(file, 'history', 'history dates/snapshots are required'));
+  } else if (history.dates.length > 0 && String(data.asOf) < String(history.dates[history.dates.length - 1])) {
+    issues.push(warning(file, 'asOf', 'asOf is older than the latest history snapshot'));
+  }
+  const members = isRecord(data.members) ? data.members : null;
+  if (!members) issues.push(warning(file, 'members', 'members map is missing'));
+  const edge = isRecord(data.edge) ? data.edge : null;
+  if (!edge) {
+    issues.push(warning(file, 'edge', 'edge block is missing — Bot Brain gate has no evidence'));
+  } else if (isRecord(edge.overlay) && !isNum(edge.overlay.excess)) {
+    issues.push(warning(file, 'edge.overlay.excess', 'overlay excess is not finite'));
+  }
+  return sectors.length;
+}
+
 function validateSectorNews(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'sector-news must be an object'));
@@ -642,6 +706,71 @@ function validateShareholding(data: unknown, file: string, issues: Issue[]): num
   return Object.keys(rows).length;
 }
 
+function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'finology-ratios must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = isRecord(data.data) ? data.data : null;
+  if (!rows) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, row] of Object.entries(rows)) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `data.${symbol}`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (!isStr(row.fetchedAt)) issues.push(error(file, `data.${symbol}.fetchedAt`, 'fetchedAt required'));
+    const cards = Array.isArray(row.cards) ? row.cards : null;
+    if (!cards || cards.length === 0) {
+      issues.push(error(file, `data.${symbol}.cards`, 'at least one ratio card is required'));
+      continue;
+    }
+    for (const card of cards) {
+      if (!isRecord(card) || !isStr(card.label)) {
+        issues.push(error(file, `data.${symbol}.cards`, 'each card needs a label'));
+        continue;
+      }
+      if (card.value !== null && card.value !== undefined && !isNum(card.value)) {
+        issues.push(error(file, `data.${symbol}.cards`, `${card.label} value must be a number or null`));
+      }
+      if (!Array.isArray(card.series)) {
+        issues.push(error(file, `data.${symbol}.cards`, `${card.label} series must be an array`));
+      }
+    }
+  }
+  return Object.keys(rows).length;
+}
+
+function validateCompanyProfiles(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'company-profiles must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = isRecord(data.data) ? data.data : null;
+  if (!rows) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, row] of Object.entries(rows)) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `data.${symbol}`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (!isStr(row.html) || row.html.trim().length < 40) {
+      issues.push(error(file, `data.${symbol}.html`, 'profile html is required'));
+    }
+    if (!isStr(row.summaryHtml)) issues.push(error(file, `data.${symbol}.summaryHtml`, 'summaryHtml required'));
+    if (!isStr(row.asOf)) issues.push(error(file, `data.${symbol}.asOf`, 'asOf required'));
+  }
+  return Object.keys(rows).length;
+}
+
 function validatePaperLatest(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper latest must be an object'));
@@ -704,6 +833,7 @@ const SPECS: Spec[] = [
   { file: 'coverage.json', core: false, validate: validateCoverage },
   { file: 'dependencies.json', core: false, validate: validateDependencies },
   { file: 'sectors.json', core: false, validate: validateSectors },
+  { file: 'sector-analysis.json', core: false, validate: validateSectorAnalysis },
   { file: 'sector-news.json', core: false, validate: validateSectorNews },
   { file: 'tech-screen.json', core: false, validate: validateTechScreen },
   { file: 'chart-events.json', core: false, validate: validateChartEvents },
@@ -712,6 +842,8 @@ const SPECS: Spec[] = [
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
+  { file: 'finology-ratios.json', core: false, validate: validateFinologyRatios },
+  { file: 'company-profiles.json', core: false, validate: validateCompanyProfiles },
   { file: 'paper/latest.json', core: false, validate: validatePaperLatest },
   { file: 'paper/state.json', core: false, validate: validatePaperState },
   { file: 'paper/daily.json', core: false, validate: validatePaperDaily },

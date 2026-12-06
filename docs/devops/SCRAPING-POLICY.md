@@ -27,6 +27,24 @@ TradingView, NSE/BSE, Google News RSS and similar public sources.
 - If a source starts requiring a session, disable that collector and surface the
   field as missing rather than scraping a logged-in page.
 
+## Datacenter IPs (GitHub Actions)
+
+Screener.in returns **403 to GitHub-hosted runners** even with a browser user
+agent, no cookies, and a curl fallback. This is an IP/reputation block, not a
+parsing bug.
+
+Do not work around it with a logged-in session, the owner's cookies, or a proxy
+that violates the source's terms. The supported paths are:
+
+1. Run `npm run shareholding` from the AWS VM or a local machine, then publish
+   `frontend/public/shareholding.json` to `automation-data`. The UI reads that
+   artifact first.
+2. Use official NSE/BSE shareholding XBRL as the CI-safe source, with Screener as
+   the reconciliation authority when it is reachable.
+
+The nightly workflow keeps a small verified set and reconciles it. It logs
+`updated=0 failed=N` when the runner is blocked; that is expected, not a crash.
+
 ## Why
 
 Using the owner's profile would make results non-reproducible, leak personal

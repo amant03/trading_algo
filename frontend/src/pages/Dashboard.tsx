@@ -237,7 +237,7 @@ export default function Dashboard() {
             <span className="down">{dec}</span>
           </div>
           <div className="stat-sub">
-            <span style={{ display: 'inline-block', width: 130, height: 5, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+            <span style={{ display: 'inline-block', width: 130, height: 5, background: 'rgba(15, 23, 42, 0.06)', borderRadius: 3, overflow: 'hidden' }}>
               <span style={{ display: 'block', width: `${breadth}%`, height: '100%', background: 'linear-gradient(90deg,var(--down),var(--amber),var(--up))' }} />
             </span>
             <span className="dim">{total} liquid names</span>
@@ -307,7 +307,7 @@ export default function Dashboard() {
                   <span className="muted" style={{ fontSize: 12 }}>{s.sector}</span>
                   <span className={cls('mono', s.pct >= 0 ? 'up' : 'down')} style={{ fontSize: 12, fontWeight: 600 }}>{fmtPct(s.pct)}</span>
                 </div>
-                <div style={{ height: 5, background: 'rgba(255,255,255,0.05)', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ height: 5, background: 'rgba(15, 23, 42, 0.05)', borderRadius: 3, overflow: 'hidden' }}>
                   <span
                     style={{
                       display: 'block',
@@ -320,6 +320,9 @@ export default function Dashboard() {
               </div>
             ))}
             {sectors.length === 0 && <div className="empty">No sector data.</div>}
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <Link to="/sectors" className="btn slim">Open the sector rotation desk →</Link>
           </div>
         </div>
       </section>

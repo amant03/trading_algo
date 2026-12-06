@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import './BotBrain.css';
 
 interface StratDay { n: number; win: number; net: number; sumRet: number; sumSq: number }
@@ -102,7 +104,18 @@ function AccuracyChart({ days }: { days: MemoryDay[] }) {
 
 export default function BotBrain() {
   const [learn, setLearn] = useState<LearnFile | null>(null);
+  const [sector, setSector] = useState<SectorAnalysis | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void loadSectorAnalysis().then((data) => {
+      if (alive) setSector(data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -248,6 +261,95 @@ export default function BotBrain() {
           </div>
         </article>
       </section>
+
+      {sector && (
+        <section className="panel bb-sector">
+          <header className="bb-section-head">
+            <div>
+              <span className="section-kicker">Sector overlay</span>
+              <h3>Trade with the rotating bid</h3>
+              <p>
+                Before a long is allowed, its basket must be leading — or improving with a positive
+                rotation score. The split below is measured on this brain's own stored ledger, then on
+                the longer sector history.
+              </p>
+            </div>
+            <Link className="btn slim" to="/sectors">Open sector desk →</Link>
+          </header>
+
+          <div className="bb-sector-grid">
+            <div className="bb-sector-now">
+              <span className="bb-sector-label">Working now</span>
+              {sector.sectors
+                .filter((s) => s.quadrant === 'leading' || (s.quadrant === 'improving' && s.rotationScore > 0))
+                .slice(0, 8)
+                .map((s) => (
+                  <div key={s.slug} className="bb-sector-row">
+                    <span className={`bb-sector-dot ${s.quadrant}`} />
+                    <b>{s.name}</b>
+                    <span className="mono">{s.rotationScore.toFixed(0)}</span>
+                    <small className={(s.monthlyReturn ?? 0) >= 0 ? 'up' : 'down'}>
+                      {(s.monthlyReturn ?? 0) >= 0 ? '+' : ''}{(s.monthlyReturn ?? 0).toFixed(1)}% 1M
+                    </small>
+                  </div>
+                ))}
+              <p className="bb-sector-note">
+                {sector.header.quadrants.leading} leading · {sector.header.quadrants.improving} improving ·{' '}
+                {sector.header.quadrants.weakening} weakening · {sector.header.quadrants.lagging} lagging
+              </p>
+            </div>
+
+            <div className="bb-sector-proof">
+              <div className="bb-sector-kpis">
+                <div>
+                  <span>Overlay vs NIFTY</span>
+                  <b className={sector.edge.overlay.excess >= 0 ? 'up' : 'down'}>
+                    {sector.edge.overlay.excess >= 0 ? '+' : ''}{sector.edge.overlay.excess.toFixed(1)}%
+                  </b>
+                  <small>{sector.edge.overlay.days} sessions · {sector.edge.overlay.rebalance} rebalance</small>
+                </div>
+                <div>
+                  <span>Blocks won</span>
+                  <b>{sector.edge.overlay.winRate.toFixed(0)}%</b>
+                  <small>vs NIFTY {sector.edge.overlay.benchmarkReturn >= 0 ? '+' : ''}{sector.edge.overlay.benchmarkReturn.toFixed(1)}%</small>
+                </div>
+                <div>
+                  <span>Max drawdown</span>
+                  <b className="down">{sector.edge.overlay.maxDrawdown.toFixed(1)}%</b>
+                  <small>NIFTY {sector.edge.overlay.benchmarkMaxDrawdown.toFixed(1)}%</small>
+                </div>
+              </div>
+              {sector.edge.brain.trades > 0 && (
+                <div className="bb-sector-ledger">
+                  <span className="bb-sector-label">This brain's ledger</span>
+                  <p>{sector.edge.brain.verdict}</p>
+                  {sector.edge.brain.uplift && (
+                    <p className="bb-sector-uplift">
+                      Filtering the cold baskets would have kept{' '}
+                      <b className={sector.edge.brain.uplift.net >= 0 ? 'up' : 'down'}>
+                        ₹{Math.round(sector.edge.brain.uplift.net).toLocaleString('en-IN')}
+                      </b>{' '}
+                      more and lifted the win rate by{' '}
+                      <b>{sector.edge.brain.uplift.winRatePts.toFixed(0)} pts</b>.
+                    </p>
+                  )}
+                  <div className="bb-sector-ledger-grid">
+                    {sector.edge.brain.byQuadrant.map((b) => (
+                      <div key={b.quadrant}>
+                        <span>{b.quadrant}</span>
+                        <b className={b.avgRet >= 0 ? 'up' : 'down'}>
+                          {b.avgRet >= 0 ? '+' : ''}{b.avgRet.toFixed(2)}%
+                        </b>
+                        <small>{b.winRate.toFixed(0)}% win · {b.trades} trips</small>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="panel">
         <header className="bb-section-head">

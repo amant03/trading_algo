@@ -206,7 +206,7 @@ async function fetchHtml(url: string): Promise<string> {
         'Accept-Language': 'en-US,en;q=0.9',
       },
       redirect: 'follow',
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(12_000),
     });
     if (res.ok) return res.text();
   } catch {
@@ -220,8 +220,10 @@ async function fetchHtml(url: string): Promise<string> {
     [
       '-sS',
       '-L',
+      '--connect-timeout',
+      '5',
       '--max-time',
-      '25',
+      '10',
       '-A',
       UA,
       '-H',
@@ -238,6 +240,19 @@ async function fetchHtml(url: string): Promise<string> {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Run `worker` over `items` with a fixed concurrency. Keeps rate limits
+ *  polite while avoiding the 20-minute sequential stall on CI runners. */
+async function mapWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  const runners = Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, async () => {
+    while (queue.length) {
+      const item = queue.shift();
+      if (item !== undefined) await worker(item);
+    }
+  });
+  await Promise.all(runners);
 }
 
 function readArtifact(path: string): ShareholdingArtifact {
@@ -306,27 +321,34 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log(`shareholding: refreshing ${symbols.length} symbols`);
+  const concurrency = Math.max(1, Math.min(6, Number(process.env.SHAREHOLDING_CONCURRENCY ?? 3)));
+  console.log(`shareholding: refreshing ${symbols.length} symbols (concurrency ${concurrency})`);
   let updated = 0;
   let failed = 0;
 
-  for (const symbol of symbols) {
+  await mapWithConcurrency(symbols, concurrency, async (symbol) => {
     const screenerUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`;
     const finologyUrl = `https://ticker.finology.in/company/${encodeURIComponent(symbol)}`;
     try {
-      const html = await fetchHtml(screenerUrl);
+      // Screener and Finology are different hosts; fetch them in parallel to
+      // keep the 60-symbol nightly batch inside the job timeout.
+      const [screenerResult, finologyResult] = await Promise.allSettled([
+        fetchHtml(screenerUrl),
+        fetchHtml(finologyUrl),
+      ]);
+      if (screenerResult.status !== 'fulfilled') throw new Error(screenerResult.reason?.message ?? 'screener failed');
+      const html = screenerResult.value;
       const parsed = parseScreenerShareholding(html);
       if (!parsed) throw new Error('shareholding table not found');
 
       let pledge: number | null = null;
       let pledgeAsOf: string | null = null;
-      try {
-        const finology = await fetchHtml(finologyUrl);
-        const parsedPledge = parseFinologyPledge(finology);
+      if (finologyResult.status === 'fulfilled') {
+        const parsedPledge = parseFinologyPledge(finologyResult.value);
         pledge = parsedPledge.pledge;
         pledgeAsOf = parsedPledge.asOf;
-      } catch (error) {
-        console.warn(`shareholding: ${symbol} pledge unavailable (${(error as Error).message})`);
+      } else {
+        console.warn(`shareholding: ${symbol} pledge unavailable (${(finologyResult.reason as Error)?.message ?? 'failed'})`);
       }
 
       artifact.data[symbol] = {
@@ -346,8 +368,8 @@ async function main(): Promise<void> {
       failed += 1;
       console.warn(`shareholding: ${symbol} failed (${(error as Error).message})`);
     }
-    await sleep(Number(process.env.SHAREHOLDING_GAP_MS ?? 1200));
-  }
+    await sleep(Number(process.env.SHAREHOLDING_GAP_MS ?? 200));
+  });
 
   artifact.generatedAt = new Date().toISOString();
   artifact.count = Object.keys(artifact.data).length;

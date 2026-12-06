@@ -61,7 +61,7 @@
   border-radius: var(--radius);
   padding: 18px 18px 16px;
   background:
-    linear-gradient(180deg, rgba(38, 33, 25, 0.96), rgba(22, 19, 15, 0.92));
+    linear-gradient(180deg, #ffffff, #f8fafc);
   box-shadow: var(--shadow);
 }
 
@@ -192,7 +192,7 @@
 }
 
 .learn-row:hover {
-  background: rgba(122, 162, 247, 0.05);
+  background: rgba(37, 99, 235, 0.05);
 }
 
 .learn-row:hover .learn-row-title {
@@ -242,7 +242,7 @@
 }
 
 .learn-level.beginner { color: var(--up); border-color: rgba(61, 190, 134, 0.35); }
-.learn-level.intermediate { color: var(--amber); border-color: rgba(122, 162, 247, 0.4); }
+.learn-level.intermediate { color: var(--amber); border-color: rgba(37, 99, 235, 0.4); }
 .learn-level.advanced { color: var(--violet); border-color: rgba(125, 211, 252, 0.35); }
 
 .learn-foot {
@@ -389,7 +389,7 @@
   margin: 8px 0 18px;
   padding: 12px 14px;
   border-left: 3px solid var(--amber);
-  background: rgba(122, 162, 247, 0.06);
+  background: rgba(37, 99, 235, 0.06);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   color: var(--muted);
   font-size: 14.5px;

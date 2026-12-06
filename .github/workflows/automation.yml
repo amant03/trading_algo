@@ -25,7 +25,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
 
     services:
       postgres:
@@ -116,6 +116,16 @@ jobs:
       - name: Chart events (earnings, revenue, dividends)
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/chart-events.ts
 
+      # Ratio charts from the public company pages. The dedicated Finology
+      # ratios workflow owns the refresh; this step only carries the latest
+      # artifact through the run so the force-push below never drops it.
+      - name: Pre-stage previous ratio charts and company profiles
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/finology-ratios.json \
+            -o frontend/public/finology-ratios.json || echo "no previous ratio charts"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/company-profiles.json \
+            -o frontend/public/company-profiles.json || echo "no previous company profiles"
+
       # ---- market-hours news only (no DB / services / fundamentals) -------
       - name: Refresh per-stock news (market hours)
         if: env.MODE == 'news'
@@ -139,7 +149,7 @@ jobs:
             -o frontend/public/paper/learning.json || echo "no bot brain yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-news.json fii-dii.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -267,12 +277,6 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/heal-analysis.ts
 
-      # Ratio sanity for every covered stock: fails the run on inconsistent
-      # or absurd stored ratios (peg vs pe/growth, no-price, missing screens).
-      - name: Validate fundamentals
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-fundamentals.ts
-
       # Ownership + pledge. Screener.in is the authority for promoter/FII/DII
       # and shareholding; Finology supplies promoter pledge %. Incremental,
       # market-cap ordered, 80 symbols per nightly run.
@@ -280,15 +284,27 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding.ts
         env:
-          SHAREHOLDING_BATCH: '80'
+          SHAREHOLDING_BATCH: '60'
+          SHAREHOLDING_CONCURRENCY: '3'
           SHAREHOLDING_STALE_DAYS: '30'
-          SHAREHOLDING_GAP_MS: '1200'
+          SHAREHOLDING_GAP_MS: '300'
 
       # Apply the Screener top-strip ratios from the same pages: Screener wins
       # ROE/ROCE/PE/PB/book value conflicts over Yahoo/Finology.
       - name: Reconcile Screener ratios
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/screener-reconcile.ts
+
+      # Recompute screens/verdicts now that the metrics are Screener-authoritative.
+      - name: Heal analysis with Screener ratios
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/heal-analysis.ts
+
+      # Ratio sanity for every covered stock: fails the run on inconsistent
+      # or absurd stored ratios (peg vs pe/growth, no-price, missing screens).
+      - name: Validate fundamentals
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-fundamentals.ts
 
       # Per-stock news for the whole covered set (Google News RSS), merged with
       # the previous 7-day window into frontend/public/news.json.
@@ -376,7 +392,7 @@ jobs:
             -o frontend/public/paper/learning.json || echo "no previous bot brain — first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-news.json fii-dii.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f — first run"
           done
@@ -394,6 +410,12 @@ jobs:
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper.ts
         env:
           LIVE_STOP_CHECK: '1'
+
+      # Sector rotation: equal-weight baskets vs NIFTY, RS/momentum/quadrants,
+      # plus the forward-return evidence the Bot Brain's sector gate uses.
+      - name: Sector rotation analysis
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-analysis.ts
 
       # Daily Paper trade: fresh ₹1,00,000 every market day, intraday on
       # 5-min bars, all positions squared off at session close.
@@ -493,9 +515,12 @@ jobs:
           git add frontend/public/fii-dii.json 2>/dev/null || true
           git add frontend/public/sector-news.json 2>/dev/null || true
           git add frontend/public/sectors.json 2>/dev/null || true
+          git add frontend/public/sector-analysis.json 2>/dev/null || true
           git add frontend/public/coverage.json 2>/dev/null || true
           git add frontend/public/fills.json 2>/dev/null || true
           git add frontend/public/shareholding.json 2>/dev/null || true
+          git add frontend/public/finology-ratios.json 2>/dev/null || true
+          git add frontend/public/company-profiles.json 2>/dev/null || true
           git add frontend/public/paper/ 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "Nothing new to commit"

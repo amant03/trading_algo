@@ -56,7 +56,7 @@ export default function CoveragePanel() {
       <div className="panel-title">
         <h3>Data coverage — {uni.toLocaleString('en-IN')} stocks audited</h3>
         <span className="hint">
-          {new Date(cov.generatedAt).toLocaleString('en-IN')} · gaps auto-filled weekly (screener.in + TradingView)
+          {new Date(cov.generatedAt).toLocaleString('en-IN')} · gaps auto-filled weekly
         </span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px 18px' }}>
@@ -70,7 +70,7 @@ export default function CoveragePanel() {
                 <span className="muted">{p.label}</span>
                 <span className={pct >= 90 ? 'up' : pct >= 50 ? '' : 'down'} style={{ fontWeight: 700 }}>{pct}%</span>
               </div>
-              <div style={{ height: 5, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+              <div style={{ height: 5, background: 'rgba(15, 23, 42, 0.06)', borderRadius: 3, overflow: 'hidden' }}>
                 <span style={{ display: 'block', height: '100%', width: `${pct}%`, background: pct >= 90 ? 'var(--up)' : pct >= 50 ? 'var(--amber, #7aa2f7)' : 'var(--down)' }} />
               </div>
               <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>

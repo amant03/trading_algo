@@ -352,6 +352,7 @@ Imported as `@trading/shared` by every service. `services/shared/package.json`: 
 | Route | Page (`src/pages/`) | Functionality |
 |---|---|---|
 | `/` | `Dashboard.tsx` | NIFTY50, Adv/Dec breadth, Live Signals count, News Sentiment, Market Movers (gainers + `SparkHistory`), Sector Performance bars, Top Losers, Live News, `TripleScreener`, `SignalFeed` (25) |
+| `/sectors` | `Sectors.tsx` | Sector rotation desk: equal-weight baskets, relative strength + momentum + rotation score, four quadrants, RRG with an 8-session tail, leaderboard, and the forward-return evidence behind the Bot Brain sector gate. Reads `sector-analysis.json`; written by `scripts/ci/sector-analysis.ts`. |
 | `/stock/:symbol` | `Stock.tsx` (~958 lines) | 6 tabs: Overview / Fundamentals / Dependencies / Technical / AI Analyst / News. Verdict gauge, `VerdictBar` fair-value band, dual verdict (Technical short-term vs Fundamental 3–5y), Buffett/Lynch/Graham screens, `ScreenerPanel`, `KeyRatios`, `ManagementPanel`, `CompetitionPanel`, `ReportsPanel`, `DependenciesPanel`, `AIAnalyst`, signal history, OHLC strip, watchlist toggle, on-demand `Import` button (`/api/import?symbol=`) |
 | `/trading` | `Trading.tsx` | Paper console: equity/cash/unrealized/day-PnL cards, `EquityChart` (area), Place Order form (BUY/SELL, MARKET/LIMIT, qty, est. notional), Open Positions, Order Book (40), Executions (40). Merges REST + live WS orders/trades by `id` |
 | `/algorithms` | `Algorithms.tsx` | 8-strategy cards, accent border, enable/disable switch, params chips, 5 recent signals each. `FALLBACK_CONFIGS` mirrors engine defaults for static deploy. `PATCH /api/algorithms/:strategy` |
@@ -374,8 +375,13 @@ src/
   lib/liquid.ts   # LIVE_SYMBOLS (~122 top mcap)
   lib/funda.ts    # Screener/funda helpers
   components/ Topbar, Sidebar, Ticker, StatusBanner, StockSearch, Toasts, Badge, SignalFeed, NewsFeed, Sparkline, ScreenerPanel, TripleScreener, KeyRatios, CompetitionPanel, ReportsPanel, DependenciesPanel, AIAnalyst, charts/{CandleChart,Panel,AdvChart}
-  pages/ (6 as above)
+  lib/sectorAnalysis.ts # SectorAnalysis types + mirror-aware loader for /sector-analysis.json
+  pages/ (Dashboard, Sectors, Screener, Stock, Trading, Algorithms, Watchlist, Paper, …)
 ```
+
+**Theme:** light research-desk palette (`--bg #f5f7fa`, white panels, hairline
+`--line`, cobalt accent). Dark-only values were replaced with token-driven
+surfaces so every page shares the same contrast system.
 
 - `Topbar`: nav + `StockSearch` + live clock + `LIVE FEED/LIVE QUOTES/REST POLLING/LAST CI SNAPSHOT/OFFLINE` pill.
 - `Sidebar`: watchlist + Top Movers 6.

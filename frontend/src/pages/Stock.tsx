@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, CAP_LABEL } from '../ws';
-import { fmt, fmtPct, fmtCompact, fmtMoney, cls } from '../format';
+import { fmt, fmtPct, fmtMoney, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge, SentimentBadge } from '../components/Badge';
 import { classifySentiment } from '../lib/sentiment';
@@ -19,6 +19,7 @@ import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
+import RatioCharts from '../components/RatioCharts';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import { technicalRating, analystRating } from '../lib/ratings';
@@ -616,22 +617,23 @@ export default function Stock() {
   const sectionParam = searchParams.get('section');
   const isDetailParam = DETAIL_TABS.some((t) => t.id === tabParam);
   const tab: Tab =
-    tabParam === 'overview'
-      ? 'overview'
+    tabParam === 'insights'
+      ? 'insights'
       : tabParam === 'explore' || isDetailParam
         ? 'explore'
-        : 'insights';
+        : 'overview';
   const exploreSection: DetailTab = isDetailParam
     ? (tabParam as DetailTab)
     : DETAIL_TABS.some((t) => t.id === sectionParam)
       ? (sectionParam as DetailTab)
       : 'fundamentals';
   const view: Tab = tab === 'explore' ? exploreSection : tab;
-  const setTab = (next: Tab) => {
-    if (next === 'insights') setSearchParams({}, { replace: true });
-    else if (next === 'overview') setSearchParams({ tab: 'overview' }, { replace: true });
-    else if (next === 'explore') setSearchParams({ tab: 'explore', section: exploreSection }, { replace: true });
-    else setSearchParams({ tab: 'explore', section: next }, { replace: true });
+  const setTab = (next: Tab, replace = false) => {
+    if (next === tab) return;
+    if (next === 'overview') setSearchParams({}, { replace });
+    else if (next === 'insights') setSearchParams({ tab: 'insights' }, { replace });
+    else if (next === 'explore') setSearchParams({ tab: 'explore', section: exploreSection }, { replace });
+    else setSearchParams({ tab: 'explore', section: next }, { replace });
   };
   const [signals, setSignals] = useState<Signal[]>([]);
   const [stockNews, setStockNews] = useState<NewsItem[]>([]);
@@ -640,6 +642,7 @@ export default function Stock() {
   const [dayRows, setDayRows] = useState<HistoryRow[]>([]);
   const [dayLoading, setDayLoading] = useState(true);
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
+  const [peerDetailed, setPeerDetailed] = useState(false);
   const peerScrollPending = useRef(false);
 
   const [importState, setImportState] = useState<'idle' | 'busy' | 'queued' | 'error'>('idle');
@@ -706,7 +709,8 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    if (symbolChanged) setTab('insights');
+    setPeerDetailed(false);
+    if (symbolChanged) setTab('overview', true);
     setOvRange('1y');
     setDayRows([]);
     void refreshSymbols([upper]);
@@ -772,6 +776,24 @@ export default function Stock() {
   const openPeerComparison = () => {
     peerScrollPending.current = true;
     setTab('fundamentals');
+  };
+
+  const scrollToSection = (id: string) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  };
+
+  const openDetailedComparison = () => {
+    setPeerDetailed(true);
+    scrollToSection('peer-comparison-detailed');
+  };
+
+  const closeDetailedComparison = () => {
+    setPeerDetailed(false);
+    scrollToSection('peer-comparison-section');
   };
 
   useEffect(() => {
@@ -860,31 +882,25 @@ export default function Stock() {
           <div className="stock-identity">
             <span className="stock-sym mono">{upper}</span>
             <h1 className="stock-name">{name}</h1>
-          </div>
-          <div className="stock-tags">
-            {capLabel && <span className="stock-tag">{capLabel}</span>}
-            {sectorLabel && <span className="stock-tag">{sectorLabel}</span>}
-            {instrument?.exchange && <span className="stock-tag">{instrument.exchange}</span>}
+            <div className="stock-tags">
+              {capLabel && <span className="stock-tag">{capLabel}</span>}
+              {sectorLabel && <span className="stock-tag">{sectorLabel}</span>}
+              {instrument?.exchange && <span className="stock-tag">{instrument.exchange}</span>}
+            </div>
           </div>
         </div>
         <div className="stock-price-block">
-          <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
+          <div className="stock-price-line">
+            <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
+            <button className={cls('btn', 'slim', 'btn-watch-inline', watch && 'primary')} onClick={toggleWatch}>
+              {watch ? 'In watchlist' : 'Add to watchlist'}
+            </button>
+          </div>
           <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
             {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : 'â€”'}
           </div>
         </div>
       </header>
-
-      <div className="quote-bar">
-        <div className="quote-cell"><span>Open</span><b>{fmt(snap?.dayOpen)}</b></div>
-        <div className="quote-cell"><span>High</span><b>{fmt(snap?.dayHigh)}</b></div>
-        <div className="quote-cell"><span>Low</span><b>{fmt(snap?.dayLow)}</b></div>
-        <div className="quote-cell"><span>Prev close</span><b>{fmt(snap?.prevClose)}</b></div>
-        <div className="quote-cell"><span>Volume</span><b>{fmtCompact(snap?.dayVolume)}</b></div>
-        <button className={cls('btn', 'btn-watch', watch && 'primary')} onClick={toggleWatch}>
-          {watch ? 'In watchlist' : 'Add to watchlist'}
-        </button>
-      </div>
 
       <div className="tabs">
         {TABS.map((t) => (
@@ -943,7 +959,7 @@ export default function Stock() {
                 </span>
               </div>
               {dayRows.length > 1 ? (
-                <AdvChart symbol={upper} rows={dayRows} livePrice={livePrice} range={ovRange} onRangeChange={setOvRange} />
+                <AdvChart symbol={upper} rows={dayRows} livePrice={livePrice} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} />
               ) : dayLoading ? (
                 <div className="empty" style={{ minHeight: 330, display: 'grid', placeItems: 'center' }}>
                   <div>
@@ -1043,7 +1059,31 @@ export default function Stock() {
             </div>
           </div>
           <CompanyBrief symbol={upper} />
-          <PeerSnapshot symbol={upper} onFullComparison={openPeerComparison} />
+          <RatioCharts symbol={upper} />
+          {peerDetailed ? (
+            <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
+              <div className="panel peer-detailed-head">
+                <button type="button" className="btn slim" onClick={closeDetailedComparison}>
+                  ← Peer comparison
+                </button>
+                <h2 id="peer-detailed-title">Detailed comparison</h2>
+                <span className="hint">Every public ratio, plus your own columns</span>
+              </div>
+              <CompetitionPanel
+                symbol={upper}
+                peers={peerList}
+                onContext={(q) => { setAiPrompt(q); setTab('ai'); }}
+              />
+            </section>
+          ) : (
+            <div id="peer-comparison-section">
+              <PeerSnapshot
+                symbol={upper}
+                onDetailedComparison={openDetailedComparison}
+                onOpenResearch={openPeerComparison}
+              />
+            </div>
+          )}
           <OwnershipPanel symbol={upper} compact />
         </div>
       )}
@@ -1086,7 +1126,7 @@ export default function Stock() {
                 <div className="panel-title">
                   <h3>Fundamentals &amp; fair value</h3>
                   <span className="hint">
-                    Screener.in{analysis.screener?.asOf ? ` Â· ${analysis.screener.asOf}` : ''} + Yahoo fallback Â· rule-based ratings, not advice
+                    Reported fundamentals + market data · rule-based ratings, not advice
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>

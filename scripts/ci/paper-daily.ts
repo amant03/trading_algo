@@ -54,6 +54,7 @@ import { join } from 'path';
 import { sma, rsi, macd, bollinger, supertrend, stochastic } from '@trading/shared';
 import { INSTRUMENTS as SEED } from '../../services/shared/src/instruments-data.js';
 import { classifySentiment } from '../../frontend/src/lib/sentiment.js';
+import { loadSectorRegime, type SectorRegime } from './sector-regime.js';
 
 const INITIAL_CAPITAL = 1_000_000; // ₹10,00,000 fresh every IST trading day
 const SLIPPAGE = 0.0005;
@@ -338,12 +339,15 @@ interface LearnRuntime {
   cooldown: Map<string, number>; // strategy -> bars left to sit out
   avoid: Map<string, number>; // "strat|sym" -> stop-outs today
   avoidEvents: string[];
-  skips: { trend: number; news: number; cooldown: number; avoid: number; paused: number; drift: number; breaker: number; chase: number; thin: number; unconfirmed: number; regime: number; late: number; stacked: number; extended: number };
+  skips: { trend: number; news: number; cooldown: number; avoid: number; paused: number; drift: number; breaker: number; chase: number; thin: number; unconfirmed: number; regime: number; late: number; stacked: number; extended: number; sector: number };
   newsDay: { actions: number; net: number; blocked: number };
   halted: boolean; // daily circuit breaker tripped — no new entries
   exitMix: Record<string, number>;
   nifty: Map<number, number>; // bar ts -> NIFTY close (market-regime fuse)
   niftyOpen: number; // NIFTY session open for drift math
+  sector: SectorRegime; // rotation regime for this replay date
+  sectorAllowed: number;
+  sectorBlocked: number;
 }
 
 function freshLearn(): LearnState {
@@ -554,7 +558,12 @@ function refreshBrain(learn: LearnState, date: string): string[] {
 
 // Per-replay mutable learning context (fresh maps each trading day).
 // (Interface declared near LearnState above.)
-function makeRuntime(learn: LearnState, news: Map<string, NewsItem[]>, nifty?: { bars: Map<number, number>; open: number }): LearnRuntime {
+function makeRuntime(
+  learn: LearnState,
+  news: Map<string, NewsItem[]>,
+  nifty?: { bars: Map<number, number>; open: number },
+  sector?: SectorRegime,
+): LearnRuntime {
   return {
     weights: Object.fromEntries(STRATEGIES.map((s) => [s.id, learn.strategies[s.id]?.weight ?? 1])),
     paused: new Set(STRATEGIES.filter((s) => learn.strategies[s.id]?.status === 'paused').map((s) => s.id)),
@@ -562,12 +571,15 @@ function makeRuntime(learn: LearnState, news: Map<string, NewsItem[]>, nifty?: {
     cooldown: new Map(),
     avoid: new Map(),
     avoidEvents: [],
-    skips: { trend: 0, news: 0, cooldown: 0, avoid: 0, paused: 0, drift: 0, breaker: 0, chase: 0, thin: 0, unconfirmed: 0, regime: 0, late: 0, stacked: 0, extended: 0 },
+    skips: { trend: 0, news: 0, cooldown: 0, avoid: 0, paused: 0, drift: 0, breaker: 0, chase: 0, thin: 0, unconfirmed: 0, regime: 0, late: 0, stacked: 0, extended: 0, sector: 0 },
     newsDay: { actions: 0, net: 0, blocked: 0 },
     halted: false,
     exitMix: {},
     nifty: nifty?.bars ?? new Map(),
     niftyOpen: nifty?.open ?? 0,
+    sector: sector ?? loadSectorRegime(),
+    sectorAllowed: 0,
+    sectorBlocked: 0,
   };
 }
 
@@ -627,10 +639,10 @@ function updateLearning(learn: LearnState, date: string, dayTrades: Trade[], rt:
       `News fuse fired ${rt.newsDay.actions}× (net ${rt.newsDay.net >= 0 ? '+' : ''}₹${Math.round(rt.newsDay.net)}) and blocked ${rt.newsDay.blocked} entries on bearish headlines.`,
     );
   }
-  const skipTotal = rt.skips.trend + rt.skips.cooldown + rt.skips.avoid + rt.skips.paused + rt.skips.drift + rt.skips.breaker + rt.skips.chase + rt.skips.thin + rt.skips.unconfirmed + rt.skips.regime + rt.skips.late + rt.skips.stacked + rt.skips.extended;
+  const skipTotal = rt.skips.trend + rt.skips.cooldown + rt.skips.avoid + rt.skips.paused + rt.skips.drift + rt.skips.breaker + rt.skips.chase + rt.skips.thin + rt.skips.unconfirmed + rt.skips.regime + rt.skips.late + rt.skips.stacked + rt.skips.extended + rt.skips.sector;
   if (skipTotal > 0) {
     lessons.push(
-      `Selectiveness — skipped ${skipTotal} entries (regime ${rt.skips.regime}, trend ${rt.skips.trend}, drift ${rt.skips.drift}, chase ${rt.skips.chase}, extended ${rt.skips.extended}, thin-vol ${rt.skips.thin}, late ${rt.skips.late}, stacked ${rt.skips.stacked}, unconfirmed ${rt.skips.unconfirmed}, cooldown ${rt.skips.cooldown}, avoid-list ${rt.skips.avoid}, benched ${rt.skips.paused}, breaker ${rt.skips.breaker}). Fewer, better trades.`,
+      `Selectiveness — skipped ${skipTotal} entries (regime ${rt.skips.regime}, sector ${rt.skips.sector}, trend ${rt.skips.trend}, drift ${rt.skips.drift}, chase ${rt.skips.chase}, extended ${rt.skips.extended}, thin-vol ${rt.skips.thin}, late ${rt.skips.late}, stacked ${rt.skips.stacked}, unconfirmed ${rt.skips.unconfirmed}, cooldown ${rt.skips.cooldown}, avoid-list ${rt.skips.avoid}, benched ${rt.skips.paused}, breaker ${rt.skips.breaker}). Fewer, better trades.`,
     );
   }
   if (rt.halted) {
@@ -1046,6 +1058,18 @@ function replayDay(
         for (const [sym, bars] of dayBars) {
           if (i >= bars.length) continue;
           if (i === bars.length - 1) continue; // last bar: entry could never be held — skip
+          // Sector rotation gate. Capital rotates; a long in a weakening or
+          // lagging basket fights the tape. The stored ledger split in
+          // sector-analysis.json is the evidence for this rule.
+          if (learn) {
+            const verdict = learn.sector.judge(sym, date);
+            if (!verdict.allowed) {
+              learn.skips.sector += 1;
+              learn.sectorBlocked += 1;
+              continue;
+            }
+            learn.sectorAllowed += 1;
+          }
           if (learn && (learn.avoid.get(`${strat.id}|${sym}`) ?? 0) >= AVOID_STOPS) {
             learn.skips.avoid += 1;
             continue;
@@ -1227,7 +1251,11 @@ async function main(): Promise<void> {
   const store = loadStore();
   const learning = loadLearn();
   const news = await loadNews();
-  console.log(`paper-daily: brain has ${learning.history.length} sessions of memory · news items for ${news.size} symbols`);
+  const sector = loadSectorRegime();
+  console.log(
+    `paper-daily: brain has ${learning.history.length} sessions of memory · news items for ${news.size} symbols · ` +
+      `sector map ${sector.size.baskets} baskets / ${sector.size.dates} sessions`,
+  );
 
   // Archive yesterday / any previous trading day once a NEW IST date shows up.
   // The full trade ledger is archived (newest-first) so every past day can
@@ -1278,7 +1306,7 @@ async function main(): Promise<void> {
   // Seed the brain: if fewer than a full window of memory, replay past
   // sessions WITH learning so weights/pauses/lessons exist from day one.
   if (learning.history.length < LEARN_WINDOW) {
-    await seedLearning(symbols, learning, news, todayIST);
+    await seedLearning(symbols, learning, news, todayIST, sector);
   }
 
   const todayUTC = Date.UTC(
@@ -1312,13 +1340,17 @@ async function main(): Promise<void> {
     // The live brain trades today: weighted buckets, benched losers sit out,
     // news fuses with technicals, NIFTY regime gates entries.
     const niftyToday = (await fetchNifty(fetchRange)).get(todayIST);
-    const rt = makeRuntime(learning, news, niftyToday);
+    const rt = makeRuntime(learning, news, niftyToday, sector);
     store.today = replayDay(todayIST, universe, liveBy, dayComplete, rt);
     const lessons = updateLearning(learning, todayIST, store.today.trades, rt);
     const actStrats = STRATEGIES.filter((s) => learning.strategies[s.id]?.status === 'active').map((s) => s.id);
     console.log(
       `paper-daily brain: active=[${actStrats.join(',')}] · ` +
         STRATEGIES.map((s) => `${s.id}:${learning.strategies[s.id]?.weight ?? 1}×`).join(' '),
+    );
+    console.log(
+      `paper-daily sector gate: ${rt.sectorAllowed} candidate checks allowed · ${rt.sectorBlocked} blocked ` +
+        `(asOf ${rt.sector.asOf ?? 'n/a'})`,
     );
     for (const l of lessons.slice(-6)) console.log(`  lesson: ${l}`);
   }
@@ -1393,6 +1425,7 @@ async function seedLearning(
   learning: LearnState,
   news: Map<string, NewsItem[]>,
   todayIST: string,
+  sector: SectorRegime,
 ): Promise<void> {
   const need = LEARN_WINDOW - learning.history.length;
   if (need <= 0) return;
@@ -1424,12 +1457,15 @@ async function seedLearning(
   const liveBy = new Map<string, number | null>();
   const niftyWide = await fetchNifty('1mo');
   for (const d of dates) {
-    const rt = makeRuntime(learning, news, niftyWide.get(d));
+    const rt = makeRuntime(learning, news, niftyWide.get(d), sector);
     const day = replayDay(d, wide, liveBy, true, rt);
     const lessons = updateLearning(learning, d, day.trades, rt);
     const wr = day.wins + day.losses > 0 ? Math.round((day.wins / (day.wins + day.losses)) * 100) : 0;
     const mix = Object.entries(rt.exitMix).map(([k, v]) => `${k}:${v}`).join(' ');
-    console.log(`  seed ${d}: ${day.trades.length} trades · win ${wr}% · dayPnl ${fmtInr(day.dayPnl)} · exits{${mix}}${rt.halted ? ' · HALTED' : ''} · ${lessons.length} lessons`);
+    console.log(
+      `  seed ${d}: ${day.trades.length} trades · win ${wr}% · dayPnl ${fmtInr(day.dayPnl)} · exits{${mix}}` +
+        `${rt.halted ? ' · HALTED' : ''} · sector blocked ${rt.sectorBlocked} · ${lessons.length} lessons`,
+    );
   }
   console.log(`paper-daily brain: seeded, memory=${learning.history.length} sessions`);
 }

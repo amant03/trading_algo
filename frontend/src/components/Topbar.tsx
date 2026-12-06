@@ -9,6 +9,7 @@ import StockSearch from './StockSearch';
  *  are direct links rather than tabs hidden behind Paper Lab. */
 const NAV: { to: string; label: string; search?: string }[] = [
   { to: '/', label: 'Insights' },
+  { to: '/sectors', label: 'Sectors' },
   { to: '/screener', label: 'Screener' },
   { to: '/learn', label: 'Learn' },
   { to: '/paper', search: '?tab=paper', label: 'India Paper Lab' },
