@@ -66,3 +66,30 @@ if (!n) {
 console.log(
   `split-signals: source=${source}; ${n} symbols, ${(bytes / 1024 / 1024).toFixed(2)} MB total, largest ${(max / 1024).toFixed(1)} KB`,
 );
+
+// Keep the ratio-chart artifact close to the deployment. The nightly ratios
+// workflow publishes it to `automation-data`; local builds keep the checked-in
+// copy (if any) and the live API still answers per symbol.
+async function syncRatios() {
+  if (!(process.env.VERCEL || process.env.CI)) return;
+  const dest = join(root, 'public', 'finology-ratios.json');
+  const url =
+    process.env.RATIOS_URL ??
+    'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/finology-ratios.json';
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'tradealgo-build' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const raw = JSON.parse(await res.text());
+    if (!raw?.data || typeof raw.data !== 'object' || !Object.keys(raw.data).length) {
+      throw new Error('missing data map');
+    }
+    writeFileSync(dest, JSON.stringify(raw));
+    console.log(`split-signals: ratio charts synced (${Object.keys(raw.data).length} symbols)`);
+  } catch (err) {
+    console.warn(`split-signals: ratio-chart sync failed (${err.message}); keeping local artifact`);
+  }
+}
+await syncRatios();

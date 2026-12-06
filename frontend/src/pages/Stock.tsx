@@ -19,6 +19,7 @@ import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
+import RatioCharts from '../components/RatioCharts';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import { technicalRating, analystRating } from '../lib/ratings';
@@ -1040,6 +1041,7 @@ export default function Stock() {
             </div>
           </div>
           <CompanyBrief symbol={upper} />
+          <RatioCharts symbol={upper} />
           <PeerSnapshot
             symbol={upper}
             onFullComparison={openPeerComparison}
