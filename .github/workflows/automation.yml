@@ -284,6 +284,12 @@ jobs:
           SHAREHOLDING_STALE_DAYS: '30'
           SHAREHOLDING_GAP_MS: '1200'
 
+      # Apply the Screener top-strip ratios from the same pages: Screener wins
+      # ROE/ROCE/PE/PB/book value conflicts over Yahoo/Finology.
+      - name: Reconcile Screener ratios
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/screener-reconcile.ts
+
       # Per-stock news for the whole covered set (Google News RSS), merged with
       # the previous 7-day window into frontend/public/news.json.
       - name: Refresh per-stock news (deep run)
