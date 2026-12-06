@@ -1042,7 +1042,7 @@ export default function Stock() {
               )}
             </div>
           </div>
-          <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
+          <CompanyBrief symbol={upper} />
           <PeerSnapshot symbol={upper} onFullComparison={openPeerComparison} />
           <OwnershipPanel symbol={upper} compact />
         </div>
@@ -1182,7 +1182,7 @@ export default function Stock() {
                   {importState === 'queued' ? 'Import queued â€” refresh in ~2 min' : importState === 'busy' ? 'Queuingâ€¦' : `Import ${upper} into coverage`}
                 </button>
                 <div className="hint">
-                  Runs a small automation that fetches real fundamentals, Screener.in competitors &amp; the last 7 days of
+                  Runs a small automation that fetches real fundamentals, industry competitors &amp; the last 7 days of
                   news, then publishes it for everyone. Instant view still works below the banner meanwhile.
                 </div>
                 {importState === 'error' && (

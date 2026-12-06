@@ -1952,6 +1952,8 @@ const finologyCache = new Map<string, { at: number; body: FinologyNote }>();
 interface FinologyNote {
   symbol: string;
   html: string;
+  summaryHtml: string;
+  briefHtml: string;
   sourceUrl: string;
   asOf: string;
 }
@@ -2025,6 +2027,41 @@ function extractFinologySection(markdown: string): string | null {
   return html.length >= 250 ? html : null;
 }
 
+function extractFinologyBrief(markdown: string): string {
+  const heading = /^#{3,6}\s+Brief about .*$/im.exec(markdown);
+  if (!heading) return '';
+  const start = heading.index + heading[0].length;
+  const rest = markdown.slice(start);
+  const next = rest.slice(1).search(/\n#{2,6}\s+/);
+  const body = (next >= 0 ? rest.slice(0, next + 1) : rest).slice(0, 24000);
+  return markdownToHtml(body).trim();
+}
+
+/** Some newer Finology pages skip the dedicated Business Overview heading and
+ *  open straight into the company description. Keep that public prose rather
+ *  than returning an empty profile. */
+function extractFinologyFallback(markdown: string): string | null {
+  const marker = markdown.indexOf('Markdown Content:');
+  let body = marker >= 0 ? markdown.slice(marker + 'Markdown Content:'.length) : markdown;
+  const end = body.search(/\n(?:\*\*Awards and Accreditations\*\*|Awards and Accreditations|#{2,6}\s+)/);
+  if (end > 0) body = body.slice(0, end);
+  const html = markdownToHtml(body.slice(0, 30000)).trim();
+  return html.length >= 250 ? html : null;
+}
+
+function firstParagraphs(html: string, maxChars = 700): string {
+  const paras = [...html.matchAll(/<p>[\s\S]*?<\/p>/gi)].map((m) => m[0]);
+  const out: string[] = [];
+  let length = 0;
+  for (const para of paras) {
+    if (!para.trim()) continue;
+    out.push(para);
+    length += para.replace(/<[^>]+>/g, '').length;
+    if (length >= maxChars || out.length >= 2) break;
+  }
+  return out.join('');
+}
+
 /** Full Business Overview + Financial Analysis from Finology's public page.
  *  Fetched anonymously through the reader proxy, never with a user's session. */
 async function finologyResponse(request: Request): Promise<Response> {
@@ -2041,11 +2078,14 @@ async function finologyResponse(request: Request): Promise<Response> {
     });
     if (!res.ok) return peersJson({ error: `Finology reader returned ${res.status}` }, 502);
     const markdown = await res.text();
-    const html = extractFinologySection(markdown);
+    const html = extractFinologySection(markdown) ?? extractFinologyFallback(markdown);
     if (!html) return peersJson({ error: 'No Finology company note for this symbol' }, 404);
+    const briefHtml = extractFinologyBrief(markdown);
     const body: FinologyNote = {
       symbol,
       html,
+      summaryHtml: firstParagraphs(html),
+      briefHtml,
       sourceUrl: `https://ticker.finology.in/company/${symbol}`,
       asOf: new Date().toISOString(),
     };
