@@ -126,6 +126,27 @@ const badConcalls = structuredClone(concalls);
 badConcalls.data.INFY.latest.summary = '';
 assert(errors(validateDocument('concalls.json', badConcalls)).length > 0, 'empty concall summary fails');
 
+const shareholding = {
+  generatedAt: now,
+  data: {
+    TCS: {
+      symbol: 'TCS',
+      asOf: 'Sep 2026',
+      promoter: 71.77,
+      fii: 9.01,
+      dii: 13.57,
+      government: 0,
+      public: 5.66,
+      pledge: 0,
+      sources: { shareholding: 'https://screener.in', pledge: 'https://finology.in' },
+    },
+  },
+};
+assert.equal(errors(validateDocument('shareholding.json', shareholding)).length, 0, 'valid shareholding passes');
+const badShareholding = structuredClone(shareholding);
+badShareholding.data.TCS.promoter = 171;
+assert(errors(validateDocument('shareholding.json', badShareholding)).length > 0, 'promoter > 100 fails');
+
 const paperLatest = { ts: now, initialCapital: 100000, cash: 50000, equity: 51000 };
 assert.equal(errors(validateDocument('paper/latest.json', paperLatest)).length, 0, 'valid paper latest passes');
 const badPaper = structuredClone(paperLatest);

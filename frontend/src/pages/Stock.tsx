@@ -17,6 +17,7 @@ import AIAnalyst from '../components/AIAnalyst';
 import DependenciesPanel from '../components/DependenciesPanel';
 import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
+import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
@@ -76,8 +77,8 @@ const RATING_COLOR: Record<string, string> = {
 
 /** Keep the first screen simple: make the decision, then open research only if needed. */
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
   { id: 'insights', label: 'Insights' },
+  { id: 'overview', label: 'Overview' },
   { id: 'explore', label: 'Explore research' },
 ];
 
@@ -615,11 +616,11 @@ export default function Stock() {
   const sectionParam = searchParams.get('section');
   const isDetailParam = DETAIL_TABS.some((t) => t.id === tabParam);
   const tab: Tab =
-    tabParam === 'insights'
-      ? 'insights'
+    tabParam === 'overview'
+      ? 'overview'
       : tabParam === 'explore' || isDetailParam
         ? 'explore'
-        : 'overview';
+        : 'insights';
   const exploreSection: DetailTab = isDetailParam
     ? (tabParam as DetailTab)
     : DETAIL_TABS.some((t) => t.id === sectionParam)
@@ -627,8 +628,8 @@ export default function Stock() {
       : 'fundamentals';
   const view: Tab = tab === 'explore' ? exploreSection : tab;
   const setTab = (next: Tab) => {
-    if (next === 'overview') setSearchParams({}, { replace: true });
-    else if (next === 'insights') setSearchParams({ tab: 'insights' }, { replace: true });
+    if (next === 'insights') setSearchParams({}, { replace: true });
+    else if (next === 'overview') setSearchParams({ tab: 'overview' }, { replace: true });
     else if (next === 'explore') setSearchParams({ tab: 'explore', section: exploreSection }, { replace: true });
     else setSearchParams({ tab: 'explore', section: next }, { replace: true });
   };
@@ -705,7 +706,7 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    if (symbolChanged) setTab('overview');
+    if (symbolChanged) setTab('insights');
     setOvRange('1y');
     setDayRows([]);
     void refreshSymbols([upper]);
@@ -922,6 +923,7 @@ export default function Stock() {
             headlines={stockNewsArt}
             onOpenTab={setTab}
           />
+          <OwnershipPanel symbol={upper} />
           <ConcallPanel symbol={upper} compact onOpen={() => setTab('concalls')} />
         </div>
       )}
@@ -1042,6 +1044,7 @@ export default function Stock() {
           </div>
           <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
           <PeerSnapshot symbol={upper} onFullComparison={openPeerComparison} />
+          <OwnershipPanel symbol={upper} compact />
         </div>
       )}
 
@@ -1082,7 +1085,7 @@ export default function Stock() {
               <div className="panel">
                 <div className="panel-title">
                   <h3>Fundamentals &amp; fair value</h3>
-                  <span className="hint">real Yahoo data Â· ratings with reasoning</span>
+                  <span className="hint">Screener.in + Yahoo fundamentals Â· rule-based ratings, not advice</span>
                 </div>
                 <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
                   <svg width="150" height="150" className="gauge" style={{ width: 150, height: 150 }}>
@@ -1127,9 +1130,6 @@ export default function Stock() {
                 <div className="dim" style={{ fontSize: 11, lineHeight: 1.8, marginBottom: 4 }}>
                   {instrument?.isin && <span>ISIN <span className="mono">{instrument.isin}</span> Â· </span>}
                   {instrument?.exchange && <span>listed on {instrument.exchange}</span>}
-                  {analysis.metrics.promoterHolding != null && (
-                    <span> Â· Promoter {analysis.metrics.promoterHolding}% Â· FII {analysis.metrics.fiiHolding ?? 0}%</span>
-                  )}
                   <span> Â· 52-wk {fmt(analysis.metrics.fiftyTwoWeekLow)}â€“{fmt(analysis.metrics.fiftyTwoWeekHigh)}</span>
                   {analysis.metrics.targetMean != null && (
                     <span> Â· Street target {fmt(analysis.metrics.targetMean)} ({analysis.metrics.analysts ?? 0} analysts)</span>
