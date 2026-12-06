@@ -53,6 +53,11 @@ const STATIC: Record<string, StaticPage> = {
     description:
       'Rank NSE stocks by technical, fundamental, or blended 50/50 scores with sector and market-cap filters. Click through to the full analysis. Educational, not advice.',
   },
+  '/sectors': {
+    title: 'Sector Rotation & Trends — NSE Relative Strength | TradeAlgo',
+    description:
+      'See which Indian sectors are leading, improving, weakening, or lagging. Relative strength and momentum ranked across equal-weight sector baskets, with the forward-return evidence behind the Bot Brain gate.',
+  },
   '/about': {
     title: 'How TradeAlgo Works — Indian Paper Trading',
     description:

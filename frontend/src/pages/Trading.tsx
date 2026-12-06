@@ -20,17 +20,17 @@ function EquityChart({ points }: { points: { ts: number; equity: number }[] }) {
     if (!ref.current) return;
     const chart = createChart(ref.current, {
       height: 260,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#8b98ab', fontFamily: "'IBM Plex Mono', monospace", fontSize: 11 },
-      grid: { vertLines: { color: 'rgba(38,51,73,0.3)' }, horzLines: { color: 'rgba(38,51,73,0.3)' } },
-      rightPriceScale: { borderColor: '#1a2433' },
-      timeScale: { borderColor: '#1a2433', timeVisible: true, secondsVisible: false },
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#566173', fontFamily: "'IBM Plex Mono', monospace", fontSize: 11 },
+      grid: { vertLines: { color: 'rgba(15,23,42,0.06)' }, horzLines: { color: 'rgba(15,23,42,0.06)' } },
+      rightPriceScale: { borderColor: '#e2e8f0' },
+      timeScale: { borderColor: '#e2e8f0', timeVisible: true, secondsVisible: false },
       autoSize: true,
     });
     const s = chart.addAreaSeries({
       // Canvas-bound (lightweight-charts) — must stay a real hex; matches --accent2 in index.css.
-      lineColor: '#3fd0ea',
-      topColor: 'rgba(63,208,234,0.25)',
-      bottomColor: 'rgba(63,208,234,0.02)',
+      lineColor: '#0d9488',
+      topColor: 'rgba(13,148,136,0.18)',
+      bottomColor: 'rgba(13,148,136,0.02)',
       lineWidth: 2,
     });
     seriesRef.current = s;

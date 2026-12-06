@@ -412,9 +412,6 @@ jobs:
       # Sector rotation: equal-weight baskets vs NIFTY, RS/momentum/quadrants,
       # plus the forward-return evidence the Bot Brain's sector gate uses.
       - name: Sector rotation analysis
-        # scripts/ci/sector-analysis.ts is still landing; do not block the
-        # nightly data publish on it. Remove this once the script is committed.
-        continue-on-error: true
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-analysis.ts
 

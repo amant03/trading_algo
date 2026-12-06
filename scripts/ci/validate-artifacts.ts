@@ -407,6 +407,70 @@ function validateSectors(data: unknown, file: string, issues: Issue[]): number |
   return Object.keys(sectors).length;
 }
 
+const QUADRANTS = new Set(['leading', 'improving', 'weakening', 'lagging']);
+
+function validateSectorAnalysis(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'sector-analysis must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.asOf, 'asOf', issues);
+  const sectors = Array.isArray(data.sectors) ? data.sectors : null;
+  if (!sectors || sectors.length === 0) {
+    issues.push(error(file, 'sectors', 'sectors must be a non-empty array'));
+    return null;
+  }
+  for (const [i, row] of sectors.entries()) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `sectors[${i}]`, 'sector row must be an object'));
+      continue;
+    }
+    if (!isStr(row.slug) || !isStr(row.name)) {
+      issues.push(error(file, `sectors[${i}]`, 'slug and name are required'));
+    }
+    if (!QUADRANTS.has(String(row.quadrant))) {
+      issues.push(error(file, `sectors[${i}].quadrant`, `unknown quadrant ${String(row.quadrant)}`));
+    }
+    for (const key of ['rsScore', 'momentumScore', 'rotationScore'] as const) {
+      if (!isNum(row[key])) issues.push(error(file, `sectors[${i}].${key}`, `${key} must be finite`));
+    }
+    if (isNum(row.rsScore) && isNum(row.momentumScore) && isNum(row.rotationScore)) {
+      const expected = 0.6 * row.rsScore + 0.4 * row.momentumScore;
+      if (Math.abs(expected - row.rotationScore) > 0.25) {
+        issues.push(
+          error(file, `sectors[${i}].rotationScore`, `rotation ${row.rotationScore} does not equal 0.6*RS + 0.4*momentum (${expected.toFixed(2)})`),
+        );
+      }
+      const expectedQuadrant =
+        row.rsScore >= 0 && row.momentumScore >= 0
+          ? 'leading'
+          : row.rsScore < 0 && row.momentumScore >= 0
+            ? 'improving'
+            : row.rsScore >= 0 && row.momentumScore < 0
+              ? 'weakening'
+              : 'lagging';
+      if (row.quadrant !== expectedQuadrant) {
+        issues.push(error(file, `sectors[${i}].quadrant`, `signs imply ${expectedQuadrant}, stored ${String(row.quadrant)}`));
+      }
+    }
+  }
+  const history = isRecord(data.history) ? data.history : null;
+  if (!history || !Array.isArray(history.dates) || !isRecord(history.snapshots)) {
+    issues.push(error(file, 'history', 'history dates/snapshots are required'));
+  } else if (history.dates.length > 0 && String(data.asOf) < String(history.dates[history.dates.length - 1])) {
+    issues.push(warning(file, 'asOf', 'asOf is older than the latest history snapshot'));
+  }
+  const members = isRecord(data.members) ? data.members : null;
+  if (!members) issues.push(warning(file, 'members', 'members map is missing'));
+  const edge = isRecord(data.edge) ? data.edge : null;
+  if (!edge) {
+    issues.push(warning(file, 'edge', 'edge block is missing — Bot Brain gate has no evidence'));
+  } else if (isRecord(edge.overlay) && !isNum(edge.overlay.excess)) {
+    issues.push(warning(file, 'edge.overlay.excess', 'overlay excess is not finite'));
+  }
+  return sectors.length;
+}
+
 function validateSectorNews(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'sector-news must be an object'));
@@ -743,6 +807,7 @@ const SPECS: Spec[] = [
   { file: 'coverage.json', core: false, validate: validateCoverage },
   { file: 'dependencies.json', core: false, validate: validateDependencies },
   { file: 'sectors.json', core: false, validate: validateSectors },
+  { file: 'sector-analysis.json', core: false, validate: validateSectorAnalysis },
   { file: 'sector-news.json', core: false, validate: validateSectorNews },
   { file: 'tech-screen.json', core: false, validate: validateTechScreen },
   { file: 'chart-events.json', core: false, validate: validateChartEvents },

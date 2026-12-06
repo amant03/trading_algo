@@ -107,14 +107,14 @@ export default function FiiDiiPanel() {
               <span className="mono" style={{ width: 92, textAlign: 'right', color: (d.fiiCash ?? 0) >= 0 ? 'var(--up)' : 'var(--down)' }}>
                 {d.fiiCash != null ? `${d.fiiCash >= 0 ? '+' : ''}${Math.round(d.fiiCash).toLocaleString('en-IN')}` : '—'}
               </span>
-              <span style={{ flex: 1, height: 6, background: 'rgba(255,255,255,0.05)', borderRadius: 3, overflow: 'hidden', display: 'flex', justifyContent: 'flex-end' }}>
+              <span style={{ flex: 1, height: 6, background: 'rgba(15, 23, 42, 0.05)', borderRadius: 3, overflow: 'hidden', display: 'flex', justifyContent: 'flex-end' }}>
                 <span style={{ display: 'block', height: '100%', width: `${(Math.abs(d.fiiCash ?? 0) / maxAbs) * 100}%`, background: (d.fiiCash ?? 0) >= 0 ? 'var(--up)' : 'var(--down)' }} />
               </span>
               <span className="muted">FII</span>
             </span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span className="muted">DII</span>
-              <span style={{ flex: 1, height: 6, background: 'rgba(255,255,255,0.05)', borderRadius: 3, overflow: 'hidden' }}>
+              <span style={{ flex: 1, height: 6, background: 'rgba(15, 23, 42, 0.05)', borderRadius: 3, overflow: 'hidden' }}>
                 <span style={{ display: 'block', height: '100%', width: `${(Math.abs(d.diiCash ?? 0) / maxAbs) * 100}%`, background: (d.diiCash ?? 0) >= 0 ? 'var(--up)' : 'var(--down)' }} />
               </span>
               <span className="mono" style={{ width: 92, color: (d.diiCash ?? 0) >= 0 ? 'var(--up)' : 'var(--down)' }}>
