@@ -173,7 +173,12 @@ export const useAuth = create<AuthState>((set, get) => ({
   refresh: async () => {
     const { token, user } = get();
     if (!token) {
-      set({ ready: true });
+      // A cached user without a session token is a half-cleared store.
+      if (user) {
+        persist(null, null);
+        setWatchlistProfile(null);
+      }
+      set({ user: null, ready: true });
       return;
     }
     if (accountsAreLocal || isLocalToken(token)) {
