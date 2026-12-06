@@ -5,6 +5,14 @@ import { timeAgo } from '../format';
 
 const PAGE_SIZE = 4;
 
+const RANGES = [
+  { id: '1d', label: '1 day', ms: 86_400_000 },
+  { id: '1w', label: '1 week', ms: 7 * 86_400_000 },
+  { id: '1m', label: '1 month', ms: 30 * 86_400_000 },
+] as const;
+
+type RangeId = (typeof RANGES)[number]['id'];
+
 function toneOf(article: NewsArticle): SentLabel {
   return classifySentiment(article.title);
 }
@@ -14,6 +22,42 @@ const TONE_LABEL: Record<SentLabel, string> = {
   bearish: 'Negative',
   neutral: 'Neutral',
 };
+
+function Chevron({ direction }: { direction: 'left' | 'right' }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={direction === 'left' ? 'M15 18l-6-6 6-6' : 'M9 18l6-6-6-6'} />
+    </svg>
+  );
+}
+
+function ExternalArrow() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="12"
+      height="12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M7 17L17 7M9 7h8v8" />
+    </svg>
+  );
+}
 
 export default function CompanyNewsCard({
   articles,
@@ -27,6 +71,8 @@ export default function CompanyNewsCard({
   kicker?: string;
 }) {
   const [page, setPage] = useState(1);
+  const [rangeId, setRangeId] = useState<RangeId>('1m');
+
   const ordered = useMemo(
     () =>
       [...articles].sort(
@@ -34,22 +80,32 @@ export default function CompanyNewsCard({
       ),
     [articles],
   );
-  const tones = ordered.map(toneOf);
+
+  const span = RANGES.find((range) => range.id === rangeId) ?? RANGES[2];
+  const inRange = useMemo(() => {
+    const cutoff = Date.now() - span.ms;
+    return ordered.filter((article) => {
+      const ts = Date.parse(article.publishedAt);
+      return Number.isFinite(ts) && ts >= cutoff;
+    });
+  }, [ordered, span.ms]);
+
+  const tones = inRange.map(toneOf);
   const pos = tones.filter((tone) => tone === 'bullish').length;
   const neg = tones.filter((tone) => tone === 'bearish').length;
   const neu = tones.length - pos - neg;
-  const total = Math.max(1, ordered.length);
+  const total = Math.max(1, inRange.length);
   const verdict: SentLabel = pos > neg ? 'bullish' : neg > pos ? 'bearish' : 'neutral';
-  const pageCount = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(inRange.length / PAGE_SIZE));
   const current = Math.min(page, pageCount);
   const start = (current - 1) * PAGE_SIZE;
-  const pageArticles = ordered.slice(start, start + PAGE_SIZE);
+  const pageArticles = inRange.slice(start, start + PAGE_SIZE);
 
-  // Reset when the symbol or the feed changes, not on every parent render.
-  const firstUrl = ordered[0]?.url ?? '';
+  // Reset when the symbol, feed or selected window changes.
+  const firstUrl = inRange[0]?.url ?? '';
   useEffect(() => {
     setPage(1);
-  }, [firstUrl, ordered.length]);
+  }, [firstUrl, inRange.length, rangeId]);
 
   return (
     <section className="panel company-news" aria-labelledby="company-news-title">
@@ -60,16 +116,36 @@ export default function CompanyNewsCard({
         </div>
         {onOpenAll ? (
           <button type="button" className="peer-snapshot-link" onClick={onOpenAll}>
-            {openLabel} <span aria-hidden="true"></span>
+            {openLabel} <ExternalArrow />
           </button>
         ) : null}
       </header>
+
+      <div className="company-news-ranges" role="group" aria-label="Company news window">
+        {RANGES.map((range) => (
+          <button
+            key={range.id}
+            type="button"
+            className={`company-news-range${rangeId === range.id ? ' on' : ''}`}
+            aria-pressed={rangeId === range.id}
+            title={`Past ${range.label}`}
+            onClick={() => {
+              setRangeId(range.id);
+              setPage(1);
+            }}
+          >
+            {range.label}
+          </button>
+        ))}
+      </div>
 
       <div className={`news-meter is-${verdict}`}>
         <div className="news-meter-top">
           <span className="news-meter-verdict">{TONE_LABEL[verdict]}</span>
           <span className="news-meter-sample">
-            {ordered.length ? `${ordered.length} recent headline${ordered.length === 1 ? '' : 's'}` : 'no fresh headlines'}
+            {inRange.length
+              ? `${inRange.length} headline${inRange.length === 1 ? '' : 's'} - last ${span.label}`
+              : `no headlines - last ${span.label}`}
           </span>
         </div>
         <div
@@ -119,7 +195,7 @@ export default function CompanyNewsCard({
                 onClick={() => setPage(current - 1)}
                 aria-label="Previous company news page"
               >
-                
+                <Chevron direction="left" />
               </button>
               <span className="news-pager-count mono">
                 {current} / {pageCount}
@@ -131,15 +207,16 @@ export default function CompanyNewsCard({
                 onClick={() => setPage(current + 1)}
                 aria-label="Next company news page"
               >
-                
+                <Chevron direction="right" />
               </button>
             </div>
           )}
         </>
       ) : (
-        <p className="hint company-news-empty">No company headlines in the current feed.</p>
+        <p className="hint company-news-empty">
+          No company headlines in the last {span.label}.
+        </p>
       )}
     </section>
   );
 }
-
