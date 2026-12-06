@@ -14,6 +14,14 @@ on:
         description: Refresh entries older than this many days
         required: false
         default: '14'
+      concurrency:
+        description: Parallel requests (1 keeps the free reader under its rate limit)
+        required: false
+        default: '1'
+      gap_ms:
+        description: Delay in milliseconds after each request
+        required: false
+        default: '3000'
 
 concurrency:
   group: finology-ratios
@@ -52,8 +60,8 @@ jobs:
         env:
           FINOLOGY_RATIOS_BATCH: ${{ github.event.inputs.batch || '300' }}
           FINOLOGY_RATIOS_STALE_DAYS: ${{ github.event.inputs.stale_days || '14' }}
-          FINOLOGY_RATIOS_CONCURRENCY: '4'
-          FINOLOGY_RATIOS_GAP_MS: '120'
+          FINOLOGY_RATIOS_CONCURRENCY: ${{ github.event.inputs.concurrency || '1' }}
+          FINOLOGY_RATIOS_GAP_MS: ${{ github.event.inputs.gap_ms || '3000' }}
 
       - name: Validate artifacts
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --report reports/artifact-validation.json
