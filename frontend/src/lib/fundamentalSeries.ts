@@ -59,6 +59,26 @@ function rowValue(table: ScreenerTable | null | undefined, key: string, index: n
   return num(row?.values?.[index]);
 }
 
+/** Banks/NBFCs publish Revenue / Financing profit / Financing margin instead
+ *  of Sales / Operating profit / OPM. Use the canonical row that exists so
+ *  the same chart works across sectors. */
+function rowValueAny(
+  table: ScreenerTable | null | undefined,
+  keys: string[],
+  index: number,
+): number | null {
+  for (const key of keys) {
+    const value = rowValue(table, key, index);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+const SALES_KEYS = ['sales', 'revenue', 'income', 'gross premium', 'premium earned'];
+const OPERATING_PROFIT_KEYS = ['operating profit', 'financing profit', 'operating income'];
+const OPM_KEYS = ['opm', 'financing margin', 'operating margin'];
+const BORROWING_KEYS = ['borrowings', 'borrowing'];
+
 function yearLabel(date: string): string {
   if (date === 'TTM') return 'TTM';
   const year = Number(date.slice(0, 4));
@@ -135,6 +155,10 @@ export function buildFundamentalSeries(
   const currentShares =
     price > 0 && num(analysis.marketCap) != null ? (num(analysis.marketCap) as number) / price : null;
   const faceValue = num(snapshot?.faceValue);
+  // Banks/NBFCs show Revenue - Interest - Expenses as "Financing profit",
+  // which is usually negative; other income is the operating offset. EBITDA
+  // for a lender is financing profit + other income.
+  const lender = (pl.rows ?? []).some((row) => row.key === 'financing profit');
 
   const years: FundamentalYear[] = yearsRaw.map((date, i) => {
     const equityCapital = rowValue(bs, 'equity capital', i);
@@ -145,14 +169,21 @@ export function buildFundamentalSeries(
       equityCapital != null && faceValue != null && faceValue > 0
         ? (equityCapital * 1e7) / faceValue
         : currentShares;
-    const sales = rowValue(pl, 'sales', i);
-    const operatingProfit = rowValue(pl, 'operating profit', i);
+    const sales = rowValueAny(pl, SALES_KEYS, i);
+    const rawOperating = rowValueAny(pl, OPERATING_PROFIT_KEYS, i);
+    const otherIncome = rowValue(pl, 'other income', i);
+    const operatingProfit =
+      lender && (rawOperating != null || otherIncome != null)
+        ? (rawOperating ?? 0) + (otherIncome ?? 0)
+        : rawOperating;
     const netProfit = rowValue(pl, 'net profit', i);
     const epsRow = rowValue(pl, 'eps', i);
     const eps = epsRow != null && epsRow > 0 ? epsRow : netProfit != null && shares ? (netProfit * 1e7) / shares : null;
-    const debt = rowValue(bs, 'borrowings', i);
-    const opmRow = rowValue(pl, 'opm', i);
-    const opm = opmRow ?? (sales && operatingProfit != null ? (operatingProfit / sales) * 100 : null);
+    const debt = rowValueAny(bs, BORROWING_KEYS, i);
+    const opmRow = rowValueAny(pl, OPM_KEYS, i);
+    const opm = lender
+      ? (sales && operatingProfit != null ? (operatingProfit / sales) * 100 : null)
+      : (opmRow ?? (sales && operatingProfit != null ? (operatingProfit / sales) * 100 : null));
     const npm = sales && netProfit != null ? (netProfit / sales) * 100 : null;
     return {
       label: yearLabel(date),

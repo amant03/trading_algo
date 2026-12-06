@@ -7,6 +7,13 @@
   padding: 20px 22px;
 }
 
+/* Inside the overview's Key ratios card: no second frame. */
+.fc-panel-embedded {
+  padding: 18px 0 0;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
 .fc-head {
   display: flex;
   align-items: flex-start;
