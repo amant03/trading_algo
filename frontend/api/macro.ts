@@ -1980,6 +1980,14 @@ function inlineMarkdown(s: string): string {
     return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   });
   text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Source prose occasionally runs words together around a bold name or a
+  // full stop ("Mumbai.As", "market,**BSE**provides"). Restore the spaces in
+  // text nodes only, never inside an href or tag name.
+  text = text.replace(/(^|>)([^<]*)(?=<|$)/g, (_m, open: string, body: string) =>
+    open + body.replace(/([.,;:])(?=[A-Z])/g, '$1 '),
+  );
+  text = text.replace(/([.,;:])(<strong>)/g, '$1 $2');
+  text = text.replace(/<\/(strong)>(?=[A-Za-z0-9])/g, '</$1> ');
   return text;
 }
 
@@ -2040,7 +2048,7 @@ function extractFinologySection(markdown: string): string | null {
   const next = rest.slice(1).search(/\n##\s+/);
   const body = trimFinologyFooter((next >= 0 ? rest.slice(0, next + 1) : rest).slice(0, 45000));
   const html = markdownToHtml(body).trim();
-  return html.length >= 250 ? html : null;
+  return html.length >= 100 ? html : null;
 }
 
 function extractFinologyBrief(markdown: string): string {
@@ -2062,7 +2070,61 @@ function extractFinologyFallback(markdown: string): string | null {
   const end = body.search(/\n(?:\*\*Awards and Accreditations\*\*|Awards and Accreditations|#{2,6}\s+)/);
   if (end > 0) body = body.slice(0, end);
   const html = markdownToHtml(trimFinologyFooter(body).slice(0, 30000)).trim();
-  return html.length >= 250 ? html : null;
+  return looksLikeProse(html) ? html : null;
+}
+
+/** Reject navigation chrome that the reader puts before the real article. */
+function looksLikeProse(html: string): boolean {
+  const text = innerText(html);
+  if (text.length < 100) return false;
+  if (/(?:ticker\.finology\.in|https?:\/\/)/i.test(text)) return false;
+  if (/^\s*(?:Home|Market|IPO|Screener|Bundles|Super Investors|Sector|Discover)\b/i.test(text)) return false;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words < 12) return false;
+  const stops = (text.match(/[.!?](?:\s|$)/g) ?? []).length;
+  return stops >= 2;
+}
+
+/** Several pages leave the "Brief about" block empty but still publish a full
+ *  company-profile article under a "Share Price ... Company Profile" heading.
+ *  Use that article, and its "About" subsection for the card summary. */
+function extractFinologyArticle(markdown: string): { html: string; aboutHtml: string } | null {
+  const heading = /^##\s+.*Share Price.*(?:Company Profile|Company Analysis|Financials).*$/im.exec(markdown);
+  if (!heading) return null;
+  const rest = markdown.slice(heading.index + heading[0].length);
+  const stop = rest.search(/\n##\s+(?:Frequently Asked|FAQs?\b|Disclaimer|Related|Trending|Latest|Popular|More )/i);
+  const body = trimFinologyFooter((stop > 0 ? rest.slice(0, stop) : rest).slice(0, 45000));
+  const html = markdownToHtml(body).trim();
+  if (!looksLikeProse(html)) return null;
+
+  const aboutHeading = /^###\s+About\s+.*$/im.exec(body);
+  if (aboutHeading) {
+    const after = body.slice(aboutHeading.index + aboutHeading[0].length);
+    const next = after.search(/\n#{2,4}\s+/);
+    const aboutBody = (next > 0 ? after.slice(0, next) : after).slice(0, 14000);
+    const about = markdownToHtml(aboutBody).trim();
+    if (looksLikeProse(about)) return { html, aboutHtml: about };
+  }
+  return { html, aboutHtml: companyParagraphs(html) };
+}
+
+/** Build the profile payload from one anonymous page read. Shared by the live
+ *  endpoint and the nightly profile collector. */
+export function buildFinologyNote(
+  symbol: string,
+  markdown: string,
+): Pick<FinologyNote, 'html' | 'summaryHtml' | 'briefHtml' | 'asOf'> | null {
+  const standard = extractFinologySection(markdown);
+  const generic = standard ? null : extractFinologyFallback(markdown);
+  const article = standard || generic ? null : extractFinologyArticle(markdown);
+  const html = standard ?? generic ?? article?.html ?? null;
+  if (!html) return null;
+  return {
+    html,
+    summaryHtml: standard || generic ? firstParagraphs(html) : article?.aboutHtml || firstParagraphs(html),
+    briefHtml: extractFinologyBrief(markdown),
+    asOf: new Date().toISOString(),
+  };
 }
 
 function firstParagraphs(html: string, maxChars = 700): string {
@@ -2076,6 +2138,23 @@ function firstParagraphs(html: string, maxChars = 700): string {
     if (length >= maxChars || out.length >= 2) break;
   }
   return out.join('');
+}
+
+/** Skip "Welcome to this analysis page" intros and start at the company. */
+function companyParagraphs(html: string, maxChars = 800): string {
+  const paras = [...html.matchAll(/<p>[\s\S]*?<\/p>/gi)].map((m) => m[0]);
+  const out: string[] = [];
+  let length = 0;
+  for (const para of paras) {
+    const text = para.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (/^(?:welcome to|this page|the page|read on|in this section|explore |note:)/i.test(text)) continue;
+    if (/price chart on this page|15-minute delay|data with a \d+-minute/i.test(text)) continue;
+    out.push(para);
+    length += text.length;
+    if (length >= maxChars || out.length >= 2) break;
+  }
+  return out.length ? out.join('') : firstParagraphs(html, maxChars);
 }
 
 /** Full Business Overview + Financial Analysis from Finology's public page.
@@ -2106,6 +2185,40 @@ async function fetchFinologyPledgeHtml(symbol: string): Promise<string | null> {
   return res.text();
 }
 
+const PROFILE_ARTIFACT_TTL = 30 * 60 * 1000;
+const PROFILE_ARTIFACT_FRESH = 30 * 24 * 3600 * 1000;
+
+interface ProfileArtifactEntry extends FinologyNote {
+  fetchedAt?: string;
+}
+
+interface ProfileArtifact {
+  generatedAt: string;
+  data?: Record<string, ProfileArtifactEntry>;
+}
+
+let profileArtifactCache: { at: number; data: Record<string, ProfileArtifactEntry> } | null = null;
+
+async function artifactProfile(request: Request, symbol: string): Promise<ProfileArtifactEntry | null> {
+  if (profileArtifactCache && Date.now() - profileArtifactCache.at < PROFILE_ARTIFACT_TTL) {
+    return profileArtifactCache.data[symbol] ?? null;
+  }
+  try {
+    const origin = new URL(request.url).origin;
+    const res = await fetch(`${origin}/company-profiles.json`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as ProfileArtifact;
+    const data = json?.data && typeof json.data === 'object' ? json.data : {};
+    profileArtifactCache = { at: Date.now(), data };
+    return data[symbol] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function finologyResponse(request: Request): Promise<Response> {
   const symbol = (new URL(request.url).searchParams.get('profile') ?? '').trim().toUpperCase();
   if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
@@ -2113,26 +2226,64 @@ async function finologyResponse(request: Request): Promise<Response> {
   const hit = finologyCache.get(symbol);
   if (hit && Date.now() - hit.at < FINOLOGY_TTL) return peersJson(hit.body);
 
-  try {
-    const markdown = await fetchFinologyMarkdown(symbol);
-    if (!markdown) return peersJson({ error: 'Finology reader unavailable' }, 502);
-    const html = extractFinologySection(markdown) ?? extractFinologyFallback(markdown);
-    if (!html) return peersJson({ error: 'No Finology company note for this symbol' }, 404);
-    const briefHtml = extractFinologyBrief(markdown);
-    const body: FinologyNote = {
-      symbol,
-      html,
-      summaryHtml: firstParagraphs(html),
-      briefHtml,
-      sourceUrl: `https://ticker.finology.in/company/${symbol}`,
-      asOf: new Date().toISOString(),
-    };
+  const artifact = await artifactProfile(request, symbol);
+  const artifactAge = artifact ? Date.now() - Date.parse(artifact.asOf) : Number.POSITIVE_INFINITY;
+  if (artifact?.html && Number.isFinite(artifactAge) && artifactAge < PROFILE_ARTIFACT_FRESH) {
+    finologyCache.set(symbol, { at: Date.now(), body: artifact });
+    capCache(finologyCache, PAGE_CACHE_MAX);
+    return peersJson(artifact);
+  }
+
+  const cacheAndReturn = (body: FinologyNote): Response => {
     finologyCache.set(symbol, { at: Date.now(), body });
     capCache(finologyCache, PAGE_CACHE_MAX);
     return peersJson(body);
-  } catch (err) {
-    return peersJson({ error: err instanceof Error ? err.message : 'Finology lookup failed' }, 502);
+  };
+
+  try {
+    const markdown = await fetchFinologyMarkdown(symbol);
+    const note = markdown ? buildFinologyNote(symbol, markdown) : null;
+    if (note) {
+      return cacheAndReturn({
+        symbol,
+        ...note,
+        sourceUrl: `https://ticker.finology.in/company/${symbol}`,
+      });
+    }
+  } catch {
+    // fall through to the company page
   }
+
+  // No usable profile block on Finology (some pages leave it blank). The
+  // company page's public About section covers the same ground anonymously.
+  try {
+    const html = await companyHtml(symbol);
+    if (html) {
+      const profile = parseCompanyProfile(html);
+      const about = profile.aboutHtml.trim();
+      const points = profile.pointsHtml.trim();
+      if (about || points) {
+        const body = `${about}${points}`;
+        return cacheAndReturn({
+          symbol,
+          html: body,
+          summaryHtml: firstParagraphs(about || points, 800),
+          briefHtml: '',
+          sourceUrl: `https://www.screener.in/company/${encodeURIComponent(symbol)}/`,
+          asOf: new Date().toISOString(),
+        });
+      }
+    }
+  } catch {
+    // keep the stale artifact below rather than blanking a known profile
+  }
+
+  if (artifact?.html) {
+    finologyCache.set(symbol, { at: Date.now(), body: artifact });
+    capCache(finologyCache, PAGE_CACHE_MAX);
+    return peersJson(artifact);
+  }
+  return peersJson({ error: 'No company profile for this symbol' }, 404);
 }
 
 async function peersResponse(request: Request): Promise<Response> {
