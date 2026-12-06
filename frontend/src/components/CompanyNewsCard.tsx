@@ -15,9 +15,11 @@ const TONE_LABEL: Record<SentLabel, string> = {
 export default function CompanyNewsCard({
   articles,
   onOpenAll,
+  kicker = 'Company news',
 }: {
   articles: NewsArticle[];
-  onOpenAll: () => void;
+  onOpenAll?: () => void;
+  kicker?: string;
 }) {
   const tones = articles.map(toneOf);
   const pos = tones.filter((tone) => tone === 'bullish').length;
@@ -31,12 +33,14 @@ export default function CompanyNewsCard({
     <section className="panel company-news" aria-labelledby="company-news-title">
       <header className="company-news-head">
         <div>
-          <span className="section-kicker">Company news</span>
+          <span className="section-kicker">{kicker}</span>
           <h2 id="company-news-title">News meter</h2>
         </div>
-        <button type="button" className="peer-snapshot-link" onClick={onOpenAll}>
-          All news <span aria-hidden="true">↗</span>
-        </button>
+        {onOpenAll ? (
+          <button type="button" className="peer-snapshot-link" onClick={onOpenAll}>
+            All news <span aria-hidden="true">↗</span>
+          </button>
+        ) : null}
       </header>
 
       <div className={`news-meter is-${verdict}`}>

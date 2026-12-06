@@ -1866,6 +1866,75 @@ input:focus, select:focus, textarea:focus {
   animation: ratio-shimmer 1.4s ease-in-out infinite;
 }
 
+/* ---------- global asset pages ---------- */
+.asset-page { display: flex; flex-direction: column; gap: 16px; }
+.asset-page .crumb { margin-bottom: 0; }
+.asset-header { margin-bottom: 0; }
+.asset-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--line);
+}
+.asset-stats-grid > div { background: var(--panel); padding: 9px 11px; }
+.asset-stats-grid dt {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.asset-stats-grid dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 900px) {
+  .asset-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .asset-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.asset-signal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.asset-signal {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg2);
+  font-size: 11px;
+}
+.asset-signal span { color: var(--muted); }
+.asset-signal b { font-variant-numeric: tabular-nums; }
+.asset-signal em {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.asset-signal.buy em { color: var(--up); }
+.asset-signal.sell em { color: var(--down); }
+.asset-signal.neutral em { color: var(--dim); }
+.asset-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.asset-facts .stock-tag { font-size: 10px; }
+.brief-more { margin-top: 12px; font-size: 12px; }
+.brief-more a { color: var(--accent); text-decoration: none; }
+.brief-more a:hover { text-decoration: underline; }
+
 /* ---------- misc ---------- */
 .footer {
   border-top: 1px solid var(--line);

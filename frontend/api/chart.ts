@@ -351,10 +351,17 @@ function rowsFromChart(body: ChartBody | null): { rows: OHLCV[]; meta: Record<st
   return { rows, meta };
 }
 
-export async function fetchChart(symbol: string, range: string, interval: string): Promise<OHLCV[] | null> {
-  const tickers = symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY'
-    ? ['^NSEI']
-    : [yahooTicker(symbol), `${symbol}.BO`];
+export async function fetchChart(
+  symbol: string,
+  range: string,
+  interval: string,
+  global = false,
+): Promise<OHLCV[] | null> {
+  const tickers = global
+    ? [symbol]
+    : symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY'
+      ? ['^NSEI']
+      : [yahooTicker(symbol), `${symbol}.BO`];
   for (const ticker of tickers) {
     const qs =
       `/v8/finance/chart/${encodeURIComponent(ticker)}` +
@@ -362,7 +369,7 @@ export async function fetchChart(symbol: string, range: string, interval: string
       `&includePrePost=false&events=div%2Csplit&lang=en-IN&region=IN`;
     const body = await yahooJson<ChartBody>(qs);
     const parsed = rowsFromChart(body);
-    if (parsed) return filterIstSession(parsed.rows, range);
+    if (parsed) return global ? parsed.rows : filterIstSession(parsed.rows, range);
   }
   return null;
 }
@@ -532,8 +539,9 @@ async function fetchChartWithFallback(
   symbol: string,
   range: string,
   interval: string,
+  global = false,
 ): Promise<{ rows: OHLCV[]; interval: string; range: string } | null> {
-  const rows = await fetchChart(symbol, range, interval);
+  const rows = await fetchChart(symbol, range, interval, global);
   if (rows?.length) return { rows, interval, range };
   // When Yahoo has no bars at the preferred granularity (illiquid names,
   // weekends, holidays), step down to coarser intervals, then widen the
@@ -560,7 +568,7 @@ async function fetchChartWithFallback(
     '5y': [{ range: '5y', interval: '1mo' }],
   };
   for (const fb of FALLBACKS[range] ?? []) {
-    const r = await fetchChart(symbol, fb.range, fb.interval);
+    const r = await fetchChart(symbol, fb.range, fb.interval, global);
     if (r?.length) return { rows: r, interval: fb.interval, range: fb.range };
   }
   return null;
@@ -568,12 +576,15 @@ async function fetchChartWithFallback(
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const symbol = (url.searchParams.get('symbol') ?? url.searchParams.get('Symbol') ?? '')
-    .toUpperCase()
-    .trim();
+  const global = url.searchParams.get('global') === '1';
+  const rawSymbol = (url.searchParams.get('symbol') ?? url.searchParams.get('Symbol') ?? '').trim();
+  const symbol = global ? rawSymbol : rawSymbol.toUpperCase();
   const range = (url.searchParams.get('range') ?? '1d').toLowerCase();
 
-  if (!/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol) && symbol !== '^NSEI' && symbol !== 'NIFTY50' && symbol !== 'NIFTY') {
+  const valid = global
+    ? /^[A-Za-z0-9^.=_/-]{1,24}$/.test(symbol)
+    : /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol) || symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY';
+  if (!valid) {
     return new Response(JSON.stringify({ error: 'missing or invalid symbol' }), {
       status: 400,
       headers: jsonHeaders(),
@@ -588,16 +599,24 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   const now = Date.now();
-  const key = `${symbol}:${range}`;
+  const key = `${global ? 'G' : 'IN'}:${symbol}:${range}`;
   const hit = cache[key];
   if (hit && now - hit.at < TTL_MS) {
     return new Response(
-      JSON.stringify({ symbol, range, interval: hit.interval, actualRange: hit.range, currency: 'INR', source: 'cache', rows: hit.rows }),
+      JSON.stringify({
+        symbol,
+        range,
+        interval: hit.interval,
+        actualRange: hit.range,
+        currency: global ? null : 'INR',
+        source: 'cache',
+        rows: hit.rows,
+      }),
       { status: 200, headers: jsonHeaders() },
     );
   }
 
-  const got = await fetchChartWithFallback(symbol, range, spec.interval);
+  const got = await fetchChartWithFallback(symbol, range, spec.interval, global);
   if (!got) {
     return new Response(JSON.stringify({ error: 'chart unavailable for symbol' }), {
       status: 404,
@@ -607,7 +626,15 @@ export async function GET(request: Request): Promise<Response> {
 
   cache[key] = { at: now, rows: got.rows, interval: got.interval, range: got.range };
   return new Response(
-    JSON.stringify({ symbol, range, interval: got.interval, actualRange: got.range, currency: 'INR', source: 'yahoo', rows: got.rows }),
+    JSON.stringify({
+      symbol,
+      range,
+      interval: got.interval,
+      actualRange: got.range,
+      currency: global ? null : 'INR',
+      source: 'yahoo',
+      rows: got.rows,
+    }),
     { status: 200, headers: jsonHeaders() },
   );
 }

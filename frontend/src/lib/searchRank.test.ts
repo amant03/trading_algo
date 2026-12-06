@@ -59,4 +59,17 @@ assert(symbols('sbi')[0] === 'SBIN', 'sbi should open State Bank of India ahead 
 assert(symbols('a').length === 0, 'a single letter is not a search');
 assert(symbols('   ').length === 0, 'blank search returns nothing');
 
+const globalRows: SearchCandidate[] = [
+  { symbol: 'GOLD', name: 'Gold.com, Inc.', series: 'EQ', mktCap: 100 },
+  { symbol: 'GC=F', name: 'Gold Futures', aliases: ['gold', 'xau'], priority: 1 },
+  { symbol: 'BTC-USD', name: 'Bitcoin', aliases: ['btc', 'bitcoin'], priority: 1 },
+  { symbol: 'BCH-USD', name: 'Bitcoin Cash', aliases: ['bch'], priority: 1 },
+  { symbol: 'USDINR=X', name: 'USD / INR', aliases: ['usd inr', 'dollar rupee'], priority: 1 },
+  { symbol: 'INR=X', name: 'USD/INR', aliases: [], priority: 0 },
+];
+const rank = (query: string) => rankSearch(globalRows, query).map((row) => row.symbol);
+assert(rank('gold')[0] === 'GC=F', `gold should open the curated futures, got ${rank('gold').join(',')}`);
+assert(rank('bitcoin')[0] === 'BTC-USD', `bitcoin should open Bitcoin, got ${rank('bitcoin').join(',')}`);
+assert(rank('usd inr')[0] === 'USDINR=X', `usd inr should open the curated pair, got ${rank('usd inr').join(',')}`);
+
 console.log('searchRank ok');

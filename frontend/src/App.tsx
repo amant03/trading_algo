@@ -17,6 +17,7 @@ const Screener = lazy(() => import('./pages/Screener'));
 const Sectors = lazy(() => import('./pages/Sectors'));
 const SectorDetail = lazy(() => import('./pages/SectorDetail'));
 const Stock = lazy(() => import('./pages/Stock'));
+const AssetDetail = lazy(() => import('./pages/Asset'));
 const Trading = lazy(() => import('./pages/Trading'));
 const Algorithms = lazy(() => import('./pages/Algorithms'));
 const Watchlist = lazy(() => import('./pages/Watchlist'));
@@ -44,6 +45,7 @@ export default function App() {
   const path = useLocation().pathname;
   const learning = path.startsWith('/learn');
   const stock = path.startsWith('/stock/');
+  const globalAsset = path.startsWith('/asset/');
   // The section rail only makes sense on the Insights home — elsewhere it
   // offered scroll targets for a page the user isn't on.
   const home = path === '/';
@@ -63,7 +65,9 @@ export default function App() {
               ? 'main main-no-sidebar learn-main'
               : stock
                 ? 'main main-stock'
-                : 'main main-no-sidebar'
+                : globalAsset
+                  ? 'main main-stock'
+                  : 'main main-no-sidebar'
         }
       >
         {home && <Sidebar />}
@@ -78,6 +82,7 @@ export default function App() {
               <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
               <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />
               <Route path="/stock/:symbol" element={<Stock />} />
+              <Route path="/asset/:symbol" element={<AssetDetail />} />
               <Route path="/trading" element={<RequireAuth><Trading /></RequireAuth>} />
               <Route path="/algorithms" element={<RequireAuth><Algorithms /></RequireAuth>} />
               <Route path="/watchlist" element={<RequireAuth><Watchlist /></RequireAuth>} />
