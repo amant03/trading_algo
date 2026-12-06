@@ -9,7 +9,8 @@ export default function Footer() {
     <footer className="footer">
       <span className="dim">{DISCLAIMER}</span>
       <nav className="footer-nav" aria-label="Footer">
-        <Link to="/">Insights</Link>
+        <Link to="/">Home</Link>
+        <Link to="/insights">Insights</Link>
         <Link to="/screener">Screener</Link>
         <Link to="/learn">Learn</Link>
         <Link to="/paper">Paper Lab</Link>

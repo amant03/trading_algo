@@ -48,7 +48,7 @@ export default function PeerSnapshot({
               {trailing ? (
                 <>
                   <span>{sheet.broad}</span>
-                  <span aria-hidden="true">›</span>
+                  <span aria-hidden="true">&gt;</span>
                   <span>{sheet.industry}</span>
                 </>
               ) : (
@@ -62,7 +62,7 @@ export default function PeerSnapshot({
             Detailed comparison
           </button>
           <button type="button" className="peer-snapshot-link" onClick={onOpenResearch}>
-            Open in research <span aria-hidden="true">↗</span>
+            Open in research <span aria-hidden="true"></span>
           </button>
         </div>
       </header>
@@ -116,7 +116,7 @@ export default function PeerSnapshot({
                         {row.self && <span className="peer-self-tag">This company</span>}
                       </td>
                       {columns.map((index) => (
-                        <td key={sheet.columns[index].id}>{row.cells[index]?.text ?? '—'}</td>
+                        <td key={sheet.columns[index].id}>{row.cells[index]?.text ?? '-'}</td>
                       ))}
                     </tr>
                   </Fragment>
@@ -126,7 +126,7 @@ export default function PeerSnapshot({
                 <tr>
                   <td className="peer-co">{sheet.medianLabel || 'Median'}</td>
                   {columns.map((index) => (
-                    <td key={sheet.columns[index].id}>{sheet.median[index]?.text ?? '—'}</td>
+                    <td key={sheet.columns[index].id}>{sheet.median[index]?.text ?? '-'}</td>
                   ))}
                 </tr>
               </tfoot>

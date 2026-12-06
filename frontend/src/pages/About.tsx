@@ -65,7 +65,7 @@ export default function About() {
         <div className="panel-title"><h3>Disclaimer</h3></div>
         <p style={{ fontSize: 14, lineHeight: 1.65 }}>{DISCLAIMER}</p>
         <p className="muted" style={{ fontSize: 13 }}>
-          Back to <Link to="/">Insights</Link>
+          Back to <Link to="/insights">Insights</Link>
         </p>
       </div>
     </div>

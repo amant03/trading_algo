@@ -29,7 +29,7 @@ function ItemList({
           </a>
           <span className="doc-meta">
             {docDate(item.date) ?? item.meta ?? ''}
-            {item.date && item.meta ? ` · ${item.meta}` : ''}
+            {item.date && item.meta ? ` - ${item.meta}` : ''}
           </span>
           {item.summary ? <span className="doc-summary">{item.summary}</span> : null}
         </li>
@@ -154,7 +154,7 @@ export default function DocumentsPanel({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                All <span aria-hidden="true">↗</span>
+                All <span aria-hidden="true"></span>
               </a>
             ) : null}
           </div>

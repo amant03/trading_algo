@@ -31,6 +31,18 @@ assert.equal(parsed.fii, 9.01);
 assert.equal(parsed.dii, 13.57);
 assert.equal(parsed.public, 5.66);
 assert.equal(parsed.shareholders, 2579099);
+assert.deepEqual(
+  parsed.fiiSeries?.map((point) => point.value),
+  [9.07, 9.01],
+);
+assert.deepEqual(
+  parsed.diiSeries?.map((point) => point.value),
+  [13.41, 13.57],
+);
+assert.deepEqual(
+  parsed.fiiSeries?.map((point) => point.label),
+  ['Jun 2026', 'Sep 2026'],
+);
 
 const finology = `
 <h4>Promoter Pledging %</h4>

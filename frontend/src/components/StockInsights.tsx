@@ -311,7 +311,7 @@ export default function StockInsights({
         <div className="stock-insights-next-actions">
           <button type="button" onClick={() => onOpenTab('technical')}>Technical setup</button>
           <button type="button" onClick={() => onOpenTab('fundamentals')}>Financials &amp; valuation</button>
-          <button type="button" onClick={() => onOpenTab('news')}>News &amp; sector</button>
+          <button type="button" onClick={() => onOpenTab('news')}>Sector news</button>
           <button type="button" onClick={() => onOpenTab('dependencies')}>Supply chain</button>
           <button type="button" onClick={() => onOpenTab('concalls')}>Earnings calls</button>
           <button type="button" onClick={() => onOpenTab('ai')}>Ask the analyst</button>

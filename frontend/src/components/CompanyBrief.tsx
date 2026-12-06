@@ -45,7 +45,7 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
         </div>
         {hasMore && (
           <button type="button" className="brief-readmore" onClick={() => setOpen(true)}>
-            Read full profile <span aria-hidden="true">↗</span>
+            Read full profile <span aria-hidden="true"></span>
           </button>
         )}
       </header>
@@ -66,7 +66,7 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
 
       {hasMore && (
         <button type="button" className="brief-more-link" onClick={() => setOpen(true)}>
-          Business overview, financial analysis and company history <span aria-hidden="true">→</span>
+          Business overview, financial analysis and company history <span aria-hidden="true"></span>
         </button>
       )}
 

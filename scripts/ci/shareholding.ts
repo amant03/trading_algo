@@ -33,6 +33,14 @@ export interface ScreenerRatios {
   low: number | null;
 }
 
+/** One quarter of an ownership series. The artifact keeps the last few
+ *  quarters so the dashboard can show *change*, not just the latest level. */
+export interface HoldingPoint {
+  date: string;
+  label: string;
+  value: number | null;
+}
+
 export interface ShareholdingRow {
   symbol: string;
   asOf: string;
@@ -45,6 +53,10 @@ export interface ShareholdingRow {
   shareholders: number | null;
   pledge: number | null;
   pledgeAsOf: string | null;
+  /** Quarterly FII / DII series, oldest -> newest. Optional for entries
+   *  written before the series was added to the collector. */
+  fiiSeries?: HoldingPoint[];
+  diiSeries?: HoldingPoint[];
   ratios: ScreenerRatios | null;
   fetchedAt: string;
   sources: { shareholding: string; pledge: string };
@@ -91,8 +103,11 @@ function tableAfter(html: string, marker: string): string {
 
 export function parseScreenerShareholding(
   html: string,
-): Omit<ShareholdingRow, 'symbol' | 'fetchedAt' | 'sources' | 'pledge' | 'pledgeAsOf' | 'ratios'> | null {
-  const quarterly = html.slice(html.indexOf('id="quarterly-shp"'));
+): Omit<
+  ShareholdingRow,
+  'symbol' | 'fetchedAt' | 'sources' | 'pledge' | 'pledgeAsOf' | 'ratios'
+> | null {
+  const quarterly = html.slice(html.lastIndexOf('id="quarterly-shp"'));
   const table = quarterly.match(/<table[^>]*class="[^"]*data-table[^"]*"[^>]*>([\s\S]*?)<\/table>/i)?.[0];
   if (!table) return null;
 
@@ -117,6 +132,21 @@ export function parseScreenerShareholding(
     return values && values.length ? values[values.length - 1] : undefined;
   };
 
+  // Keep the most recent eight quarters (two years) of FII and DII levels.
+  // Two quarters are enough for a change; eight give the stock page a trend.
+  const series = (label: string): HoldingPoint[] => {
+    const values = rows.get(label);
+    if (!values || !dates.length) return [];
+    return dates
+      .map((quarter, index) => ({
+        date: quarter.date,
+        label: quarter.label,
+        value: toNumber(values[index]),
+      }))
+      .filter((point) => point.value !== null)
+      .slice(-8);
+  };
+
   const promoter = toNumber(last('promoters'));
   const fii = toNumber(last('fiis'));
   const dii = toNumber(last('diis'));
@@ -135,6 +165,8 @@ export function parseScreenerShareholding(
     government,
     public: publicHolding,
     shareholders,
+    fiiSeries: series('fiis'),
+    diiSeries: series('diis'),
   };
 }
 

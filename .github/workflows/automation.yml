@@ -147,9 +147,11 @@ jobs:
             -o frontend/public/paper/live.json || echo "no live paper state yet"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json \
             -o frontend/public/paper/learning.json || echo "no bot brain yet"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
+            -o frontend/public/paper/agents.json || echo "no agent league yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json institutional-activity.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -172,6 +174,12 @@ jobs:
       - name: Daily Paper trade (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-daily.ts
+
+      # 10-agent league (market hours): each agent gets a fresh ₹10,000,
+      # 2% hard stop, all ten strategies compared on one scoreboard.
+      - name: 10-agent Paper Trades league (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
 
       # Weekly Duel (market hours): fresh ₹10,000 NSE every day, 5 sessions
       # replayed, 1% stop, no take-profit (see paper-week.ts). India focus.
@@ -277,6 +285,12 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/heal-analysis.ts
 
+      # Ratio sanity for every covered stock: fails the run on inconsistent
+      # or absurd stored ratios (peg vs pe/growth, no-price, missing screens).
+      - name: Validate fundamentals
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-fundamentals.ts
+
       # Ownership + pledge. Screener.in is the authority for promoter/FII/DII
       # and shareholding; Finology supplies promoter pledge %. Incremental,
       # market-cap ordered, 80 symbols per nightly run.
@@ -294,17 +308,6 @@ jobs:
       - name: Reconcile Screener ratios
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/screener-reconcile.ts
-
-      # Recompute screens/verdicts now that the metrics are Screener-authoritative.
-      - name: Heal analysis with Screener ratios
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/heal-analysis.ts
-
-      # Ratio sanity for every covered stock: fails the run on inconsistent
-      # or absurd stored ratios (peg vs pe/growth, no-price, missing screens).
-      - name: Validate fundamentals
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-fundamentals.ts
 
       # Per-stock news for the whole covered set (Google News RSS), merged with
       # the previous 7-day window into frontend/public/news.json.
@@ -390,11 +393,13 @@ jobs:
             -o frontend/public/paper/live.json || echo "no previous live paper state — first seed run"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json \
             -o frontend/public/paper/learning.json || echo "no previous bot brain — first seed run"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
+            -o frontend/public/paper/agents.json || echo "no previous agent league — first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json institutional-activity.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
-              -o "frontend/public/$f" || echo "no previous $f — first run"
+              -o "frontend/public/$f" || echo "no previous $f - first run"
           done
 
       # Same daily refresh as per-stock news. After the pre-stage curl so the
@@ -417,11 +422,23 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-analysis.ts
 
+      # Where institutions moved: quarterly FII/DII stake change per stock,
+      # rolled up by sector. Derived from shareholding.json + sector-analysis.
+      - name: Institutional stock/sector activity
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/institutional-activity.ts
+
       # Daily Paper trade: fresh ₹1,00,000 every market day, intraday on
       # 5-min bars, all positions squared off at session close.
       - name: Daily Paper trade
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-daily.ts
+
+      # 10-agent league: ten independent ₹10,000 accounts, 2% hard stop,
+      # every strategy family compared over the last five sessions.
+      - name: 10-agent Paper Trades league
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
 
       # Weekly Duel: fresh ₹10,000 NSE per day over the last 5 sessions,
       # 1% stop-loss, unlimited upside, EOD square-off. India focus.
@@ -516,6 +533,7 @@ jobs:
           git add frontend/public/sector-news.json 2>/dev/null || true
           git add frontend/public/sectors.json 2>/dev/null || true
           git add frontend/public/sector-analysis.json 2>/dev/null || true
+          git add frontend/public/institutional-activity.json 2>/dev/null || true
           git add frontend/public/coverage.json 2>/dev/null || true
           git add frontend/public/fills.json 2>/dev/null || true
           git add frontend/public/shareholding.json 2>/dev/null || true

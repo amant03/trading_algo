@@ -13,9 +13,9 @@ import { usePageMeta } from '../seo';
 import type { HistoryRow, NewsArticle } from '../types';
 
 function currencySymbol(currency: string | null | undefined): string {
-  if (currency === 'INR') return '₹';
+  if (currency === 'INR') return 'Rs ';
   if (currency === 'USD') return '$';
-  if (currency === 'EUR') return '€';
+  if (currency === 'EUR') return '';
   if (currency === 'GBP') return '£';
   if (currency === 'JPY') return '¥';
   return '';
@@ -127,11 +127,11 @@ export default function Asset() {
   const exchangeLabel =
     data.exchange === 'CCC' ? 'Spot' : data.exchange === 'CCY' ? 'FX' : data.exchange === 'CMX' ? 'COMEX' : data.exchange;
   const direction = (quote.changePct ?? 0) >= 0 ? 'up' : 'down';
-  const priceText = quote.price != null ? `${currency}${fmt(quote.price)}` : '—';
+  const priceText = quote.price != null ? `${currency}${fmt(quote.price)}` : '-';
   const changeText =
     quote.changePct != null
       ? `${fmtPct(quote.changePct)}${quote.change != null ? ` (${fmt(quote.change)})` : ''}`
-      : '—';
+      : '-';
   const description =
     data.profile.description?.trim() ||
     `${displayName} is tracked live as a ${assetClassLabel(data.className).toLowerCase()}. The chart, technical rating, key statistics and latest market news are shown below.`;
@@ -184,7 +184,7 @@ export default function Asset() {
           <div className="panel-title">
             <h3>Price history</h3>
             <span className="hint">
-              {range.toUpperCase()} · {chartMarket(data)} · {quote.currency ?? data.currency ?? 'market'}
+              {range.toUpperCase()} - {chartMarket(data)} - {quote.currency ?? data.currency ?? 'market'}
             </span>
           </div>
           {rows.length > 1 ? (
@@ -226,7 +226,7 @@ export default function Asset() {
               title="Technicals"
               label={rating.label}
               score={rating.score}
-              caption={`${rating.buy} buy · ${rating.neutral} neutral · ${rating.sell} sell`}
+              caption={`${rating.buy} buy - ${rating.neutral} neutral - ${rating.sell} sell`}
             />
           </div>
           <div className="rating-counts">
@@ -254,7 +254,7 @@ export default function Asset() {
         <div className="panel-title">
           <h3>Key statistics</h3>
           <span className="hint">
-            {exchangeLabel ?? 'Global'} · {quote.currency ?? data.currency ?? '—'}
+            {exchangeLabel ?? 'Global'} - {quote.currency ?? data.currency ?? '-'}
           </span>
         </div>
         {data.stats.length ? (
@@ -292,7 +292,7 @@ export default function Asset() {
           {data.profile.website ? (
             <p className="brief-more">
               <a href={data.profile.website} target="_blank" rel="noopener noreferrer">
-                Official website <span aria-hidden="true">↗</span>
+                Official website <span aria-hidden="true"></span>
               </a>
             </p>
           ) : null}

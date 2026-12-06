@@ -100,7 +100,7 @@ export default function RatingGauge({
       )}
       {onMore && moreLabel && (
         <button type="button" className="rg-more" onClick={onMore}>
-          {moreLabel} <span aria-hidden="true">→</span>
+          {moreLabel} <span aria-hidden="true"></span>
         </button>
       )}
     </div>

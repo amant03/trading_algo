@@ -13,7 +13,7 @@ export default function Sidebar() {
   const [active, setActive] = useState<string>(DASH_SECTIONS[0].id);
 
   const symbol = location.pathname.startsWith('/stock/') ? location.pathname.split('/')[2] : null;
-  const onDash = location.pathname === '/';
+  const onDash = location.pathname === '/insights';
 
   const snap = (sym: string): Snapshot | undefined => snapshots[sym];
 
@@ -39,7 +39,7 @@ export default function Sidebar() {
   const go = (id: string) => {
     setActive(id);
     if (!onDash) {
-      navigate('/');
+      navigate('/insights');
       window.setTimeout(() => {
         document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);

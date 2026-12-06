@@ -2906,7 +2906,7 @@ function shpNumber(text: string): number | null {
 }
 
 export function parseShareholdingPattern(html: string): { quarters: OwnershipQuarter[]; rows: OwnershipRow[] } | null {
-  const start = html.indexOf('id="quarterly-shp"');
+  const start = html.lastIndexOf('id="quarterly-shp"');
   if (start < 0) return null;
   const table = html
     .slice(start)
