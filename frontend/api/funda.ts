@@ -1783,17 +1783,18 @@ function jsonHeaders(): Record<string, string> {
 }
 
 const TTL_MS = 6 * 3600 * 1000;
-const cache = new Map<string, { at: number; hash: string }>();
+const INCOMPLETE_TTL_MS = 2 * 60 * 1000;
+const cache = new Map<string, { at: number; hash: string; ttl?: number }>();
 
 /** Rebuild when missing, stale, or explicitly refreshed. Exported so the
  *  regression test pins the boundary that used to 404 after 6 hours. */
 export function fundaNeedsRefresh(
-  hit: { at: number } | undefined,
+  hit: { at: number; ttl?: number } | undefined,
   now: number,
   ttlMs = TTL_MS,
   force = false,
 ): boolean {
-  return force || !hit || now - hit.at > ttlMs;
+  return force || !hit || now - hit.at > (hit.ttl ?? ttlMs);
 }
 
 const SYM_RE = /^[A-Z0-9&-]{1,20}$/;
@@ -1897,7 +1898,14 @@ export async function GET(request: Request): Promise<Response> {
             peers: await peersFor(sym, universe),
             quarterEnd: extractCompanion(yahooData).quarterEnd,
           });
-          cache.set(sym, { at: Date.now(), hash: JSON.stringify(entry) });
+          const hasStatements = sf?.views
+            ? Object.values(sf.views).some((v) => Boolean(v?.pl?.years?.length))
+            : false;
+          cache.set(sym, {
+            at: Date.now(),
+            hash: JSON.stringify(entry),
+            ttl: hasStatements ? TTL_MS : INCOMPLETE_TTL_MS,
+          });
         } catch {
           // One bad symbol must not fail the whole batch.
           if (previous) cache.set(sym, previous);
@@ -1913,7 +1921,7 @@ export async function GET(request: Request): Promise<Response> {
     if (!hit) continue;
     // Serve the last good row while the rebuild above does its work; a
     // slightly old rating is better than a blank card.
-    if (Date.now() - hit.at > TTL_MS) stale += 1;
+    if (Date.now() - hit.at > (hit.ttl ?? TTL_MS)) stale += 1;
     try {
       stocks[sym] = JSON.parse(hit.hash);
     } catch {

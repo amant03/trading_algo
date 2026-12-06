@@ -714,6 +714,9 @@ function staleAnalysis(s: string): boolean {
   // the model) must be fetched again instead of counting as complete.
   if (!existing.verdict?.rating) return true;
   if (fundaRefreshed.has(s)) return false;
+  const view = existing.financials.views?.[existing.financials.defaultView];
+  const hasStatements = Boolean(view?.pl?.years?.length);
+  if (!hasStatements) return true;
   if (!existing.financials.finology) return true;
   return false;
 }
