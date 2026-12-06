@@ -421,9 +421,11 @@ input:focus, select:focus, textarea:focus {
 .brief-long p { margin: 0 0 11px; }
 .brief-long ul {
   margin: 0 0 12px;
-  padding-left: 18px;
+  padding-left: 20px;
+  list-style: disc;
 }
 .brief-long li {
+  display: list-item;
   margin: 0 0 6px;
   padding-left: 0;
 }
