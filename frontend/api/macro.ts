@@ -2505,6 +2505,12 @@ async function ownershipResponse(request: Request): Promise<Response> {
 
 type RatioUnit = 'pct' | 'x' | 'days' | 'rs' | 'cr' | 'number';
 
+interface RatioEssential {
+  key: string;
+  label: string;
+  value: string;
+}
+
 interface RatioCard {
   key: string;
   label: string;
@@ -2523,6 +2529,7 @@ interface RatiosBody {
   symbol: string;
   asOf: string | null;
   cards: RatioCard[];
+  essentials: RatioEssential[];
   fetchedAt: string;
   source: 'live' | 'artifact';
 }
@@ -2532,6 +2539,7 @@ interface RatiosArtifactEntry {
   asOf: string | null;
   fetchedAt: string;
   cards: RatioCard[];
+  essentials?: RatioEssential[];
 }
 
 interface RatiosArtifact {
@@ -2591,7 +2599,15 @@ function ratioNumber(text: string): number | null {
 
 function ratioText(value: string): string {
   return stripRatioTags(value)
-    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const code = Number(dec);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/g, "'")
@@ -2606,7 +2622,7 @@ function ratioKey(label: string): string {
     .toLowerCase()
     .replace(/\+$/g, '')
     .replace(/%/g, '')
-    .replace(/[^a-z0-9.]+/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
 
@@ -2659,7 +2675,34 @@ function ratioSeries(body: string): { label: string; value: number }[] {
   }
 }
 
-export function parseFinologyRatios(html: string): { asOf: string | null; cards: RatioCard[] } | null {
+export function parseFinologyEssentials(html: string): RatioEssential[] {
+  const start = html.indexOf('id="mainContent_updAddRatios"');
+  if (start < 0) return [];
+  const end = html.indexOf('class="noteremarks"', start);
+  const section = html.slice(start, end > start ? end : Math.min(html.length, start + 30000));
+  const out: RatioEssential[] = [];
+  for (const match of section.matchAll(
+    /<div[^>]*class=(?:"[^"]*\bcompess\b[^"]*"|'[^']*\bcompess\b[^']*')[^>]*>([\s\S]*?)<\/div>/gi,
+  )) {
+    const block = match[1];
+    const small = block.match(/<small>([\s\S]*?)<\/small>/i);
+    if (!small) continue;
+    const label = ratioText(small[1])
+      .replace(/-->\s*$/, '')
+      .replace(/\s*\+\s*$/, '')
+      .trim();
+    if (!label || /add your ratio/i.test(label)) continue;
+    const value = block.match(/<p>([\s\S]*?)<\/p>/i)?.[1];
+    const text = value ? ratioText(value) : '';
+    if (!text) continue;
+    out.push({ key: ratioKey(label), label, value: text });
+  }
+  return out;
+}
+
+export function parseFinologyRatios(
+  html: string,
+): { asOf: string | null; cards: RatioCard[]; essentials: RatioEssential[] } | null {
   const start = html.indexOf('id="ratios"');
   if (start < 0) return null;
   const stops = ['id="mainContent_ShareHolding"', 'id="mainContent_ProsAndCons"', '</body>']
@@ -2724,7 +2767,7 @@ export function parseFinologyRatios(html: string): { asOf: string | null; cards:
     });
   }
 
-  return cards.length ? { asOf, cards } : null;
+  return cards.length ? { asOf, cards, essentials: parseFinologyEssentials(html) } : null;
 }
 
 async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
@@ -2734,7 +2777,7 @@ async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
         'User-Agent': PEERS_UA,
         Accept: 'text/html',
         'X-Return-Format': 'html',
-        'X-Target-Selector': '#ratios',
+        'X-Target-Selector': '#mainContent_updAddRatios, #ratios',
       },
       signal: AbortSignal.timeout(20_000),
     });
@@ -2775,11 +2818,18 @@ async function ratiosResponse(request: Request): Promise<Response> {
 
   const artifact = await artifactRatios(request, symbol);
   const artifactAge = artifact ? Date.now() - Date.parse(artifact.fetchedAt) : Number.POSITIVE_INFINITY;
-  if (artifact && artifact.cards.length && Number.isFinite(artifactAge) && artifactAge < RATIOS_ARTIFACT_FRESH) {
+  if (
+    artifact &&
+    artifact.cards.length &&
+    artifact.essentials?.length &&
+    Number.isFinite(artifactAge) &&
+    artifactAge < RATIOS_ARTIFACT_FRESH
+  ) {
     const body: RatiosBody = {
       symbol,
       asOf: artifact.asOf,
       cards: artifact.cards,
+      essentials: artifact.essentials ?? [],
       fetchedAt: artifact.fetchedAt,
       source: 'artifact',
     };
@@ -2796,6 +2846,7 @@ async function ratiosResponse(request: Request): Promise<Response> {
       symbol,
       asOf: parsed.asOf,
       cards: parsed.cards,
+      essentials: parsed.essentials,
       fetchedAt: new Date().toISOString(),
       source: 'live',
     };
@@ -2808,6 +2859,7 @@ async function ratiosResponse(request: Request): Promise<Response> {
         symbol,
         asOf: artifact.asOf,
         cards: artifact.cards,
+        essentials: artifact.essentials ?? [],
         fetchedAt: artifact.fetchedAt,
         source: 'artifact',
       };

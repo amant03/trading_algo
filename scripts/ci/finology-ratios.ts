@@ -24,6 +24,7 @@ interface RatiosArtifactEntry {
   asOf: string | null;
   fetchedAt: string;
   cards: NonNullable<ReturnType<typeof parseFinologyRatios>>['cards'];
+  essentials: NonNullable<ReturnType<typeof parseFinologyRatios>>['essentials'];
 }
 
 interface RatiosArtifact {
@@ -237,6 +238,7 @@ async function main(): Promise<void> {
         asOf: parsed.asOf,
         fetchedAt: new Date().toISOString(),
         cards: parsed.cards,
+        essentials: parsed.essentials,
       };
       updated += 1;
       cards += parsed.cards.length;
