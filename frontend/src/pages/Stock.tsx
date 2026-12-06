@@ -753,7 +753,13 @@ export default function Stock() {
 
   useEffect(() => {
     const art = newsBySymbol[upper];
-    if (art?.length) setStockNewsArt(art);
+    if (!art?.length) return;
+    setStockNewsArt((prev) => {
+      // The live symbol fetch can return far more than the nightly artifact.
+      // Never shrink a full list back to the 12-item feed copy.
+      const sameSymbol = prev.length > 0 && prev.every((a) => a.symbol === upper);
+      return sameSymbol && prev.length >= art.length ? prev : art;
+    });
   }, [newsBySymbol, upper]);
 
   useEffect(() => {

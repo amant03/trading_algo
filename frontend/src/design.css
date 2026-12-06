@@ -787,6 +787,9 @@ input:focus, select:focus, textarea:focus {
 }
 .peer-snapshot-actions { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .peer-snapshot-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: none;
   background: none;
   padding: 0;
@@ -1673,6 +1676,29 @@ input:focus, select:focus, textarea:focus {
   font-weight: 650;
   letter-spacing: -0.02em;
 }
+.company-news-ranges {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--panel2);
+}
+.company-news-range {
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--dim);
+  font: 600 10px var(--font-mono);
+  letter-spacing: 0.04em;
+  padding: 5px 8px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.company-news-range:last-child { border-right: 0; }
+.company-news-range:hover { color: var(--text); background: rgba(37, 99, 235, 0.06); }
+.company-news-range.on { color: var(--accent); background: var(--accent-soft); }
 .news-meter {
   padding: 10px 12px;
   border: 1px solid var(--line);
