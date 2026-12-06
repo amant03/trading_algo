@@ -4,8 +4,8 @@
   "description": "NSE and BSE paper-trading terminal with charts, peer comparison, and algorithm signals.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0d10",
-  "theme_color": "#0b0d10",
+  "background_color": "#f5f7fa",
+  "theme_color": "#f5f7fa",
   "lang": "en-IN",
   "icons": [
     { "src": "/favicon.svg?v=2", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
