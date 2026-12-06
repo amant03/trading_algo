@@ -15,6 +15,7 @@ import './insights.css';
 // Route-level code splitting: only the shell + landing page load up front.
 const Screener = lazy(() => import('./pages/Screener'));
 const Sectors = lazy(() => import('./pages/Sectors'));
+const SectorDetail = lazy(() => import('./pages/SectorDetail'));
 const Stock = lazy(() => import('./pages/Stock'));
 const Trading = lazy(() => import('./pages/Trading'));
 const Algorithms = lazy(() => import('./pages/Algorithms'));
@@ -72,6 +73,7 @@ export default function App() {
               <Route path="/" element={<Dashboard />} />
               <Route path="/screener" element={<Screener />} />
               <Route path="/sectors" element={<Sectors />} />
+              <Route path="/sector/:slug" element={<SectorDetail />} />
               <Route path="/learn" element={<LearnHome />} />
               <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
               <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />

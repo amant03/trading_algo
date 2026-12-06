@@ -246,6 +246,20 @@ export function pageMeta(pathname: string): PageMeta {
   const path = pathname.split('?')[0] || '/';
   const learn = learnMeta(path);
   if (learn) return learn;
+  const sector = path.match(/^\/sector\/([^/]+)\/?$/);
+  if (sector) {
+    const slug = decodeURIComponent(sector[1]);
+    const name = slug
+      .split('-')
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
+    return {
+      title: `${name} Sector Analysis — Stocks, RS & Momentum | TradeAlgo`,
+      description: `${name} sector analysis: constituent stocks ranked by score, relative strength, momentum, RSI and trend, with rotation history and why-it-matters checks.`,
+      path,
+    };
+  }
   const stock = path.match(/^\/stock\/([^/]+)\/?$/);
   if (stock) {
     const symbol = decodeURIComponent(stock[1]).toUpperCase();

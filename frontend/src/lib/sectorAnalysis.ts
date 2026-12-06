@@ -2,6 +2,35 @@ import { fetchWithTimeout } from '../api';
 
 export type Quadrant = 'leading' | 'improving' | 'weakening' | 'lagging';
 
+export interface MemberDetail {
+  symbol: string;
+  name: string;
+  price: number;
+  marketCap: number;
+  weightPct: number;
+  dayReturn: number | null;
+  weeklyReturn: number | null;
+  monthlyReturn: number | null;
+  threeMonthReturn: number | null;
+  yearReturn: number | null;
+  rsi: number | null;
+  adx: number | null;
+  techScore: number;
+  rating: string | null;
+  score: number;
+  rsScore: number;
+  momentumPct: number | null;
+  high52: number | null;
+  fromHigh: number | null;
+  ema20: boolean;
+  ema50: boolean;
+  ema200: boolean;
+  trend: 'Strong uptrend' | 'Uptrend' | 'Sideways' | 'Downtrend';
+  spark: number[];
+  scoreSource: 'tradingview' | 'model';
+  rel?: number | null;
+}
+
 export interface SectorRow {
   slug: string;
   name: string;
@@ -14,9 +43,17 @@ export interface SectorRow {
   threeMonthReturn: number | null;
   yearReturn: number | null;
   rsi: number | null;
+  avgRsi: number | null;
+  avgAdx: number | null;
   breadth: number;
+  breadth200: number;
+  positive1M: number;
+  median1M: number | null;
   members: number;
   topStock: { symbol: string; name: string; return: number | null } | null;
+  bestStock: { symbol: string; name: string; return: number | null } | null;
+  worstStock: { symbol: string; name: string; return: number | null } | null;
+  largest: { symbol: string; name: string; marketCap: number }[];
   spark: number[];
 }
 
@@ -60,7 +97,9 @@ export interface SectorAnalysis {
   };
   sectors: SectorRow[];
   members: Record<string, { symbol: string; name: string }[]>;
+  memberDetails: Record<string, MemberDetail[]>;
   history: { dates: string[]; snapshots: Record<string, Record<string, SectorSnapshot>> };
+  series: { dates: string[]; benchmark: number[]; sectors: Record<string, number[]> };
   symbolSectors: Record<string, string>;
   edge: {
     horizon: number;
