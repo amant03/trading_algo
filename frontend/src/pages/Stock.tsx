@@ -1042,7 +1042,7 @@ export default function Stock() {
               )}
             </div>
           </div>
-          <CompanyBrief symbol={upper} />
+          <CompanyBrief symbol={upper} fallback={analysis?.description ?? null} />
           <PeerSnapshot symbol={upper} onFullComparison={openPeerComparison} />
           <OwnershipPanel symbol={upper} compact />
         </div>
