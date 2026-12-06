@@ -227,6 +227,7 @@ export default function FundamentalCharts({
   yahooFinancials,
   global = false,
   title,
+  embedded = false,
 }: {
   symbol: string;
   analysis: StockAnalysis | null;
@@ -235,6 +236,8 @@ export default function FundamentalCharts({
   /** Global asset chart endpoint needs &global=1. */
   global?: boolean;
   title?: string;
+  /** Render inside the overview's Key ratios card without a second frame. */
+  embedded?: boolean;
 }) {
   const [priceRows, setPriceRows] = useState<HistoryRow[]>([]);
   const [range, setRange] = useState<RatioRange>('10y');
@@ -286,15 +289,15 @@ export default function FundamentalCharts({
   if (!yahooFinancials && (!analysis || !analysis.financials)) return null;
   if (loading && !data) {
     return (
-      <section className="panel fc-panel">
-        <div className="panel-title"><h3>Valuation history</h3><span className="hint">loading statements…</span></div>
+      <section className={embedded ? 'fc-panel fc-panel-embedded' : 'panel fc-panel'}>
+        <div className="panel-title"><h3>Valuation history</h3><span className="hint">loading statements.</span></div>
       </section>
     );
   }
   if (!data) return null;
 
   return (
-    <section className="panel fc-panel">
+    <section className={embedded ? 'fc-panel fc-panel-embedded' : 'panel fc-panel'}>
       <header className="fc-head">
         <div>
           <span className="section-kicker">Fundamental trend</span>
@@ -340,7 +343,7 @@ export default function FundamentalCharts({
         {yahooFinancials
           ? 'Yahoo annual statements. P/B and EV/EBITDA are not published by this feed, so those tabs are hidden; operating margin is also unavailable, but net margin is shown.'
           : activeTab === 'evEbitda'
-            ? 'EV = market cap + borrowings. Cash is not subtracted because the Screener balance-sheet table does not publish a clean cash line.'
+            ? 'EV = market cap + borrowings. For banks/NBFCs, operating profit is financing profit + other income. Cash is not subtracted because Screener does not publish a clean cash line.'
             : 'Annual figures from reported statements; monthly price points use the latest annual/TTM share count and EPS. TTM is shown at the latest price date.'}
       </p>
     </section>

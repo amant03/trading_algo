@@ -1029,6 +1029,7 @@ export default function Stock() {
                 </div>
               )}
               <QuickRatios symbol={upper} analysis={analysis} />
+              <FundamentalCharts symbol={upper} analysis={analysis ?? null} embedded />
             </div>
 
             <div className="panel reveal reveal-1">
@@ -1130,7 +1131,6 @@ export default function Stock() {
             <CompanyNewsCard articles={stockNewsArt} openLabel="Sector news" onOpenAll={() => setTab('news')} />
           </div>
           <RatioCharts symbol={upper} />
-          <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
           {peerDetailed ? (
             <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
               <div className="panel peer-detailed-head">
