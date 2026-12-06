@@ -35,13 +35,12 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
 
   const summary = note?.summaryHtml?.trim() ?? '';
   const hasMore = Boolean(note?.briefHtml?.trim() || note?.html?.trim());
-  const asOf = note ? new Date(note.asOf).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : null;
 
   return (
     <section className="panel brief-panel" aria-labelledby={`about-${symbol}`}>
       <header className="brief-head">
         <div>
-          <span className="section-kicker">Company profile · Finology Ticker</span>
+          <span className="section-kicker">Company profile</span>
           <h2 id={`about-${symbol}`}>About {symbol}</h2>
         </div>
         {hasMore && (
@@ -62,12 +61,7 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
       {summary ? (
         <div className="brief-copy brief-about" dangerouslySetInnerHTML={{ __html: sanitizeBrief(summary) }} />
       ) : state === 'miss' ? (
-        <p className="brief-empty">
-          Finology has no company profile for {symbol} yet.{' '}
-          <a href={`https://ticker.finology.in/company/${encodeURIComponent(symbol)}`} target="_blank" rel="noopener noreferrer">
-            Open on Finology
-          </a>
-        </p>
+        <p className="brief-empty">No company profile is available for {symbol} yet.</p>
       ) : null}
 
       {hasMore && (
@@ -76,17 +70,10 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
         </button>
       )}
 
-      {note && (
-        <p className="brief-source">
-          Source: <a href={note.sourceUrl} target="_blank" rel="noopener noreferrer">Finology Ticker</a>.
-          Read anonymously{asOf ? ` on ${asOf}` : ''}. Not investment advice.
-        </p>
-      )}
-
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        eyebrow={`Finology Ticker · ${symbol}`}
+        eyebrow="Company profile"
         title="Company profile"
       >
         <div className="profile-sheet">
@@ -111,14 +98,11 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
             {note?.html ? (
               <div className="brief-copy brief-long" dangerouslySetInnerHTML={{ __html: sanitizeBrief(note.html) }} />
             ) : (
-              <p className="brief-empty">Finology has no full company note for {symbol}.</p>
+              <p className="brief-empty">No full company note is available for {symbol}.</p>
             )}
           </section>
 
-          <p className="brief-source">
-            Source: <a href={note?.sourceUrl ?? `https://ticker.finology.in/company/${encodeURIComponent(symbol)}`} target="_blank" rel="noopener noreferrer">Finology Ticker</a>.
-            Read anonymously through a reader proxy. Figures are as published there and may change.
-          </p>
+          <p className="brief-source">Educational research, not investment advice.</p>
         </div>
       </Modal>
     </section>

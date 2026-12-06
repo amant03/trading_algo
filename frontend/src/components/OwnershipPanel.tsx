@@ -31,7 +31,7 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
     <section className="panel" style={{ marginTop: compact ? 0 : 14 }}>
       <div className="panel-title">
         <h3>Ownership</h3>
-        <span className="hint">{row ? `Screener.in · ${row.asOf}` : 'Screener.in · nightly'}</span>
+        <span className="hint">{row ? row.asOf : 'nightly'}</span>
       </div>
 
       {state === 'ready' && row ? (
@@ -66,15 +66,8 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
           </div>
 
           <p className="hint" style={{ marginTop: 10, lineHeight: 1.6 }}>
-            Shareholding from{' '}
-            <a href={row.sources.shareholding} target="_blank" rel="noreferrer">
-              Screener.in
-            </a>{' '}
-            ({row.asOf}); pledge from{' '}
-            <a href={row.sources.pledge} target="_blank" rel="noreferrer">
-              Finology
-            </a>
-            {row.pledgeAsOf ? ` (${row.pledgeAsOf})` : ''}. Conflicts resolve to Screener.in.
+            Latest reported consolidated shareholding ({row.asOf}). Pledge is the promoter pledge percentage
+            {row.pledgeAsOf ? ` (${row.pledgeAsOf})` : ''}. Ownership is context, not a recommendation.
           </p>
 
           <details style={{ marginTop: 8 }}>
@@ -92,8 +85,7 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
         <p className="hint">Loading ownership…</p>
       ) : (
         <p className="hint">
-          Ownership data pending — the nightly Screener.in batch will cover this symbol. No synthetic fallback is
-          shown.
+          Ownership data is not available for this symbol yet.
         </p>
       )}
     </section>
