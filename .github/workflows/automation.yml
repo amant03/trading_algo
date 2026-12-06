@@ -275,12 +275,6 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/heal-analysis.ts
 
-      # Ratio sanity for every covered stock: fails the run on inconsistent
-      # or absurd stored ratios (peg vs pe/growth, no-price, missing screens).
-      - name: Validate fundamentals
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-fundamentals.ts
-
       # Ownership + pledge. Screener.in is the authority for promoter/FII/DII
       # and shareholding; Finology supplies promoter pledge %. Incremental,
       # market-cap ordered, 80 symbols per nightly run.
@@ -298,6 +292,17 @@ jobs:
       - name: Reconcile Screener ratios
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/screener-reconcile.ts
+
+      # Recompute screens/verdicts now that the metrics are Screener-authoritative.
+      - name: Heal analysis with Screener ratios
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/heal-analysis.ts
+
+      # Ratio sanity for every covered stock: fails the run on inconsistent
+      # or absurd stored ratios (peg vs pe/growth, no-price, missing screens).
+      - name: Validate fundamentals
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-fundamentals.ts
 
       # Per-stock news for the whole covered set (Google News RSS), merged with
       # the previous 7-day window into frontend/public/news.json.
