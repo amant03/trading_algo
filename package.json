@@ -28,6 +28,7 @@
     "test": "node scripts/test/run.mjs",
     "test:coverage": "c8 node scripts/test/run.mjs",
     "validate:artifacts": "tsx scripts/ci/validate-artifacts.ts",
+    "shareholding": "tsx scripts/ci/shareholding.ts",
     "build": "tsc -p tsconfig.json",
     "start:all": "powershell -ExecutionPolicy Bypass -File scripts/run-all.ps1",
     "stop:all": "powershell -ExecutionPolicy Bypass -File scripts/stop-all.ps1",

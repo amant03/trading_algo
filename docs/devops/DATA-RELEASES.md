@@ -39,6 +39,7 @@ and invariants, not investment semantics.
 | `fills.json` | stats/fundamentals/quotes maps exist |
 | `fii-dii.json` | days have dates; numeric fields are finite or null |
 | `concalls.json` | entries have symbols; `latest` has a summary and `http(s)` URL; calls/announcements are arrays |
+| `shareholding.json` | each row has a symbol/asOf; promoter/FII/DII/public/pledge are 0..100 or null; source links present |
 | `paper/latest.json` | positive initial capital; finite cash/equity |
 | `paper/state.json` | positive initial capital; finite cash; trades array |
 | `paper/daily.json` | today has date/capital/equity; days array |

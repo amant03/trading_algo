@@ -1,6 +1,8 @@
 # Data Accuracy Program (Indian Market Data)
 
-**Status:** design proposal - **Audience:** product owner, data/CI owners - **Repo:** TradeAlgo (`D:\opencode_projects\backend`)
+**Status:** design proposal + first implementation - **Audience:** product owner, data/CI owners - **Repo:** TradeAlgo (`D:\opencode_projects\backend`)
+
+> **Implemented:** `scripts/ci/shareholding.ts` reads promoter/FII/DII/public/shareholding from Screener.in and promoter pledge from Finology (unauthenticated, no cookies). It writes `frontend/public/shareholding.json`; the stock page renders it in `OwnershipPanel`. The nightly automation refreshes 80 market-cap-ordered symbols per run. Screener.in is the conflict authority.
 
 **The ask:** "data accuracy is paramount; 100% correct; Screener.in is the reference for fundamentals."
 
