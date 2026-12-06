@@ -22,6 +22,17 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
+export interface ScreenerRatios {
+  marketCapCr: number | null;
+  pe: number | null;
+  bookValue: number | null;
+  dividendYield: number | null;
+  roce: number | null;
+  roe: number | null;
+  high: number | null;
+  low: number | null;
+}
+
 export interface ShareholdingRow {
   symbol: string;
   asOf: string;
@@ -34,6 +45,7 @@ export interface ShareholdingRow {
   shareholders: number | null;
   pledge: number | null;
   pledgeAsOf: string | null;
+  ratios: ScreenerRatios | null;
   fetchedAt: string;
   sources: { shareholding: string; pledge: string };
 }
@@ -77,7 +89,9 @@ function tableAfter(html: string, marker: string): string {
   return match ? match[0] : '';
 }
 
-export function parseScreenerShareholding(html: string): Omit<ShareholdingRow, 'symbol' | 'fetchedAt' | 'sources' | 'pledge' | 'pledgeAsOf'> | null {
+export function parseScreenerShareholding(
+  html: string,
+): Omit<ShareholdingRow, 'symbol' | 'fetchedAt' | 'sources' | 'pledge' | 'pledgeAsOf' | 'ratios'> | null {
   const quarterly = html.slice(html.indexOf('id="quarterly-shp"'));
   const table = quarterly.match(/<table[^>]*class="[^"]*data-table[^"]*"[^>]*>([\s\S]*?)<\/table>/i)?.[0];
   if (!table) return null;
@@ -122,6 +136,40 @@ export function parseScreenerShareholding(html: string): Omit<ShareholdingRow, '
     public: publicHolding,
     shareholders,
   };
+}
+
+/** Top-strip ratios from the Screener company page. Screener is the authority
+ *  for fundamentals, so these values reconcile conflicts in analysis.json. */
+export function parseScreenerRatios(html: string): ScreenerRatios | null {
+  const start = html.indexOf('id="top-ratios"');
+  if (start < 0) return null;
+  const end = html.indexOf('</ul>', start);
+  const section = html.slice(start, end > 0 ? end : start + 8000);
+  const items = [...section.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map((match) => stripTags(match[1]));
+
+  const after = (label: string): string => {
+    const item = items.find((text) => text.toLowerCase().startsWith(label.toLowerCase()));
+    return item ? item.slice(label.length).trim() : '';
+  };
+  const firstNumber = (text: string): number | null => {
+    const match = text.match(/-?[\d,]+(?:\.\d+)?/);
+    return match ? toNumber(match[0]) : null;
+  };
+
+  const highLow = after('High / Low').match(/([\d,]+(?:\.\d+)?)\s*\/\s*([\d,]+(?:\.\d+)?)/);
+  const ratios: ScreenerRatios = {
+    marketCapCr: firstNumber(after('Market Cap')),
+    pe: firstNumber(after('Stock P/E')),
+    bookValue: firstNumber(after('Book Value')),
+    dividendYield: firstNumber(after('Dividend Yield')),
+    roce: firstNumber(after('ROCE')),
+    roe: firstNumber(after('ROE')),
+    high: highLow ? toNumber(highLow[1]) : null,
+    low: highLow ? toNumber(highLow[2]) : null,
+  };
+
+  const hasAny = Object.values(ratios).some((value) => value !== null);
+  return hasAny ? ratios : null;
 }
 
 export function parseFinologyPledge(html: string): { pledge: number | null; asOf: string | null } {
@@ -286,6 +334,7 @@ async function main(): Promise<void> {
         ...parsed,
         pledge,
         pledgeAsOf,
+        ratios: parseScreenerRatios(html),
         fetchedAt: new Date().toISOString(),
         sources: { shareholding: screenerUrl, pledge: finologyUrl },
       };
