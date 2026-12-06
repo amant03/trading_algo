@@ -1993,6 +1993,7 @@ function markdownToHtml(markdown: string): string {
       continue;
     }
     if (/^\[\]\(/.test(line.trim()) || /^---+$/.test(line.trim())) continue;
+    if (/finology|screener\.in/i.test(line)) continue;
     const heading = line.match(/^(#{2,6})\s+(.*)$/);
     if (heading) {
       closeList();
@@ -2016,13 +2017,20 @@ function markdownToHtml(markdown: string): string {
   return out.join('').replace(/<p>\s*<\/p>/g, '');
 }
 
+function trimFinologyFooter(markdown: string): string {
+  const stop = markdown.search(
+    /\n(?:\*\*)?(?:Sources\s*&\s*References|References)(?:\*\*)?\s*\n|\nWant to filter out|\nThe information presented above|\nThe best stock screening|\nFinology®|\nCopyright ©|\nSEBI Registration|\nHow to Use/i,
+  );
+  return stop > 0 ? markdown.slice(0, stop) : markdown;
+}
+
 function extractFinologySection(markdown: string): string | null {
   const heading = /^##\s+.*Business Overview.*Financial Analysis.*$/im.exec(markdown);
   if (!heading) return null;
   const start = heading.index + heading[0].length;
   const rest = markdown.slice(start);
   const next = rest.slice(1).search(/\n##\s+/);
-  const body = (next >= 0 ? rest.slice(0, next + 1) : rest).slice(0, 45000);
+  const body = trimFinologyFooter((next >= 0 ? rest.slice(0, next + 1) : rest).slice(0, 45000));
   const html = markdownToHtml(body).trim();
   return html.length >= 250 ? html : null;
 }
@@ -2045,7 +2053,7 @@ function extractFinologyFallback(markdown: string): string | null {
   let body = marker >= 0 ? markdown.slice(marker + 'Markdown Content:'.length) : markdown;
   const end = body.search(/\n(?:\*\*Awards and Accreditations\*\*|Awards and Accreditations|#{2,6}\s+)/);
   if (end > 0) body = body.slice(0, end);
-  const html = markdownToHtml(body.slice(0, 30000)).trim();
+  const html = markdownToHtml(trimFinologyFooter(body).slice(0, 30000)).trim();
   return html.length >= 250 ? html : null;
 }
 

@@ -114,7 +114,7 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
     <div className="panel" id="company-financials">
       <div className="panel-title">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <h3>Screener fundamentals — {financials.name ?? symbol}</h3>
+          <h3>Reported fundamentals — {financials.name ?? symbol}</h3>
           <div className="seg" role="tablist" aria-label="Consolidated or standalone">
             {hasBoth ? (
               (['consolidated', 'standalone'] as ConsolidationView[]).filter((k) => financials.views[k]).map((k) => (
@@ -159,8 +159,8 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
         <summary>Read more: annual financials and sector ratios</summary>
         <div className="fundamentals-more-body">
           <p className="hint" style={{ margin: '10px 0', lineHeight: 1.55 }}>
-            Source: reported company financials from Screener.in. Use the consolidated/standalone switch above
-            to compare group accounts with the parent company alone.
+            Reported company financials. Use the consolidated/standalone switch above to compare group accounts
+            with the parent company alone.
           </p>
 
       {(kind === 'bank' || kind === 'nbfc') && financials.bank && (
@@ -242,8 +242,8 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
             </div>
           )}
           <div className="hint" style={{ fontSize: 11, lineHeight: 1.6 }}>
-            Ratios from Screener.in's reported P&amp;L, balance sheet &amp; ratios. Values marked “—” are not
-            published or not derivable for this company's sector.
+            Ratios calculated from reported P&amp;L, balance sheet and company disclosures. Values marked “—” are
+            not published or not derivable for this company's sector.
           </div>
         </div>
       </div>
