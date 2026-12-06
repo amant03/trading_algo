@@ -713,10 +713,10 @@ function staleAnalysis(s: string): boolean {
   // Partial rows (older artifact entries, or a relay that answered without
   // the model) must be fetched again instead of counting as complete.
   if (!existing.verdict?.rating) return true;
-  if (fundaRefreshed.has(s)) return false;
   const view = existing.financials.views?.[existing.financials.defaultView];
   const hasStatements = Boolean(view?.pl?.years?.length);
   if (!hasStatements) return true;
+  if (fundaRefreshed.has(s)) return false;
   if (!existing.financials.finology) return true;
   return false;
 }
@@ -754,12 +754,17 @@ export async function ensureFundamentals(symbols: string[]): Promise<void> {
   try {
     for (let i = 0; i < missing.length; i += 8) {
       const batch = missing.slice(i, i + 8);
+      const needsStatements = batch.some((s) => {
+        const existing = useLive.getState().fundamentals[s];
+        const view = existing?.financials?.views?.[existing.financials.defaultView];
+        return !view?.pl?.years?.length;
+      });
       // A cold serverless start or a slow upstream is usually gone by the
       // second attempt. Without this, one timeout blanked the model until a
       // full page reload.
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-          const got = await fetchFundaBatch(batch);
+          const got = await fetchFundaBatch(batch, { refresh: needsStatements });
           for (const sym of got) settled.add(sym);
           if (batch.every((sym) => got.has(sym))) break;
         } catch {
