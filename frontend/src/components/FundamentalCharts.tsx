@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import type { HistoryRow, StockAnalysis } from '../types';
 import {
   buildFundamentalSeries,
+  buildYahooFundamentalSeries,
   filterByRange,
   type FundamentalSeries,
   type RatioRange,
   type RatioSeries,
 } from '../lib/fundamentalSeries';
+import type { GlobalFinancials } from '../lib/globalAsset';
 import { fmtCompact } from '../format';
 import InfoTip from './InfoTip';
 import './FundamentalCharts.css';
@@ -41,6 +43,17 @@ const priceCache = new Map<string, HistoryRow[]>();
 function fmtRatio(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return '—';
   return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+}
+
+function compactMoney(n: number | null | undefined, currency: string): string {
+  if (n == null || !Number.isFinite(n)) return '—';
+  if (currency !== 'USD') return fmtCompact(n);
+  const abs = Math.abs(n);
+  if (abs >= 1e12) return `$${(n / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(2)}`;
 }
 
 function dateLabel(t: number, range: RatioRange): string {
@@ -123,7 +136,7 @@ function RatioLineChart({ series, range }: { series: RatioSeries; range: RatioRa
   );
 }
 
-function SalesMarginChart({ data, range }: { data: FundamentalSeries; range: RatioRange }) {
+function SalesMarginChart({ data, range, currency }: { data: FundamentalSeries; range: RatioRange; currency: string }) {
   const lastTs = data.price[data.price.length - 1]?.t ?? Date.now();
   const years = data.years
     .filter((y) => y.sales != null)
@@ -142,6 +155,8 @@ function SalesMarginChart({ data, range }: { data: FundamentalSeries; range: Rat
   const ih = H - pad.t - pad.b;
   const salesMax = Math.max(...points.map((p) => p.sales ?? 0), 1);
   const marginMax = Math.max(60, ...points.flatMap((p) => [p.opm ?? 0, p.npm ?? 0]));
+  const hasOpm = points.some((p) => p.opm != null);
+  const hasNpm = points.some((p) => p.npm != null);
   const x = (i: number): number => pad.l + (i / Math.max(1, points.length - 1)) * iw;
   const ySales = (v: number): number => pad.t + ih - (v / salesMax) * ih;
   const yMargin = (v: number): number => pad.t + ih - (v / marginMax) * ih;
@@ -162,7 +177,7 @@ function SalesMarginChart({ data, range }: { data: FundamentalSeries; range: Rat
           <g key={f}>
             <line x1={pad.l} x2={W - pad.r} y1={pad.t + ih - f * ih} y2={pad.t + ih - f * ih} stroke="var(--line)" strokeWidth="0.8" />
             <text x={pad.l - 8} y={pad.t + ih - f * ih + 3} textAnchor="end" className="fc-tick">
-              {fmtCompact(salesMax * f)}
+              {compactMoney(salesMax * 1e7 * f, currency)}
             </text>
             <text x={W - pad.r + 8} y={pad.t + ih - f * ih + 3} className="fc-tick">
               {Math.round(marginMax * f)}%
@@ -183,22 +198,22 @@ function SalesMarginChart({ data, range }: { data: FundamentalSeries; range: Rat
             <text x={x(i)} y={H - 10} textAnchor="middle" className="fc-tick">{p.label}</text>
           </g>
         ))}
-        <path d={opmPath} fill="none" stroke="var(--up)" strokeWidth="2" strokeLinejoin="round" />
-        <path d={npmPath} fill="none" stroke="var(--amber)" strokeWidth="2" strokeLinejoin="round" />
+        {hasOpm && <path d={opmPath} fill="none" stroke="var(--up)" strokeWidth="2" strokeLinejoin="round" />}
+        {hasNpm && <path d={npmPath} fill="none" stroke="var(--amber)" strokeWidth="2" strokeLinejoin="round" />}
         {points.map((p, i) => (
           <g key={`dots-${i}`}>
-            {p.opm != null && <circle cx={x(i)} cy={yMargin(p.opm)} r="2.8" fill="var(--up)" />}
-            {p.npm != null && <circle cx={x(i)} cy={yMargin(p.npm)} r="2.8" fill="var(--amber)" />}
+            {hasOpm && p.opm != null && <circle cx={x(i)} cy={yMargin(p.opm)} r="2.8" fill="var(--up)" />}
+            {hasNpm && p.npm != null && <circle cx={x(i)} cy={yMargin(p.npm)} r="2.8" fill="var(--amber)" />}
           </g>
         ))}
       </svg>
       <div className="fc-legend">
         <span><i className="fc-swatch bar" /> Sales</span>
-        <span><i className="fc-swatch opm" /> Operating margin</span>
-        <span><i className="fc-swatch npm" /> Net margin</span>
+        {hasOpm && <span><i className="fc-swatch opm" /> Operating margin</span>}
+        {hasNpm && <span><i className="fc-swatch npm" /> Net margin</span>}
       </div>
       <div className="fc-stats">
-        <div><span>Latest sales</span><b>{points[points.length - 1].sales == null ? '—' : `${fmtCompact(points[points.length - 1].sales! * 1e7)}`}</b></div>
+        <div><span>Latest sales</span><b>{points[points.length - 1].sales == null ? '—' : compactMoney(points[points.length - 1].sales! * 1e7, currency)}</b></div>
         <div><span>Operating margin</span><b>{points[points.length - 1].opm == null ? '—' : `${points[points.length - 1].opm!.toFixed(1)}%`}</b></div>
         <div><span>Net margin</span><b>{points[points.length - 1].npm == null ? '—' : `${points[points.length - 1].npm!.toFixed(1)}%`}</b></div>
       </div>
@@ -209,9 +224,17 @@ function SalesMarginChart({ data, range }: { data: FundamentalSeries; range: Rat
 export default function FundamentalCharts({
   symbol,
   analysis,
+  yahooFinancials,
+  global = false,
+  title,
 }: {
   symbol: string;
   analysis: StockAnalysis | null;
+  /** US stocks/ETFs: Yahoo annual income statements. */
+  yahooFinancials?: GlobalFinancials | null;
+  /** Global asset chart endpoint needs &global=1. */
+  global?: boolean;
+  title?: string;
 }) {
   const [priceRows, setPriceRows] = useState<HistoryRow[]>([]);
   const [range, setRange] = useState<RatioRange>('10y');
@@ -227,7 +250,7 @@ export default function FundamentalCharts({
     }
     let alive = true;
     setLoading(true);
-    fetch(`/api/chart?symbol=${encodeURIComponent(key)}&range=max`, { cache: 'no-store' })
+    fetch(`/api/chart?symbol=${encodeURIComponent(key)}&range=max${global ? '&global=1' : ''}`, { cache: 'no-store' })
       .then(async (res) => (res.ok ? ((await res.json()) as { rows?: HistoryRow[] }) : null))
       .then((body) => {
         if (!alive) return;
@@ -244,11 +267,23 @@ export default function FundamentalCharts({
     return () => {
       alive = false;
     };
-  }, [symbol]);
+  }, [symbol, global]);
 
-  const data = useMemo(() => buildFundamentalSeries(analysis, priceRows), [analysis, priceRows]);
+  const data = useMemo(
+    () =>
+      yahooFinancials
+        ? buildYahooFundamentalSeries(yahooFinancials, priceRows)
+        : buildFundamentalSeries(analysis, priceRows),
+    [yahooFinancials, analysis, priceRows],
+  );
+  // Yahoo publishes revenue and net income only — no balance-sheet book value
+  // and no EBITDA line. Do not show empty tabs that imply those ratios exist.
+  const availableTabs = yahooFinancials
+    ? TABS.filter((t) => t.id !== 'pb' && t.id !== 'evEbitda')
+    : TABS;
+  const activeTab = availableTabs.some((t) => t.id === tab) ? tab : 'pe';
 
-  if (!analysis || !analysis.financials) return null;
+  if (!yahooFinancials && (!analysis || !analysis.financials)) return null;
   if (loading && !data) {
     return (
       <section className="panel fc-panel">
@@ -263,8 +298,12 @@ export default function FundamentalCharts({
       <header className="fc-head">
         <div>
           <span className="section-kicker">Fundamental trend</span>
-          <h3>Valuation &amp; operating history</h3>
-          <p>Reported annual statements priced at each month. Ratios are context, not a recommendation.</p>
+          <h3>{title ?? 'Valuation & operating history'}</h3>
+          <p>
+            {yahooFinancials
+              ? 'Yahoo annual income statements priced at each month. Yahoo publishes about four years, so 10Y/MAX is capped by the source.'
+              : 'Reported annual statements priced at each month. Ratios are context, not a recommendation.'}
+          </p>
         </div>
         <div className="fc-ranges" role="group" aria-label="History range">
           {RANGES.map((r) => (
@@ -276,31 +315,33 @@ export default function FundamentalCharts({
       </header>
 
       <div className="fc-tabs" role="tablist" aria-label="Fundamental chart">
-        {TABS.map((t) => (
+        {availableTabs.map((t) => (
           <button
             key={t.id}
             type="button"
             role="tab"
-            aria-selected={tab === t.id}
-            className={tab === t.id ? 'active' : ''}
+            aria-selected={activeTab === t.id}
+            className={activeTab === t.id ? 'active' : ''}
             onClick={() => setTab(t.id)}
           >
             {t.label}
           </button>
         ))}
-        <span className="fc-info"><InfoTip text={INFO[tab]} label={`What ${TABS.find((t) => t.id === tab)?.label} means`} /></span>
+        <span className="fc-info"><InfoTip text={INFO[activeTab]} label={`What ${availableTabs.find((t) => t.id === activeTab)?.label} means`} /></span>
       </div>
 
-      {tab === 'salesMargin' ? (
-        <SalesMarginChart data={data} range={range} />
+      {activeTab === 'salesMargin' ? (
+        <SalesMarginChart data={data} range={range} currency={data.currency} />
       ) : (
-        <RatioLineChart series={data.ratios[tab]} range={range} />
+        <RatioLineChart series={data.ratios[activeTab]} range={range} />
       )}
 
       <p className="fc-note">
-        {tab === 'evEbitda'
-          ? 'EV = market cap + borrowings. Cash is not subtracted because the Screener balance-sheet table does not publish a clean cash line.'
-          : 'Annual figures from reported statements; monthly price points use the latest annual/TTM share count and EPS. TTM is shown at the latest price date.'}
+        {yahooFinancials
+          ? 'Yahoo annual statements. P/B and EV/EBITDA are not published by this feed, so those tabs are hidden; operating margin is also unavailable, but net margin is shown.'
+          : activeTab === 'evEbitda'
+            ? 'EV = market cap + borrowings. Cash is not subtracted because the Screener balance-sheet table does not publish a clean cash line.'
+            : 'Annual figures from reported statements; monthly price points use the latest annual/TTM share count and EPS. TTM is shown at the latest price date.'}
       </p>
     </section>
   );

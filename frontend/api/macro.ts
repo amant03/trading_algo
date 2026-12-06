@@ -1724,7 +1724,7 @@ async function globalResponse(request: Request): Promise<Response> {
     try {
       const res = await fetch(
         `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}` +
-          `?modules=assetProfile,summaryDetail,defaultKeyStatistics,financialData,price,quoteType` +
+          `?modules=assetProfile,summaryDetail,defaultKeyStatistics,financialData,price,quoteType,incomeStatementHistory` +
           `&crumb=${encodeURIComponent(session.crumb)}`,
         {
           headers: {
@@ -1878,6 +1878,42 @@ async function globalResponse(request: Request): Promise<Response> {
     employees: yValue(profileMod, 'fullTimeEmployees'),
   };
 
+  const incomeMod = result.incomeStatementHistory as
+    | { incomeStatementHistory?: Array<Record<string, unknown>> }
+    | undefined;
+  const shares = yValue(keyStats, 'sharesOutstanding');
+  const financialYears = (incomeMod?.incomeStatementHistory ?? [])
+    .map((row) => {
+      const end = yValue(row, 'endDate');
+      if (end == null) return null;
+      const date = new Date(end * 1000).toISOString().slice(0, 10);
+      const revenue = yValue(row, 'totalRevenue');
+      const operatingIncome = yValue(row, 'operatingIncome');
+      const netIncome = yValue(row, 'netIncome');
+      return {
+        label: `FY${date.slice(2, 4)}`,
+        date,
+        revenue,
+        operatingIncome,
+        netIncome,
+        eps: netIncome != null && shares ? netIncome / shares : null,
+        shares,
+      };
+    })
+    .filter((y): y is NonNullable<typeof y> => y != null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const financials = financialYears.length
+    ? {
+        years: financialYears,
+        shares,
+        marketCap,
+        price: priceValue,
+        debt: yValue(financial, 'totalDebt'),
+        cash: yValue(financial, 'totalCash'),
+        source: 'yahoo' as const,
+      }
+    : null;
+
   const news = await globalNews(symbol, name);
   const body = {
     symbol,
@@ -1890,6 +1926,7 @@ async function globalResponse(request: Request): Promise<Response> {
     profile,
     stats,
     news,
+    financials,
     fetchedAt: new Date().toISOString(),
   };
   globalCache.set(symbol, { at: Date.now(), body });
