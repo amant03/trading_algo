@@ -717,6 +717,9 @@ function staleAnalysis(s: string): boolean {
   const hasStatements = Boolean(view?.pl?.years?.length);
   if (!hasStatements) return true;
   if (fundaRefreshed.has(s)) return false;
+  const view = existing.financials.views?.[existing.financials.defaultView];
+  const hasStatements = Boolean(view?.pl?.years?.length);
+  if (!hasStatements) return true;
   if (!existing.financials.finology) return true;
   return false;
 }
