@@ -2236,28 +2236,68 @@ async function screenerHtml(symbol: string): Promise<string | null> {
 }
 
 async function filingText(url: string): Promise<string | null> {
+  // The transcript is usually a BSE/NSE PDF behind a viewer URL. Try the
+  // direct filing URL first (with the exchange referer), then the original
+  // link, then a neutral request. A single blocked redirect used to discard
+  // an otherwise readable transcript.
+  const attempts: { url: string; referer?: string }[] = [];
   try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': PEERS_UA, Accept: '*/*', Referer: 'https://www.screener.in/' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!res.ok) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 5 || buf.subarray(0, 4).toString() !== '%PDF' || buf.length > 8_000_000) return null;
-    // Loaded only for a filing. A top-level import crashes this function on Vercel.
-    const { createRequire } = await import('node:module');
-    const pdfParse = createRequire(`${process.cwd()}/package.json`)('pdf-parse/lib/pdf-parse.js') as (b: Buffer) => Promise<{ text?: string }>;
-    const parsed = await pdfParse(buf);
-    const text = String(parsed.text ?? '')
-      .replace(/ﬁ/g, 'fi')
-      .replace(/ﬂ/g, 'fl')
-      .replace(/[ \t]+/g, ' ')
-      .trim();
-    if (text.length < 200 || isFilingError(text)) return null;
-    return text;
+    const parsed = new URL(url);
+    if (parsed.hostname.endsWith('bseindia.com')) {
+      const pname = parsed.searchParams.get('Pname');
+      if (pname) {
+        for (const bucket of ['AttachHis', 'AttachLive', 'AttachCorp']) {
+          attempts.push({
+            url: `https://www.bseindia.com/xml-data/corpfiling/${bucket}/${encodeURIComponent(pname)}`,
+            referer: 'https://www.bseindia.com/',
+          });
+        }
+      }
+    }
+    if (parsed.hostname.endsWith('nseindia.com')) {
+      attempts.push({ url, referer: 'https://www.nseindia.com/' });
+    }
   } catch {
-    return null;
+    // fall through to the generic attempts
   }
+  attempts.push(
+    { url, referer: 'https://www.bseindia.com/' },
+    { url, referer: 'https://www.screener.in/' },
+    { url },
+  );
+
+  for (const attempt of attempts) {
+    try {
+      const res = await fetch(attempt.url, {
+        headers: {
+          'User-Agent': PEERS_UA,
+          Accept: '*/*',
+          ...(attempt.referer ? { Referer: attempt.referer } : {}),
+        },
+        signal: AbortSignal.timeout(12_000),
+        redirect: 'follow',
+      });
+      if (!res.ok) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 5 || buf.subarray(0, 4).toString() !== '%PDF' || buf.length > 8_000_000) continue;
+      // A static dynamic import lets Vercel's file tracer include pdf-parse.
+      // A top-level import crashes this function on Vercel because pdf-parse's
+      // index reads a bundled test PDF when it has no parent module.
+      const mod = await import('pdf-parse/lib/pdf-parse.js');
+      const pdfParse = ((mod as { default?: unknown }).default ?? mod) as (b: Buffer) => Promise<{ text?: string }>;
+      const parsed = await pdfParse(buf);
+      const text = String(parsed.text ?? '')
+        .replace(/\uFB01/g, 'fi')
+        .replace(/\uFB02/g, 'fl')
+        .replace(/[ \t]+/g, ' ')
+        .trim();
+      if (text.length < 200 || isFilingError(text)) continue;
+      return text;
+    } catch {
+      // try the next source
+    }
+  }
+  return null;
 }
 
 function pageName(html: string, symbol: string): string {
