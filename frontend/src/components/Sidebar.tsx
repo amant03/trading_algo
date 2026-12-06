@@ -64,7 +64,7 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      {/* Local-first: the watchlist works without an account (login adds cross-device sync). */}
+      {/* Local-first: the watchlist works without an account; each device profile keeps its own list. */}
       <>
         <div className="side-label">Watchlist</div>
         {watchlist.length === 0 && (

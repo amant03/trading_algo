@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../auth';
+import { accountsAreLocal, useAuth } from '../auth';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -22,7 +22,7 @@ export default function Login() {
     <div style={{ maxWidth: 420, margin: '48px auto' }}>
       <h1 style={{ marginBottom: 4 }}>Log in</h1>
       <p className="muted" style={{ marginBottom: 20, fontSize: 13 }}>
-        Your paper portfolio, watchlist and preferences live in your account.
+        Enter the email and password for your profile.
       </p>
       <div className="panel reveal">
         <form onSubmit={submit}>
@@ -46,7 +46,7 @@ export default function Login() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder="Your password"
               required
             />
           </div>
@@ -56,12 +56,17 @@ export default function Login() {
             </div>
           )}
           <button className="btn primary" style={{ width: '100%' }} disabled={busy}>
-            {busy ? 'Logging in…' : 'Log in'}
+            {busy ? 'Logging in...' : 'Log in'}
           </button>
         </form>
       </div>
+      {accountsAreLocal && (
+        <p className="muted" style={{ marginTop: 12, fontSize: 12 }}>
+          Profiles are saved in this browser on this device. No Google account is needed.
+        </p>
+      )}
       <p className="muted" style={{ marginTop: 14, fontSize: 13 }}>
-        New here? <Link to={`/signup${next !== '/' ? `?next=${encodeURIComponent(next)}` : ''}`}>Create an account</Link> — it takes seconds and starts you with ₹1,00,000 in virtual cash.
+        New here? <Link to={`/signup${next !== '/' ? `?next=${encodeURIComponent(next)}` : ''}`}>Create a profile</Link>
       </p>
     </div>
   );

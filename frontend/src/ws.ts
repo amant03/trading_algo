@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { get, post, del, fetchWithTimeout } from './api';
+import { AUTH_TOKEN_KEY, get, post, del, fetchWithTimeout } from './api';
 import { sessionDailyPoints } from './lib/dailySeries';
 import { NSE_UNIVERSE } from './lib/nse';
 import type { Snapshot, Signal, NewsItem, NewsArticle, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
@@ -63,39 +63,102 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 let relayTimer: ReturnType<typeof setTimeout> | null = null;
 let snapshotTimer: ReturnType<typeof setInterval> | null = null;
 
-// ---- persistent watchlist (works on the static deploy with no backend) ----
-const WL_KEY = 'tradealgo.watchlist.v1';
-
-function loadWatchlist(): string[] {
+// ---- per-profile persistent watchlist ----
+// The static deploy has no accounts backend, so each device-local profile
+// gets its own list. Guest keeps the older single-list behaviour (and the
+// legacy v1 key is adopted once on first run).
+const WL_LEGACY_KEY = 'tradealgo.watchlist.v1';
+const WL_KEY_PREFIX = 'tradealgo.watchlist.v2';
+function readCachedUserId(): number | null {
   try {
-    const raw = localStorage.getItem(WL_KEY);
-    if (raw) {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) return [...new Set(arr.filter((x): x is string => typeof x === 'string'))];
-    }
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token || !token.startsWith('local.')) return null;
+    const id = Number(token.split('.')[1]);
+    return Number.isFinite(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+let activeWatchlistUserId: number | null = readCachedUserId();
+
+const watchlistKey = (userId: number | null): string =>
+  `${WL_KEY_PREFIX}.${userId == null ? 'guest' : `u${userId}`}`;
+
+function readList(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const arr = JSON.parse(raw) as unknown;
+    if (Array.isArray(arr)) return [...new Set(arr.filter((x): x is string => typeof x === 'string'))];
   } catch {
     // ignore corrupt storage
   }
   return [];
 }
 
-function saveWatchlist(list: string[]): void {
+function writeList(key: string, list: string[]): void {
   try {
-    localStorage.setItem(WL_KEY, JSON.stringify(list));
+    localStorage.setItem(key, JSON.stringify(list));
   } catch {
     // storage unavailable — skip persistence
   }
 }
 
-/** Merge the server watchlist in when a real backend is reachable. */
+function loadWatchlist(userId: number | null = activeWatchlistUserId): string[] {
+  const key = watchlistKey(userId);
+  const own = readList(key);
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(key);
+  } catch {
+    // storage unavailable
+  }
+  if (stored) return own;
+  if (userId == null) {
+    const legacy = readList(WL_LEGACY_KEY);
+    if (legacy.length) {
+      writeList(key, legacy);
+      return legacy;
+    }
+  }
+  return own;
+}
+
+/**
+ * Point future watchlist writes at a profile and load that profile's list.
+ * `seedFromGuest` carries a list built before signup into the new profile.
+ */
+export function setWatchlistProfile(
+  userId: number | null,
+  options: { seedFromGuest?: boolean } = {},
+): void {
+  const switched = activeWatchlistUserId !== userId;
+  activeWatchlistUserId = userId;
+  let list = loadWatchlist(userId);
+  if (options.seedFromGuest && userId != null) {
+    const guest = loadWatchlist(null);
+    if (guest.length) {
+      list = [...new Set([...guest, ...list])];
+      writeList(watchlistKey(userId), list);
+    }
+  }
+  const current = useLive.getState().watchlist;
+  const changed = switched || current.length !== list.length || current.some((sym, i) => sym !== list[i]);
+  if (changed) useLive.getState().setWatchlist(list);
+}
+
+/** Merge the server watchlist in when a real backend session is present. */
 export async function syncWatchlist(): Promise<void> {
   try {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token || token.startsWith('local.')) return;
     const server = await get<string[]>('/api/watchlist');
     if (!Array.isArray(server)) return;
     const st = useLive.getState();
     const merged = [...new Set([...st.watchlist, ...server])];
     useLive.getState().setWatchlist(merged);
-    saveWatchlist(merged);
+    writeList(watchlistKey(activeWatchlistUserId), merged);
   } catch {
     // no backend — local list stands
   }
@@ -138,13 +201,21 @@ export const useLive = create<LiveState>((set, get) => ({
     const had = cur.includes(sym);
     const next = had ? cur.filter((s) => s !== sym) : [...cur, sym];
     set({ watchlist: next });
-    saveWatchlist(next);
+    writeList(watchlistKey(activeWatchlistUserId), next);
     // watchlisted symbols get priority on-demand fundamentals immediately
     if (!had) void ensureFundamentals([sym]);
-    // best-effort server sync — never blocks or errors the UI when there is
-    // no backend (local list wins).
-    if (!had) post(`/api/watchlist/${encodeURIComponent(sym)}`, {}).catch(() => {});
-    else del(`/api/watchlist/${encodeURIComponent(sym)}`).catch(() => {});
+    // Best-effort server sync for a hosted backend session. Device-local
+    // profiles skip it entirely — there is no account row to write to.
+    let token: string | null = null;
+    try {
+      token = localStorage.getItem(AUTH_TOKEN_KEY);
+    } catch {
+      // storage unavailable
+    }
+    if (token && !token.startsWith('local.')) {
+      if (!had) post(`/api/watchlist/${encodeURIComponent(sym)}`, {}).catch(() => {});
+      else del(`/api/watchlist/${encodeURIComponent(sym)}`).catch(() => {});
+    }
     return !had;
   },
   updateSnapshots: (items) => {
