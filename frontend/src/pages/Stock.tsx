@@ -20,6 +20,7 @@ import StockInsights from '../components/StockInsights';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
 import CompanyNewsCard from '../components/CompanyNewsCard';
+import DocumentsPanel from '../components/DocumentsPanel';
 import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
 import PeerSnapshot from '../components/PeerSnapshot';
@@ -1091,6 +1092,7 @@ export default function Stock() {
             </div>
           )}
           <OwnershipPanel symbol={upper} compact />
+          <DocumentsPanel symbol={upper} onOpenConcalls={() => setTab('concalls')} />
         </div>
       )}
 
