@@ -1085,7 +1085,9 @@ export default function Stock() {
               <div className="panel">
                 <div className="panel-title">
                   <h3>Fundamentals &amp; fair value</h3>
-                  <span className="hint">Screener.in + Yahoo fundamentals Â· rule-based ratings, not advice</span>
+                  <span className="hint">
+                    Screener.in{analysis.screener?.asOf ? ` Â· ${analysis.screener.asOf}` : ''} + Yahoo fallback Â· rule-based ratings, not advice
+                  </span>
                 </div>
                 <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
                   <svg width="150" height="150" className="gauge" style={{ width: 150, height: 150 }}>

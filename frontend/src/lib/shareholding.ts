@@ -1,3 +1,14 @@
+export interface ScreenerRatios {
+  marketCapCr: number | null;
+  pe: number | null;
+  bookValue: number | null;
+  dividendYield: number | null;
+  roce: number | null;
+  roe: number | null;
+  high: number | null;
+  low: number | null;
+}
+
 export interface ShareholdingRow {
   symbol: string;
   asOf: string;
@@ -10,6 +21,7 @@ export interface ShareholdingRow {
   shareholders: number | null;
   pledge: number | null;
   pledgeAsOf: string | null;
+  ratios?: ScreenerRatios | null;
   fetchedAt: string;
   sources: { shareholding: string; pledge: string };
 }

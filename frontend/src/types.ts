@@ -451,6 +451,8 @@ export interface StockAnalysis {
   price: number;
   marketCap: number | null;
   metrics: StockAnalysisMetrics;
+  /** Set when Screener.in top-strip ratios reconciled this entry. */
+  screener?: { asOf: string; source: string };
   financials: ScreenerFundamentals | null;
   screens: { buffett: ScreenResult; lynch: ScreenResult; graham: ScreenResult };
   management: MgmtAnalysis | null;
