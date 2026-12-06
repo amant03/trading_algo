@@ -10,6 +10,8 @@ export interface CompanyProfile {
   consHtml: string;
   /** The market-cap / P/E / ROE block from Screener's company header. */
   ratios: { label: string; value: string }[];
+  /** True when Screener exposes a Read More link whose full note is gated. */
+  noteGated: boolean;
 }
 
 const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
@@ -76,6 +78,7 @@ export function parseCompanyProfile(html: string): CompanyProfile {
     prosHtml: keyed(pros ?? '', true) ? sanitizeBrief(keyed(pros ?? '', true)) : '',
     consHtml: keyed(cons ?? '', true) ? sanitizeBrief(keyed(cons ?? '', true)) : '',
     ratios: parseTopRatios(html),
+    noteGated: /data-url="\/wiki\/company\/\d+\/commentary/i.test(html),
   };
 }
 
