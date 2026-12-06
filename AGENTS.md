@@ -32,6 +32,12 @@ All 37 skills from `mattpocock/skills` are installed project-local in `.agents/s
 
 Model-invoked helpers (`tdd`, `code-review`, `diagnosing-bugs`, `research`, `domain-modeling`, `codebase-design`, `prototype`, `wizard`, `grilling`, `writing-for-agents`) apply automatically when the task fits — invoke them proactively, don't wait to be asked.
 
+## Data collection rules
+
+- **Never scrape through the user's browser profile, cookies, or a logged-in session.** Use unauthenticated, incognito-equivalent HTTP requests: plain `fetch`, no cookies, no stored credentials, a normal user agent.
+- Respect rate limits; prefer official APIs and published files. Never bypass a paywall, login, or anti-bot control.
+- Record source, timestamp and confidence for every scraped field. See `docs/devops/SCRAPING-POLICY.md`.
+
 ## Repo notes
 
 - Monorepo: `services/*` (market-data, fundamentals, news, algorithm-engine, executor, api, shared) + `frontend`. See `TECHNICAL_DOCUMENTATION.md`.
