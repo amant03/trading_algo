@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, CAP_LABEL } from '../ws';
-import { fmt, fmtPct, fmtCompact, fmtMoney, cls } from '../format';
+import { fmt, fmtPct, fmtMoney, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge, SentimentBadge } from '../components/Badge';
 import { classifySentiment } from '../lib/sentiment';
@@ -616,11 +616,11 @@ export default function Stock() {
   const sectionParam = searchParams.get('section');
   const isDetailParam = DETAIL_TABS.some((t) => t.id === tabParam);
   const tab: Tab =
-    tabParam === 'overview'
-      ? 'overview'
+    tabParam === 'insights'
+      ? 'insights'
       : tabParam === 'explore' || isDetailParam
         ? 'explore'
-        : 'insights';
+        : 'overview';
   const exploreSection: DetailTab = isDetailParam
     ? (tabParam as DetailTab)
     : DETAIL_TABS.some((t) => t.id === sectionParam)
@@ -629,8 +629,8 @@ export default function Stock() {
   const view: Tab = tab === 'explore' ? exploreSection : tab;
   const setTab = (next: Tab, replace = false) => {
     if (next === tab) return;
-    if (next === 'insights') setSearchParams({}, { replace });
-    else if (next === 'overview') setSearchParams({ tab: 'overview' }, { replace });
+    if (next === 'overview') setSearchParams({}, { replace });
+    else if (next === 'insights') setSearchParams({ tab: 'insights' }, { replace });
     else if (next === 'explore') setSearchParams({ tab: 'explore', section: exploreSection }, { replace });
     else setSearchParams({ tab: 'explore', section: next }, { replace });
   };
@@ -707,7 +707,7 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    if (symbolChanged) setTab('insights', true);
+    if (symbolChanged) setTab('overview', true);
     setOvRange('1y');
     setDayRows([]);
     void refreshSymbols([upper]);
@@ -861,31 +861,25 @@ export default function Stock() {
           <div className="stock-identity">
             <span className="stock-sym mono">{upper}</span>
             <h1 className="stock-name">{name}</h1>
-          </div>
-          <div className="stock-tags">
-            {capLabel && <span className="stock-tag">{capLabel}</span>}
-            {sectorLabel && <span className="stock-tag">{sectorLabel}</span>}
-            {instrument?.exchange && <span className="stock-tag">{instrument.exchange}</span>}
+            <div className="stock-tags">
+              {capLabel && <span className="stock-tag">{capLabel}</span>}
+              {sectorLabel && <span className="stock-tag">{sectorLabel}</span>}
+              {instrument?.exchange && <span className="stock-tag">{instrument.exchange}</span>}
+            </div>
           </div>
         </div>
         <div className="stock-price-block">
-          <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
+          <div className="stock-price-line">
+            <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
+            <button className={cls('btn', 'slim', 'btn-watch-inline', watch && 'primary')} onClick={toggleWatch}>
+              {watch ? 'In watchlist' : 'Add to watchlist'}
+            </button>
+          </div>
           <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
             {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : 'â€”'}
           </div>
         </div>
       </header>
-
-      <div className="quote-bar">
-        <div className="quote-cell"><span>Open</span><b>{fmt(snap?.dayOpen)}</b></div>
-        <div className="quote-cell"><span>High</span><b>{fmt(snap?.dayHigh)}</b></div>
-        <div className="quote-cell"><span>Low</span><b>{fmt(snap?.dayLow)}</b></div>
-        <div className="quote-cell"><span>Prev close</span><b>{fmt(snap?.prevClose)}</b></div>
-        <div className="quote-cell"><span>Volume</span><b>{fmtCompact(snap?.dayVolume)}</b></div>
-        <button className={cls('btn', 'btn-watch', watch && 'primary')} onClick={toggleWatch}>
-          {watch ? 'In watchlist' : 'Add to watchlist'}
-        </button>
-      </div>
 
       <div className="tabs">
         {TABS.map((t) => (
@@ -944,7 +938,7 @@ export default function Stock() {
                 </span>
               </div>
               {dayRows.length > 1 ? (
-                <AdvChart symbol={upper} rows={dayRows} livePrice={livePrice} range={ovRange} onRangeChange={setOvRange} />
+                <AdvChart symbol={upper} rows={dayRows} livePrice={livePrice} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} />
               ) : dayLoading ? (
                 <div className="empty" style={{ minHeight: 330, display: 'grid', placeItems: 'center' }}>
                   <div>
