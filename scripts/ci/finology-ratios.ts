@@ -87,7 +87,7 @@ async function curlFetch(url: string): Promise<string | null> {
 }
 
 async function readerFetch(url: string): Promise<string | null> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       const res = await fetch(`https://r.jina.ai/${url}`, {
         headers: {
@@ -99,14 +99,14 @@ async function readerFetch(url: string): Promise<string | null> {
         signal: AbortSignal.timeout(25_000),
       });
       if (res.status === 429) {
-        await sleep(2_000 + attempt * 2_000);
+        await sleep(4_000 + attempt * 4_000);
         continue;
       }
       if (!res.ok) return null;
       const html = await res.text();
       return html.includes('id="ratios"') ? html : null;
     } catch {
-      await sleep(1_000);
+      await sleep(2_000);
     }
   }
   return null;
