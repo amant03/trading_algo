@@ -1,4 +1,5 @@
 import type { HistoryRow, ScreenerTable, ScreenerView, StockAnalysis } from '../types';
+import type { GlobalFinancials } from './globalAsset';
 
 export type FundamentalRatioKey = 'pe' | 'pb' | 'ps' | 'evEbitda' | 'mcapSales';
 export type RatioRange = '1y' | '5y' | '10y' | 'max';
@@ -39,6 +40,8 @@ export interface FundamentalSeries {
   ratios: Record<FundamentalRatioKey, RatioSeries>;
   /** Latest annual/TTM row used for the current valuation. */
   latest: FundamentalYear | null;
+  /** ISO currency for the money axis and sales bars. */
+  currency: 'INR' | 'USD' | string;
 }
 
 const RATIO_LABELS: Record<FundamentalRatioKey, string> = {
@@ -132,7 +135,6 @@ export function buildFundamentalSeries(
   const currentShares =
     price > 0 && num(analysis.marketCap) != null ? (num(analysis.marketCap) as number) / price : null;
   const faceValue = num(snapshot?.faceValue);
-  const latestPriceTs = priceRows.length ? priceRows[priceRows.length - 1].t * 1000 : Date.now();
 
   const years: FundamentalYear[] = yearsRaw.map((date, i) => {
     const equityCapital = rowValue(bs, 'equity capital', i);
@@ -168,10 +170,25 @@ export function buildFundamentalSeries(
     };
   });
 
+  return buildFromYears(years, priceRows, 'INR', currentShares);
+}
+
+/**
+ * Shared monthly ratio engine. `years` are in crore-equivalent units (1e7 of
+ * the local currency), which keeps the Indian Screener tables and Yahoo's
+ * dollar statements on the same formula.
+ */
+function buildFromYears(
+  years: FundamentalYear[],
+  priceRows: HistoryRow[],
+  currency: string,
+  fallbackShares: number | null,
+): FundamentalSeries | null {
   const pricePoints = priceRows
     .filter((r) => Number.isFinite(r.c) && r.c > 0)
     .map((r) => ({ t: r.t * 1000, c: r.c }));
   if (!pricePoints.length) return null;
+  const latestPriceTs = pricePoints[pricePoints.length - 1].t;
 
   const points: Record<FundamentalRatioKey, RatioPoint[]> = {
     pe: [],
@@ -188,7 +205,7 @@ export function buildFundamentalSeries(
     const date = new Date(p.t).toISOString().slice(0, 10);
     if (firstAnnualDate && date < firstAnnualDate) continue;
     const y = findYear(years, date);
-    const shares = y.shares ?? currentShares;
+    const shares = y.shares ?? fallbackShares;
     if (!shares || shares <= 0) continue;
     const bvps = y.netWorth != null ? (y.netWorth * 1e7) / shares : null;
     const pe = y.eps != null && y.eps > 0 ? p.c / y.eps : null;
@@ -210,6 +227,7 @@ export function buildFundamentalSeries(
     years,
     price: pricePoints,
     latest,
+    currency,
     ratios: {
       pe: series('pe', points.pe, latestPriceTs),
       pb: series('pb', points.pb, latestPriceTs),
@@ -218,4 +236,33 @@ export function buildFundamentalSeries(
       mcapSales: series('mcapSales', points.mcapSales, latestPriceTs),
     },
   };
+}
+
+/** Yahoo annual income statements for US stocks/ETFs. Yahoo publishes about
+ *  four years; the page labels that honestly instead of claiming 10Y. */
+export function buildYahooFundamentalSeries(
+  financials: GlobalFinancials | null | undefined,
+  priceRows: HistoryRow[],
+): FundamentalSeries | null {
+  if (!financials?.years?.length) return null;
+  const years: FundamentalYear[] = financials.years.map((y) => {
+    const sales = y.revenue != null ? y.revenue / 1e7 : null;
+    const operatingProfit = y.operatingIncome != null ? y.operatingIncome / 1e7 : null;
+    const netProfit = y.netIncome != null ? y.netIncome / 1e7 : null;
+    return {
+      label: y.label,
+      date: y.date,
+      sales,
+      operatingProfit,
+      netProfit,
+      eps: y.eps,
+      netWorth: null,
+      debt: financials.debt != null ? financials.debt / 1e7 : null,
+      ebitda: operatingProfit,
+      shares: y.shares ?? financials.shares,
+      opm: sales && operatingProfit != null ? (operatingProfit / sales) * 100 : null,
+      npm: sales && netProfit != null ? (netProfit / sales) * 100 : null,
+    };
+  });
+  return buildFromYears(years, priceRows, 'USD', financials.shares);
 }
