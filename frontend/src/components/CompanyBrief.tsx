@@ -22,6 +22,7 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
           prosHtml: p?.prosHtml?.trim() ?? '',
           consHtml: p?.consHtml?.trim() ?? '',
           ratios: Array.isArray(p?.ratios) ? p.ratios : [],
+          noteGated: p?.noteGated ?? false,
         };
         if (next.aboutHtml || next.pointsHtml || next.prosHtml || next.consHtml) {
           setProfile(next);
@@ -141,7 +142,28 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
             ) : (
               <p className="brief-empty">No key points supplied for this company.</p>
             )}
-            {pointsPlain.length > 0 && pointsPlain.length < 160 && (
+            {profile?.noteGated && (
+              <div className="brief-gated">
+                <p>
+                  Screener gates the complete key-points note behind its premium plan. This modal shows every public
+                  field — About, public key points, pros, cons and ratios. A premium Screener session will load the
+                  full note automatically.
+                </p>
+                <div className="brief-gated-links">
+                  <a
+                    href={`https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open on Screener <span aria-hidden="true">↗</span>
+                  </a>
+                  <a href="https://www.screener.in/premium/" target="_blank" rel="noopener noreferrer">
+                    Screener premium <span aria-hidden="true">↗</span>
+                  </a>
+                </div>
+              </div>
+            )}
+            {!profile?.noteGated && pointsPlain.length > 0 && pointsPlain.length < 160 && (
               <div className="brief-gated">
                 <p>
                   Screener serves the complete key-points note only to signed-in visitors. This is the full public

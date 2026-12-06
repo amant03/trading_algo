@@ -572,6 +572,11 @@ input:focus, select:focus, textarea:focus {
   text-decoration: none;
 }
 .brief-gated a:hover { text-decoration: underline; }
+.brief-gated-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+}
 
 .brief-skeleton { display: flex; flex-direction: column; gap: 9px; }
 .brief-skeleton span {
