@@ -18,10 +18,17 @@ export interface RatioCard {
   info: string | null;
 }
 
+export interface RatioEssential {
+  key: string;
+  label: string;
+  value: string;
+}
+
 export interface RatiosSnapshot {
   symbol: string;
   asOf: string | null;
   cards: RatioCard[];
+  essentials: RatioEssential[];
   fetchedAt: string;
   source: 'live' | 'artifact';
 }

@@ -984,7 +984,7 @@ export default function Stock() {
                   </div>
                 </div>
               )}
-              <QuickRatios analysis={analysis} />
+              <QuickRatios symbol={upper} analysis={analysis} />
             </div>
 
             <div className="panel reveal reveal-1">

@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import { parseFinologyRatios } from '../../frontend/api/macro.ts';
 
 const html = `
+<div id="mainContent_updAddRatios">
+  <div class="col-6 col-md-4 compess"><small>Market Cap</small><p>9,21,165 Cr</p></div>
+  <div class="col-6 col-md-4 compess"><small>Current Price</small><p>2,546.00</p></div>
+  <div class="col-6 col-md-4 compess"><small>P/E</small><p>16.90</p></div>
+  <div class="col-6 col-md-4 compess"><small>Div. Yield</small><p>2.51 %</p></div>
+  <div class="col-6 col-md-4 compess"><small>Book Value (TTM)</small><p>329.00</p></div>
+  <div class="col-6 col-md-4 compess"><small>Face Value</small><p>1.00</p></div>
+  <div class="col-6 col-md-4 compess"><small>High / Low</small><p>3,350.00 / 1,976.00</p></div>
+</div>
 <div class="row ratiorow" id="ratios">
   <div id="mainContent_divSales" class="col-12 col-md-3">
     <div class="card cardscreen cardsmall">
@@ -60,6 +69,15 @@ const parsed = parseFinologyRatios(html);
 assert(parsed, 'ratio section should parse');
 assert.equal(parsed.asOf, '2026');
 assert.equal(parsed.cards.length, 4);
+
+const essentials = new Map(parsed.essentials.map((entry) => [entry.key, entry.value]));
+assert.equal(essentials.get('market cap'), '9,21,165 Cr');
+assert.equal(essentials.get('current price'), '2,546.00');
+assert.equal(essentials.get('p e'), '16.90');
+assert.equal(essentials.get('div yield'), '2.51 %');
+assert.equal(essentials.get('book value ttm'), '329.00');
+assert.equal(essentials.get('face value'), '1.00');
+assert.equal(essentials.get('high low'), '3,350.00 / 1,976.00');
 
 const sales = parsed.cards.find((card) => card.key === 'sales growth');
 assert(sales, 'sales growth card should exist');
