@@ -642,7 +642,7 @@ export default function Stock() {
   const [dayRows, setDayRows] = useState<HistoryRow[]>([]);
   const [dayLoading, setDayLoading] = useState(true);
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
-  const [fullPeersOpen, setFullPeersOpen] = useState(false);
+  const [peerDetailed, setPeerDetailed] = useState(false);
   const peerScrollPending = useRef(false);
 
   const [importState, setImportState] = useState<'idle' | 'busy' | 'queued' | 'error'>('idle');
@@ -709,7 +709,7 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    setFullPeersOpen(false);
+    setPeerDetailed(false);
     if (symbolChanged) setTab('overview', true);
     setOvRange('1y');
     setDayRows([]);
@@ -776,6 +776,24 @@ export default function Stock() {
   const openPeerComparison = () => {
     peerScrollPending.current = true;
     setTab('fundamentals');
+  };
+
+  const scrollToSection = (id: string) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  };
+
+  const openDetailedComparison = () => {
+    setPeerDetailed(true);
+    scrollToSection('peer-comparison-detailed');
+  };
+
+  const closeDetailedComparison = () => {
+    setPeerDetailed(false);
+    scrollToSection('peer-comparison-section');
   };
 
   useEffect(() => {
@@ -1042,18 +1060,27 @@ export default function Stock() {
           </div>
           <CompanyBrief symbol={upper} />
           <RatioCharts symbol={upper} />
-          <PeerSnapshot
-            symbol={upper}
-            onFullComparison={openPeerComparison}
-            fullOpen={fullPeersOpen}
-            onToggleFull={() => setFullPeersOpen((open) => !open)}
-          />
-          {fullPeersOpen && (
-            <div className="peer-full-inline" id="peer-comparison-live">
+          {peerDetailed ? (
+            <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
+              <div className="panel peer-detailed-head">
+                <button type="button" className="btn slim" onClick={closeDetailedComparison}>
+                  ← Peer comparison
+                </button>
+                <h2 id="peer-detailed-title">Detailed comparison</h2>
+                <span className="hint">Every public ratio, plus your own columns</span>
+              </div>
               <CompetitionPanel
                 symbol={upper}
                 peers={peerList}
                 onContext={(q) => { setAiPrompt(q); setTab('ai'); }}
+              />
+            </section>
+          ) : (
+            <div id="peer-comparison-section">
+              <PeerSnapshot
+                symbol={upper}
+                onDetailedComparison={openDetailedComparison}
+                onOpenResearch={openPeerComparison}
               />
             </div>
           )}

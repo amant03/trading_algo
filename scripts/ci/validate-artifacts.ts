@@ -681,6 +681,32 @@ function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): n
   return Object.keys(rows).length;
 }
 
+function validateCompanyProfiles(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'company-profiles must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = isRecord(data.data) ? data.data : null;
+  if (!rows) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, row] of Object.entries(rows)) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `data.${symbol}`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (!isStr(row.html) || row.html.trim().length < 40) {
+      issues.push(error(file, `data.${symbol}.html`, 'profile html is required'));
+    }
+    if (!isStr(row.summaryHtml)) issues.push(error(file, `data.${symbol}.summaryHtml`, 'summaryHtml required'));
+    if (!isStr(row.asOf)) issues.push(error(file, `data.${symbol}.asOf`, 'asOf required'));
+  }
+  return Object.keys(rows).length;
+}
+
 function validatePaperLatest(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper latest must be an object'));
@@ -752,6 +778,7 @@ const SPECS: Spec[] = [
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
   { file: 'finology-ratios.json', core: false, validate: validateFinologyRatios },
+  { file: 'company-profiles.json', core: false, validate: validateCompanyProfiles },
   { file: 'paper/latest.json', core: false, validate: validatePaperLatest },
   { file: 'paper/state.json', core: false, validate: validatePaperState },
   { file: 'paper/daily.json', core: false, validate: validatePaperDaily },
