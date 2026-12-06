@@ -408,6 +408,27 @@ input:focus, select:focus, textarea:focus {
 .brief-copy sup { font-size: 9.5px; }
 .brief-copy strong { color: var(--text); font-weight: 600; }
 
+.brief-long h3,
+.brief-long h4 {
+  margin: 20px 0 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.brief-long h3:first-child,
+.brief-long h4:first-child { margin-top: 0; }
+.brief-long p { margin: 0 0 11px; }
+.brief-long ul {
+  margin: 0 0 12px;
+  padding-left: 18px;
+}
+.brief-long li {
+  margin: 0 0 6px;
+  padding-left: 0;
+}
+.brief-long li::before { display: none; }
+
 .brief-pc {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -681,6 +702,17 @@ input:focus, select:focus, textarea:focus {
   text-transform: uppercase;
   color: var(--muted);
 }
+.profile-sheet .brief-long h3,
+.profile-sheet .brief-long h4 {
+  margin: 20px 0 8px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  text-transform: none;
+}
+.profile-sheet .brief-long h3:first-child,
+.profile-sheet .brief-long h4:first-child { margin-top: 0; }
 .profile-sheet .brief-pc { margin-top: 0; }
 
 .profile-ratios {
