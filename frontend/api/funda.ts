@@ -1782,7 +1782,8 @@ function jsonHeaders(): Record<string, string> {
 }
 
 const TTL_MS = 6 * 3600 * 1000;
-const cache = new Map<string, { at: number; hash: string }>();
+const INCOMPLETE_TTL_MS = 2 * 60 * 1000;
+const cache = new Map<string, { at: number; hash: string; ttl: number }>();
 
 const SYM_RE = /^[A-Z0-9&-]{1,20}$/;
 
@@ -1874,7 +1875,14 @@ export async function GET(request: Request): Promise<Response> {
           peers: await peersFor(sym, universe),
           quarterEnd: extractCompanion(yahooData).quarterEnd,
         });
-        cache.set(sym, { at: Date.now(), hash: JSON.stringify(entry) });
+        const hasStatements = sf?.views
+          ? Object.values(sf.views).some((v) => Boolean(v?.pl?.years?.length))
+          : false;
+        cache.set(sym, {
+          at: Date.now(),
+          hash: JSON.stringify(entry),
+          ttl: hasStatements ? TTL_MS : INCOMPLETE_TTL_MS,
+        });
       }),
     );
   }
@@ -1884,7 +1892,7 @@ export async function GET(request: Request): Promise<Response> {
   for (const sym of uniq) {
     const hit = cache.get(sym);
     if (!hit) continue;
-    if (Date.now() - hit.at > TTL_MS) {
+    if (Date.now() - hit.at > (hit.ttl ?? TTL_MS)) {
       stale += 1;
       cache.delete(sym);
       continue;
