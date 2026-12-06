@@ -72,6 +72,7 @@ export default function CompanyNewsCard({
 }) {
   const [page, setPage] = useState(1);
   const [rangeId, setRangeId] = useState<RangeId>('1m');
+  const [sentFilter, setSentFilter] = useState<'all' | SentLabel>('all');
 
   const ordered = useMemo(
     () =>
@@ -96,48 +97,51 @@ export default function CompanyNewsCard({
   const neu = tones.length - pos - neg;
   const total = Math.max(1, inRange.length);
   const verdict: SentLabel = pos > neg ? 'bullish' : neg > pos ? 'bearish' : 'neutral';
-  const pageCount = Math.max(1, Math.ceil(inRange.length / PAGE_SIZE));
+  const filtered =
+    sentFilter === 'all' ? inRange : inRange.filter((article) => toneOf(article) === sentFilter);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pageCount);
   const start = (current - 1) * PAGE_SIZE;
-  const pageArticles = inRange.slice(start, start + PAGE_SIZE);
+  const pageArticles = filtered.slice(start, start + PAGE_SIZE);
 
-  // Reset when the symbol, feed or selected window changes.
+  // Reset when the symbol, feed, selected window or sentiment changes.
   const firstUrl = inRange[0]?.url ?? '';
   useEffect(() => {
     setPage(1);
-  }, [firstUrl, inRange.length, rangeId]);
+  }, [firstUrl, inRange.length, rangeId, sentFilter]);
 
   return (
     <section className="panel company-news" aria-labelledby="company-news-title">
       <header className="company-news-head">
-        <div>
+        <div className="company-news-head-top">
           <span className="section-kicker">{kicker}</span>
-          <h2 id="company-news-title">News meter</h2>
+          {onOpenAll ? (
+            <button type="button" className="peer-snapshot-link" onClick={onOpenAll}>
+              {openLabel} <ExternalArrow />
+            </button>
+          ) : null}
         </div>
-        {onOpenAll ? (
-          <button type="button" className="peer-snapshot-link" onClick={onOpenAll}>
-            {openLabel} <ExternalArrow />
-          </button>
-        ) : null}
+        <div className="company-news-head-main">
+          <h2 id="company-news-title">News meter</h2>
+          <div className="company-news-ranges" role="group" aria-label="Company news window">
+            {RANGES.map((range) => (
+              <button
+                key={range.id}
+                type="button"
+                className={`company-news-range${rangeId === range.id ? ' on' : ''}`}
+                aria-pressed={rangeId === range.id}
+                title={`Past ${range.label}`}
+                onClick={() => {
+                  setRangeId(range.id);
+                  setPage(1);
+                }}
+              >
+                {range.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
-
-      <div className="company-news-ranges" role="group" aria-label="Company news window">
-        {RANGES.map((range) => (
-          <button
-            key={range.id}
-            type="button"
-            className={`company-news-range${rangeId === range.id ? ' on' : ''}`}
-            aria-pressed={rangeId === range.id}
-            title={`Past ${range.label}`}
-            onClick={() => {
-              setRangeId(range.id);
-              setPage(1);
-            }}
-          >
-            {range.label}
-          </button>
-        ))}
-      </div>
 
       <div className={`news-meter is-${verdict}`}>
         <div className="news-meter-top">
@@ -157,10 +161,34 @@ export default function CompanyNewsCard({
           <span className="is-neu" style={{ width: `${(neu / total) * 100}%` }} />
           <span className="is-neg" style={{ width: `${(neg / total) * 100}%` }} />
         </div>
-        <div className="news-meter-counts">
-          <span className="up">+{pos}</span>
-          <span className="muted">{neu} neutral</span>
-          <span className="down">-{neg}</span>
+        <div className="news-meter-counts" role="group" aria-label="Filter company news by sentiment">
+          <button
+            type="button"
+            className={`news-tone pos${sentFilter === 'bullish' ? ' on' : ''}`}
+            aria-pressed={sentFilter === 'bullish'}
+            onClick={() => setSentFilter(sentFilter === 'bullish' ? 'all' : 'bullish')}
+          >
+            <span className="news-tone-dot" aria-hidden="true" />
+            Positive <b>{pos}</b>
+          </button>
+          <button
+            type="button"
+            className={`news-tone neu${sentFilter === 'neutral' ? ' on' : ''}`}
+            aria-pressed={sentFilter === 'neutral'}
+            onClick={() => setSentFilter(sentFilter === 'neutral' ? 'all' : 'neutral')}
+          >
+            <span className="news-tone-dot" aria-hidden="true" />
+            Neutral <b>{neu}</b>
+          </button>
+          <button
+            type="button"
+            className={`news-tone neg${sentFilter === 'bearish' ? ' on' : ''}`}
+            aria-pressed={sentFilter === 'bearish'}
+            onClick={() => setSentFilter(sentFilter === 'bearish' ? 'all' : 'bearish')}
+          >
+            <span className="news-tone-dot" aria-hidden="true" />
+            Negative <b>{neg}</b>
+          </button>
         </div>
       </div>
 
@@ -168,7 +196,7 @@ export default function CompanyNewsCard({
         <>
           <ul className="company-news-list">
             {pageArticles.map((article, index) => {
-              const tone = tones[start + index];
+              const tone = toneOf(article);
               const ts = Date.parse(article.publishedAt);
               return (
                 <li key={`${article.url}-${start + index}`} className={`is-${tone}`}>
@@ -214,7 +242,9 @@ export default function CompanyNewsCard({
         </>
       ) : (
         <p className="hint company-news-empty">
-          No company headlines in the last {span.label}.
+          {sentFilter === 'all'
+            ? `No company headlines in the last ${span.label}.`
+            : `No ${TONE_LABEL[sentFilter].toLowerCase()} company headlines in the last ${span.label}.`}
         </p>
       )}
     </section>
