@@ -641,6 +641,7 @@ export default function Stock() {
   const [dayRows, setDayRows] = useState<HistoryRow[]>([]);
   const [dayLoading, setDayLoading] = useState(true);
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
+  const [fullPeersOpen, setFullPeersOpen] = useState(false);
   const peerScrollPending = useRef(false);
 
   const [importState, setImportState] = useState<'idle' | 'busy' | 'queued' | 'error'>('idle');
@@ -707,6 +708,7 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
+    setFullPeersOpen(false);
     if (symbolChanged) setTab('overview', true);
     setOvRange('1y');
     setDayRows([]);
@@ -1038,7 +1040,21 @@ export default function Stock() {
             </div>
           </div>
           <CompanyBrief symbol={upper} />
-          <PeerSnapshot symbol={upper} onFullComparison={openPeerComparison} />
+          <PeerSnapshot
+            symbol={upper}
+            onFullComparison={openPeerComparison}
+            fullOpen={fullPeersOpen}
+            onToggleFull={() => setFullPeersOpen((open) => !open)}
+          />
+          {fullPeersOpen && (
+            <div className="peer-full-inline" id="peer-comparison-live">
+              <CompetitionPanel
+                symbol={upper}
+                peers={peerList}
+                onContext={(q) => { setAiPrompt(q); setTab('ai'); }}
+              />
+            </div>
+          )}
           <OwnershipPanel symbol={upper} compact />
         </div>
       )}
