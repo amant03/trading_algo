@@ -1665,10 +1665,22 @@ input:focus, select:focus, textarea:focus {
 .company-news { display: flex; flex-direction: column; padding: 22px; min-width: 0; }
 .company-news-head {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.company-news-head-top {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+}
+.company-news-head-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .company-news-head h2 {
   margin: 2px 0 0;
@@ -1678,8 +1690,7 @@ input:focus, select:focus, textarea:focus {
 }
 .company-news-ranges {
   display: inline-flex;
-  align-self: flex-start;
-  margin-bottom: 10px;
+  margin-left: auto;
   border: 1px solid var(--line);
   border-radius: 999px;
   overflow: hidden;
@@ -1728,11 +1739,47 @@ input:focus, select:focus, textarea:focus {
 .news-meter-bar .is-neu { background: rgba(148, 163, 184, 0.35); }
 .news-meter-bar .is-neg { background: var(--down); }
 .news-meter-counts {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--font-mono);
-  font-size: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
 }
+.news-tone {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 10px var(--font-mono);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.news-tone-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.6);
+}
+.news-tone b {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--text);
+}
+.news-tone.pos b { color: var(--up); }
+.news-tone.neg b { color: var(--down); }
+.news-tone.pos .news-tone-dot { background: var(--up); }
+.news-tone.neg .news-tone-dot { background: var(--down); }
+.news-tone:hover { background: rgba(37, 99, 235, 0.05); border-color: var(--line); color: var(--text); }
+.news-tone.on { background: var(--panel); border-color: var(--line2); color: var(--text); }
+.news-tone.on.pos { border-color: rgba(15, 157, 110, 0.35); background: var(--up-soft); }
+.news-tone.on.neg { border-color: rgba(217, 45, 63, 0.35); background: var(--down-soft); }
+.news-tone:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .company-news-list {
   list-style: none;
   display: flex;
