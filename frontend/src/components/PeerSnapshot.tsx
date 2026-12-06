@@ -5,14 +5,12 @@ import { fetchScreenerCompany } from '../lib/screenerCompany';
 
 export default function PeerSnapshot({
   symbol,
-  onFullComparison,
-  fullOpen,
-  onToggleFull,
+  onDetailedComparison,
+  onOpenResearch,
 }: {
   symbol: string;
-  onFullComparison: () => void;
-  fullOpen: boolean;
-  onToggleFull: () => void;
+  onDetailedComparison: () => void;
+  onOpenResearch: () => void;
 }) {
   const [sheet, setSheet] = useState<PeerComparison | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -60,10 +58,10 @@ export default function PeerSnapshot({
           )}
         </div>
         <div className="peer-snapshot-actions">
-          <button type="button" className="btn slim" onClick={onToggleFull}>
-            {fullOpen ? 'Hide full comparison' : 'Show full comparison'}
+          <button type="button" className="btn slim" onClick={onDetailedComparison}>
+            Detailed comparison
           </button>
-          <button type="button" className="peer-snapshot-link" onClick={onFullComparison}>
+          <button type="button" className="peer-snapshot-link" onClick={onOpenResearch}>
             Open in research <span aria-hidden="true">↗</span>
           </button>
         </div>
@@ -135,8 +133,8 @@ export default function PeerSnapshot({
             </table>
           </div>
           <p className="peer-snapshot-note">
-            Default public ratios for this industry. Scroll sideways for more columns, or open the full comparison
-            to add your own ratios.
+            Default public ratios for this industry. Scroll sideways for more columns, or open the detailed
+            comparison to add your own ratios.
           </p>
         </>
       )}
