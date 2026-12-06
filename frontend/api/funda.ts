@@ -1706,7 +1706,8 @@ export function buildEntry(opts: {
 // watchlisted/viewed stocks get full fundamentals without waiting for the
 // nightly run — while prices keep updating through /api/live and /api/chart.
 //
-// GET /api/funda?symbols=RELIANCE,TCS   (comma list, max 8)
+// GET /api/funda?symbols=RELIANCE,TCS          (comma list, max 8)
+// GET /api/funda?symbols=RELIANCE&refresh=1    (bypass the 6h cache)
 
 interface UniverseRow {
   symbol: string;
@@ -1784,6 +1785,17 @@ function jsonHeaders(): Record<string, string> {
 const TTL_MS = 6 * 3600 * 1000;
 const cache = new Map<string, { at: number; hash: string }>();
 
+/** Rebuild when missing, stale, or explicitly refreshed. Exported so the
+ *  regression test pins the boundary that used to 404 after 6 hours. */
+export function fundaNeedsRefresh(
+  hit: { at: number } | undefined,
+  now: number,
+  ttlMs = TTL_MS,
+  force = false,
+): boolean {
+  return force || !hit || now - hit.at > ttlMs;
+}
+
 const SYM_RE = /^[A-Z0-9&-]{1,20}$/;
 
 async function loadUniverse(base: string): Promise<Map<string, UniverseRow>> {
@@ -1850,31 +1862,46 @@ export async function GET(request: Request): Promise<Response> {
     });
   }
 
-  const need = uniq.filter((s) => !cache.has(s));
+  const force = /^(1|true|yes)$/i.test(url.searchParams.get('refresh') ?? '');
+  // Treat a cache entry older than the TTL as needing a rebuild IN THIS
+  // REQUEST. Previously it was deleted in the response loop without being
+  // rebuilt, so the first request after 6h returned 404 and the model card
+  // stayed empty until a full page reload made a second request.
+  const now = Date.now();
+  const need = uniq.filter((s) => fundaNeedsRefresh(cache.get(s), now, TTL_MS, force));
   if (need.length) {
     const yahoo = await makeYahoo();
     const base = url.origin;
     const universe = await loadUniverse(base);
     await Promise.all(
       need.map(async (sym) => {
-        const m = emptyMetrics(sym, { name: NSE_UNIVERSE.find((s) => s.symbol === sym)?.name ?? sym });
-        const [yahooData, sf] = await Promise.all([
-          yahoo.quoteSummary(`${sym}.NS`),
-          fetchRealFundamentals(sym),
-        ]);
-        applyYahoo(m, yahooData);
-        applyScreener(m, sf);
-        m.growth = m.earningsGrowth ?? m.revenueGrowth;
-        const entry = buildEntry({
-          symbol: sym,
-          name: m.name ?? sym,
-          m,
-          price: m.price,
-          financials: sf ?? null,
-          peers: await peersFor(sym, universe),
-          quarterEnd: extractCompanion(yahooData).quarterEnd,
-        });
-        cache.set(sym, { at: Date.now(), hash: JSON.stringify(entry) });
+        const previous = cache.get(sym);
+        try {
+          const m = emptyMetrics(sym, { name: NSE_UNIVERSE.find((s) => s.symbol === sym)?.name ?? sym });
+          const [yahooData, sf] = await Promise.all([
+            yahoo.quoteSummary(`${sym}.NS`),
+            fetchRealFundamentals(sym),
+          ]);
+          // Nothing real came back — leave the last good row (if any) in place
+          // instead of caching a verdict built from empty metrics.
+          if (!yahooData && !sf) return;
+          applyYahoo(m, yahooData);
+          applyScreener(m, sf);
+          m.growth = m.earningsGrowth ?? m.revenueGrowth;
+          const entry = buildEntry({
+            symbol: sym,
+            name: m.name ?? sym,
+            m,
+            price: m.price,
+            financials: sf ?? null,
+            peers: await peersFor(sym, universe),
+            quarterEnd: extractCompanion(yahooData).quarterEnd,
+          });
+          cache.set(sym, { at: Date.now(), hash: JSON.stringify(entry) });
+        } catch {
+          // One bad symbol must not fail the whole batch.
+          if (previous) cache.set(sym, previous);
+        }
       }),
     );
   }
@@ -1884,15 +1911,13 @@ export async function GET(request: Request): Promise<Response> {
   for (const sym of uniq) {
     const hit = cache.get(sym);
     if (!hit) continue;
-    if (Date.now() - hit.at > TTL_MS) {
-      stale += 1;
-      cache.delete(sym);
-      continue;
-    }
+    // Serve the last good row while the rebuild above does its work; a
+    // slightly old rating is better than a blank card.
+    if (Date.now() - hit.at > TTL_MS) stale += 1;
     try {
       stocks[sym] = JSON.parse(hit.hash);
     } catch {
-      // skip corrupt cache entry
+      cache.delete(sym);
     }
   }
 
