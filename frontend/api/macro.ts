@@ -883,6 +883,7 @@ async function getMacro(request?: Request): Promise<Response> {
     // Peer comparison shares this function too. /api/macro?peers=SYMBOL and
     // /api/macro?suggest= read the company page. A bare ?symbol= is still deps.
     if (q.has('concall')) return concallResponse(request);
+    if (q.has('profile')) return finologyResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
@@ -1288,7 +1289,7 @@ interface CompanyProfile {
   noteGated: boolean;
 }
 
-const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
+const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li', 'h3', 'h4']);
 
 function sanitizeBrief(html: string): string {
   let s = html
@@ -1942,6 +1943,117 @@ async function suggest(q: string): Promise<Response> {
     return peersJson(out);
   } catch {
     return peersJson([]);
+  }
+}
+
+const FINOLOGY_TTL = 6 * 3600 * 1000;
+const finologyCache = new Map<string, { at: number; body: FinologyNote }>();
+
+interface FinologyNote {
+  symbol: string;
+  html: string;
+  sourceUrl: string;
+  asOf: string;
+}
+
+function escapeHtmlText(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function inlineMarkdown(s: string): string {
+  let text = escapeHtmlText(s);
+  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, label: string, url: string) => {
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
+  text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return text;
+}
+
+function markdownToHtml(markdown: string): string {
+  const lines = markdown.replace(/\r/g, '').split('\n');
+  const out: string[] = [];
+  let inList = false;
+  const closeList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    if (!line.trim()) {
+      closeList();
+      continue;
+    }
+    if (/^\[\]\(/.test(line.trim()) || /^---+$/.test(line.trim())) continue;
+    const heading = line.match(/^(#{2,6})\s+(.*)$/);
+    if (heading) {
+      closeList();
+      const tag = heading[1].length >= 4 ? 'h4' : 'h3';
+      out.push(`<${tag}>${inlineMarkdown(heading[2])}</${tag}>`);
+      continue;
+    }
+    const bullet = line.match(/^\s*[-*]\s+(.*)$/);
+    if (bullet) {
+      if (!inList) {
+        out.push('<ul>');
+        inList = true;
+      }
+      out.push(`<li>${inlineMarkdown(bullet[1])}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p>${inlineMarkdown(line)}</p>`);
+  }
+  closeList();
+  return out.join('').replace(/<p>\s*<\/p>/g, '');
+}
+
+function extractFinologySection(markdown: string): string | null {
+  const heading = /^##\s+.*Business Overview.*Financial Analysis.*$/im.exec(markdown);
+  if (!heading) return null;
+  const start = heading.index + heading[0].length;
+  const rest = markdown.slice(start);
+  const next = rest.slice(1).search(/\n##\s+/);
+  const body = (next >= 0 ? rest.slice(0, next + 1) : rest).slice(0, 45000);
+  const html = markdownToHtml(body).trim();
+  return html.length >= 250 ? html : null;
+}
+
+/** Full Business Overview + Financial Analysis from Finology's public page.
+ *  Fetched anonymously through the reader proxy, never with a user's session. */
+async function finologyResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('profile') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = finologyCache.get(symbol);
+  if (hit && Date.now() - hit.at < FINOLOGY_TTL) return peersJson(hit.body);
+
+  try {
+    const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/plain' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return peersJson({ error: `Finology reader returned ${res.status}` }, 502);
+    const markdown = await res.text();
+    const html = extractFinologySection(markdown);
+    if (!html) return peersJson({ error: 'No Finology company note for this symbol' }, 404);
+    const body: FinologyNote = {
+      symbol,
+      html,
+      sourceUrl: `https://ticker.finology.in/company/${symbol}`,
+      asOf: new Date().toISOString(),
+    };
+    finologyCache.set(symbol, { at: Date.now(), body });
+    capCache(finologyCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    return peersJson({ error: err instanceof Error ? err.message : 'Finology lookup failed' }, 502);
   }
 }
 
