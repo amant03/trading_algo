@@ -14,7 +14,7 @@ export interface CompanyProfile {
   noteGated: boolean;
 }
 
-const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
+const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li', 'h3', 'h4']);
 
 export function sanitizeBrief(html: string): string {
   let s = html
