@@ -120,7 +120,19 @@ function RrgChart({ data }: { data: SectorAnalysis }) {
     placed.push(box);
     labelSet.add(s.slug);
   }
-  const trailDates = data.history.dates.slice(-8);
+  const trailDates = data.history.dates.slice(-10);
+
+  // Smooth the short history so a single noisy session cannot throw a long
+  // line across the map. We then draw a capped direction tail from the
+  // 5-session-ago position to today's dot — direction, not a spaghetti trail.
+  const smooth = (values: number[], alpha = 0.45): number[] => {
+    if (!values.length) return [];
+    let e = values[0];
+    return values.map((v) => {
+      e = e + alpha * (v - e);
+      return e;
+    });
+  };
 
   return (
     <div className="sec-rrg-wrap">
@@ -141,28 +153,58 @@ function RrgChart({ data }: { data: SectorAnalysis }) {
             <text x={pad.l - 9} y={y(t) + 3} textAnchor="end" className="sec-rrg-tick">{t}</text>
           </g>
         ))}
-        <text x={pad.l + iw - 6} y={pad.t + 16} textAnchor="end" className="sec-rrg-axis">Relative strength →</text>
-        <text x={pad.l + 8} y={pad.t + 16} className="sec-rrg-axis">← Lagging</text>
-        <text x={pad.l + 8} y={pad.t + ih - 8} className="sec-rrg-axis">Improving ↑</text>
-        <text x={pad.l + iw - 6} y={pad.t + ih - 8} textAnchor="end" className="sec-rrg-axis">Weakening ↓</text>
+
+        <text x={pad.l + 12} y={pad.t + 17} className="sec-rrg-quad">IMPROVING</text>
+        <text x={pad.l + iw - 12} y={pad.t + 17} textAnchor="end" className="sec-rrg-quad">LEADING</text>
+        <text x={pad.l + 12} y={pad.t + ih - 11} className="sec-rrg-quad">LAGGING</text>
+        <text x={pad.l + iw - 12} y={pad.t + ih - 11} textAnchor="end" className="sec-rrg-quad">WEAKENING</text>
+        <text x={pad.l + iw / 2} y={H - 2} textAnchor="middle" className="sec-rrg-axis">Relative strength →</text>
+        <text transform={`translate(13 ${pad.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="sec-rrg-axis">Momentum →</text>
 
         {data.sectors.map((s) => {
           const pts = trailDates
             .map((d) => data.history.snapshots[d]?.[s.slug])
             .filter(Boolean) as { rs: number; mom: number }[];
           if (pts.length < 2) return null;
-          const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.rs).toFixed(1)},${y(p.mom).toFixed(1)}`).join(' ');
-          return <path key={`t-${s.slug}`} d={path} fill="none" stroke={color[s.quadrant]} strokeWidth="1" opacity="0.22" />;
+          const rsSm = smooth(pts.map((p) => p.rs));
+          const momSm = smooth(pts.map((p) => p.mom));
+          const back = Math.min(5, rsSm.length - 1);
+          const prevRs = rsSm[rsSm.length - 1 - back];
+          const prevMom = momSm[momSm.length - 1 - back];
+          const cx = x(s.rsScore);
+          const cy = y(s.momentumScore);
+          const dx = cx - x(prevRs);
+          const dy = cy - y(prevMom);
+          const len = Math.hypot(dx, dy);
+          if (len < 3) return null;
+          const ux = dx / len;
+          const uy = dy / len;
+          const tail = Math.min(20, Math.max(8, len * 0.55));
+          const tx = cx - ux * tail;
+          const ty = cy - uy * tail;
+          return (
+            <g key={`tail-${s.slug}`} opacity="0.5">
+              <line x1={tx} y1={ty} x2={cx} y2={cy} stroke={color[s.quadrant]} strokeWidth="2" strokeLinecap="round" />
+              <circle cx={tx} cy={ty} r="1.8" fill={color[s.quadrant]} opacity="0.55" />
+            </g>
+          );
         })}
 
         {data.sectors.map((s) => (
           <g key={s.slug}>
-            <circle cx={x(s.rsScore)} cy={y(s.momentumScore)} r={s.rotationScore > 40 ? 6 : 4.5} fill={color[s.quadrant]} opacity="0.92">
+            <circle
+              cx={x(s.rsScore)}
+              cy={y(s.momentumScore)}
+              r={s.rotationScore > 40 ? 6 : 4.5}
+              fill={color[s.quadrant]}
+              stroke="var(--panel)"
+              strokeWidth="2"
+            >
               <title>{`${s.name} · RS ${s.rsScore.toFixed(0)} · momentum ${s.momentumScore.toFixed(0)} · score ${s.rotationScore.toFixed(0)}`}</title>
             </circle>
             {labelSet.has(s.slug) && (
               <text
-                x={x(s.rsScore) + 8}
+                x={x(s.rsScore) + 9}
                 y={y(s.momentumScore) + 3.5}
                 className="sec-rrg-label"
                 fill={color[s.quadrant]}
@@ -177,7 +219,7 @@ function RrgChart({ data }: { data: SectorAnalysis }) {
         {QUADRANTS.map((q) => (
           <span key={q.id}><i style={{ background: color[q.id] }} /> {q.short}</span>
         ))}
-        <span className="hint">8-session tail · x = relative strength · y = momentum</span>
+        <span className="hint">Dot = today · short tail = 5-session direction · x = RS · y = momentum</span>
       </div>
     </div>
   );
@@ -469,8 +511,7 @@ export default function Sectors() {
             <span className="section-kicker">Relative rotation graph</span>
             <h3>The picture behind the table</h3>
             <p>
-              Sectors travel clockwise: improving → leading → weakening → lagging → improving. A long
-              tail moving up and to the right is the early part of a trend.
+              Sectors travel clockwise: improving → leading → weakening → lagging → improving. A short tail pointing up and to the right is the early part of a trend.
             </p>
           </div>
           <span className="hint">Trail: last 8 stored sessions</span>
