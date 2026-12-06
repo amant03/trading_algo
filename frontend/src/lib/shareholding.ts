@@ -60,19 +60,28 @@ interface Artifact {
 }
 
 const SNAPSHOT_TTL = 30 * 60 * 1000;
+const REMOTE_ARTIFACT =
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/shareholding.json';
 const snapshots = new Map<string, { at: number; data: OwnershipSnapshot | null }>();
 const inflight = new Map<string, Promise<OwnershipSnapshot | null>>();
 let artifact: Promise<Record<string, ShareholdingRow>> | null = null;
 
+async function fetchArtifactData(url: string): Promise<Record<string, ShareholdingRow> | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const json = (await res.json()) as Artifact;
+    return json.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function loadArtifact(): Promise<Record<string, ShareholdingRow>> {
   if (!artifact) {
-    artifact = fetch('/shareholding.json', { cache: 'no-store' })
-      .then(async (res) => {
-        if (!res.ok) return {};
-        const json = (await res.json()) as Artifact;
-        return json.data ?? {};
-      })
-      .catch(() => ({}));
+    // The data branch is the freshest copy; same-origin is the offline fallback.
+    artifact = (async () =>
+      (await fetchArtifactData(REMOTE_ARTIFACT)) ?? (await fetchArtifactData('/shareholding.json')) ?? {})();
   }
   return artifact;
 }
