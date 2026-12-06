@@ -885,6 +885,7 @@ async function getMacro(request?: Request): Promise<Response> {
     if (q.has('concall')) return concallResponse(request);
     if (q.has('profile')) return finologyResponse(request);
     if (q.has('ownership')) return ownershipResponse(request);
+    if (q.has('ratios')) return ratiosResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
@@ -2341,6 +2342,329 @@ async function ownershipResponse(request: Request): Promise<Response> {
     return peersJson(body);
   } catch (err) {
     return peersJson({ error: err instanceof Error ? err.message : 'shareholding lookup failed' }, 502);
+  }
+}
+
+// GET /api/macro?ratios=TCS
+// Financial-ratio cards from the company page: the value, the 1/3/5-year
+// averages, the five-year chart series and the info-button text. The live
+// section is read through the reader because the company page rejects direct
+// requests from the serverless runtime; a pre-built artifact from the nightly
+// scraper answers instantly when it is fresh.
+
+type RatioUnit = 'pct' | 'x' | 'days' | 'rs' | 'cr' | 'number';
+
+interface RatioCard {
+  key: string;
+  label: string;
+  unit: RatioUnit;
+  /** Sales/Profit growth charts plot rupees crore while their averages are % */
+  chartUnit: RatioUnit;
+  value: number | null;
+  y1: number | null;
+  y3: number | null;
+  y5: number | null;
+  series: { label: string; value: number }[];
+  info: string | null;
+}
+
+interface RatiosBody {
+  symbol: string;
+  asOf: string | null;
+  cards: RatioCard[];
+  fetchedAt: string;
+  source: 'live' | 'artifact';
+}
+
+interface RatiosArtifactEntry {
+  symbol: string;
+  asOf: string | null;
+  fetchedAt: string;
+  cards: RatioCard[];
+}
+
+interface RatiosArtifact {
+  generatedAt: string;
+  data?: Record<string, RatiosArtifactEntry>;
+}
+
+const RATIOS_TTL = 6 * 3600 * 1000;
+const RATIOS_ARTIFACT_TTL = 30 * 60 * 1000;
+const RATIOS_ARTIFACT_FRESH = 45 * 24 * 3600 * 1000;
+const ratiosCache = new Map<string, { at: number; body: RatiosBody }>();
+let ratiosArtifactCache: { at: number; data: Record<string, RatiosArtifactEntry> } | null = null;
+
+/** Strip tags while respecting quoted attributes: a tooltip may contain a
+ *  literal `>` (for example "PE > growth") and a naive tag regex would cut
+ *  the tag early and leak the rest of the tooltip into the card label. */
+function stripRatioTags(html: string): string {
+  let out = '';
+  let index = 0;
+  while (index < html.length) {
+    if (html[index] === '<') {
+      let quote: string | null = null;
+      let cursor = index + 1;
+      for (; cursor < html.length; cursor += 1) {
+        const char = html[cursor];
+        if (quote) {
+          if (char === quote) quote = null;
+        } else if (char === '"' || char === "'") {
+          quote = char;
+        } else if (char === '>') {
+          cursor += 1;
+          break;
+        }
+      }
+      out += ' ';
+      index = cursor;
+    } else {
+      out += html[index];
+      index += 1;
+    }
+  }
+  return out;
+}
+
+function ratioNumber(text: string): number | null {
+  const cleaned = ratioText(text)
+    .replace(/%/g, '')
+    .replace(/,/g, '')
+    .replace(/[₹]/g, '')
+    .trim();
+  if (!cleaned || cleaned === '-' || /^n\/?a$/i.test(cleaned)) return null;
+  const match = cleaned.match(/-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const parsed = Number(match[0]);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function ratioText(value: string): string {
+  return stripRatioTags(value)
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ratioKey(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/\+$/g, '')
+    .replace(/%/g, '')
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .trim();
+}
+
+function ratioUnit(label: string, key: string): RatioUnit {
+  const text = label.toLowerCase();
+  if (/%/.test(text) || /\b(roe|roce|roa|npa|nim|car|margin|growth|yield|casa|payout)\b/.test(text)) return 'pct';
+  if (/\bdays\b/.test(text)) return 'days';
+  if (/debt ?\/? ?equity|debt to equity|price to cash flow|interest cover|peg|current ratio|quick ratio|cfo ?\/? ?pat/.test(key)) {
+    return 'x';
+  }
+  if (/\beps\b|book value|face value/.test(text)) return 'rs';
+  return 'number';
+}
+
+function ratioLabel(head: string): string {
+  return ratioText(
+    head
+      .replace(/<span[^>]*class=['"]?infolink['"]?[\s\S]*?<\/span>/gi, ' ')
+      .replace(/-->/g, ' ')
+      .replace(/[↑↓]/g, ' '),
+  ).replace(/\s*\+\s*$/, '');
+}
+
+function ratioInfo(head: string): string | null {
+  const original = /(?:^|\s)data-original-title=(?:"([^"]*)"|'([^']*)')/i.exec(head);
+  const title = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/i.exec(head);
+  const raw = (original?.[1] || original?.[2])?.trim() ? original : title;
+  const value = (raw?.[1] || raw?.[2] || '').trim();
+  if (!value) return null;
+  return ratioText(value);
+}
+
+function ratioSeries(body: string): { label: string; value: number }[] {
+  const rawValues = /data-chart_values="([^"]*)"/i.exec(body)?.[1];
+  if (!rawValues) return [];
+  const rawLabels = /data-chart_labels="([^"]*)"/i.exec(body)?.[1];
+  try {
+    const values = JSON.parse(rawValues) as unknown;
+    const labels = rawLabels ? (JSON.parse(rawLabels) as unknown) : [];
+    if (!Array.isArray(values)) return [];
+    const labelList = Array.isArray(labels) ? labels : [];
+    return values
+      .map((value, index) => ({
+        label: String(labelList[index] ?? index + 1).trim(),
+        value: Number(value),
+      }))
+      .filter((point) => Number.isFinite(point.value));
+  } catch {
+    return [];
+  }
+}
+
+export function parseFinologyRatios(html: string): { asOf: string | null; cards: RatioCard[] } | null {
+  const start = html.indexOf('id="ratios"');
+  if (start < 0) return null;
+  const stops = ['id="mainContent_ShareHolding"', 'id="mainContent_ProsAndCons"', '</body>']
+    .map((marker) => html.indexOf(marker, start))
+    .filter((index) => index > start);
+  const section = html.slice(start, stops.length ? Math.min(...stops) : html.length);
+
+  const heads = [...section.matchAll(/<h4[^>]*>[\s\S]*?<\/h4>/gi)];
+  if (!heads.length) return null;
+
+  const cards: RatioCard[] = [];
+  const seen = new Set<string>();
+  let asOf: string | null = null;
+
+  for (let i = 0; i < heads.length; i += 1) {
+    const head = heads[i];
+    const bodyEnd = i + 1 < heads.length ? (heads[i + 1].index ?? section.length) : section.length;
+    const body = section.slice((head.index ?? 0) + head[0].length, bodyEnd);
+    const label = ratioLabel(head[0]);
+    if (!label || label.length > 80) continue;
+    const key = ratioKey(label);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+
+    const unit = ratioUnit(label, key);
+    const chartUnit: RatioUnit = key === 'sales growth' || key === 'profit growth' ? 'cr' : unit;
+    const series = ratioSeries(body);
+
+    let y1: number | null = null;
+    let y3: number | null = null;
+    let y5: number | null = null;
+    for (const match of body.matchAll(
+      /<span class="duration">([\s\S]*?)<\/span>\s*<span class="durationvalue">([\s\S]*?)<\/span>/gi,
+    )) {
+      const duration = ratioText(match[1]).toLowerCase();
+      const value = ratioNumber(match[2]);
+      if (duration.startsWith('1')) y1 = value;
+      else if (duration.startsWith('3')) y3 = value;
+      else if (duration.startsWith('5')) y5 = value;
+    }
+
+    let value = y1;
+    if (value == null) {
+      const headline = /<span class="h2">([\s\S]*?)<\/span>\s*<\/span>/i.exec(body)?.[1];
+      if (headline) value = ratioNumber(headline);
+    }
+    if (value == null && series.length) value = series[series.length - 1].value;
+    if (value == null && y3 == null && y5 == null && !series.length) continue;
+
+    if (!asOf && series.length) asOf = series[series.length - 1].label;
+    cards.push({
+      key,
+      label,
+      unit,
+      chartUnit,
+      value,
+      y1,
+      y3,
+      y5,
+      series,
+      info: ratioInfo(head[0]),
+    });
+  }
+
+  return cards.length ? { asOf, cards } : null;
+}
+
+async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+      headers: {
+        'User-Agent': PEERS_UA,
+        Accept: 'text/html',
+        'X-Return-Format': 'html',
+        'X-Target-Selector': '#ratios',
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    return html.includes('id="ratios"') ? html : null;
+  } catch {
+    return null;
+  }
+}
+
+async function artifactRatios(request: Request, symbol: string): Promise<RatiosArtifactEntry | null> {
+  if (ratiosArtifactCache && Date.now() - ratiosArtifactCache.at < RATIOS_ARTIFACT_TTL) {
+    return ratiosArtifactCache.data[symbol] ?? null;
+  }
+  try {
+    const origin = new URL(request.url).origin;
+    const res = await fetch(`${origin}/finology-ratios.json`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as RatiosArtifact;
+    const data = json?.data && typeof json.data === 'object' ? json.data : {};
+    ratiosArtifactCache = { at: Date.now(), data };
+    return data[symbol] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function ratiosResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('ratios') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = ratiosCache.get(symbol);
+  if (hit && Date.now() - hit.at < RATIOS_TTL) return peersJson(hit.body);
+
+  const artifact = await artifactRatios(request, symbol);
+  const artifactAge = artifact ? Date.now() - Date.parse(artifact.fetchedAt) : Number.POSITIVE_INFINITY;
+  if (artifact && artifact.cards.length && Number.isFinite(artifactAge) && artifactAge < RATIOS_ARTIFACT_FRESH) {
+    const body: RatiosBody = {
+      symbol,
+      asOf: artifact.asOf,
+      cards: artifact.cards,
+      fetchedAt: artifact.fetchedAt,
+      source: 'artifact',
+    };
+    ratiosCache.set(symbol, { at: Date.now(), body });
+    capCache(ratiosCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  }
+
+  try {
+    const html = await fetchFinologyRatiosHtml(symbol);
+    const parsed = html ? parseFinologyRatios(html) : null;
+    if (!parsed) throw new Error('ratio section unavailable');
+    const body: RatiosBody = {
+      symbol,
+      asOf: parsed.asOf,
+      cards: parsed.cards,
+      fetchedAt: new Date().toISOString(),
+      source: 'live',
+    };
+    ratiosCache.set(symbol, { at: Date.now(), body });
+    capCache(ratiosCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    if (artifact && artifact.cards.length) {
+      const body: RatiosBody = {
+        symbol,
+        asOf: artifact.asOf,
+        cards: artifact.cards,
+        fetchedAt: artifact.fetchedAt,
+        source: 'artifact',
+      };
+      ratiosCache.set(symbol, { at: Date.now(), body });
+      capCache(ratiosCache, PAGE_CACHE_MAX);
+      return peersJson(body);
+    }
+    return peersJson({ error: err instanceof Error ? err.message : 'ratio charts unavailable' }, 502);
   }
 }
 

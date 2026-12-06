@@ -642,6 +642,45 @@ function validateShareholding(data: unknown, file: string, issues: Issue[]): num
   return Object.keys(rows).length;
 }
 
+function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'finology-ratios must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = isRecord(data.data) ? data.data : null;
+  if (!rows) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, row] of Object.entries(rows)) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `data.${symbol}`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (!isStr(row.fetchedAt)) issues.push(error(file, `data.${symbol}.fetchedAt`, 'fetchedAt required'));
+    const cards = Array.isArray(row.cards) ? row.cards : null;
+    if (!cards || cards.length === 0) {
+      issues.push(error(file, `data.${symbol}.cards`, 'at least one ratio card is required'));
+      continue;
+    }
+    for (const card of cards) {
+      if (!isRecord(card) || !isStr(card.label)) {
+        issues.push(error(file, `data.${symbol}.cards`, 'each card needs a label'));
+        continue;
+      }
+      if (card.value !== null && card.value !== undefined && !isNum(card.value)) {
+        issues.push(error(file, `data.${symbol}.cards`, `${card.label} value must be a number or null`));
+      }
+      if (!Array.isArray(card.series)) {
+        issues.push(error(file, `data.${symbol}.cards`, `${card.label} series must be an array`));
+      }
+    }
+  }
+  return Object.keys(rows).length;
+}
+
 function validatePaperLatest(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper latest must be an object'));
@@ -712,6 +751,7 @@ const SPECS: Spec[] = [
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
+  { file: 'finology-ratios.json', core: false, validate: validateFinologyRatios },
   { file: 'paper/latest.json', core: false, validate: validatePaperLatest },
   { file: 'paper/state.json', core: false, validate: validatePaperState },
   { file: 'paper/daily.json', core: false, validate: validatePaperDaily },
