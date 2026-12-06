@@ -613,6 +613,35 @@ function validatePaperLearning(data: unknown, file: string, issues: Issue[]): nu
   return isRecord(data.strategies) ? Object.keys(data.strategies).length : null;
 }
 
+function validateShareholding(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'shareholding must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = isRecord(data.data) ? data.data : null;
+  if (!rows) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, row] of Object.entries(rows)) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `data.${symbol}`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (!isStr(row.asOf)) issues.push(error(file, `data.${symbol}.asOf`, 'asOf required'));
+    for (const key of ['promoter', 'fii', 'dii', 'government', 'public', 'pledge']) {
+      const value = row[key];
+      if (value !== null && value !== undefined && (!isNum(value) || value < 0 || value > 100)) {
+        issues.push(error(file, `data.${symbol}.${key}`, `${key} must be 0..100 or null`));
+      }
+    }
+    if (!isRecord(row.sources)) issues.push(error(file, `data.${symbol}.sources`, 'sources map required'));
+  }
+  return Object.keys(rows).length;
+}
+
 function validatePaperLatest(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper latest must be an object'));
@@ -682,6 +711,7 @@ const SPECS: Spec[] = [
   { file: 'fills.json', core: false, validate: validateFills },
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
   { file: 'concalls.json', core: false, validate: validateConcalls },
+  { file: 'shareholding.json', core: false, validate: validateShareholding },
   { file: 'paper/latest.json', core: false, validate: validatePaperLatest },
   { file: 'paper/state.json', core: false, validate: validatePaperState },
   { file: 'paper/daily.json', core: false, validate: validatePaperDaily },

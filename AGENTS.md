@@ -37,6 +37,7 @@ Model-invoked helpers (`tdd`, `code-review`, `diagnosing-bugs`, `research`, `dom
 - **Never scrape through the user's browser profile, cookies, or a logged-in session.** Use unauthenticated, incognito-equivalent HTTP requests: plain `fetch`, no cookies, no stored credentials, a normal user agent.
 - Respect rate limits; prefer official APIs and published files. Never bypass a paywall, login, or anti-bot control.
 - Record source, timestamp and confidence for every scraped field. See `docs/devops/SCRAPING-POLICY.md`.
+- **Source hierarchy:** NSE/BSE official prices > **Screener.in for fundamentals, ROE, promoter/FII/DII/shareholding** > Finology for promoter pledge > Yahoo/TradingView as fallback. On any conflict, Screener.in wins.
 
 ## Repo notes
 
