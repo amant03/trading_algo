@@ -12,8 +12,6 @@ import {
   verifyLocalAccount,
 } from './lib/localAccounts';
 
-const USER_KEY = 'tradealgo.auth.user.v1';
-
 // When the build carries a backend origin (VITE_API_URL) the Fastify API is
 // called directly on its native /auth/* routes. Without one — the static
 // Vercel deploy and local dev — accounts are stored in this browser instead.
@@ -51,23 +49,12 @@ export function loadToken(): string | null {
   }
 }
 
-function loadCachedUser(): AuthUser | null {
-  try {
-    const raw = localStorage.getItem(USER_KEY);
-    if (!raw) return null;
-    const u = JSON.parse(raw) as AuthUser;
-    return typeof u?.id === 'number' && typeof u?.email === 'string' ? u : null;
-  } catch {
-    return null;
-  }
-}
-
-function persist(token: string | null, user: AuthUser | null): void {
+/** Only the opaque session marker is stored; the profile is rebuilt from the
+ *  local account row so the UI never keeps a second copy of the user record. */
+function persist(token: string | null): void {
   try {
     if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
     else localStorage.removeItem(AUTH_TOKEN_KEY);
-    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
-    else localStorage.removeItem(USER_KEY);
   } catch {
     // storage unavailable — session lasts until reload
   }
@@ -80,6 +67,19 @@ function localToken(id: number): string {
 
 function isLocalToken(token: string | null): boolean {
   return typeof token === 'string' && token.startsWith(LOCAL_TOKEN_PREFIX);
+}
+
+function localUserId(token: string | null): number | null {
+  if (!isLocalToken(token)) return null;
+  const id = Number((token as string).split('.')[1]);
+  return Number.isFinite(id) ? id : null;
+}
+
+function userFromSession(token: string | null): AuthUser | null {
+  const id = localUserId(token);
+  if (id == null) return null;
+  const record = findLocalAccount(id);
+  return record ? toAuthUser(record) : null;
 }
 
 interface AuthState {
@@ -96,9 +96,11 @@ interface AuthState {
   setError: (e: string | null) => void;
 }
 
+const startToken = loadToken();
+
 export const useAuth = create<AuthState>((set, get) => ({
-  token: loadToken(),
-  user: loadCachedUser(),
+  token: startToken,
+  user: userFromSession(startToken),
   ready: false,
   busy: false,
   error: null,
@@ -110,7 +112,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         const record = await createLocalAccount({ email, password, displayName });
         const token = localToken(record.id);
         const user = toAuthUser(record);
-        persist(token, user);
+        persist(token);
         set({ token, user, ready: true, busy: false });
         // Carry an anonymous list into the first profile on this device.
         setWatchlistProfile(record.id, { seedFromGuest: true });
@@ -122,7 +124,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     try {
       const r = await apiPost<AuthResponse>(authPath('signup'), { email, password, displayName });
-      persist(r.token, r.user);
+      persist(r.token);
       set({ token: r.token, user: r.user, ready: true, busy: false });
       setWatchlistProfile(r.user.id);
       void syncWatchlist();
@@ -140,7 +142,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         const record = await verifyLocalAccount(email, password);
         const token = localToken(record.id);
         const user = toAuthUser(record);
-        persist(token, user);
+        persist(token);
         set({ token, user, ready: true, busy: false });
         setWatchlistProfile(record.id);
         return true;
@@ -151,7 +153,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     }
     try {
       const r = await apiPost<AuthResponse>(authPath('login'), { email, password });
-      persist(r.token, r.user);
+      persist(r.token);
       set({ token: r.token, user: r.user, ready: true, busy: false });
       setWatchlistProfile(r.user.id);
       void syncWatchlist();
@@ -165,19 +167,16 @@ export const useAuth = create<AuthState>((set, get) => ({
   logout: () => {
     const { token } = get();
     if (token && !isLocalToken(token)) apiPost(authPath('logout'), {}).catch(() => {});
-    persist(null, null);
+    persist(null);
     set({ token: null, user: null, ready: true, error: null });
     setWatchlistProfile(null);
   },
 
   refresh: async () => {
-    const { token, user } = get();
+    const { token } = get();
     if (!token) {
       // A cached user without a session token is a half-cleared store.
-      if (user) {
-        persist(null, null);
-        setWatchlistProfile(null);
-      }
+      if (get().user) setWatchlistProfile(null);
       set({ user: null, ready: true });
       return;
     }
@@ -185,33 +184,32 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (!isLocalToken(token)) {
         // A server token left over from an older build cannot authenticate a
         // device-local profile.
-        persist(null, null);
+        persist(null);
         set({ token: null, user: null, ready: true });
         setWatchlistProfile(null);
         return;
       }
       // Device-local session: keep it only while the profile still exists.
-      const record = user ? findLocalAccount(user.id) : null;
+      const id = localUserId(token);
+      const record = id == null ? null : findLocalAccount(id);
       if (!record) {
-        persist(null, null);
+        persist(null);
         set({ token: null, user: null, ready: true });
         setWatchlistProfile(null);
         return;
       }
       const fresh = toAuthUser(record);
-      persist(token, fresh);
       set({ user: fresh, ready: true });
       setWatchlistProfile(fresh.id);
       return;
     }
     try {
       const r = await apiGet<{ user: AuthUser; accountId: number }>(authPath('me'));
-      persist(token, r.user);
       set({ user: r.user, ready: true });
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         // Token rejected by the backend — drop the dead session.
-        persist(null, null);
+        persist(null);
         set({ token: null, user: null, ready: true });
         setWatchlistProfile(null);
       } else {
@@ -228,14 +226,11 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (accountsAreLocal || isLocalToken(token)) {
       const updated = updateLocalAccount(user.id, { hasOnboarded: true });
       if (!updated) return;
-      const fresh = toAuthUser(updated);
-      persist(token, fresh);
-      set({ user: fresh });
+      set({ user: toAuthUser(updated) });
       return;
     }
     try {
       const r = await apiPatch<{ user: AuthUser }>(authPath('me'), { hasOnboarded: true });
-      persist(token, r.user);
       set({ user: r.user });
     } catch {
       // offline — walkthrough state just won't persist server-side

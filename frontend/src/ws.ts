@@ -69,14 +69,12 @@ let snapshotTimer: ReturnType<typeof setInterval> | null = null;
 // legacy v1 key is adopted once on first run).
 const WL_LEGACY_KEY = 'tradealgo.watchlist.v1';
 const WL_KEY_PREFIX = 'tradealgo.watchlist.v2';
-const AUTH_USER_KEY = 'tradealgo.auth.user.v1';
-
 function readCachedUserId(): number | null {
   try {
-    const raw = localStorage.getItem(AUTH_USER_KEY);
-    if (!raw) return null;
-    const user = JSON.parse(raw) as { id?: unknown };
-    return typeof user?.id === 'number' ? user.id : null;
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token || !token.startsWith('local.')) return null;
+    const id = Number(token.split('.')[1]);
+    return Number.isFinite(id) ? id : null;
   } catch {
     return null;
   }
