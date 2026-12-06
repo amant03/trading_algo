@@ -3,10 +3,19 @@ import Modal from './Modal';
 import { sanitizeBrief, type CompanyProfile } from '../lib/companyProfile';
 import { fetchScreenerCompany } from '../lib/screenerCompany';
 
+interface FinologyNote {
+  symbol: string;
+  html: string;
+  sourceUrl: string;
+  asOf: string;
+}
+
 export default function CompanyBrief({ symbol, fallback }: { symbol: string; fallback: string | null }) {
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'miss'>('loading');
   const [open, setOpen] = useState(false);
+  const [finology, setFinology] = useState<FinologyNote | null>(null);
+  const [finologyState, setFinologyState] = useState<'idle' | 'loading' | 'miss'>('idle');
 
   useEffect(() => {
     let live = true;
@@ -32,6 +41,24 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
       .catch(() => { if (live) setState('miss'); });
     return () => { live = false; };
   }, [symbol]);
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setFinologyState('loading');
+    setFinology(null);
+    fetch(`/api/macro?profile=${encodeURIComponent(symbol)}`)
+      .then((res) => (res.ok ? (res.json() as Promise<FinologyNote>) : null))
+      .then((data) => {
+        if (!live) return;
+        if (data?.html) {
+          setFinology(data);
+          setFinologyState('idle');
+        } else setFinologyState('miss');
+      })
+      .catch(() => { if (live) setFinologyState('miss'); });
+    return () => { live = false; };
+  }, [open, symbol]);
 
   const about = profile?.aboutHtml ?? '';
   const points = profile?.pointsHtml ?? '';
@@ -199,6 +226,35 @@ export default function CompanyBrief({ symbol, fallback }: { symbol: string; fal
               </div>
             ) : (
               <p className="brief-empty">No pros or cons have been generated for this company.</p>
+            )}
+          </section>
+
+          <section>
+            <h3>Business overview &amp; financial analysis</h3>
+            {finologyState === 'loading' && (
+              <div className="brief-skeleton" aria-label="Loading Finology company note">
+                <span />
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
+            {finology && (
+              <>
+                <div className="brief-copy brief-long" dangerouslySetInnerHTML={{ __html: sanitizeBrief(finology.html) }} />
+                <p className="brief-source">
+                  Source: <a href={finology.sourceUrl} target="_blank" rel="noopener noreferrer">Finology Ticker</a>.
+                  Fetched anonymously through a reader proxy.
+                </p>
+              </>
+            )}
+            {finologyState === 'miss' && (
+              <p className="brief-empty">
+                Finology has no full business and financial note for {symbol} yet.{' '}
+                <a href={`https://ticker.finology.in/company/${encodeURIComponent(symbol)}`} target="_blank" rel="noopener noreferrer">
+                  Open on Finology
+                </a>
+              </p>
             )}
           </section>
 
