@@ -887,6 +887,7 @@ async function getMacro(request?: Request): Promise<Response> {
     if (q.has('ownership')) return ownershipResponse(request);
     if (q.has('ratios')) return ratiosResponse(request);
     if (q.has('documents')) return documentsResponse(request);
+    if (q.has('global')) return globalResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
@@ -1544,6 +1545,356 @@ async function documentsResponse(request: Request): Promise<Response> {
   } catch (err) {
     return peersJson({ error: err instanceof Error ? err.message : 'documents lookup failed' }, 502);
   }
+}
+
+// GET /api/macro?global=BTC-USD
+// Quote, profile, statistics and news for a global instrument (crypto, FX,
+// bullion, commodity, index, ETF or international stock). Yahoo's quoteSummary
+// needs an anonymous crumb/cookie handshake; the chart meta is the fallback.
+
+interface GlobalNewsItem {
+  title: string;
+  url: string;
+  source: string;
+  publishedAt: string;
+}
+
+interface GlobalStat {
+  label: string;
+  value: string;
+}
+
+const GLOBAL_TTL = 5 * 60 * 1000;
+const globalCache = new Map<string, { at: number; body: unknown }>();
+let yahooSession: { at: number; cookie: string; crumb: string } | null = null;
+
+function yValue(module: Record<string, unknown> | undefined, key: string): number | null {
+  const value = module?.[key];
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof value === 'object') {
+    const raw = (value as { raw?: unknown }).raw;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  }
+  return null;
+}
+
+function yString(module: Record<string, unknown> | undefined, key: string): string | null {
+  const value = module?.[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function moneyCompact(value: number | null, currency?: string | null): string | null {
+  if (value == null) return null;
+  const symbol = currency === 'INR' ? '₹' : currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '';
+  const abs = Math.abs(value);
+  if (abs >= 1e12) return `${symbol}${(value / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${symbol}${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${symbol}${(value / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${symbol}${(value / 1e3).toFixed(1)}K`;
+  return `${symbol}${value.toFixed(2)}`;
+}
+
+function fmtNum(value: number | null, digits = 2): string | null {
+  return value == null ? null : value.toLocaleString('en-IN', { maximumFractionDigits: digits });
+}
+
+function pct(value: number | null): string | null {
+  if (value == null) return null;
+  const p = Math.abs(value) <= 1.5 ? value * 100 : value;
+  return `${p.toFixed(2)}%`;
+}
+
+function rawPct(value: number | null): string | null {
+  return value == null ? null : `${value.toFixed(2)}%`;
+}
+
+async function yahooSessionGet(): Promise<{ cookie: string; crumb: string } | null> {
+  if (yahooSession && Date.now() - yahooSession.at < 30 * 60 * 1000) return yahooSession;
+  try {
+    const home = await fetch('https://fc.yahoo.com', {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8_000),
+    });
+    const setCookies =
+      (home.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+    const cookie = setCookies.map((entry) => entry.split(';')[0]).join('; ');
+    if (!cookie) return null;
+    const crumbRes = await fetch('https://query1.finance.yahoo.com/v1/test/getcrumb', {
+      headers: { 'User-Agent': PEERS_UA, Cookie: cookie, Accept: 'text/plain' },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!crumbRes.ok) return null;
+    const crumb = (await crumbRes.text()).trim();
+    if (!crumb || crumb.length > 40) return null;
+    yahooSession = { at: Date.now(), cookie, crumb };
+    return yahooSession;
+  } catch {
+    return null;
+  }
+}
+
+function globalClass(symbol: string, quoteType: string | null): string {
+  const type = (quoteType ?? '').toUpperCase();
+  if (type === 'CRYPTOCURRENCY') return 'crypto';
+  if (type === 'CURRENCY') return 'forex';
+  if (type === 'INDEX') return 'index';
+  if (type === 'ETF') return 'etf';
+  if (type === 'FUTURE') return /^(GC|SI|PL)=/.test(symbol.toUpperCase()) ? 'bullion' : 'commodity';
+  return 'stock';
+}
+
+function newsQueryFor(symbol: string, name: string): string {
+  const key = symbol.toUpperCase();
+  const fixed: Record<string, string> = {
+    'BTC-USD': 'Bitcoin',
+    'ETH-USD': 'Ethereum',
+    'SOL-USD': 'Solana',
+    'XRP-USD': 'XRP',
+    'GC=F': 'gold price',
+    'SI=F': 'silver price',
+    'CL=F': 'crude oil',
+    'NG=F': 'natural gas',
+    'HG=F': 'copper price',
+    'INR=X': 'USD INR',
+    'USDINR=X': 'USD INR',
+    '^NSEI': 'Nifty 50',
+    '^NSEBANK': 'Bank Nifty',
+    '^GSPC': 'S&P 500',
+    '^IXIC': 'Nasdaq',
+    '^DJI': 'Dow Jones',
+  };
+  return fixed[key] ?? (name.replace(/\s+(USD|Futures?.*)$/i, '').trim() || symbol);
+}
+
+function parseGoogleNews(xml: string): GlobalNewsItem[] {
+  const out: GlobalNewsItem[] = [];
+  for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const block = match[1];
+    const rawTitle = /<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i.exec(block)?.[1] ?? '';
+    const link = /<link>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/link>/i.exec(block)?.[1] ?? '';
+    const pub = /<pubDate>([\s\S]*?)<\/pubDate>/i.exec(block)?.[1] ?? '';
+    const source = /<source[^>]*>([\s\S]*?)<\/source>/i.exec(block)?.[1] ?? '';
+    let title = decode(rawTitle).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const cleanSource = decode(source).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cleanSource && title.endsWith(` - ${cleanSource}`)) {
+      title = title.slice(0, -(cleanSource.length + 3)).trim();
+    }
+    if (!title || !link) continue;
+    out.push({
+      title,
+      url: decode(link).trim(),
+      source: cleanSource || 'News',
+      publishedAt: pub ? new Date(pub).toISOString() : new Date().toISOString(),
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+async function globalNews(symbol: string, name: string): Promise<GlobalNewsItem[]> {
+  const q = newsQueryFor(symbol, name);
+  try {
+    const res = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`,
+      {
+        headers: { 'User-Agent': PEERS_UA, Accept: 'application/rss+xml,text/xml' },
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    if (!res.ok) return [];
+    return parseGoogleNews(await res.text());
+  } catch {
+    return [];
+  }
+}
+
+async function globalResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('global') ?? '').trim();
+  if (!/^[A-Za-z0-9^.=_/-]{1,24}$/.test(symbol)) {
+    return peersJson({ error: 'missing or invalid symbol' }, 400);
+  }
+
+  const hit = globalCache.get(symbol);
+  if (hit && Date.now() - hit.at < GLOBAL_TTL) return peersJson(hit.body);
+
+  let result: Record<string, Record<string, unknown>> = {};
+  const session = await yahooSessionGet();
+  if (session) {
+    try {
+      const res = await fetch(
+        `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}` +
+          `?modules=assetProfile,summaryDetail,defaultKeyStatistics,financialData,price,quoteType` +
+          `&crumb=${encodeURIComponent(session.crumb)}`,
+        {
+          headers: {
+            'User-Agent': PEERS_UA,
+            Cookie: session.cookie,
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          quoteSummary?: { result?: Array<Record<string, Record<string, unknown>>> };
+        };
+        result = json.quoteSummary?.result?.[0] ?? {};
+      }
+    } catch {
+      result = {};
+    }
+  }
+
+  let meta: Record<string, unknown> = {};
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
+        `?range=5d&interval=1d&includePrePost=false`,
+      { headers: { 'User-Agent': PEERS_UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8_000) },
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        chart?: { result?: Array<{ meta?: Record<string, unknown> }> };
+      };
+      meta = json.chart?.result?.[0]?.meta ?? {};
+    }
+  } catch {
+    // quoteSummary alone can still provide the quote
+  }
+
+  const priceMod = result.price;
+  const quoteTypeMod = result.quoteType;
+  const summary = result.summaryDetail;
+  const keyStats = result.defaultKeyStatistics;
+  const financial = result.financialData;
+  const profileMod = result.assetProfile;
+
+  const name =
+    yString(priceMod, 'longName') ??
+    yString(priceMod, 'shortName') ??
+    yString(quoteTypeMod, 'longName') ??
+    yString(quoteTypeMod, 'shortName') ??
+    (typeof meta.longName === 'string' ? meta.longName : null) ??
+    (typeof meta.shortName === 'string' ? meta.shortName : null) ??
+    symbol;
+  const quoteType = yString(quoteTypeMod, 'quoteType') ?? yString(priceMod, 'quoteType');
+  const currency = yString(priceMod, 'currency') ?? (typeof meta.currency === 'string' ? meta.currency : null);
+  const exchange =
+    yString(priceMod, 'exchangeName') ??
+    yString(quoteTypeMod, 'exchange') ??
+    (typeof meta.exchangeName === 'string' ? meta.exchangeName : null);
+
+  const metaNum = (key: string): number | null => {
+    const value = meta[key];
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  };
+  const priceValue = yValue(priceMod, 'regularMarketPrice') ?? metaNum('regularMarketPrice');
+  const previousClose =
+    yValue(priceMod, 'regularMarketPreviousClose') ??
+    metaNum('chartPreviousClose') ??
+    metaNum('previousClose');
+  const changeRaw = yValue(priceMod, 'regularMarketChange');
+  const changePctRaw = yValue(priceMod, 'regularMarketChangePercent');
+  const change = changeRaw ?? (priceValue != null && previousClose != null ? priceValue - previousClose : null);
+  const changePct =
+    changePctRaw != null
+      ? changePctRaw * 100
+      : change != null && previousClose
+        ? (change / previousClose) * 100
+        : null;
+  const dayHigh = yValue(priceMod, 'regularMarketDayHigh') ?? yValue(summary, 'dayHigh') ?? metaNum('regularMarketDayHigh');
+  const dayLow = yValue(priceMod, 'regularMarketDayLow') ?? yValue(summary, 'dayLow') ?? metaNum('regularMarketDayLow');
+  const volume = yValue(priceMod, 'regularMarketVolume') ?? yValue(summary, 'volume') ?? metaNum('regularMarketVolume');
+  const marketCap = yValue(priceMod, 'marketCap') ?? yValue(summary, 'marketCap');
+  const fiftyTwoLow = yValue(summary, 'fiftyTwoWeekLow') ?? metaNum('fiftyTwoWeekLow');
+  const fiftyTwoHigh = yValue(summary, 'fiftyTwoWeekHigh') ?? metaNum('fiftyTwoWeekHigh');
+
+  const quote = {
+    price: priceValue,
+    change,
+    changePct,
+    previousClose,
+    open: yValue(priceMod, 'regularMarketOpen') ?? yValue(summary, 'open'),
+    dayHigh,
+    dayLow,
+    volume,
+    marketCap,
+    fiftyTwoWeekLow: fiftyTwoLow,
+    fiftyTwoWeekHigh: fiftyTwoHigh,
+    currency,
+  };
+
+  const stats: GlobalStat[] = [];
+  const add = (label: string, value: string | null) => {
+    if (value != null && value !== '—') stats.push({ label, value });
+  };
+  add('Market cap', moneyCompact(marketCap, currency));
+  add('Enterprise value', moneyCompact(yValue(keyStats, 'enterpriseValue'), currency));
+  add('P/E (TTM)', fmtNum(yValue(summary, 'trailingPE')));
+  add('Forward P/E', fmtNum(yValue(summary, 'forwardPE') ?? yValue(keyStats, 'forwardPE')));
+  add('PEG ratio', fmtNum(yValue(keyStats, 'pegRatio')));
+  add('Price/Sales', fmtNum(yValue(summary, 'priceToSalesTrailing12Months')));
+  add('Price/Book', fmtNum(yValue(keyStats, 'priceToBook')));
+  add('EPS (TTM)', moneyCompact(yValue(keyStats, 'trailingEps'), currency));
+  add('Dividend yield', pct(yValue(summary, 'dividendYield')));
+  add('Beta', fmtNum(yValue(summary, 'beta') ?? yValue(keyStats, 'beta')));
+  add('Revenue', moneyCompact(yValue(financial, 'totalRevenue'), currency));
+  add('Gross margin', pct(yValue(financial, 'grossMargins')));
+  add('Operating margin', pct(yValue(financial, 'operatingMargins')));
+  add('Profit margin', pct(yValue(financial, 'profitMargins')));
+  add('ROE', pct(yValue(financial, 'returnOnEquity')));
+  add('ROA', pct(yValue(financial, 'returnOnAssets')));
+  add('Debt/Equity', rawPct(yValue(financial, 'debtToEquity')));
+  add('Current ratio', fmtNum(yValue(financial, 'currentRatio')));
+  add('Total cash', moneyCompact(yValue(financial, 'totalCash'), currency));
+  add('Total debt', moneyCompact(yValue(financial, 'totalDebt'), currency));
+  add('Shares outstanding', moneyCompact(yValue(keyStats, 'sharesOutstanding')));
+  add('Float', moneyCompact(yValue(keyStats, 'floatShares')));
+  add('Avg volume', (() => {
+    const value = yValue(summary, 'averageVolume');
+    return value != null && value > 0 ? moneyCompact(value) : null;
+  })());
+  add('Day range', dayLow != null && dayHigh != null ? `${fmtNum(dayLow)} – ${fmtNum(dayHigh)}` : null);
+  add('52-week range', fiftyTwoLow != null && fiftyTwoHigh != null ? `${fmtNum(fiftyTwoLow)} – ${fmtNum(fiftyTwoHigh)}` : null);
+  add('Open interest', moneyCompact(yValue(summary, 'openInterest')));
+  add('Circulating supply', moneyCompact(yValue(summary, 'circulatingSupply') ?? yValue(keyStats, 'circulatingSupply')));
+  add('Max supply', moneyCompact(yValue(summary, 'maxSupply') ?? yValue(keyStats, 'maxSupply')));
+  add('Bid', (() => {
+    const value = yValue(summary, 'bid');
+    return value != null && value > 0 ? fmtNum(value) : null;
+  })());
+  add('Ask', (() => {
+    const value = yValue(summary, 'ask');
+    return value != null && value > 0 ? fmtNum(value) : null;
+  })());
+
+  const profile = {
+    sector: yString(profileMod, 'sector'),
+    industry: yString(profileMod, 'industry'),
+    description: yString(profileMod, 'longBusinessSummary'),
+    website: yString(profileMod, 'website'),
+    country: yString(profileMod, 'country'),
+    employees: yValue(profileMod, 'fullTimeEmployees'),
+  };
+
+  const news = await globalNews(symbol, name);
+  const body = {
+    symbol,
+    name,
+    className: globalClass(symbol, quoteType),
+    quoteType,
+    exchange,
+    currency,
+    quote,
+    profile,
+    stats,
+    news,
+    fetchedAt: new Date().toISOString(),
+  };
+  globalCache.set(symbol, { at: Date.now(), body });
+  capCache(globalCache, PAGE_CACHE_MAX);
+  return peersJson(body);
 }
 
 // Screener.in peer-comparison table, parsed from the company page HTML.

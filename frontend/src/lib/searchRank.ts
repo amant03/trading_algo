@@ -8,6 +8,9 @@ export interface SearchCandidate {
   name: string;
   series?: string;
   mktCap?: number | null;
+  aliases?: string[];
+  /** Curated majors win an exact name/alias match over an unrelated ticker. */
+  priority?: number;
 }
 
 /** Tickers the market stopped using, but people still type. */
@@ -44,9 +47,12 @@ export function rankSearch<T extends SearchCandidate>(rows: T[], query: string, 
   const scored: { row: T; tier: number; cap: number }[] = [];
   for (const row of rows) {
     const tickers = tickersOf(row.symbol);
-    const name = (row.name || '').toUpperCase();
+    const primaryName = (row.name || '').toUpperCase();
+    const name = `${row.name || ''} ${(row.aliases ?? []).join(' ')}`.toUpperCase();
     const nameWords = wordsOf(name);
     const exact = tickers.some((t) => t === symbolNeedle);
+    const nameExact = primaryName === term;
+    const aliasExact = (row.aliases ?? []).some((alias) => alias.trim().toUpperCase() === term);
     const symPrefix = tickers.some((t) => t.startsWith(symbolNeedle));
     const namePrefix = name.startsWith(term);
     const wordHit = words.every((w) => nameWords.some((nw) => nw.startsWith(w)));
@@ -54,10 +60,15 @@ export function rankSearch<T extends SearchCandidate>(rows: T[], query: string, 
 
     let tier = -1;
     if (exact) tier = 0;
-    else if (symPrefix) tier = 1;
-    else if (namePrefix) tier = 2;
-    else if (wordHit) tier = 3;
-    else if (symHas) tier = 4;
+    else if (nameExact) tier = 1;
+    else if (symPrefix) tier = 2;
+    else if (namePrefix) tier = 3;
+    else if (wordHit) tier = 4;
+    else if (symHas) tier = 5;
+    if (row.priority && (nameExact || aliasExact)) {
+      scored.push({ row, tier: -1, cap: row.mktCap ?? 0 });
+      continue;
+    }
     if (tier < 0) continue;
     if (tier > 0 && isFund(row, name)) tier += 5;
     scored.push({ row, tier, cap: row.mktCap ?? 0 });

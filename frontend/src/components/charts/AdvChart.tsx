@@ -87,13 +87,13 @@ function earnLines(e: ChartEarn): string[] {
   const epsSurp = surprisePct(e.eps, e.epsEst);
   const revSurp = surprisePct(e.revenue, e.revenueEst);
   const lines = [
-    e.upcoming ? `Next earnings${e.period ? ` Â· ${e.period}` : ''}` : `Earnings${e.period ? ` Â· ${e.period}` : ''}`,
+    e.upcoming ? `Next earnings${e.period ? ` · ${e.period}` : ''}` : `Earnings${e.period ? ` · ${e.period}` : ''}`,
   ];
   if (e.eps != null || e.epsEst != null) {
-    lines.push(`EPS ${e.eps != null ? fmt(e.eps) : 'â€”'} vs ${e.epsEst != null ? fmt(e.epsEst) : 'â€”'}${epsSurp ? ` Â· ${epsSurp}` : ''}`);
+    lines.push(`EPS ${e.eps != null ? fmt(e.eps) : 'â€”'} vs ${e.epsEst != null ? fmt(e.epsEst) : 'â€”'}${epsSurp ? ` · ${epsSurp}` : ''}`);
   }
   if (e.revenue != null || e.revenueEst != null) {
-    lines.push(`Revenue ${e.revenue != null ? fmtCompact(e.revenue) : 'â€”'} vs ${e.revenueEst != null ? fmtCompact(e.revenueEst) : 'â€”'}${revSurp ? ` Â· ${revSurp}` : ''}`);
+    lines.push(`Revenue ${e.revenue != null ? fmtCompact(e.revenue) : 'â€”'} vs ${e.revenueEst != null ? fmtCompact(e.revenueEst) : 'â€”'}${revSurp ? ` · ${revSurp}` : ''}`);
   }
   return lines;
 }
@@ -164,6 +164,7 @@ export default function AdvChart({
   prevClose,
   range,
   onRangeChange,
+  marketLabel = 'NSE',
 }: {
   symbol: string;
   rows: HistoryRow[];
@@ -171,6 +172,7 @@ export default function AdvChart({
   prevClose?: number | null;
   range: RangeId;
   onRangeChange?: (r: RangeId) => void;
+  marketLabel?: string;
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [w, setW] = useState(640);
@@ -220,7 +222,7 @@ export default function AdvChart({
     return (
       <div className="advchart">
         <div className="advchart-head">
-          <span className="advchart-title">{symbol} Â· {RANGES.find((r) => r.id === range)?.label}</span>
+          <span className="advchart-title">{symbol} · {RANGES.find((r) => r.id === range)?.label}</span>
           <span className="advchart-sub">no data for this range yet</span>
         </div>
         <div className="advchart-controls" style={{ marginTop: 8 }}>
@@ -301,7 +303,7 @@ export default function AdvChart({
         upcoming: false,
         beat: null,
         label: String(articles.length),
-        lines: [`News Â· ${articles.length}`, ...titles, ...extra],
+        lines: [`News · ${articles.length}`, ...titles, ...extra],
         xNudge: used.has(`E:${i}`) ? 16 : 0,
       });
     }
@@ -327,9 +329,11 @@ export default function AdvChart({
     <div className="advchart">
       <div className="advchart-head">
         <div>
-          <div className="advchart-title">{symbol} Â· {RANGES.find((r) => r.id === range)?.label} Â· NSE</div>
+          <div className="advchart-title">{symbol} · {RANGES.find((r) => r.id === range)?.label} · {marketLabel}</div>
           <div className="advchart-sub">
-            {isDay ? 'Intraday Â· Asia/Kolkata' : 'OHLC Â· real NSE data'}{' '}
+            {isDay
+              ? `Intraday · ${marketLabel === 'NSE' ? 'Asia/Kolkata' : 'market time'}`
+              : `OHLC · ${marketLabel} data`}{' '}
             <span className={upG ? 'up' : 'down'}>
               {(end - ref) >= 0 ? '+' : ''}{fmt(end - ref)} ({ref > 0 ? `${end >= ref ? '+' : ''}${(((end - ref) / ref) * 100).toFixed(2)}` : '0'}%)
             </span>
@@ -346,7 +350,7 @@ export default function AdvChart({
                 ))
               : (
                 <span className="dim" style={{ fontSize: 11, fontFamily: "'IBM Plex Mono', monospace" }}>
-                  {RANGES.find((r) => r.id === range)?.label} Â· NSE
+                  {RANGES.find((r) => r.id === range)?.label} · {marketLabel}
                 </span>
               )}
           </div>
@@ -468,7 +472,7 @@ export default function AdvChart({
           {hrow && hoverI != null && (
             <g>
               <line x1={x(hoverI)} x2={x(hoverI)} y1={PAD_T} y2={h - FOOTER} stroke="var(--muted)" strokeWidth="1" />
-              <circle cx={x(hoverI)} cy={y(hrow.c)} r="3.5" fill={stroke} stroke="#0b0f17" strokeWidth="1" />
+              <circle cx={x(hoverI)} cy={y(hrow.c)} r="3.5" fill={stroke} stroke="#ffffff" strokeWidth="1" />
             </g>
           )}
         </svg>
@@ -520,7 +524,7 @@ export default function AdvChart({
             {[['SMA20', lastSma20], ['SMA50', lastSma50], ['SMA200', lastSma200], ['EMA21', lastEma21]]
               .filter(([, v]) => v != null)
               .map(([lab, v]) => `${lab} ${fmt(v as number)}`)
-              .join(' Â· ')}
+              .join(' · ')}
           </span>
         )}
       </div>
