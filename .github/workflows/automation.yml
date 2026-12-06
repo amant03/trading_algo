@@ -281,8 +281,9 @@ jobs:
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding.ts
         env:
           SHAREHOLDING_BATCH: '60'
+          SHAREHOLDING_CONCURRENCY: '3'
           SHAREHOLDING_STALE_DAYS: '30'
-          SHAREHOLDING_GAP_MS: '1200'
+          SHAREHOLDING_GAP_MS: '300'
 
       # Apply the Screener top-strip ratios from the same pages: Screener wins
       # ROE/ROCE/PE/PB/book value conflicts over Yahoo/Finology.
