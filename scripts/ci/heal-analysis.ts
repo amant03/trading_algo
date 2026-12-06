@@ -16,7 +16,25 @@
 // financials, description, analyst targets, price, marketCap.
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { fileURLToPath } from 'url';
 import { emptyMetrics, buildEntry, type Metrics } from '../../frontend/src/lib/funda.js';
+
+const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
+const quarantine: string[] = [];
+
+/** Null impossible margins instead of publishing them. A missing value is
+ *  honest; a 2920% net margin is not. Returns the keys that were quarantined. */
+export function sanitizeMargins(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of MARGIN_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && (value < -100 || value > 100)) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
 
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 
@@ -32,7 +50,12 @@ function metricsFromStored(e: any): Metrics | null {
   const met = e.metrics ?? {};
   for (const [k, v] of Object.entries(met)) {
     if (v != null && v !== '' && isFinite(Number(v))) {
-      (m as unknown as Record<string, unknown>)[k] = Number(v);
+      const n = Number(v);
+      if ((MARGIN_KEYS as readonly string[]).includes(k) && (n < -100 || n > 100)) {
+        quarantine.push(`${e.symbol}.${k}=${n}`);
+        continue;
+      }
+      (m as unknown as Record<string, unknown>)[k] = n;
     }
   }
   if (typeof e.description === 'string' && e.description) m.description = e.description;
@@ -73,6 +96,11 @@ async function main(): Promise<void> {
       reports: e.reports ?? null,
       financials: e.financials ?? null,
     });
+    // buildEntry can reintroduce a bad margin from financials. Quarantine it
+    // after the rebuild as well, so the validator never sees an impossible value.
+    for (const removed of sanitizeMargins(rebuilt.metrics as unknown as Record<string, unknown>)) {
+      quarantine.push(`${sym}.${removed}`);
+    }
     // buildEntry nulls management — restore the management.ts product
     (rebuilt as any).management = e.management ?? null;
     if ((rebuilt.metrics.peg ?? null) !== (beforePeg ?? null)) {
@@ -86,11 +114,15 @@ async function main(): Promise<void> {
   raw.generatedAt = new Date().toISOString();
   writeFileSync(ANALYSIS_FILE, JSON.stringify(raw));
   console.log(
-    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged}`,
+    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged} · margins quarantined ${quarantine.length}`,
   );
+  if (quarantine.length) console.log(`  quarantined: ${quarantine.slice(0, 20).join(', ')}`);
 }
 
-main().catch((e) => {
-  console.error('heal-analysis failed:', e instanceof Error ? e.message : e);
-  process.exitCode = 1;
-});
+const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  main().catch((e) => {
+    console.error('heal-analysis failed:', e instanceof Error ? e.message : e);
+    process.exitCode = 1;
+  });
+}
