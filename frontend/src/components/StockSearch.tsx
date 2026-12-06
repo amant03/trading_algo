@@ -19,7 +19,7 @@ interface Row {
   priority?: number;
 }
 
-export default function StockSearch() {
+export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'hero' }) {
   const navigate = useNavigate();
   const instruments = useLive((s) => s.instruments);
   const universe = useLive((s) => s.universe);
@@ -193,7 +193,7 @@ export default function StockSearch() {
   };
 
   return (
-    <div className="stock-search">
+    <div className={cls('stock-search', variant === 'hero' && 'stock-search-hero')}>
       <svg className="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <circle cx="11" cy="11" r="7" />
         <line x1="16.5" y1="16.5" x2="21" y2="21" />
@@ -201,7 +201,7 @@ export default function StockSearch() {
       <input
         ref={box}
         className="search-input"
-        placeholder="Search stocks, crypto, gold, USD/INR…"
+        placeholder={variant === 'hero' ? 'Search a company, crypto, gold or currency…' : 'Search stocks, crypto, gold, USD/INR…'}
         value={q}
         onChange={(e) => {
           setQ(e.target.value);

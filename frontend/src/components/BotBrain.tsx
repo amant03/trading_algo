@@ -24,6 +24,37 @@ interface MemoryDay {
   cumWr: number;
 }
 
+interface AgentRow {
+  id: string;
+  num: number;
+  name: string;
+  strategy: string;
+  totalPnl: number;
+  totalRetPct: number;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+  stoppedOut: number;
+}
+
+interface AgentsBrainFile {
+  ts: string;
+  leaderboard: AgentRow[];
+  brain: {
+    windowDays: number;
+    agents: Record<string, { weight: number; status: 'active' | 'benched'; confidence: number; reason: string }>;
+    lessons: string[];
+    totals: { pnl: number; trades: number; wins: number; losses: number; winRate: number | null };
+  };
+}
+
+const AGENT_BRAIN_URLS = [
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json',
+  '/paper/agents.json',
+];
+
 const LEARN_URLS = [
   'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/learning.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json',
@@ -104,6 +135,7 @@ function AccuracyChart({ days }: { days: MemoryDay[] }) {
 
 export default function BotBrain() {
   const [learn, setLearn] = useState<LearnFile | null>(null);
+  const [agents, setAgents] = useState<AgentsBrainFile | null>(null);
   const [sector, setSector] = useState<SectorAnalysis | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -143,6 +175,34 @@ export default function BotBrain() {
     const t = setInterval(load, 300_000);
     return () => {
       live = false;
+      clearInterval(t);
+    };
+  }, []);
+
+  // The 10-agent league is a second view of the same learning loop. It is
+  // optional: if agents.json has not been published yet, Bot Brain still works.
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      for (const url of AGENT_BRAIN_URLS) {
+        try {
+          const res = await fetch(url, { cache: 'no-store' });
+          if (!res.ok) continue;
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('text/html')) continue;
+          const data = (await res.json()) as AgentsBrainFile;
+          if (!data?.leaderboard || !data.brain) continue;
+          if (alive) setAgents(data);
+          return;
+        } catch {
+          // try next mirror
+        }
+      }
+    };
+    void load();
+    const t = setInterval(load, 300_000);
+    return () => {
+      alive = false;
       clearInterval(t);
     };
   }, []);
@@ -261,6 +321,64 @@ export default function BotBrain() {
           </div>
         </article>
       </section>
+
+      {agents && (
+        <section className="panel">
+          <header className="bb-section-head">
+            <div>
+              <span className="section-kicker">10-agent league</span>
+              <h3>Which agents earned trust</h3>
+              <p>
+                The league scores each strategy in its own ₹10,000 account. These are the same weights the
+                ensemble agent (Agent 10) votes with; a sustained bleeder is benched, not quietly kept.
+              </p>
+            </div>
+            <Link className="btn slim" to="/paper">Open Paper Trades →</Link>
+          </header>
+          <div className="bb-table-scroll">
+            <table className="bb-table" aria-label="Agent league trust weights">
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Strategy</th>
+                  <th>P&amp;L</th>
+                  <th>Record</th>
+                  <th>Stops</th>
+                  <th>Trust</th>
+                  <th>Why</th>
+                </tr>
+              </thead>
+              <tbody>
+                {agents.leaderboard.map((row) => {
+                  const b = agents.brain.agents[row.id];
+                  return (
+                    <tr key={row.id}>
+                      <td className="bb-date">Agent {row.num} · {row.name}</td>
+                      <td className="muted">{row.strategy.replace(/_/g, ' ')}</td>
+                      <td className={cls(row.totalPnl)}>{inr(row.totalPnl)}</td>
+                      <td className="muted">{row.wins}W / {row.losses}L{row.winRate != null ? ` · ${row.winRate}%` : ''}</td>
+                      <td className="muted">{row.stoppedOut}</td>
+                      <td>
+                        <span className={`bb-status ${b?.status === 'benched' ? 'paused' : 'active'}`}>
+                          {b ? (b.status === 'benched' ? 'Benched' : `${b.weight.toFixed(2)}×`) : '—'}
+                        </span>
+                      </td>
+                      <td className="muted" style={{ maxWidth: 360, lineHeight: 1.45 }}>{b?.reason ?? '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ul className="bb-lessons-list" style={{ marginTop: 12 }}>
+            {agents.brain.lessons.slice(0, 3).map((text, i) => (
+              <li key={i} className="bb-lesson">
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {sector && (
         <section className="panel bb-sector">

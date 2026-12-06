@@ -1,11 +1,11 @@
 export const fmt = (n: number | null | undefined, digits = 2): string =>
-  n == null || Number.isNaN(n) ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  n == null || Number.isNaN(n) ? '-' : n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export const fmtPct = (n: number | null | undefined): string =>
-  n == null || Number.isNaN(n) ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+  n == null || Number.isNaN(n) ? '-' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
 
 export const fmtCompact = (n: number | null | undefined): string => {
-  if (n == null || Number.isNaN(n)) return '—';
+  if (n == null || Number.isNaN(n)) return '-';
   const abs = Math.abs(n);
   if (abs >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
   if (abs >= 1e7) return `${(n / 1e7).toFixed(2)}Cr`;
@@ -25,7 +25,7 @@ export const fmtDate = (ts: number | string): string => {
 };
 
 export const fmtMoney = (n: number | null | undefined): string =>
-  n == null || Number.isNaN(n) ? '—' : `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+  n == null || Number.isNaN(n) ? '-' : `Rs ${n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
 export const timeAgo = (ts: number): string => {
   const s = Math.floor((Date.now() - ts) / 1000);

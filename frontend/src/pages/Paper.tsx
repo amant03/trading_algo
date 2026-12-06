@@ -2,8 +2,8 @@ import { useEffect, useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout } from '../api';
 import WeekDuel from '../components/WeekDuel';
-import LivePaper from '../components/LivePaper';
 import BotBrain from '../components/BotBrain';
+import AgentLeague from '../components/AgentLeague';
 
 interface PosRow {
   strategy: string;
@@ -502,13 +502,16 @@ export default function Paper() {
   const [openDay, setOpenDay] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const tab: 'live' | 'paper' | 'week' | 'brain' =
-    tabParam === 'paper' || tabParam === 'brain' || tabParam === 'week' || tabParam === 'live'
+  // The old links (`?tab=paper`, `?tab=live`) now land on the agent league.
+  // `legacy` keeps the single-account daily + swing books reachable, collapsed
+  // behind one link, so nothing is lost while the default view stays simple.
+  const tab: 'trades' | 'week' | 'brain' | 'legacy' =
+    tabParam === 'week' || tabParam === 'brain' || tabParam === 'legacy'
       ? tabParam
-      : 'live';
-  const setTab = (next: 'live' | 'paper' | 'week' | 'brain') => {
+      : 'trades';
+  const setTab = (next: 'trades' | 'week' | 'brain' | 'legacy') => {
     const params = new URLSearchParams(searchParams);
-    if (next === 'live') params.delete('tab');
+    if (next === 'trades') params.delete('tab');
     else params.set('tab', next);
     setSearchParams(params, { replace: true });
   };
@@ -582,27 +585,27 @@ export default function Paper() {
   const r = report;
   const d = daily?.today;
 
-  // Each tab is a different book with different rules — say which one you're on.
+  // Each tab is a different job — say which one you're on in plain English.
   const TAB_PURPOSE: Record<string, string> = {
-    live: 'Today’s simulated session',
-    paper: 'India’s published strategy books, day by day',
-    week: 'Five-session replay of the same rules',
-    brain: 'How strategies learn from wins and losses',
+    trades: 'Today’s 10 agents, ₹10,000 each — every trade and the logic behind it',
+    week: 'Not another account: the last 5 sessions re-run to test the same rules',
+    brain: 'What the agents learned, and which ones earned more trust',
+    legacy: 'Older single-account books (daily intraday + multi-day swing)',
   };
 
   return (
     <div className="paper-page">
       <div className="stock-header paper-hero">
         <div className="stock-title">
-          <span className="paper-eyebrow">SIMULATED · INDIA</span>
-          <h1 className="sym">Paper Lab</h1>
+          <span className="paper-eyebrow">SIMULATED · INDIA · 10 AGENTS</span>
+          <h1 className="sym">Paper Trades</h1>
           <div className="nm">{TAB_PURPOSE[tab] ?? 'Simulated trading — nothing here touches an exchange'}</div>
         </div>
         <div className="paper-safety">
           <span className="paper-safety-dot" />
           No real money. No orders sent to an exchange.
         </div>
-        {tab === 'paper' && (
+        {tab === 'legacy' && (
           <div className="stock-price-block" style={{ textAlign: 'right' }}>
             <div className={clsPnL(r ? r.equity - r.initialCapital : null)}>{r ? inr(r.equity) : '…'}</div>
             <div className={clsPnL(r?.totalReturnPct ?? null)}>
@@ -612,32 +615,39 @@ export default function Paper() {
         )}
       </div>
 
-      <div className="tabs paper-tabs" role="tablist" aria-label="Paper Lab sections" style={{ marginBottom: 20 }}>
-        <button type="button" role="tab" aria-selected={tab === 'live'} className={tab === 'live' ? 'active' : ''} onClick={() => setTab('live')}>
-          <span className="paper-tab-title">Live session</span>
-          <span className="paper-tab-help">Today’s simulated activity</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'paper'} className={tab === 'paper' ? 'active' : ''} onClick={() => setTab('paper')}>
-          <span className="paper-tab-title">India Paper Lab</span>
-          <span className="paper-tab-help">Strategy books and results</span>
+      <div className="tabs paper-tabs" role="tablist" aria-label="Paper Trades sections" style={{ marginBottom: 20 }}>
+        <button type="button" role="tab" aria-selected={tab === 'trades'} className={tab === 'trades' ? 'active' : ''} onClick={() => setTab('trades')}>
+          <span className="paper-tab-title">Paper Trades</span>
+          <span className="paper-tab-help">10 agents · ₹10,000 each · today + each session</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
-          <span className="paper-tab-title">Week replay</span>
-          <span className="paper-tab-help">Five sessions, replayed</span>
+          <span className="paper-tab-title">Weekly Replay</span>
+          <span className="paper-tab-help">Last 5 sessions re-run — a test, not a second account</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'brain'} className={tab === 'brain' ? 'active' : ''} onClick={() => setTab('brain')}>
           <span className="paper-tab-title">Bot Brain</span>
-          <span className="paper-tab-help">Learning, risk and decisions</span>
+          <span className="paper-tab-help">Learning, risk and which agents earned trust</span>
         </button>
       </div>
 
-      {tab === 'live' && <LivePaper />}
+      {tab === 'trades' && (
+        <>
+          <AgentLeague />
+          <div className="muted" style={{ fontSize: 11.5, marginTop: 12, textAlign: 'center' }}>
+            Looking for the older single-account books?{' '}
+            <button type="button" className="linklike" onClick={() => setTab('legacy')}>
+              Open daily + swing books
+            </button>
+            . They still update, but the 10-agent league is the main scoreboard now.
+          </div>
+        </>
+      )}
 
       {tab === 'week' && <WeekDuel />}
 
       {tab === 'brain' && <BotBrain />}
 
-      {tab === 'paper' && (
+      {tab === 'legacy' && (
       <>
       {err && <div className="empty">{err}</div>}
       {!r && !err && !daily && <div className="empty">Loading paper account…</div>}

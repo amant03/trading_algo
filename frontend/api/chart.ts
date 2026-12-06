@@ -233,6 +233,8 @@ export const RANGES: Record<string, { interval: string; label: string }> = {
   '6mo': { interval: '1d', label: '6M' },
   '1y': { interval: '1d', label: '1Y' },
   '5y': { interval: '1wk', label: '5Y' },
+  '10y': { interval: '1mo', label: '10Y' },
+  max: { interval: '1mo', label: 'MAX' },
 };
 
 const META_NUM = (meta: Record<string, unknown> | undefined, k: string): number | null => {
@@ -566,6 +568,8 @@ async function fetchChartWithFallback(
     '6mo': [{ range: '6mo', interval: '1wk' }],
     '1y': [{ range: '1y', interval: '1wk' }],
     '5y': [{ range: '5y', interval: '1mo' }],
+    '10y': [{ range: '10y', interval: '1mo' }],
+    max: [{ range: 'max', interval: '1mo' }],
   };
   for (const fb of FALLBACKS[range] ?? []) {
     const r = await fetchChart(symbol, fb.range, fb.interval, global);
