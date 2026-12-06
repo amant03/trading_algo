@@ -627,11 +627,12 @@ export default function Stock() {
       ? (sectionParam as DetailTab)
       : 'fundamentals';
   const view: Tab = tab === 'explore' ? exploreSection : tab;
-  const setTab = (next: Tab) => {
-    if (next === 'insights') setSearchParams({}, { replace: true });
-    else if (next === 'overview') setSearchParams({ tab: 'overview' }, { replace: true });
-    else if (next === 'explore') setSearchParams({ tab: 'explore', section: exploreSection }, { replace: true });
-    else setSearchParams({ tab: 'explore', section: next }, { replace: true });
+  const setTab = (next: Tab, replace = false) => {
+    if (next === tab) return;
+    if (next === 'insights') setSearchParams({}, { replace });
+    else if (next === 'overview') setSearchParams({ tab: 'overview' }, { replace });
+    else if (next === 'explore') setSearchParams({ tab: 'explore', section: exploreSection }, { replace });
+    else setSearchParams({ tab: 'explore', section: next }, { replace });
   };
   const [signals, setSignals] = useState<Signal[]>([]);
   const [stockNews, setStockNews] = useState<NewsItem[]>([]);
@@ -706,7 +707,7 @@ export default function Stock() {
     setSignals([]);
     setStockNews([]);
     setStockNewsArt([]);
-    if (symbolChanged) setTab('insights');
+    if (symbolChanged) setTab('insights', true);
     setOvRange('1y');
     setDayRows([]);
     void refreshSymbols([upper]);
@@ -1085,7 +1086,9 @@ export default function Stock() {
               <div className="panel">
                 <div className="panel-title">
                   <h3>Fundamentals &amp; fair value</h3>
-                  <span className="hint">Screener.in + Yahoo fundamentals Â· rule-based ratings, not advice</span>
+                  <span className="hint">
+                    Reported fundamentals + market data · rule-based ratings, not advice
+                  </span>
                 </div>
                 <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
                   <svg width="150" height="150" className="gauge" style={{ width: 150, height: 150 }}>
