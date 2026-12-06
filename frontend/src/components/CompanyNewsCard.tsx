@@ -38,7 +38,7 @@ export default function CompanyNewsCard({
         </div>
         {onOpenAll ? (
           <button type="button" className="peer-snapshot-link" onClick={onOpenAll}>
-            All news <span aria-hidden="true">↗</span>
+            All news <span aria-hidden="true"></span>
           </button>
         ) : null}
       </header>
@@ -62,7 +62,7 @@ export default function CompanyNewsCard({
         <div className="news-meter-counts">
           <span className="up">+{pos}</span>
           <span className="muted">{neu} neutral</span>
-          <span className="down">−{neg}</span>
+          <span className="down">-{neg}</span>
         </div>
       </div>
 
@@ -80,7 +80,7 @@ export default function CompanyNewsCard({
                   </a>
                   <span className="company-news-meta">
                     {article.source}
-                    {Number.isFinite(ts) ? ` · ${timeAgo(ts)}` : ''}
+                    {Number.isFinite(ts) ? ` - ${timeAgo(ts)}` : ''}
                   </span>
                 </div>
               </li>

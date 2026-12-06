@@ -175,7 +175,7 @@ export default function RatioCharts({ symbol }: Props) {
     <section className="panel ratios-panel">
       <div className="panel-title">
         <h3>Financial ratios</h3>
-        <span className="hint">{data.asOf ? `5-year trend · ${data.asOf}` : '5-year trend'}</span>
+        <span className="hint">{data.asOf ? `5-year trend - ${data.asOf}` : '5-year trend'}</span>
       </div>
       <div className="ratio-grid">
         {data.cards.map((card) => (
