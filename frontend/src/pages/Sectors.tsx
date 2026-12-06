@@ -1,39 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   loadSectorAnalysis,
   QUADRANTS,
   arrowFor,
   type Quadrant,
   type SectorAnalysis,
-  type SectorRow,
 } from '../lib/sectorAnalysis';
 import { cls, fmt, fmtPct } from '../format';
 import './sectors.css';
 
 const pct = (n: number | null | undefined): string =>
   n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
-
-function Sparkline({ points, up }: { points: number[]; up: boolean }) {
-  if (points.length < 3) return null;
-  const W = 120;
-  const H = 30;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = max - min || 1;
-  const d = points
-    .map((v, i) => {
-      const x = (i / (points.length - 1)) * W;
-      const y = H - 2 - ((v - min) / span) * (H - 4);
-      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-  return (
-    <svg className="sec-spark" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Sector index, last 60 sessions">
-      <path d={d} fill="none" stroke={up ? 'var(--up)' : 'var(--down)'} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 function SummaryCard({
   label,
@@ -57,11 +35,9 @@ function SummaryCard({
 
 function QuadrantBoard({
   data,
-  selected,
   onSelect,
 }: {
   data: SectorAnalysis;
-  selected: string | null;
   onSelect: (slug: string) => void;
 }) {
   return (
@@ -87,7 +63,7 @@ function QuadrantBoard({
                 <button
                   key={s.slug}
                   type="button"
-                  className={cls('sec-row', selected === s.slug && 'is-selected')}
+                  className="sec-row"
                   onClick={() => onSelect(s.slug)}
                 >
                   <span className="sec-row-name">
@@ -204,48 +180,6 @@ function RrgChart({ data }: { data: SectorAnalysis }) {
         <span className="hint">8-session tail · x = relative strength · y = momentum</span>
       </div>
     </div>
-  );
-}
-
-function SectorDetail({ data, row }: { data: SectorAnalysis; row: SectorRow }) {
-  const members = data.members[row.slug] ?? [];
-  const up = (row.monthlyReturn ?? 0) >= 0;
-  return (
-    <section className="panel sec-detail">
-      <div className="sec-detail-head">
-        <div>
-          <span className="section-kicker">Sector detail</span>
-          <h3>
-            {row.name} <span className={`sec-pill ${row.quadrant}`}>{row.quadrant}</span>
-          </h3>
-          <p className="muted">
-            {row.members} names in the equal-weight basket · {row.breadth}% above their 50-day average.
-          </p>
-        </div>
-        <div className="sec-detail-spark">
-          <Sparkline points={row.spark} up={up} />
-          <span className={up ? 'up' : 'down'}>{pct(row.monthlyReturn)} <small>1M</small></span>
-        </div>
-      </div>
-      <div className="sec-detail-grid">
-        <div><span>Rotation</span><b>{row.rotationScore.toFixed(1)}</b></div>
-        <div><span>Relative strength</span><b>{row.rsScore.toFixed(1)}</b></div>
-        <div><span>Momentum</span><b>{row.momentumScore.toFixed(1)}</b></div>
-        <div><span>1W</span><b className={cls((row.weeklyReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(row.weeklyReturn)}</b></div>
-        <div><span>1M</span><b className={cls((row.monthlyReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(row.monthlyReturn)}</b></div>
-        <div><span>3M</span><b className={cls((row.threeMonthReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(row.threeMonthReturn)}</b></div>
-        <div><span>1Y</span><b className={cls((row.yearReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(row.yearReturn)}</b></div>
-        <div><span>RSI (14)</span><b>{row.rsi == null ? '—' : row.rsi.toFixed(0)}</b></div>
-      </div>
-      <div className="sec-members">
-        {members.map((m) => (
-          <Link key={m.symbol} to={`/stock/${m.symbol}`} className="sec-member">
-            <span>{m.symbol}</span>
-            <small>{m.name.replace(/\s+(Ltd|Limited|Ltd\.)$/i, '')}</small>
-          </Link>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -457,9 +391,9 @@ function Leaderboard({
 }
 
 export default function Sectors() {
+  const navigate = useNavigate();
   const [data, setData] = useState<SectorAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -467,7 +401,6 @@ export default function Sectors() {
       if (!alive) return;
       setData(d);
       setLoading(false);
-      if (d?.sectors[0]) setSelected(d.sectors[0].slug);
     });
     return () => {
       alive = false;
@@ -483,7 +416,6 @@ export default function Sectors() {
     );
   }
 
-  const row = data.sectors.find((s) => s.slug === selected) ?? data.sectors[0];
   const counts = data.header.quadrants;
   const asOf = new Date(`${data.asOf}T12:00:00+05:30`).toLocaleDateString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric',
@@ -526,12 +458,10 @@ export default function Sectors() {
             <h2>Four states, one cycle</h2>
             <p>Score = 0.6 × relative strength + 0.4 × momentum. Ranked inside each quadrant by score.</p>
           </div>
-          <span className="hint">Top stock = best 1-month return in the basket</span>
+          <span className="hint">Click any sector for the full stock breakdown</span>
         </div>
-        <QuadrantBoard data={data} selected={row.slug} onSelect={setSelected} />
+        <QuadrantBoard data={data} onSelect={(slug) => navigate(`/sector/${slug}`)} />
       </section>
-
-      {row && <SectorDetail data={data} row={row} />}
 
       <section className="panel sec-rrg-panel">
         <header className="sec-section-head">
@@ -550,7 +480,7 @@ export default function Sectors() {
 
       <EdgePanel data={data} />
 
-      <Leaderboard data={data} onSelect={setSelected} />
+      <Leaderboard data={data} onSelect={(slug) => navigate(`/sector/${slug}`)} />
 
       <section className="panel sec-method">
         <header className="sec-section-head">

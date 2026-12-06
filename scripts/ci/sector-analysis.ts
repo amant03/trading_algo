@@ -48,6 +48,14 @@ interface UniverseStock {
   cap?: string;
 }
 
+interface TechRow {
+  symbol: string;
+  techScore?: number;
+  rating?: string;
+  changePct?: number;
+  points?: { label: string; value: string }[];
+}
+
 interface BasketDef {
   slug: string;
   name: string;
@@ -191,6 +199,13 @@ function pctChange(series: number[], lookback: number): number | null {
   return ((b / a) - 1) * 100;
 }
 
+/** Use the longest window available instead of returning null for 1Y when
+ *  the feed carries ~247 sessions rather than a full 252. */
+function pctChangeClamped(series: number[], lookback: number): number | null {
+  const n = Math.min(lookback, Math.max(0, series.length - 1));
+  return n > 0 ? pctChange(series, n) : null;
+}
+
 function percentileScores(values: number[]): number[] {
   const n = values.length;
   if (!n) return [];
@@ -227,6 +242,32 @@ function smaAt(series: number[], period: number, end = series.length): number | 
   for (let i = end - period; i < end; i++) sum += series[i];
   return sum / period;
 }
+
+function emaAt(series: number[], period: number): number | null {
+  if (series.length < period) return null;
+  const k = 2 / (period + 1);
+  let ema = series.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  for (let i = period; i < series.length; i++) ema = series[i] * k + ema * (1 - k);
+  return ema;
+}
+
+function percentile100(values: number[]): number[] {
+  const n = values.length;
+  if (!n) return [];
+  const order = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+  const out = new Array<number>(n);
+  for (let rank = 0; rank < n; rank++) out[order[rank].i] = n === 1 ? 50 : (rank / (n - 1)) * 100;
+  return out;
+}
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n));
 
 function maxDrawdown(equity: number[]): number {
   let peak = -Infinity;
@@ -282,6 +323,34 @@ function buildBaskets(analysis: AnalysisStock[], nse: Set<string>): Basket[] {
     .map((b) => ({ ...b, members: b.members.slice(0, 8) }));
 }
 
+interface MemberDetail {
+  symbol: string;
+  name: string;
+  price: number;
+  marketCap: number;
+  weightPct: number;
+  dayReturn: number | null;
+  weeklyReturn: number | null;
+  monthlyReturn: number | null;
+  threeMonthReturn: number | null;
+  yearReturn: number | null;
+  rsi: number | null;
+  adx: number | null;
+  techScore: number;
+  rating: string | null;
+  score: number;
+  rsScore: number;
+  momentumPct: number | null;
+  high52: number | null;
+  fromHigh: number | null;
+  ema20: boolean;
+  ema50: boolean;
+  ema200: boolean;
+  trend: 'Strong uptrend' | 'Uptrend' | 'Sideways' | 'Downtrend';
+  spark: number[];
+  scoreSource: 'tradingview' | 'model';
+}
+
 interface SectorRow {
   slug: string;
   name: string;
@@ -294,9 +363,17 @@ interface SectorRow {
   threeMonthReturn: number | null;
   yearReturn: number | null;
   rsi: number | null;
+  avgRsi: number | null;
+  avgAdx: number | null;
   breadth: number;
+  breadth200: number;
+  positive1M: number;
+  median1M: number | null;
   members: number;
   topStock: { symbol: string; name: string; return: number | null } | null;
+  bestStock: { symbol: string; name: string; return: number | null } | null;
+  worstStock: { symbol: string; name: string; return: number | null } | null;
+  largest: { symbol: string; name: string; marketCap: number }[];
   spark: number[];
 }
 
@@ -310,7 +387,14 @@ interface SnapshotSector {
 async function main(): Promise<void> {
   const analysis = loadJson<{ stocks?: Record<string, AnalysisStock> }>('analysis.json');
   const universe = loadJson<{ stocks?: UniverseStock[] }>('universe.json');
+  const tech = loadJson<{ rows?: TechRow[] }>('tech-screen.json');
   if (!analysis?.stocks) throw new Error('analysis.json not found — run the fundamentals artifacts first');
+  const techBySymbol = new Map((tech?.rows ?? []).map((r) => [r.symbol.toUpperCase(), r]));
+  const pointNumber = (row: TechRow | undefined, label: string): number | null => {
+    const point = row?.points?.find((p) => p.label.startsWith(label));
+    const hit = point?.value?.match(/-?\d+(?:\.\d+)?/);
+    return hit ? Number(hit[0]) : null;
+  };
   const nse = new Set(
     (universe?.stocks ?? [])
       .filter((s) => s.exchange === 'NSE' || s.exchange == null)
@@ -348,7 +432,7 @@ async function main(): Promise<void> {
 
   const niftyClose = nifty.close;
   const sectorIndex = new Map<string, number[]>();
-  const sectorMemberSeries = new Map<string, { symbol: string; name: string; close: number[] }[]>();
+  const sectorMemberSeries = new Map<string, { symbol: string; name: string; marketCap: number; close: number[] }[]>();
   for (const basket of baskets) {
     const members = basket.members
       .map((m) => ({ ...m, close: aligned.get(`${m.symbol}.NS`) }))
@@ -434,23 +518,132 @@ async function main(): Promise<void> {
   const last = dates.length - 1;
   const current = scoreAt(last);
   const rows: SectorRow[] = [];
+  const memberDetailsBySlug: Record<string, MemberDetail[]> = {};
+
+  const stockRel = (close: number[]): number | null => {
+    const windows: [number, number][] = [
+      [21, 0.4],
+      [63, 0.3],
+      [126, 0.2],
+      [252, 0.1],
+    ];
+    let score = 0;
+    let weight = 0;
+    for (const [w, wt] of windows) {
+      if (close.length <= w) continue;
+      const a = close[close.length - 1 - w];
+      const b = close[close.length - 1];
+      const na = niftyClose[niftyClose.length - 1 - w];
+      const nb = niftyClose[niftyClose.length - 1];
+      if (!(a > 0) || !(b > 0) || !(na > 0) || !(nb > 0)) continue;
+      score += (((b / a) - 1) * 100 - ((nb / na) - 1) * 100) * wt;
+      weight += wt;
+    }
+    return weight > 0 ? score / weight : null;
+  };
+
   for (const basket of baskets) {
     const idx = sectorIndex.get(basket.slug);
     const sc = current.get(basket.slug);
     if (!idx || !sc) continue;
     const members = sectorMemberSeries.get(basket.slug) ?? [];
-    const memberReturns = members
-      .map((m) => {
-        const series = m.close;
-        const r = pctChange(series, 21);
-        return { symbol: m.symbol, name: m.name, ret: r };
-      })
-      .filter((m) => m.ret != null)
-      .sort((a, b) => (b.ret ?? -Infinity) - (a.ret ?? -Infinity));
-    const breadthN = members.filter((m) => {
-      const sma = smaAt(m.close, 50);
-      return sma != null && m.close[m.close.length - 1] > sma;
-    }).length;
+    if (!members.length) continue;
+
+    const raw = members.map((m) => {
+      const close = m.close;
+      const price = close[close.length - 1];
+      const ema20 = emaAt(close, 20);
+      const ema50 = emaAt(close, 50);
+      const ema200 = emaAt(close, 200);
+      const rsi = rsi14(close);
+      const techRow = techBySymbol.get(m.symbol);
+      const adx = pointNumber(techRow, 'ADX');
+      const techFromFeed = Number(techRow?.techScore);
+      const e20 = ema20 ?? price;
+      const e50 = ema50 ?? price;
+      const e200 = ema200 ?? price;
+      const above20 = price > e20;
+      const above50 = price > e50;
+      const above200 = price > e200;
+      const modelTech = clamp(
+        50 +
+          (above20 ? 12 : -12) +
+          (e20 > e50 ? 12 : -12) +
+          (e50 > e200 ? 10 : -10) +
+          ((rsi ?? 50) - 50) * 0.35,
+        0,
+        100,
+      );
+      const techScore = Number.isFinite(techFromFeed) ? techFromFeed : modelTech;
+      const trend: MemberDetail['trend'] =
+        above20 && e20 > e50 && e50 > e200
+          ? 'Strong uptrend'
+          : above50 && e50 > e200
+            ? 'Uptrend'
+            : !above50 && !above200
+              ? 'Downtrend'
+              : 'Sideways';
+      const high52 = close.length >= 20 ? Math.max(...close.slice(-252)) : null;
+      return {
+        symbol: m.symbol,
+        name: m.name,
+        price: round(price, 2),
+        marketCap: Number(m.marketCap ?? 0) || 0,
+        dayReturn: close.length > 1 ? round((price / close[close.length - 2] - 1) * 100, 2) : null,
+        weeklyReturn: pctChange(close, 5) != null ? round(pctChange(close, 5)!, 2) : null,
+        monthlyReturn: pctChange(close, 21) != null ? round(pctChange(close, 21)!, 2) : null,
+        threeMonthReturn: pctChange(close, 63) != null ? round(pctChange(close, 63)!, 2) : null,
+        yearReturn: pctChangeClamped(close, 252) != null ? round(pctChangeClamped(close, 252)!, 2) : null,
+        rsi,
+        adx,
+        techScore: round(techScore, 1),
+        rating: techRow?.rating ?? null,
+        high52: high52 != null ? round(high52, 2) : null,
+        fromHigh: high52 != null && high52 > 0 ? round((price / high52 - 1) * 100, 2) : null,
+        ema20: above20,
+        ema50: above50,
+        ema200: above200,
+        trend,
+        spark: close.slice(-60).map((v) => round(v, 2)),
+        rel: stockRel(close),
+        scoreSource: Number.isFinite(techFromFeed) ? ('tradingview' as const) : ('model' as const),
+      };
+    });
+
+    const relValues = raw.map((m) => m.rel ?? 0);
+    const rsScores = percentileScores(relValues);
+    const ret1m = percentile100(raw.map((m) => m.monthlyReturn ?? -100));
+    const ret3m = percentile100(raw.map((m) => m.threeMonthReturn ?? -100));
+    const details: MemberDetail[] = raw
+      .map((m, i) => ({
+        ...m,
+        rsScore: rsScores[i],
+        weightPct: round(100 / raw.length, 1),
+        score: round(
+          0.45 * m.techScore +
+            0.3 * ret1m[i] +
+            0.15 * ret3m[i] +
+            0.1 * ((rsScores[i] + 100) / 2),
+          1,
+        ),
+        momentumPct: m.monthlyReturn,
+      }))
+      .sort((a, b) => b.score - a.score);
+    memberDetailsBySlug[basket.slug] = details;
+
+    const monthly = details.map((m) => m.monthlyReturn).filter((v): v is number => v != null);
+    const rsiValues = details.map((m) => m.rsi).filter((v): v is number => v != null);
+    const adxValues = details.map((m) => m.adx).filter((v): v is number => v != null);
+    const breadthN = details.filter((m) => m.ema50).length;
+    const breadth200 = details.filter((m) => m.ema200).length;
+    const positive1M = monthly.filter((v) => v > 0).length;
+    const best = [...details].sort((a, b) => (b.monthlyReturn ?? -999) - (a.monthlyReturn ?? -999))[0] ?? null;
+    const worst = [...details].sort((a, b) => (a.monthlyReturn ?? 999) - (b.monthlyReturn ?? 999))[0] ?? null;
+    const largest = [...details].sort((a, b) => b.marketCap - a.marketCap).slice(0, 3).map((m) => ({
+      symbol: m.symbol,
+      name: m.name,
+      marketCap: m.marketCap,
+    }));
     const spark = idx.slice(-60).map((v) => round(v, 2));
     rows.push({
       slug: basket.slug,
@@ -462,17 +655,25 @@ async function main(): Promise<void> {
       weeklyReturn: pctChange(idx, 5) != null ? round(pctChange(idx, 5)!, 2) : null,
       monthlyReturn: pctChange(idx, 21) != null ? round(pctChange(idx, 21)!, 2) : null,
       threeMonthReturn: pctChange(idx, 63) != null ? round(pctChange(idx, 63)!, 2) : null,
-      yearReturn: pctChange(idx, 252) != null ? round(pctChange(idx, 252)!, 2) : null,
+      yearReturn: pctChangeClamped(idx, 252) != null ? round(pctChangeClamped(idx, 252)!, 2) : null,
       rsi: rsi14(idx),
-      breadth: Math.round((breadthN / Math.max(members.length, 1)) * 100),
-      members: members.length,
-      topStock: memberReturns[0]
-        ? {
-            symbol: memberReturns[0].symbol,
-            name: memberReturns[0].name,
-            return: memberReturns[0].ret != null ? round(memberReturns[0].ret, 2) : null,
-          }
+      avgRsi: rsiValues.length ? round(rsiValues.reduce((a, b) => a + b, 0) / rsiValues.length, 1) : null,
+      avgAdx: adxValues.length ? round(adxValues.reduce((a, b) => a + b, 0) / adxValues.length, 1) : null,
+      breadth: Math.round((breadthN / Math.max(details.length, 1)) * 100),
+      breadth200: Math.round((breadth200 / Math.max(details.length, 1)) * 100),
+      positive1M: Math.round((positive1M / Math.max(monthly.length, 1)) * 100),
+      median1M: monthly.length ? round(median(monthly)!, 2) : null,
+      members: details.length,
+      topStock: best
+        ? { symbol: best.symbol, name: best.name, return: best.monthlyReturn }
         : null,
+      bestStock: best
+        ? { symbol: best.symbol, name: best.name, return: best.monthlyReturn }
+        : null,
+      worstStock: worst
+        ? { symbol: worst.symbol, name: worst.name, return: worst.monthlyReturn }
+        : null,
+      largest,
       spark,
     });
   }
@@ -686,6 +887,19 @@ async function main(): Promise<void> {
   const symbolSectors: Record<string, string> = {};
   for (const basket of baskets) for (const m of basket.members) symbolSectors[m.symbol] = basket.slug;
 
+  // Normalised sector-vs-NIFTY series for the detail chart. Same 120-session
+  // window as the rotation history so every panel tells one consistent story.
+  const seriesStart = Math.max(60, dates.length - 120);
+  const seriesDates = dates.slice(seriesStart);
+  const normalise = (values: number[]): number[] => {
+    const base = values[0] || 1;
+    return values.map((v) => round((v / base) * 100, 2));
+  };
+  const sectorSeries = Object.fromEntries(
+    [...sectorIndex.entries()].map(([slug, values]) => [slug, normalise(values.slice(seriesStart))]),
+  );
+  const benchmarkSeries = normalise(niftyClose.slice(seriesStart));
+
   const payload = {
     asOf: dates[last],
     generatedAt: new Date().toISOString(),
@@ -701,8 +915,8 @@ async function main(): Promise<void> {
       name: 'NIFTY 50',
       price: round(niftyClose[last], 2),
       changePct: round(lastChange, 2),
-      dates: dates.slice(-120),
-      close: niftyClose.slice(-120).map((v) => round(v, 2)),
+      dates: seriesDates,
+      close: niftyClose.slice(seriesStart).map((v) => round(v, 2)),
     },
     header: {
       marketBreadth: Math.round((above50 / Math.max(1, aligned.size)) * 100),
@@ -718,7 +932,9 @@ async function main(): Promise<void> {
     members: Object.fromEntries(
       baskets.map((b) => [b.slug, b.members.map((m) => ({ symbol: m.symbol, name: m.name }))]),
     ),
+    memberDetails: memberDetailsBySlug,
     history: { dates: historyDates, snapshots },
+    series: { dates: seriesDates, benchmark: benchmarkSeries, sectors: sectorSeries },
     symbolSectors,
     edge: { horizon: HORIZON, byQuadrant, transitions, overlay, brain },
   };
