@@ -888,15 +888,15 @@ export default function Stock() {
               {capLabel && <span className="stock-tag">{capLabel}</span>}
               {sectorLabel && <span className="stock-tag">{sectorLabel}</span>}
               {instrument?.exchange && <span className="stock-tag">{instrument.exchange}</span>}
+              <button className={cls('btn', 'slim', 'btn-watch-inline', watch && 'primary')} onClick={toggleWatch}>
+                {watch ? 'In watchlist' : 'Add to watchlist'}
+              </button>
             </div>
           </div>
         </div>
         <div className="stock-price-block">
           <div className="stock-price-line">
             <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
-            <button className={cls('btn', 'slim', 'btn-watch-inline', watch && 'primary')} onClick={toggleWatch}>
-              {watch ? 'In watchlist' : 'Add to watchlist'}
-            </button>
           </div>
           <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
             {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : 'â€”'}
