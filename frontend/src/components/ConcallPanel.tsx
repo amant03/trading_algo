@@ -489,8 +489,24 @@ export default function ConcallPanel({
 
   if (compact) {
     if (!call || !shown) return null;
-    if (!isUsableSummary(shown.summary) && !isUsableSummary(call.summary)) return null;
     const lead = isUsableSummary(shown.summary) ? shown.summary : call.summary;
+    if (!isUsableSummary(lead) && phaseNow !== 'reading') {
+      return (
+        <div className="panel reveal" style={{ marginBottom: 16 }}>
+          <div className="panel-title">
+            <h3>Concall · {shown.period ?? 'latest'}</h3>
+          </div>
+          <div className="empty cc-empty-fetch">
+            <div>This call is listed. The transcript has not been read yet.</div>
+            <button className="btn primary" type="button" onClick={() => runRead(call.url, excerptOf(call))}>
+              Fetch transcript
+            </button>
+          </div>
+          {onOpen && <button className="btn slim" type="button" onClick={onOpen}>Open concalls</button>}
+        </div>
+      );
+    }
+    if (!isUsableSummary(lead)) return null;
     return (
       <div className="panel reveal" style={{ marginBottom: 16 }}>
         <div className="panel-title">
@@ -543,14 +559,14 @@ export default function ConcallPanel({
             {isUsableSummary(shown.summary) ? <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span> : null}
           </div>
           {isUsableSummary(shown.summary) ? <p className="cc-lead">{shown.summary}</p> : (
-            <>
-              <div className="empty">{phaseNow === 'reading' ? 'Reading the transcript…' : 'This call is listed. The transcript has not been read yet.'}</div>
+            <div className="empty cc-empty-fetch">
+              <div>{phaseNow === 'reading' ? 'Reading the transcript…' : 'This call is listed. The transcript has not been read yet.'}</div>
               {phaseNow !== 'reading' && (
-                <div className="cc-actions" style={{ marginBottom: 10 }}>
-                  <button className="btn slim" type="button" onClick={() => runRead(call.url, excerptOf(call))}>Read transcript</button>
-                </div>
+                <button className="btn primary" type="button" onClick={() => runRead(call.url, excerptOf(call))}>
+                  Fetch transcript
+                </button>
               )}
-            </>
+            </div>
           )}
           {shown.eventDate ? <div className="hint" style={{ marginBottom: 8 }}>Call {when(shown.eventDate)}</div> : null}
           {shown.kind === 'presentation' ? <div className="hint" style={{ marginBottom: 8 }}>The transcript is not published as a file. This is read from the investor presentation.</div> : null}
@@ -564,7 +580,7 @@ export default function ConcallPanel({
             <button className="btn slim" type="button" onClick={() => setSwotOpen((open) => !open)} disabled={!shown.swot}>
               {swotOpen ? 'Hide SWOT' : 'Show SWOT'}
             </button>
-            {!ai && phaseNow !== 'reading' && (
+            {isUsableSummary(shown.summary) && !ai && phaseNow !== 'reading' && (
               <button className="btn slim" type="button" onClick={() => runRead(call.url, excerptOf(call))}>AI Summary</button>
             )}
             <a className="btn slim" href={shown.url} target="_blank" rel="noopener noreferrer">
