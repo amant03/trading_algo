@@ -495,7 +495,7 @@ async function readSymbol(
 
   let annualOut = previous?.annual ?? null;
   let ratingOut = previous?.rating ?? null;
-  let announcements: Announcement[] = anns.map((a) => {
+  const announcements: Announcement[] = anns.map((a) => {
     const old = previous?.announcements.find((p) => p.url === a.url);
     return { ...a, summary: old?.summary || a.title };
   });

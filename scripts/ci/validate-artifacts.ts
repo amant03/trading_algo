@@ -1,0 +1,786 @@
+/**
+ * Data-release gate.
+ *
+ * The nightly automation publishes market data straight to the `automation-data`
+ * branch, where the deployed UI reads it. A malformed or impossible artifact
+ * (NaN price, future timestamp, empty news feed, broken signal) would go live
+ * silently. This validator checks structure and invariants before publish.
+ *
+ * Usage:
+ *   tsx scripts/ci/validate-artifacts.ts
+ *   tsx scripts/ci/validate-artifacts.ts --root published/frontend/public --allow-missing
+ *
+ * Exit code 1 on errors. Warnings do not fail the build.
+ */
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type Severity = 'error' | 'warning';
+
+export interface Issue {
+  file: string;
+  severity: Severity;
+  check: string;
+  message: string;
+}
+
+export interface FileResult {
+  file: string;
+  present: boolean;
+  bytes: number;
+  records: number | null;
+  issues: Issue[];
+}
+
+export interface Report {
+  generatedAt: string;
+  root: string;
+  files: FileResult[];
+  errors: number;
+  warnings: number;
+}
+
+type Validator = (data: unknown, file: string, issues: Issue[]) => number | null;
+
+const DAY_MS = 86_400_000;
+const NOW = Date.now();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNum(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isStr(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isHttpUrl(value: unknown): boolean {
+  if (!isStr(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function toEpoch(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function error(file: string, check: string, message: string): Issue {
+  return { file, severity: 'error', check, message };
+}
+
+function warning(file: string, check: string, message: string): Issue {
+  return { file, severity: 'warning', check, message };
+}
+
+function checkTimestamp(file: string, value: unknown, field: string, issues: Issue[]): void {
+  const epoch = toEpoch(value);
+  if (epoch === null) {
+    issues.push(error(file, field, `${field} is missing or not a valid date`));
+    return;
+  }
+  if (epoch > NOW + 2 * DAY_MS) {
+    issues.push(error(file, field, `${field} is more than 2 days in the future`));
+  }
+}
+
+function walkNumbers(file: string, value: unknown, issues: Issue[], path = '', depth = 0): void {
+  if (depth > 8) return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) issues.push(error(file, path || 'value', `non-finite number at ${path || 'root'}`));
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) walkNumbers(file, value[i], issues, `${path}[${i}]`, depth + 1);
+    return;
+  }
+  if (isRecord(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      walkNumbers(file, child, issues, path ? `${path}.${key}` : key, depth + 1);
+    }
+  }
+}
+
+function validateSnapshot(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'snapshot must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+
+  const overview = isRecord(data.overview) ? data.overview : null;
+  if (!overview) issues.push(error(file, 'overview', 'overview is missing'));
+
+  // The full instrument universe sits at the top level; overview carries the
+  // market summary (index, movers, sectors).
+  const instruments = data.instruments;
+  let records: number | null = null;
+  if (!Array.isArray(instruments)) {
+    issues.push(error(file, 'instruments', 'instruments must be an array'));
+  } else {
+    records = instruments.length;
+    if (instruments.length === 0) issues.push(error(file, 'instruments', 'no instruments'));
+    for (const [index, instrument] of instruments.entries()) {
+      if (!isRecord(instrument)) {
+        issues.push(error(file, `instruments[${index}]`, 'instrument must be an object'));
+        continue;
+      }
+      if (!isStr(instrument.symbol)) issues.push(error(file, `instruments[${index}].symbol`, 'symbol required'));
+      if (!isNum(instrument.price) || instrument.price <= 0) {
+        issues.push(error(file, `instruments[${index}].price`, 'price must be a positive number'));
+      }
+    }
+  }
+
+  if (overview) {
+    if (isRecord(overview.index) && overview.index.price !== null && overview.index.price !== undefined) {
+      const price = overview.index.price;
+      if (!isNum(price) || price <= 0) issues.push(error(file, 'overview.index.price', 'index price must be positive'));
+    }
+
+    for (const key of ['gainers', 'losers', 'mostActive', 'sectorPerformance']) {
+      const value = overview[key];
+      if (value !== undefined && !Array.isArray(value)) {
+        issues.push(error(file, `overview.${key}`, `${key} must be an array`));
+      }
+    }
+  }
+
+  if (isRecord(data.report)) {
+    for (const key of ['instruments', 'candles', 'signals', 'orders', 'trades', 'openPositions', 'news']) {
+      const value = data.report[key];
+      if (!isNum(value) || value < 0) issues.push(error(file, `report.${key}`, `${key} must be a non-negative number`));
+    }
+  } else {
+    issues.push(warning(file, 'report', 'report block is missing'));
+  }
+
+  walkNumbers(file, data, issues);
+  return records;
+}
+
+function validateAnalysis(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'analysis must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+
+  const stocks = isRecord(data.stocks) ? data.stocks : null;
+  if (!stocks) {
+    issues.push(error(file, 'stocks', 'stocks map is missing'));
+  } else {
+    const entries = Object.entries(stocks);
+    if (entries.length === 0) issues.push(error(file, 'stocks', 'stocks map is empty'));
+    for (const [symbol, stock] of entries) {
+      if (!isRecord(stock)) {
+        issues.push(error(file, `stocks.${symbol}`, 'stock must be an object'));
+        continue;
+      }
+      if (!isStr(stock.symbol)) issues.push(error(file, `stocks.${symbol}.symbol`, 'symbol required'));
+      if (stock.price !== null && stock.price !== undefined && (!isNum(stock.price) || stock.price <= 0)) {
+        issues.push(error(file, `stocks.${symbol}.price`, 'price must be positive or null'));
+      }
+    }
+  }
+
+  if (isRecord(data.sparklines)) {
+    for (const [symbol, points] of Object.entries(data.sparklines)) {
+      if (!Array.isArray(points)) {
+        issues.push(error(file, `sparklines.${symbol}`, 'sparkline must be an array'));
+        continue;
+      }
+      for (const [index, point] of points.entries()) {
+        if (!Array.isArray(point) || point.length < 2) {
+          issues.push(error(file, `sparklines.${symbol}[${index}]`, 'point must be [timestamp, price]'));
+          continue;
+        }
+        if (!isNum(point[1]) || point[1] <= 0) {
+          issues.push(error(file, `sparklines.${symbol}[${index}][1]`, 'sparkline price must be positive'));
+        }
+      }
+    }
+  }
+
+  walkNumbers(file, data, issues);
+  return stocks ? Object.keys(stocks).length : null;
+}
+
+function validateNews(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'news must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+
+  const items = isRecord(data.items) ? data.items : null;
+  if (!items) {
+    issues.push(error(file, 'items', 'items map is missing'));
+    return null;
+  }
+
+  let records = 0;
+  for (const [symbol, rows] of Object.entries(items)) {
+    if (!Array.isArray(rows)) {
+      issues.push(error(file, `items.${symbol}`, 'symbol items must be an array'));
+      continue;
+    }
+    records += rows.length;
+    for (const [index, item] of rows.entries()) {
+      if (!isRecord(item)) {
+        issues.push(error(file, `items.${symbol}[${index}]`, 'item must be an object'));
+        continue;
+      }
+      if (!isStr(item.title)) issues.push(error(file, `items.${symbol}[${index}].title`, 'title required'));
+      if (!isStr(item.source)) issues.push(error(file, `items.${symbol}[${index}].source`, 'source required'));
+      if (!isHttpUrl(item.url)) issues.push(error(file, `items.${symbol}[${index}].url`, 'url must be http(s)'));
+      const published = toEpoch(item.publishedAt);
+      if (published === null) {
+        issues.push(error(file, `items.${symbol}[${index}].publishedAt`, 'publishedAt must be a date'));
+      } else if (published > NOW + 2 * DAY_MS) {
+        issues.push(error(file, `items.${symbol}[${index}].publishedAt`, 'publishedAt is in the future'));
+      }
+    }
+  }
+
+  if (records === 0) issues.push(warning(file, 'items', 'no news items'));
+  return records;
+}
+
+function validateSignals(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'signals must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+
+  const buckets = isRecord(data.data) ? data.data : null;
+  if (!buckets) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+
+  let records = 0;
+  for (const [symbol, signals] of Object.entries(buckets)) {
+    if (!Array.isArray(signals)) {
+      issues.push(error(file, `data.${symbol}`, 'signals must be an array'));
+      continue;
+    }
+    records += signals.length;
+    for (const [index, signal] of signals.entries()) {
+      if (!isRecord(signal)) {
+        issues.push(error(file, `data.${symbol}[${index}]`, 'signal must be an object'));
+        continue;
+      }
+      if (!isStr(signal.symbol)) issues.push(error(file, `data.${symbol}[${index}].symbol`, 'symbol required'));
+      if (!isStr(signal.strategy)) issues.push(error(file, `data.${symbol}[${index}].strategy`, 'strategy required'));
+      if (signal.direction !== 'BUY' && signal.direction !== 'SELL') {
+        issues.push(error(file, `data.${symbol}[${index}].direction`, 'direction must be BUY or SELL'));
+      }
+      if (!isNum(signal.price) || signal.price <= 0) {
+        issues.push(error(file, `data.${symbol}[${index}].price`, 'price must be positive'));
+      }
+      if (signal.strength !== undefined && (!isNum(signal.strength) || signal.strength < 0 || signal.strength > 100)) {
+        issues.push(error(file, `data.${symbol}[${index}].strength`, 'strength must be 0..100'));
+      }
+    }
+  }
+
+  if (records === 0) issues.push(warning(file, 'data', 'no signals in the artifact'));
+  return records;
+}
+
+function validateCoverage(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'coverage must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+
+  const universe = data.universe;
+  if (!isNum(universe) || universe <= 0) issues.push(error(file, 'universe', 'universe must be positive'));
+
+  if (isRecord(data.totals) && isNum(universe)) {
+    for (const [key, value] of Object.entries(data.totals)) {
+      if (!isNum(value) || value < 0 || value > universe) {
+        issues.push(error(file, `totals.${key}`, 'total must be between 0 and universe'));
+      }
+    }
+  } else {
+    issues.push(error(file, 'totals', 'totals map is missing'));
+  }
+
+  if (isRecord(data.gaps)) {
+    for (const [key, value] of Object.entries(data.gaps)) {
+      if (!Array.isArray(value)) issues.push(error(file, `gaps.${key}`, 'gap list must be an array'));
+    }
+  }
+
+  return isNum(universe) ? universe : null;
+}
+
+function validateDependencies(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'dependencies must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+
+  const symbols = isRecord(data.data) ? data.data : null;
+  if (!symbols) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+
+  for (const [symbol, entry] of Object.entries(symbols)) {
+    if (!isRecord(entry)) {
+      issues.push(error(file, `data.${symbol}`, 'entry must be an object'));
+      continue;
+    }
+    for (const key of ['suppliers', 'customers']) {
+      if (entry[key] !== undefined && !Array.isArray(entry[key])) {
+        issues.push(error(file, `data.${symbol}.${key}`, `${key} must be an array`));
+      }
+    }
+    // The engine writes "" when a symbol has not been checked yet; that is
+    // valid state, not a malformed date.
+    if (entry.checkedAt !== undefined && entry.checkedAt !== null && entry.checkedAt !== '' && toEpoch(entry.checkedAt) === null) {
+      issues.push(error(file, `data.${symbol}.checkedAt`, 'checkedAt must be a date'));
+    }
+  }
+
+  return Object.keys(symbols).length;
+}
+
+function validateUniverse(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'universe must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+
+  const stocks = Array.isArray(data.stocks) ? data.stocks : null;
+  if (!stocks) {
+    issues.push(error(file, 'stocks', 'stocks must be an array'));
+    return null;
+  }
+  if (isNum(data.count) && data.count !== stocks.length) {
+    issues.push(error(file, 'count', `count ${data.count} does not match ${stocks.length} stocks`));
+  }
+  for (const [index, stock] of stocks.entries()) {
+    if (!isRecord(stock)) {
+      issues.push(error(file, `stocks[${index}]`, 'stock must be an object'));
+      continue;
+    }
+    if (!isStr(stock.symbol)) issues.push(error(file, `stocks[${index}].symbol`, 'symbol required'));
+    if (!isStr(stock.name)) issues.push(error(file, `stocks[${index}].name`, 'name required'));
+  }
+  return stocks.length;
+}
+
+function validateSectors(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'sectors must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.updatedAt, 'updatedAt', issues);
+  const sectors = isRecord(data.sectors) ? data.sectors : null;
+  if (!sectors) {
+    issues.push(error(file, 'sectors', 'sectors map is missing'));
+    return null;
+  }
+  if (isNum(data.count) && data.count !== Object.keys(sectors).length) {
+    issues.push(error(file, 'count', 'count does not match sectors length'));
+  }
+  return Object.keys(sectors).length;
+}
+
+function validateSectorNews(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'sector-news must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const sectors = isRecord(data.sectors) ? data.sectors : null;
+  if (!sectors) {
+    issues.push(error(file, 'sectors', 'sectors map is missing'));
+    return null;
+  }
+  let records = 0;
+  for (const [sector, rows] of Object.entries(sectors)) {
+    if (!Array.isArray(rows)) {
+      issues.push(error(file, `sectors.${sector}`, 'rows must be an array'));
+      continue;
+    }
+    records += rows.length;
+    for (const [index, item] of rows.entries()) {
+      if (!isRecord(item)) {
+        issues.push(error(file, `sectors.${sector}[${index}]`, 'item must be an object'));
+        continue;
+      }
+      if (!isStr(item.title)) issues.push(error(file, `sectors.${sector}[${index}].title`, 'title required'));
+      if (!isHttpUrl(item.url)) issues.push(error(file, `sectors.${sector}[${index}].url`, 'url must be http(s)'));
+    }
+  }
+  return records;
+}
+
+function validateTechScreen(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'tech-screen must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.asOf, 'asOf', issues);
+  const rows = Array.isArray(data.rows) ? data.rows : null;
+  if (!rows) {
+    issues.push(error(file, 'rows', 'rows must be an array'));
+    return null;
+  }
+  if (isNum(data.count) && data.count !== rows.length) {
+    issues.push(error(file, 'count', `count ${data.count} does not match ${rows.length} rows`));
+  }
+  for (const [index, row] of rows.entries()) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `rows[${index}]`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `rows[${index}].symbol`, 'symbol required'));
+    if (!isNum(row.price) || row.price <= 0) issues.push(error(file, `rows[${index}].price`, 'price must be positive'));
+  }
+  return rows.length;
+}
+
+function validateChartEvents(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'chart-events must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.asOf, 'asOf', issues);
+  const symbols = isRecord(data.symbols) ? data.symbols : null;
+  if (!symbols) {
+    issues.push(error(file, 'symbols', 'symbols map is missing'));
+    return null;
+  }
+  if (isNum(data.count) && data.count !== Object.keys(symbols).length) {
+    issues.push(error(file, 'count', 'count does not match symbols length'));
+  }
+  return Object.keys(symbols).length;
+}
+
+function validateTvRank(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'tv-rank must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.asOf, 'asOf', issues);
+  const rows = Array.isArray(data.rows) ? data.rows : null;
+  if (!rows) {
+    issues.push(error(file, 'rows', 'rows must be an array'));
+    return null;
+  }
+  if (isNum(data.count) && data.count !== rows.length) {
+    issues.push(error(file, 'count', `count ${data.count} does not match ${rows.length} rows`));
+  }
+  return rows.length;
+}
+
+function validateFills(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'fills must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  if (!isRecord(data.stats)) issues.push(error(file, 'stats', 'stats map is missing'));
+  if (!isRecord(data.fundamentals)) issues.push(error(file, 'fundamentals', 'fundamentals map is missing'));
+  if (!isRecord(data.quotes)) issues.push(error(file, 'quotes', 'quotes map is missing'));
+  return isRecord(data.fundamentals) ? Object.keys(data.fundamentals).length : null;
+}
+
+function validateFiiDii(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'fii-dii must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const days = Array.isArray(data.days) ? data.days : null;
+  if (!days) {
+    issues.push(error(file, 'days', 'days must be an array'));
+    return null;
+  }
+  for (const [index, day] of days.entries()) {
+    if (!isRecord(day)) {
+      issues.push(error(file, `days[${index}]`, 'day must be an object'));
+      continue;
+    }
+    if (!isStr(day.date)) issues.push(error(file, `days[${index}].date`, 'date required'));
+    for (const key of ['fiiCash', 'diiCash', 'fiiIdxFut', 'fiiIdxOpt']) {
+      const value = day[key];
+      if (value !== null && value !== undefined && !isNum(value)) {
+        issues.push(error(file, `days[${index}].${key}`, `${key} must be a number or null`));
+      }
+    }
+  }
+  return days.length;
+}
+
+function validateConcalls(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'concalls must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const entries = isRecord(data.data) ? data.data : null;
+  if (!entries) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, entry] of Object.entries(entries)) {
+    if (!isRecord(entry)) {
+      issues.push(error(file, `data.${symbol}`, 'entry must be an object'));
+      continue;
+    }
+    if (!isStr(entry.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (entry.latest !== null && entry.latest !== undefined) {
+      if (!isRecord(entry.latest)) {
+        issues.push(error(file, `data.${symbol}.latest`, 'latest must be an object or null'));
+      } else {
+        if (!isStr(entry.latest.summary)) issues.push(error(file, `data.${symbol}.latest.summary`, 'summary required'));
+        if (entry.latest.url !== undefined && !isHttpUrl(entry.latest.url)) {
+          issues.push(error(file, `data.${symbol}.latest.url`, 'url must be http(s)'));
+        }
+      }
+    }
+    for (const key of ['calls', 'announcements', 'newsMatches', 'impacts']) {
+      if (entry[key] !== undefined && !Array.isArray(entry[key])) {
+        issues.push(error(file, `data.${symbol}.${key}`, `${key} must be an array`));
+      }
+    }
+  }
+  return Object.keys(entries).length;
+}
+
+function validatePaperWeek(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'paper week must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.ts, 'ts', issues);
+  for (const key of ['in', 'us']) {
+    if (data[key] !== undefined && !Array.isArray(data[key])) {
+      issues.push(error(file, key, `${key} must be an array`));
+    }
+  }
+  return Array.isArray(data.in) ? data.in.length : null;
+}
+
+function validatePaperLive(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'paper live must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.ts, 'ts', issues);
+  if (data.in !== null && data.in !== undefined && !isRecord(data.in)) {
+    issues.push(error(file, 'in', 'in must be an object or null'));
+  }
+  if (data.us !== null && data.us !== undefined && !isRecord(data.us)) {
+    issues.push(error(file, 'us', 'us must be an object or null'));
+  }
+  return null;
+}
+
+function validatePaperLearning(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'paper learning must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.updatedAt, 'updatedAt', issues);
+  if (!isRecord(data.strategies)) issues.push(error(file, 'strategies', 'strategies map is missing'));
+  if (data.lessons !== undefined && !Array.isArray(data.lessons)) {
+    issues.push(error(file, 'lessons', 'lessons must be an array'));
+  }
+  return isRecord(data.strategies) ? Object.keys(data.strategies).length : null;
+}
+
+function validatePaperLatest(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'paper latest must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.ts, 'ts', issues);
+  if (!isNum(data.initialCapital) || data.initialCapital <= 0) {
+    issues.push(error(file, 'initialCapital', 'initialCapital must be positive'));
+  }
+  for (const key of ['cash', 'equity']) {
+    if (!isNum(data[key])) issues.push(error(file, key, `${key} must be a finite number`));
+  }
+  return null;
+}
+
+function validatePaperState(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'paper state must be an object'));
+    return null;
+  }
+  if (!isNum(data.initialCapital) || data.initialCapital <= 0) {
+    issues.push(error(file, 'initialCapital', 'initialCapital must be positive'));
+  }
+  if (!isNum(data.cash)) issues.push(error(file, 'cash', 'cash must be a finite number'));
+  const trades = Array.isArray(data.trades) ? data.trades : null;
+  if (!trades) issues.push(error(file, 'trades', 'trades must be an array'));
+  return trades?.length ?? null;
+}
+
+function validatePaperDaily(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'paper daily must be an object'));
+    return null;
+  }
+  const today = isRecord(data.today) ? data.today : null;
+  if (!today) issues.push(error(file, 'today', 'today block is missing'));
+  if (today) {
+    if (!isStr(today.date)) issues.push(error(file, 'today.date', 'date required'));
+    for (const key of ['capital', 'equity']) {
+      if (!isNum(today[key])) issues.push(error(file, `today.${key}`, `${key} must be finite`));
+    }
+  }
+  const days = Array.isArray(data.days) ? data.days : null;
+  if (!days) issues.push(error(file, 'days', 'days must be an array'));
+  return days?.length ?? null;
+}
+
+interface Spec {
+  file: string;
+  core: boolean;
+  validate: Validator;
+}
+
+const SPECS: Spec[] = [
+  { file: 'snapshot.json', core: true, validate: validateSnapshot },
+  { file: 'analysis.json', core: true, validate: validateAnalysis },
+  { file: 'news.json', core: true, validate: validateNews },
+  { file: 'signals.json', core: true, validate: validateSignals },
+  { file: 'universe.json', core: true, validate: validateUniverse },
+  { file: 'coverage.json', core: false, validate: validateCoverage },
+  { file: 'dependencies.json', core: false, validate: validateDependencies },
+  { file: 'sectors.json', core: false, validate: validateSectors },
+  { file: 'sector-news.json', core: false, validate: validateSectorNews },
+  { file: 'tech-screen.json', core: false, validate: validateTechScreen },
+  { file: 'chart-events.json', core: false, validate: validateChartEvents },
+  { file: 'tv-rank.json', core: false, validate: validateTvRank },
+  { file: 'fills.json', core: false, validate: validateFills },
+  { file: 'fii-dii.json', core: false, validate: validateFiiDii },
+  { file: 'concalls.json', core: false, validate: validateConcalls },
+  { file: 'paper/latest.json', core: false, validate: validatePaperLatest },
+  { file: 'paper/state.json', core: false, validate: validatePaperState },
+  { file: 'paper/daily.json', core: false, validate: validatePaperDaily },
+  { file: 'paper/week.json', core: false, validate: validatePaperWeek },
+  { file: 'paper/live.json', core: false, validate: validatePaperLive },
+  { file: 'paper/learning.json', core: false, validate: validatePaperLearning },
+];
+
+export function validateDocument(file: string, data: unknown): Issue[] {
+  const spec = SPECS.find((candidate) => candidate.file === file);
+  if (!spec) throw new Error(`Unknown artifact: ${file}`);
+  const issues: Issue[] = [];
+  spec.validate(data, file, issues);
+  return issues;
+}
+
+export function validateArtifactSet(root: string, options: { allowMissing?: boolean } = {}): Report {
+  const files: FileResult[] = [];
+
+  for (const spec of SPECS) {
+    const path = join(root, spec.file);
+    if (!existsSync(path)) {
+      const severity: Severity = spec.core && !options.allowMissing ? 'error' : 'warning';
+      files.push({
+        file: spec.file,
+        present: false,
+        bytes: 0,
+        records: null,
+        issues: [{ file: spec.file, severity, check: 'presence', message: 'artifact is missing' }],
+      });
+      continue;
+    }
+
+    const bytes = statSync(path).size;
+    let data: unknown;
+    const issues: Issue[] = [];
+    try {
+      data = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (err) {
+      issues.push(error(spec.file, 'json', err instanceof Error ? err.message : 'invalid JSON'));
+      files.push({ file: spec.file, present: true, bytes, records: null, issues });
+      continue;
+    }
+
+    const records = spec.validate(data, spec.file, issues);
+    files.push({ file: spec.file, present: true, bytes, records, issues });
+  }
+
+  const errors = files.reduce((total, file) => total + file.issues.filter((issue) => issue.severity === 'error').length, 0);
+  const warnings = files.reduce(
+    (total, file) => total + file.issues.filter((issue) => issue.severity === 'warning').length,
+    0,
+  );
+
+  return {
+    generatedAt: new Date().toISOString(),
+    root,
+    files,
+    errors,
+    warnings,
+  };
+}
+
+function readArg(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+function main(): void {
+  const root = resolve(readArg('--root') ?? 'frontend/public');
+  const reportPath = resolve(readArg('--report') ?? 'reports/artifact-validation.json');
+  const allowMissing = process.argv.includes('--allow-missing');
+  const json = process.argv.includes('--json');
+
+  const report = validateArtifactSet(root, { allowMissing });
+
+  mkdirSync(dirname(reportPath), { recursive: true });
+  writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(`Artifact validation: ${root}`);
+    for (const file of report.files) {
+      const errors = file.issues.filter((issue) => issue.severity === 'error').length;
+      const warnings = file.issues.filter((issue) => issue.severity === 'warning').length;
+      const marker = errors > 0 ? 'FAIL' : warnings > 0 ? 'WARN' : ' OK ';
+      const records = file.records === null ? '' : ` (${file.records} records)`;
+      console.log(`  [${marker}] ${file.file}${records}`);
+      for (const issue of file.issues) {
+        console.log(`         ${issue.severity}: ${issue.check}: ${issue.message}`);
+      }
+    }
+    console.log(`\nErrors: ${report.errors}, warnings: ${report.warnings}`);
+    console.log(`Report: ${reportPath}`);
+  }
+
+  process.exit(report.errors > 0 ? 1 : 0);
+}
+
+const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();

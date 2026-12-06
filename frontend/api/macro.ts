@@ -1284,6 +1284,8 @@ interface CompanyProfile {
   consHtml: string;
   /** The "top ratios" card on the right of Screener's company header. */
   ratios: { label: string; value: string }[];
+  /** True when Screener exposes a Read More link whose full note is gated. */
+  noteGated: boolean;
 }
 
 const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
@@ -1372,6 +1374,7 @@ function parseCompanyProfile(html: string): CompanyProfile {
     prosHtml: keyed(pros ?? '', true) ? sanitizeBrief(keyed(pros ?? '', true)) : '',
     consHtml: keyed(cons ?? '', true) ? sanitizeBrief(keyed(cons ?? '', true)) : '',
     ratios: parseTopRatios(html),
+    noteGated: /data-url="\/wiki\/company\/\d+\/commentary/i.test(html),
   };
 }
 
@@ -1964,6 +1967,7 @@ async function peersResponse(request: Request): Promise<Response> {
     const current = profile.pointsHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     const next = fullPoints.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (next.length > current.length) profile.pointsHtml = fullPoints;
+    profile.noteGated = false;
   }
   const parsed = parsePeerComparison(html);
   if (!parsed) {

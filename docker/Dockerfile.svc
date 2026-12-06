@@ -1,11 +1,21 @@
-# Single image for all Node services (api, executor, market-data,
-# fundamentals, algorithm-engine, news). Services run via tsx — the root
-# tsconfig is typecheck-only (noEmit), so there is no separate build step.
-# 100% open-source base: node:20-slim (Debian).
-FROM node:20-slim
+# Production image for every Node service (api, executor, market-data,
+# fundamentals, algorithm-engine, news).
+#
+# Two stages:
+#   deps    — install production dependencies once, using the workspace lock.
+#   runtime — copy the dependency tree and source into a slim, non-root image.
+#
+# Services still execute TypeScript through tsx (the root tsconfig is
+# typecheck-only / noEmit), so tsx is a production dependency, not a dev one.
+# That is deliberate: it keeps deploy and local commands identical.
+#
+# OCI labels and build args support immutable, signed images from GHCR.
+
+ARG NODE_VERSION=20.19.1
+FROM node:${NODE_VERSION}-bookworm-slim AS deps
 WORKDIR /app
 
-# Install deps first for layer caching (npm workspaces: root + services/*).
+# Manifests first for layer caching (npm workspaces: root + services/* + frontend).
 COPY package.json package-lock.json ./
 COPY services/shared/package.json ./services/shared/
 COPY services/api/package.json ./services/api/
@@ -14,10 +24,41 @@ COPY services/market-data/package.json ./services/market-data/
 COPY services/fundamentals/package.json ./services/fundamentals/
 COPY services/algorithm-engine/package.json ./services/algorithm-engine/
 COPY services/news/package.json ./services/news/
-RUN npm ci --include=dev --no-audit --no-fund
+COPY frontend/package.json ./frontend/
+RUN npm ci --omit=dev --no-audit --no-fund
 
-COPY . .
+FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 
-# Overridden per service in docker-compose.yml, e.g.:
-#   command: ["npx", "tsx", "services/api/src/index.ts"]
-CMD ["npx", "tsx", "services/api/src/index.ts"]
+ARG GIT_SHA=unknown
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="tradealgo-service" \
+      org.opencontainers.image.description="TradeAlgo Kafka/Postgres service" \
+      org.opencontainers.image.source="https://github.com/amant03/trading_algo" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="UNLICENSED"
+
+ENV NODE_ENV=production \
+    NODE_OPTIONS=--enable-source-maps
+
+# tini reaps zombies and forwards SIGTERM so the services' shutdown handlers run.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json package-lock.json tsconfig.json tsconfig.scripts.json ./
+COPY services ./services
+COPY scripts ./scripts
+
+RUN useradd --create-home --uid 10001 app \
+    && chown -R app:app /app
+USER app
+
+# The API listens on 8080; non-HTTP services do not publish a port.
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "--import", "tsx", "services/api/src/index.ts"]

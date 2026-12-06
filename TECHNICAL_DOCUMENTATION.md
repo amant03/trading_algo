@@ -537,12 +537,19 @@ Method: `publish/publishBatch` with GZIP + `key=symbol` (per-symbol ordering); `
 
 `kafka_2.13-3.9.0/` binary, `kafka-data/`, `logs/` per-service, `service-pids.json`, `cloudflared.exe` tunnel helper.
 
-### 18.3 `.github/workflows` (4)
+### 18.3 `.github/workflows` (11)
 
+- `ci.yml`: every PR + push to any branch except `automation-data` → ESLint, `typecheck:all`, 15 test suites + c8 coverage, frontend build, Docker build + Trivy scan, Gitleaks. Concurrency cancels superseded runs.
+- `codeql.yml`: CodeQL security-and-quality analysis for JavaScript/TypeScript on PR, `main`, and weekly.
+- `data-validate.yml`: validates the published `automation-data` artifacts every morning after the nightly run (and on validator changes).
+- `publish.yml`: builds the multi-arch service image, scans it with Trivy, publishes to GHCR by git SHA, and signs it with Cosign (SBOM + provenance).
 - `deploy.yml`: on `push main` touching `frontend/**|vercel.json|deploy.yml` + manual. `node:22`, `npm ci`, `vercel deploy --prod` (`ORG team_oOhpBKL5…`, `PRJ prj_ADQh…`, `secrets.VERCEL_TOKEN`). Concurrency `vercel-deploy`.
 - `automation.yml` (`Backend Automation`): cron `46 3 * * 1-5` (09:16 IST pre-open), `30 4,6,8 * * 1-5` (10/12/14 IST), `15 10 * * 1-5` (15:45 post-close) → `MODE=news`; `30 21 * * *` (03:00 IST) + manual → `MODE=full` (Postgres:16 + Kafka:3.9 services, schema, 6 services, health wait 120s, `monitor.ts`, `report.ts`, carry `analysis.json`, fundamentals batch, management, heal, validate, news 150, signals, deps 40, paper+paper-daily, persist union, commit `reports/run-<ts>-<id>.json + latest.json + snapshot/analysis/news/signals/dependencies/paper/` → force-push `automation-data`, promote to `main` on nightly/manual).
+- `coverage.yml`: Sunday `0 2 * * 0` — 5,138-symbol data coverage audit + gap fill + sector map → `automation-data`.
+- `concalls.yml`: every two hours — reads the next 30 concall PDFs + announcements → `automation-data`.
 - `dependencies.yml`: Sunday `0 2 * * 0` (07:30 IST), `DEPS_PER_RUN 80`, commits only `dependencies.json` → `automation-data`.
 - `import-symbol.yml`: manual `symbol` input → `import-stock.ts` → `analysis.json+news.json` → force-push `automation-data`.
+- `validate-compose.yml`: shellcheck `cloud-init.sh`, `docker compose config`, build `Dockerfile.svc` on docker/compose changes.
 
 ### 18.4 Deployment config
 

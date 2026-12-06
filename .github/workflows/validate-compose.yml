@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Shellcheck cloud-init
         run: |
@@ -30,3 +30,4 @@ jobs:
 
       - name: Build service image
         run: docker build -f docker/Dockerfile.svc -t tradealgo-svc:ci .
+

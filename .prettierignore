@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+coverage/
+.infra/
+.scratch/
+tmp/
+reports/
+frontend/public/
+frontend/dist/
+package-lock.json
+frontend/package-lock.json

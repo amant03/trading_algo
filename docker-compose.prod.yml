@@ -1,0 +1,171 @@
+# Production stack for the AWS Free Tier VM.
+#
+#   cp .env.example .env                # fill PGHOST/RDS, secrets, CORS_ORIGINS
+#   sed 's/__DOMAIN__/app.example.in/' docker/Caddyfile.tmpl > docker/Caddyfile
+#   docker compose -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.prod.yml up -d --wait
+#
+# Postgres is intentionally NOT a container here: production uses AWS RDS
+# (db.t3.micro free tier). Use docker-compose.yml for a self-contained local
+# stack with Postgres in Docker.
+#
+# Images are immutable, multi-arch and published by .github/workflows/publish.yml
+# as ghcr.io/amant03/trading_algo-svc:<git-sha>. Pin TAG to a SHA for deploys and
+# roll back by changing TAG back to the previous SHA.
+
+name: tradealgo-prod
+
+x-common-env: &common-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  PGHOST: ${PGHOST}
+  PGPORT: ${PGPORT:-5432}
+  PGDATABASE: ${PGDATABASE}
+  PGUSER: ${PGUSER}
+  PGPASSWORD: ${PGPASSWORD}
+  KAFKA_BROKERS: kafka:9092
+  KAFKA_CLIENT_ID: trading-cloud
+  JWT_SECRET: ${JWT_SECRET}
+  CORS_ORIGINS: ${CORS_ORIGINS}
+  REAL_DATA: '1'
+
+x-app: &app
+  image: ghcr.io/amant03/trading_algo-svc:${TAG:-latest}
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 30s
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
+  networks:
+    - app
+  depends_on:
+    kafka:
+      condition: service_healthy
+
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: '-Xmx256m -Xms128m'
+      KAFKA_LOG_RETENTION_HOURS: '72'
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 > /dev/null 2>&1 || exit 1
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    mem_limit: 384m
+    networks:
+      - app
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  api:
+    <<: *app
+    command:
+      - sh
+      - -c
+      - node --import tsx scripts/db/apply-schema.ts && exec node --import tsx services/api/src/index.ts
+    environment:
+      <<: *common-env
+      API_PORT: 8080
+      TRUST_PROXY: 'true'
+    mem_limit: 192m
+    networks:
+      - edge
+      - app
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - node -e "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  executor:
+    <<: *app
+    command: ['node', '--import', 'tsx', 'services/executor/src/index.ts']
+    environment: *common-env
+    mem_limit: 128m
+
+  market-data:
+    <<: *app
+    command: ['node', '--import', 'tsx', 'services/market-data/src/index.ts']
+    environment: *common-env
+    mem_limit: 160m
+
+  fundamentals:
+    <<: *app
+    command: ['node', '--import', 'tsx', 'services/fundamentals/src/index.ts']
+    environment: *common-env
+    mem_limit: 128m
+
+  algorithm-engine:
+    <<: *app
+    command: ['node', '--import', 'tsx', 'services/algorithm-engine/src/index.ts']
+    environment: *common-env
+    mem_limit: 128m
+
+  news:
+    <<: *app
+    command: ['node', '--import', 'tsx', 'services/news/src/index.ts']
+    environment: *common-env
+    mem_limit: 128m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - edge
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+networks:
+  edge:
+  app:
+
+volumes:
+  kafkadata:
+  caddydata:
+  caddyconfig:

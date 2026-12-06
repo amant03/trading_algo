@@ -1,0 +1,62 @@
+name: Data validation
+
+# Audits the live `automation-data` artifacts every morning after the nightly
+# full run. This is the post-publish counterpart to the pre-publish gate inside
+# automation.yml: if a bad artifact ever lands (or a file disappears), this job
+# fails visibly instead of the UI silently showing broken data.
+
+on:
+  schedule:
+    # 01:00 UTC = 06:30 IST, three and a half hours after the 03:00 IST full run.
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ci/validate-artifacts.ts'
+      - '.github/workflows/data-validate.yml'
+
+concurrency:
+  group: data-validation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate published artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout published data branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: automation-data
+          path: published
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate published artifacts
+        run: |
+          node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts \
+            --root published/frontend/public \
+            --report reports/published-validation.json
+
+      - name: Upload validation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: data-validation
+          path: reports/published-validation.json
+          if-no-files-found: ignore
+

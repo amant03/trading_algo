@@ -23,9 +23,9 @@ jobs:
       NODE_OPTIONS: '--dns-result-order=ipv4first'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: npm
@@ -61,6 +61,9 @@ jobs:
           CONCALL_GAP_MS: '3200'
           CONCALL_STALE_DAYS: '21'
 
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
       - name: Publish concall files
         run: |
           set -euo pipefail
@@ -95,3 +98,4 @@ jobs:
             git commit -m "chore(concalls): batch read #$GITHUB_RUN_NUMBER"
             git push origin HEAD:automation-data
           fi
+

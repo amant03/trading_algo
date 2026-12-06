@@ -84,9 +84,9 @@ jobs:
             echo "MODE=full" >> "$GITHUB_ENV"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: npm
@@ -421,7 +421,7 @@ jobs:
 
       - name: Upload service logs
         if: env.MODE == 'full'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: backend-logs-${{ github.run_id }}
           path: .infra/logs/
@@ -429,7 +429,7 @@ jobs:
 
       - name: Upload report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: report-${{ github.run_id }}
           path: scripts/ci/report-latest.json
@@ -442,6 +442,11 @@ jobs:
       - name: Merge concurrent imports (artifacts union)
         if: env.MODE == 'full'
         run: node scripts/ci/persist-artifacts.mjs
+
+      # Data-release gate: a malformed or impossible artifact must never reach
+      # automation-data. Fails the job before the commit/push below.
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --report reports/artifact-validation.json
 
       # Audit trail: commit the run's artifacts to `automation-data` (the
       # deployed UI reads the latest snapshot straight from there — no redeploy
