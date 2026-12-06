@@ -579,8 +579,8 @@ function applyNewsFeed(items: NewsItem[]): void {
 export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
   try {
     const path = symbol
-      ? `/api/news?symbol=${encodeURIComponent(symbol)}`
-      : '/api/news';
+      ? `/api/news?symbol=${encodeURIComponent(symbol)}&limit=100`
+      : '/api/news?limit=48';
     const res = await fetchWithTimeout(path, { cache: 'no-store' });
     if (!res.ok) return [];
     const data = (await res.json()) as { hits?: Array<{ title?: string; source?: string; url?: string; publishedAt?: string; symbol?: string | null }> };

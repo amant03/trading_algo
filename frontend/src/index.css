@@ -1435,6 +1435,7 @@ a.news-headline:hover { color: var(--accent); }
 }
 .news-pager-btn:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .news-pager-btn:disabled { opacity: 0.35; cursor: default; }
+.news-pager-btn svg { display: block; }
 .news-pager-page {
   min-width: 30px;
   height: 30px;
