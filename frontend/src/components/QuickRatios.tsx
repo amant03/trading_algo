@@ -60,22 +60,39 @@ export default function QuickRatios({ symbol, analysis }: { symbol: string; anal
   };
 
   const rows: { label: string; value: string }[] = [
-    { label: 'Market cap', value: essential('market cap') ?? cr(pick(snap?.marketCap, analysis?.marketCap)) },
-    { label: 'Current price', value: essential('current price') ?? num(pick(analysis?.price, snap?.price)) },
-    { label: 'Stock P/E', value: essential('stock p e', 'p e') ?? num(pick(snap?.pe, m?.pe)) },
-    { label: 'Book value', value: essential('book value', 'book value ttm') ?? num(pick(snap?.bookValue, m?.bookValue)) },
     {
-      label: 'Dividend yield',
-      value: essential('dividend yield', 'div yield') ?? pct(pick(snap?.dividendYield, m?.dividendYield)),
+      label: 'Market Cap',
+      value: essential('market cap') ?? cr(pick(snap?.marketCap, analysis?.marketCap)),
     },
-    { label: 'ROCE', value: essential('roce') ?? pct(pick(snap?.roce, m?.roce)) },
-    { label: 'ROE', value: essential('roe') ?? pct(pick(snap?.roe, m?.roe)) },
-    { label: 'Face value', value: essential('face value') ?? num(snap?.faceValue) },
+    { label: 'Enterprise Value', value: essential('enterprise value') ?? '—' },
+    { label: 'No. of Shares', value: essential('no of shares') ?? '—' },
+    { label: 'P/E', value: essential('p e', 'stock p e') ?? num(pick(snap?.pe, m?.pe)) },
+    { label: 'P/B', value: essential('p b') ?? num(pick(snap?.pb, m?.pb)) },
+    { label: 'Face Value', value: essential('face value') ?? num(snap?.faceValue) },
     {
-      label: 'High / Low',
-      value:
-        essential('high low') ??
-        `${num(pick(snap?.high, m?.fiftyTwoWeekHigh))} / ${num(pick(snap?.low, m?.fiftyTwoWeekLow))}`,
+      label: 'Div. Yield',
+      value: essential('div yield', 'dividend yield') ?? pct(pick(snap?.dividendYield, m?.dividendYield)),
+    },
+    {
+      label: 'Book Value (TTM)',
+      value: essential('book value ttm', 'book value') ?? num(pick(snap?.bookValue, m?.bookValue)),
+    },
+    { label: 'CASH', value: essential('cash') ?? '—' },
+    { label: 'DEBT', value: essential('debt') ?? '—' },
+    {
+      label: 'Promoter Holding',
+      value: essential('promoter holding') ?? pct(m?.promoterHolding),
+    },
+    { label: 'EPS (TTM)', value: essential('eps ttm', 'eps') ?? num(m?.eps) },
+    {
+      label: 'Sales Growth',
+      value: essential('sales growth') ?? pct(m?.revenueGrowth),
+    },
+    { label: 'ROE', value: essential('roe') ?? pct(pick(snap?.roe, m?.roe)) },
+    { label: 'ROCE', value: essential('roce') ?? pct(pick(snap?.roce, m?.roce)) },
+    {
+      label: 'Profit Growth',
+      value: essential('profit growth') ?? pct(m?.earningsGrowth),
     },
   ];
 
@@ -83,9 +100,7 @@ export default function QuickRatios({ symbol, analysis }: { symbol: string; anal
     <div className="quick-ratios">
       <div className="quick-ratios-head">
         <span className="section-kicker">Key ratios</span>
-        <span className="hint">
-          {analysis?.financials?.defaultView === 'standalone' ? 'Standalone' : 'Consolidated'}
-        </span>
+        <span className="hint">Latest reported</span>
       </div>
       <dl className="quick-ratios-grid">
         {rows.map((row) => (

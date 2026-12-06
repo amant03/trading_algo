@@ -1632,7 +1632,7 @@ input:focus, select:focus, textarea:focus {
 .quick-ratios-head .section-kicker { margin: 0; }
 .quick-ratios-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   margin: 0;
   border: 1px solid var(--line);
@@ -1655,7 +1655,7 @@ input:focus, select:focus, textarea:focus {
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
-@media (max-width: 620px) {
+@media (max-width: 680px) {
   .quick-ratios-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
