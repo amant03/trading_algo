@@ -314,19 +314,25 @@ async function main(): Promise<void> {
     const screenerUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`;
     const finologyUrl = `https://ticker.finology.in/company/${encodeURIComponent(symbol)}`;
     try {
-      const html = await fetchHtml(screenerUrl);
+      // Screener and Finology are different hosts; fetch them in parallel to
+      // keep the 60-symbol nightly batch inside the job timeout.
+      const [screenerResult, finologyResult] = await Promise.allSettled([
+        fetchHtml(screenerUrl),
+        fetchHtml(finologyUrl),
+      ]);
+      if (screenerResult.status !== 'fulfilled') throw new Error(screenerResult.reason?.message ?? 'screener failed');
+      const html = screenerResult.value;
       const parsed = parseScreenerShareholding(html);
       if (!parsed) throw new Error('shareholding table not found');
 
       let pledge: number | null = null;
       let pledgeAsOf: string | null = null;
-      try {
-        const finology = await fetchHtml(finologyUrl);
-        const parsedPledge = parseFinologyPledge(finology);
+      if (finologyResult.status === 'fulfilled') {
+        const parsedPledge = parseFinologyPledge(finologyResult.value);
         pledge = parsedPledge.pledge;
         pledgeAsOf = parsedPledge.asOf;
-      } catch (error) {
-        console.warn(`shareholding: ${symbol} pledge unavailable (${(error as Error).message})`);
+      } else {
+        console.warn(`shareholding: ${symbol} pledge unavailable (${(finologyResult.reason as Error)?.message ?? 'failed'})`);
       }
 
       artifact.data[symbol] = {
