@@ -125,7 +125,6 @@ function RatioTile({ card }: { card: RatioCard }) {
       ) : (
         <div className="ratio-single">
           <b>{formatRatio(card.value, card.unit)}</b>
-          <span>latest</span>
         </div>
       )}
     </article>
@@ -182,10 +181,6 @@ export default function RatioCharts({ symbol }: Props) {
           <RatioTile key={card.key} card={card} />
         ))}
       </div>
-      <p className="hint ratio-foot">
-        Annual figures from reported statements, with 1, 3 and 5-year averages. Ratios are context, not a
-        recommendation.
-      </p>
     </section>
   );
 }
