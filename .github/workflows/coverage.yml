@@ -51,6 +51,9 @@ jobs:
       - name: Sector map
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sectors.ts
 
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
       - name: Publish coverage + fills to automation-data
         run: |
           git config user.name "automation-bot"

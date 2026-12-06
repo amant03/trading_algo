@@ -38,7 +38,7 @@ footer disclaimer always tell you what you're looking at. Nothing here is invest
 | Hosting | Vercel (static + serverless relays for live Yahoo/Screener/TradingView data) |
 | Language | TypeScript (strict, ESM) — run with `tsx` |
 
-**Node 20+ is required** (`.nvmrc` pins 20.18.1; Node 16 breaks the Vite build).
+**Node 20+ is required** (`.nvmrc` pins 20.19.1; Node 16 breaks the Vite build).
 
 ## Quick Start (Windows)
 
@@ -69,7 +69,22 @@ start http://127.0.0.1:5173
 
 Service lifecycle: `scripts/restart.ps1 -Name api,frontend`, `scripts/stop-all.ps1`. Logs land in `.infra\logs\`, pids in `.infra\service-pids.json`.
 
-Typecheck everything: `npm run typecheck` (root services + frontend build).
+Quality gates: `npm run lint`, `npm run typecheck:all`, `npm test` (15 suites),
+`npm run test:coverage`, `npm run validate:artifacts`. CI runs the same commands
+on every pull request.
+
+## Production containers
+
+One multi-arch image serves every Node service:
+
+```
+ghcr.io/amant03/trading_algo-svc:<git-sha>
+```
+
+`docker-compose.prod.yml` runs it on the AWS Free Tier VM with Kafka, Caddy and
+an external RDS Postgres. Images are scanned with Trivy, signed with Cosign and
+published with SBOM/provenance by `publish.yml`. See `docs/devops/CONTAINERS.md`
+for build, deploy and rollback commands.
 
 ## How data flows
 

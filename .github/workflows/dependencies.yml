@@ -46,6 +46,9 @@ jobs:
           DEPS_PER_RUN: '80'
           DEPS_STALE_DAYS: '7'
 
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
       - name: Commit dependencies.json onto automation-data
         run: |
           git config user.name "automation-bot"

@@ -1284,6 +1284,8 @@ interface CompanyProfile {
   consHtml: string;
   /** The "top ratios" card on the right of Screener's company header. */
   ratios: { label: string; value: string }[];
+  /** True when Screener exposes a Read More link whose full note is gated. */
+  noteGated: boolean;
 }
 
 const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);

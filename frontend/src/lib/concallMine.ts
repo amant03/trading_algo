@@ -106,7 +106,7 @@ export function parseLooseDate(s: string, today = new Date()): string | null {
   const noYear = s.match(/\b(\d{1,2})\s+([A-Za-z]{3,9})\b/);
   if (!noYear) return null;
   const todayIso = today.toISOString().slice(0, 10);
-  let year = today.getUTCFullYear();
+  const year = today.getUTCFullYear();
   let isoDay = toIso(noYear[2], noYear[1], String(year));
   if (isoDay && isoDay > todayIso) isoDay = toIso(noYear[2], noYear[1], String(year - 1));
   return isoDay;

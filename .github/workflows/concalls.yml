@@ -61,6 +61,9 @@ jobs:
           CONCALL_GAP_MS: '3200'
           CONCALL_STALE_DAYS: '21'
 
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
       - name: Publish concall files
         run: |
           set -euo pipefail

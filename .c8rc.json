@@ -1,0 +1,12 @@
+{
+  "include": [
+    "services/**/*.ts",
+    "scripts/ci/**/*.ts",
+    "frontend/src/**/*.ts",
+    "frontend/src/**/*.tsx"
+  ],
+  "exclude": ["**/*.test.ts", "**/*.spec.ts", "**/*.d.ts", "node_modules", "frontend/dist"],
+  "all": false,
+  "reporter": ["text", "lcov", "json-summary"],
+  "report-dir": "coverage"
+}

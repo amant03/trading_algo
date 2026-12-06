@@ -443,6 +443,11 @@ jobs:
         if: env.MODE == 'full'
         run: node scripts/ci/persist-artifacts.mjs
 
+      # Data-release gate: a malformed or impossible artifact must never reach
+      # automation-data. Fails the job before the commit/push below.
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --report reports/artifact-validation.json
+
       # Audit trail: commit the run's artifacts to `automation-data` (the
       # deployed UI reads the latest snapshot straight from there — no redeploy
       # needed). Market-hours runs refresh news.json and sector-news.json;
