@@ -886,6 +886,7 @@ async function getMacro(request?: Request): Promise<Response> {
     if (q.has('profile')) return finologyResponse(request);
     if (q.has('ownership')) return ownershipResponse(request);
     if (q.has('ratios')) return ratiosResponse(request);
+    if (q.has('documents')) return documentsResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
@@ -1379,6 +1380,170 @@ function parseCompanyProfile(html: string): CompanyProfile {
     ratios: parseTopRatios(html),
     noteGated: /data-url="\/wiki\/company\/\d+\/commentary/i.test(html),
   };
+}
+
+// Screener company-page Documents section: announcements, annual reports,
+// credit ratings and concalls. All four are server-rendered, so one anonymous
+// page read is enough; the "Important" announcements tab is one extra fragment.
+
+interface DocItem {
+  title: string;
+  url: string;
+  date: string | null;
+  meta: string | null;
+  summary: string | null;
+}
+
+interface DocumentConcall {
+  period: string;
+  transcript: string | null;
+  ppt: string | null;
+  rec: string | null;
+  aiSummaryUrl: string | null;
+}
+
+interface ScreenerDocuments {
+  companyId: string | null;
+  allAnnouncementsUrl: string | null;
+  announcements: { recent: DocItem[]; important: DocItem[] };
+  annualReports: DocItem[];
+  creditRatings: DocItem[];
+  concalls: DocumentConcall[];
+}
+
+function docText(html: string): string {
+  return decode(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function parseDocItems(html: string): DocItem[] {
+  const out: DocItem[] = [];
+  for (const match of html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const link = /<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const url = link[1];
+    const inner = link[2];
+    const time = /<time[^>]*datetime="([^"]+)"[^>]*>([\s\S]*?)<\/time>/i.exec(inner);
+    const summaryBlock = /<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(inner);
+    const summary = summaryBlock
+      ? docText(summaryBlock[1].replace(/<time[\s\S]*?<\/time>/i, '')).replace(/^[\s\-–—]+/, '')
+      : null;
+    const title = docText(
+      inner
+        .replace(/<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>[\s\S]*?<\/div>/i, '')
+        .replace(/<time[\s\S]*?<\/time>/i, ''),
+    );
+    if (!title) continue;
+    const meta = summaryBlock ? null : docText(inner);
+    out.push({ title, url, date: time?.[1] ?? null, meta, summary: summary || null });
+  }
+  return out;
+}
+
+export function parseScreenerDocuments(html: string): ScreenerDocuments | null {
+  const start = html.indexOf('id="documents"');
+  if (start < 0) return null;
+  const section = html.slice(start, start + 80000);
+  const annStart = section.indexOf('company-announcements-tab');
+  const annualStart = section.indexOf('Annual reports');
+  const creditStart = section.indexOf('Credit ratings');
+  const concallStart = section.indexOf('documents concalls', creditStart >= 0 ? creditStart : 0);
+  if (annStart < 0 || annualStart < 0 || creditStart < 0) return null;
+
+  const announcementHtml = section.slice(annStart, annualStart);
+  const annualHtml = section.slice(annualStart, creditStart);
+  const creditHtml = section.slice(creditStart, concallStart > creditStart ? concallStart : undefined);
+  const concallHtml = concallStart > 0 ? section.slice(concallStart) : '';
+
+  const companyId = /\/announcements\/recent\/(\d+)\//i.exec(announcementHtml)?.[1] ?? null;
+  const allAnnouncementsUrl =
+    /<a[^>]*href="([^"]+)"[^>]*class="[^"]*button[^"]*"[^>]*>\s*All\b/i.exec(announcementHtml)?.[1] ??
+    /<a[^>]*class="[^"]*button[^"]*"[^>]*href="([^"]+)"[^>]*>\s*All\b/i.exec(announcementHtml)?.[1] ??
+    null;
+
+  const annualReports: DocItem[] = [];
+  for (const match of annualHtml.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const link = /<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const title = docText(link[2]);
+    if (!title) continue;
+    const meta = /<span[^>]*>\s*(from\s+[^<]+)<\/span>/i.exec(block)?.[1]?.trim() ?? null;
+    annualReports.push({ title, url: link[1], date: null, meta, summary: null });
+  }
+
+  const creditRatings: DocItem[] = [];
+  for (const match of creditHtml.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const link = /<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const inner = link[2];
+    const metaBlock = /<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(inner);
+    const meta = metaBlock ? docText(metaBlock[1]) : null;
+    const title = docText(inner.replace(/<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>[\s\S]*?<\/div>/i, ''));
+    if (!title) continue;
+    creditRatings.push({
+      title,
+      url: link[1],
+      date: /(\d{1,2}\s+[A-Za-z]{3}(?:\s+\d{4})?)/.exec(meta ?? '')?.[1] ?? null,
+      meta,
+      summary: null,
+    });
+  }
+
+  const concalls: DocumentConcall[] = [];
+  for (const match of concallHtml.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const period = docText(
+      /<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block)?.[1] ?? '',
+    );
+    if (!period) continue;
+    const anchor = (label: string): string | null => {
+      for (const a of block.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+        if (docText(a[2]).toLowerCase() === label) return a[1];
+      }
+      return null;
+    };
+    const summary = /<button[^>]*data-url="([^"]*\/concalls\/summary\/[^"]*)"[^>]*>/i.exec(block)?.[1] ?? null;
+    concalls.push({
+      period,
+      transcript: anchor('transcript'),
+      ppt: anchor('ppt'),
+      rec: anchor('rec'),
+      aiSummaryUrl: summary,
+    });
+  }
+
+  return {
+    companyId,
+    allAnnouncementsUrl,
+    announcements: { recent: parseDocItems(announcementHtml), important: [] },
+    annualReports,
+    creditRatings,
+    concalls,
+  };
+}
+
+async function documentsResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('documents') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = documentsCache.get(symbol);
+  if (hit && Date.now() - hit.at < DOCUMENTS_TTL) return peersJson(hit.body);
+
+  try {
+    const html = await companyHtml(symbol);
+    if (!html) return peersJson({ error: 'company page unavailable' }, 502);
+    const parsed = parseScreenerDocuments(html);
+    if (!parsed) return peersJson({ error: 'documents section unavailable' }, 404);
+
+    const body = { symbol, ...parsed, fetchedAt: new Date().toISOString() };
+    documentsCache.set(symbol, { at: Date.now(), body });
+    capCache(documentsCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    return peersJson({ error: err instanceof Error ? err.message : 'documents lookup failed' }, 502);
+  }
 }
 
 // Screener.in peer-comparison table, parsed from the company page HTML.
@@ -1893,6 +2058,9 @@ function capCache(cache: Map<string, { at: number }>, max: number): void {
 }
 const PAGE_CACHE_MAX = 500;
 const READ_CACHE_MAX = 300;
+
+const DOCUMENTS_TTL = 6 * 3600 * 1000;
+const documentsCache = new Map<string, { at: number; body: unknown }>();
 
 function peersJson(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
