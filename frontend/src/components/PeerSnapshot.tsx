@@ -64,7 +64,7 @@ export default function PeerSnapshot({
     <section className="panel peer-snapshot" aria-labelledby={`peers-${symbol}`}>
       <header className="peer-snapshot-head">
         <div>
-          <span className="section-kicker">Screener.in peer set</span>
+          <span className="section-kicker">Industry peer set</span>
           <h2 id={`peers-${symbol}`}>Peer comparison</h2>
           {sheet && (
             <p className="peer-snapshot-breadcrumb">
@@ -95,8 +95,8 @@ export default function PeerSnapshot({
 
       {state === 'error' && (
         <div className="peer-snapshot-empty">
-          Screener has not published a peer table for {symbol}. No substitute industry list is shown because it
-          would compare companies that are not real peers.
+          No peer table is published for {symbol}. No substitute industry list is shown because it would compare
+          companies that are not real peers.
         </div>
       )}
 
@@ -153,8 +153,8 @@ export default function PeerSnapshot({
             </table>
           </div>
           <p className="peer-snapshot-note">
-            The same companies and columns Screener uses on its peer table. Figures in ₹ crore unless the column says
-            otherwise.
+            The same companies and columns as the industry comparison table. Figures in ₹ crore unless the column
+            says otherwise.
           </p>
         </>
       )}
