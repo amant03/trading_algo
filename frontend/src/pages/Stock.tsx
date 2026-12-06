@@ -19,6 +19,8 @@ import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
+import CompanyNewsCard from '../components/CompanyNewsCard';
+import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
@@ -982,6 +984,7 @@ export default function Stock() {
                   </div>
                 </div>
               )}
+              <QuickRatios analysis={analysis} />
             </div>
 
             <div className="panel reveal reveal-1">
@@ -1043,14 +1046,14 @@ export default function Stock() {
                     </div>
                   </div>
                   <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 12 }}>
-                    <details className="disclosure">
-                      <summary>Why this rating? Quality (Buffett) Â· growth at a fair price (Lynch) Â· margin of safety (Graham)</summary>
+                    <div className="rating-why">
+                      <div className="rating-why-title">Why this rating? Quality (Buffett) · growth at a fair price (Lynch) · margin of safety (Graham)</div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
                         <WhyScreen name="Buffett" result={analysis.screens.buffett} />
                         <WhyScreen name="Lynch" result={analysis.screens.lynch} />
                         <WhyScreen name="Graham" result={analysis.screens.graham} />
                       </div>
-                    </details>
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -1058,7 +1061,10 @@ export default function Stock() {
               )}
             </div>
           </div>
-          <CompanyBrief symbol={upper} />
+          <div className="overview-brief-grid">
+            <CompanyBrief symbol={upper} />
+            <CompanyNewsCard articles={stockNewsArt} onOpenAll={() => setTab('news')} />
+          </div>
           <RatioCharts symbol={upper} />
           {peerDetailed ? (
             <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
@@ -1145,10 +1151,10 @@ export default function Stock() {
                       strokeDasharray={`${2 * Math.PI * 62}`}
                       strokeDashoffset={`${2 * Math.PI * 62 * (1 - Math.min(100, verdict?.score ?? 0) / 100)}`}
                     />
-                    <text x="75" y="86" textAnchor="middle" fill="#e8eff6" style={{ font: '900 34px Archivo', letterSpacing: -1 }}>
+                    <text x="75" y="86" textAnchor="middle" fill="var(--text)" style={{ font: '900 34px Archivo', letterSpacing: -1 }}>
                       {verdict?.score}
                     </text>
-                    <text x="75" y="104" textAnchor="middle" fill="#8b98ab" style={{ font: "700 10px 'IBM Plex Mono', monospace", letterSpacing: '0.1em' }}>
+                    <text x="75" y="104" textAnchor="middle" fill="var(--dim)" style={{ font: "700 10px 'IBM Plex Mono', monospace", letterSpacing: '0.1em' }}>
                       {verdict?.grade ?? 'â€“'}
                     </text>
                   </svg>

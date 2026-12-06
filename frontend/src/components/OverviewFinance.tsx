@@ -1,12 +1,12 @@
 import type { StockAnalysis } from '../types';
 import { overviewModel, type FlowStep, type YearBar } from '../lib/overviewModel';
 
-const BLUE = '#6aa7ff';
-const GREEN = '#3dbe86';
-const ACCENT = '#7aa2f7';
-const RED = '#e56b6f';
-const INK = '#e8ebef';
-const DIM = '#727c89';
+const BLUE = 'var(--accent)';
+const GREEN = 'var(--up)';
+const ACCENT = 'var(--accent)';
+const RED = 'var(--down)';
+const INK = 'var(--text)';
+const DIM = 'var(--dim)';
 
 function crLabel(cr: number | null): string {
   if (cr == null || !Number.isFinite(cr)) return 'â€”';
