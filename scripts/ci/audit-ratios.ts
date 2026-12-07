@@ -13,10 +13,14 @@
  * Run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-ratios.ts
  */
 
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { fetchFinologyRatiosHtml, parseFinologyRatios } from '../../frontend/api/macro.ts';
+
+const execFileAsync = promisify(execFile);
 
 export interface RatioCard {
   key: string;
@@ -388,13 +392,51 @@ async function publishIssue(markdown: string, summary: string): Promise<void> {
   }
 }
 
-/** The free reader occasionally drops a request; retry once before calling a
- *  symbol unverified. */
+const FINOLOGY_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+/** Read the company page directly first. The collector uses this exact page,
+ *  while the free reader (r.jina.ai) intermittently answers 422 for valid
+ *  symbols, which would show up as false "unverified" rows. Curl is used
+ *  because Finology's edge rejects Node's TLS fingerprint. */
+async function curlRatiosPage(symbol: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync(
+      'curl',
+      [
+        '-sS',
+        '-L',
+        '--max-time',
+        '25',
+        '-A',
+        FINOLOGY_UA,
+        '-H',
+        'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        '-H',
+        'Accept-Language: en-US,en;q=0.9',
+        `https://ticker.finology.in/company/${encodeURIComponent(symbol)}`,
+      ],
+      { maxBuffer: 24 * 1024 * 1024 },
+    );
+    return stdout.includes('id="ratios"') ? stdout : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchRatiosPage(symbol: string): Promise<string | null> {
+  const direct = await curlRatiosPage(symbol);
+  if (direct) return direct;
+  return fetchFinologyRatiosHtml(symbol);
+}
+
+/** Retry once before calling a symbol unverified; the public endpoints
+ *  occasionally drop a request. */
 async function scrapeRatios(
   symbol: string,
 ): Promise<NonNullable<ReturnType<typeof parseFinologyRatios>> | null> {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const html = await fetchFinologyRatiosHtml(symbol);
+    const html = await fetchRatiosPage(symbol);
     const parsed = html ? parseFinologyRatios(html) : null;
     if (parsed) return parsed;
     if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 1_500));
