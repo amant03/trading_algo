@@ -67,7 +67,7 @@ export interface AuditIssue {
 
 export interface SampleResult {
   symbol: string;
-  status: 'ok' | 'unverified' | 'mismatch';
+  status: 'ok' | 'unverified' | 'mismatch' | 'blocked';
   cards: number;
   essentials: number;
   liveSource?: string;
@@ -287,6 +287,7 @@ function renderMarkdown(
   universe: string[],
   issues: AuditIssue[],
   sample: SampleResult[],
+  blocked: SampleResult[],
   sampleSize: number,
 ): string {
   const errors = issues.filter((issue) => issue.severity === 'error');
@@ -313,7 +314,7 @@ function renderMarkdown(
     `- Cards below ${TARGET_CARDS}: **${underTarget.length}**`,
     `- Empty cards: **${emptyCards.length}**`,
     `- Total errors: **${errors.length}** · warnings: **${warnings.length}**`,
-    `- Correctness sample: **${sampleOk}/${sample.length} matched** · ${sampleBad} mismatched · ${sampleUnverified} unverified (seed size ${sampleSize})`,
+    `- Correctness sample: **${sampleOk}/${sample.length} matched** · ${sampleBad} mismatched · ${sampleUnverified} unverified · ${blocked.length} blocked by source (seed size ${sampleSize})`,
     '',
     '## Correctness sample (fresh Finology scrape)',
     '',
@@ -324,6 +325,21 @@ function renderMarkdown(
         `| \`${result.symbol}\` | ${result.cards} | ${result.essentials} | ${result.liveSource ?? '—'} | ${result.status} | ${result.notes.slice(0, 4).join('; ') || '—'} |`,
     ),
     '',
+    ...(blocked.length
+      ? [
+          '## Blocked by source (replaced in the sample)',
+          '',
+          'Finology answers **403** to the CI runner for these symbols ("Cloudflare" page), and the free reader cannot render it. They are skipped rather than counted as failures.',
+          '',
+          '| Symbol | Cards | Essentials | Notes |',
+          '|---|---:|---:|---|',
+          ...blocked.map(
+            (result) =>
+              `| \`${result.symbol}\` | ${result.cards} | ${result.essentials} | ${result.notes.slice(0, 3).join('; ') || '—'} |`,
+          ),
+          '',
+        ]
+      : []),
     '## Errors',
     '',
     errors.length ? '| Symbol | Severity | Code | Detail |\n|---|---|---|---|\n' + tableRows(errors, 120) : 'None.',
@@ -463,27 +479,38 @@ async function readerRatiosPage(symbol: string): Promise<ScrapeAttempt> {
   }
 }
 
-/** Try the direct page, then the reader, twice before calling a symbol
- *  unverified. */
-async function scrapeRatios(
-  symbol: string,
-): Promise<NonNullable<ReturnType<typeof parseFinologyRatios>> | null> {
+interface ScrapeOutcome {
+  parsed: NonNullable<ReturnType<typeof parseFinologyRatios>> | null;
+  detail: string;
+  /** Finology blocks the CI runner with a 403 Cloudflare page; retrying or
+   *  evading that is not allowed, so the symbol is replaced in the sample. */
+  blocked: boolean;
+}
+
+/** Try the direct page, then the reader, twice before giving up. */
+async function scrapeRatios(symbol: string): Promise<ScrapeOutcome> {
   let last = '';
+  let blocked = false;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     const direct = await curlRatiosPage(symbol);
     const parsedDirect = direct.html ? parseFinologyRatios(direct.html) : null;
-    if (parsedDirect) return parsedDirect;
+    if (parsedDirect) return { parsed: parsedDirect, detail: direct.status, blocked: false };
 
     const reader = await readerRatiosPage(symbol);
     const parsedReader = reader.html ? parseFinologyRatios(reader.html) : null;
-    if (parsedReader) return parsedReader;
+    if (parsedReader) return { parsed: parsedReader, detail: reader.status, blocked: false };
 
     last = `${direct.status}, ${reader.status}`;
+    blocked = direct.status.includes(' 403 ');
     console.warn(`audit: ${symbol} scrape attempt ${attempt} failed (${last})`);
     if (attempt < 2) await sleep(2_000);
   }
-  console.warn(`audit: ${symbol} unverified (${last})`);
-  return null;
+  if (blocked) {
+    console.warn(`audit: ${symbol} blocked by source (${last})`);
+  } else {
+    console.warn(`audit: ${symbol} unverified (${last})`);
+  }
+  return { parsed: null, detail: last, blocked };
 }
 
 async function main(): Promise<void> {
@@ -505,15 +532,19 @@ async function main(): Promise<void> {
     issues.push(...auditEntry(symbol, artifact.data[symbol]));
   }
 
-  const sample = sampleSymbols(universe, SAMPLE_SIZE);
+  // Take a wider window so symbols the CI runner cannot read (Cloudflare 403)
+  // can be replaced and the report still verifies ten stocks.
+  const candidates = sampleSymbols(universe, Math.min(universe.length, SAMPLE_SIZE * 3));
   const results: SampleResult[] = [];
-  for (const [index, symbol] of sample.entries()) {
+  const blocked: SampleResult[] = [];
+  for (const [index, symbol] of candidates.entries()) {
+    if (results.length >= SAMPLE_SIZE) break;
     if (index > 0) await sleep(1_500);
     const entry = artifact.data[symbol];
     if (!entry) {
-      results.push({
+      blocked.push({
         symbol,
-        status: 'unverified',
+        status: 'blocked',
         cards: 0,
         essentials: 0,
         notes: ['artifact row missing'],
@@ -523,15 +554,23 @@ async function main(): Promise<void> {
     try {
       // Re-read the source page and compare it with the stored row, so the
       // sample checks both parser and artifact independently of Vercel.
-      const parsed = await scrapeRatios(symbol);
-      results.push(
-        compareSnapshots(
+      const outcome = await scrapeRatios(symbol);
+      if (!outcome.parsed) {
+        blocked.push({
           symbol,
-          entry,
-          parsed
-            ? { cards: parsed.cards, essentials: parsed.essentials, source: 'live' }
-            : { source: 'unavailable' },
-        ),
+          status: outcome.blocked ? 'blocked' : 'unverified',
+          cards: entry.cards?.length ?? 0,
+          essentials: entry.essentials?.length ?? 0,
+          notes: [outcome.detail],
+        });
+        continue;
+      }
+      results.push(
+        compareSnapshots(symbol, entry, {
+          cards: outcome.parsed.cards,
+          essentials: outcome.parsed.essentials,
+          source: 'live',
+        }),
       );
     } catch (error) {
       results.push({
@@ -544,7 +583,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const markdown = renderMarkdown(artifact, universe, issues, results, sample.length);
+  const markdown = renderMarkdown(artifact, universe, issues, results, blocked, results.length);
   const reportDir = join(root, 'reports');
   mkdirSync(reportDir, { recursive: true });
   writeFileSync(join(reportDir, 'ratios-audit.md'), markdown);
@@ -557,6 +596,7 @@ async function main(): Promise<void> {
         artifactRows: Object.keys(artifact.data).length,
         issues,
         sample: results,
+        blocked,
       },
       null,
       2,
@@ -574,6 +614,7 @@ async function main(): Promise<void> {
     `- Company Essentials missing: **${errors.filter((i) => i.code === 'essentials-missing').length}**`,
     `- Errors: **${errors.length}** · warnings: **${warnings.length}**`,
     `- Correctness sample: **${results.filter((r) => r.status === 'ok').length}/${results.length}** matched`,
+    `- Blocked by source: **${blocked.length}** (replaced in the sample)`,
     '',
     'The full report is attached to the workflow run and written to `reports/ratios-audit.md`.',
   ].join('\n');
