@@ -282,6 +282,14 @@ input:focus, select:focus, textarea:focus {
   line-height: 1.05;
 }
 .stock-change { font-size: 13px; font-weight: 500; margin-top: 2px; }
+.stock-updated {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--dim);
+  white-space: nowrap;
+}
 
 .quote-bar {
   display: flex;
