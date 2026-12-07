@@ -19,10 +19,15 @@ import { parseFinologyRatios } from '../../frontend/api/macro.ts';
 
 const execFileAsync = promisify(execFile);
 
+/** Bumped when the parser starts extracting more from the same page, so the
+ *  next run re-fetches rows written by older parsers. */
+const ENTRY_VERSION = 2;
+
 interface RatiosArtifactEntry {
   symbol: string;
   asOf: string | null;
   fetchedAt: string;
+  version?: number;
   cards: NonNullable<ReturnType<typeof parseFinologyRatios>>['cards'];
   essentials: NonNullable<ReturnType<typeof parseFinologyRatios>>['essentials'];
 }
@@ -95,7 +100,7 @@ async function readerFetch(url: string): Promise<string | null> {
           'User-Agent': UA,
           Accept: 'text/html',
           'X-Return-Format': 'html',
-          'X-Target-Selector': '#ratios',
+          'X-Target-Selector': '#mainContent_updAddRatios, #ratios',
         },
         signal: AbortSignal.timeout(25_000),
       });
@@ -200,6 +205,7 @@ function selectSymbols(artifact: RatiosArtifact): string[] {
     .filter(([symbol]) => {
       const existing = artifact.data[symbol];
       if (!existing) return true;
+      if (existing.version !== ENTRY_VERSION) return true;
       const fetched = Date.parse(existing.fetchedAt);
       return !Number.isFinite(fetched) || fetched < cutoff;
     })
@@ -237,6 +243,7 @@ async function main(): Promise<void> {
         symbol,
         asOf: parsed.asOf,
         fetchedAt: new Date().toISOString(),
+        version: ENTRY_VERSION,
         cards: parsed.cards,
         essentials: parsed.essentials,
       };

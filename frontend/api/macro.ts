@@ -3122,6 +3122,8 @@ interface RatioCard {
   y5: number | null;
   series: { label: string; value: number }[];
   info: string | null;
+  /** Finology publishes "NA" for ratios with no meaningful value. */
+  na?: boolean;
 }
 
 interface RatiosBody {
@@ -3274,6 +3276,22 @@ function ratioSeries(body: string): { label: string; value: number }[] {
   }
 }
 
+/** Screener-style cards put the headline in <h2><span class="Number">X</span>,
+ *  while others use <span class="h2">X</span> or <span class="h2"><span
+ *  class="Number">X</span></span>. Read both shapes. */
+function ratioHeadline(body: string): number | null {
+  const h2 = /<h2[^>]*>([\s\S]*?)<\/h2>/i.exec(body)?.[1];
+  if (h2) {
+    const value = ratioNumber(h2);
+    if (value !== null) return value;
+  }
+  const span =
+    /<span[^>]*class=(?:"[^"]*\bh2\b[^"]*"|'[^']*\bh2\b[^']*')[^>]*>([\s\S]*?)<\/span>/i.exec(
+      body,
+    )?.[1];
+  return span ? ratioNumber(span) : null;
+}
+
 export function parseFinologyEssentials(html: string): RatioEssential[] {
   const start = html.indexOf('id="mainContent_updAddRatios"');
   if (start < 0) return [];
@@ -3327,7 +3345,8 @@ export function parseFinologyRatios(
     seen.add(key);
 
     const unit = ratioUnit(label, key);
-    const chartUnit: RatioUnit = key === 'sales growth' || key === 'profit growth' ? 'cr' : unit;
+    const chartUnit: RatioUnit =
+      key === 'sales growth' || key === 'profit growth' || key === 'income growth' ? 'cr' : unit;
     const series = ratioSeries(body);
 
     let y1: number | null = null;
@@ -3344,12 +3363,14 @@ export function parseFinologyRatios(
     }
 
     let value = y1;
-    if (value == null) {
-      const headline = /<span class="h2">([\s\S]*?)<\/span>\s*<\/span>/i.exec(body)?.[1];
-      if (headline) value = ratioNumber(headline);
-    }
+    if (value == null) value = ratioHeadline(body);
     if (value == null && series.length) value = series[series.length - 1].value;
-    if (value == null && y3 == null && y5 == null && !series.length) continue;
+    const info = ratioInfo(head[0]);
+    const na = value == null && y1 == null && y3 == null && y5 == null && !series.length;
+    // A card with no number and no info is a malformed/empty tile, not a
+    // ratio. Keep genuine Finology "NA" cards (PEG, EPS growth) so the page
+    // still shows all eight tiles.
+    if (na && !info) continue;
 
     if (!asOf && series.length) asOf = series[series.length - 1].label;
     cards.push({
@@ -3362,14 +3383,15 @@ export function parseFinologyRatios(
       y3,
       y5,
       series,
-      info: ratioInfo(head[0]),
+      info,
+      ...(na ? { na: true } : {}),
     });
   }
 
   return cards.length ? { asOf, cards, essentials: parseFinologyEssentials(html) } : null;
 }
 
-async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
+export async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
   try {
     const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
       headers: {
