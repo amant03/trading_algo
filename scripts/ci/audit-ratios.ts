@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { fetchFinologyRatiosHtml, parseFinologyRatios } from '../../frontend/api/macro.ts';
+import { parseFinologyRatios } from '../../frontend/api/macro.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -395,11 +395,19 @@ async function publishIssue(markdown: string, summary: string): Promise<void> {
 const FINOLOGY_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
-/** Read the company page directly first. The collector uses this exact page,
- *  while the free reader (r.jina.ai) intermittently answers 422 for valid
- *  symbols, which would show up as false "unverified" rows. Curl is used
- *  because Finology's edge rejects Node's TLS fingerprint. */
-async function curlRatiosPage(symbol: string): Promise<string | null> {
+interface ScrapeAttempt {
+  html: string | null;
+  status: string;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Read the company page directly. The collector uses this exact page; curl
+ *  avoids Finology's edge rejecting Node's TLS fingerprint. */
+async function curlRatiosPage(symbol: string): Promise<ScrapeAttempt> {
+  const marker = '\n@@HTTP@@';
   try {
     const { stdout } = await execFileAsync(
       'curl',
@@ -414,33 +422,67 @@ async function curlRatiosPage(symbol: string): Promise<string | null> {
         'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         '-H',
         'Accept-Language: en-US,en;q=0.9',
+        '-w',
+        `${marker}%{http_code}`,
         `https://ticker.finology.in/company/${encodeURIComponent(symbol)}`,
       ],
       { maxBuffer: 24 * 1024 * 1024 },
     );
-    return stdout.includes('id="ratios"') ? stdout : null;
-  } catch {
-    return null;
+    const cut = stdout.lastIndexOf(marker);
+    const html = cut >= 0 ? stdout.slice(0, cut) : stdout;
+    const code = cut >= 0 ? stdout.slice(cut + marker.length).trim() : '?';
+    return {
+      html: html.includes('id="ratios"') ? html : null,
+      status: `direct ${code} ${html.length}B`,
+    };
+  } catch (error) {
+    const detail =
+      error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : 'failed';
+    return { html: null, status: `direct ${detail}` };
   }
 }
 
-async function fetchRatiosPage(symbol: string): Promise<string | null> {
-  const direct = await curlRatiosPage(symbol);
-  if (direct) return direct;
-  return fetchFinologyRatiosHtml(symbol);
+async function readerRatiosPage(symbol: string): Promise<ScrapeAttempt> {
+  try {
+    const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+      headers: {
+        'User-Agent': FINOLOGY_UA,
+        Accept: 'text/html',
+        'X-Return-Format': 'html',
+        'X-Target-Selector': '#mainContent_updAddRatios, #ratios',
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    const text = await res.text();
+    return {
+      html: res.ok && text.includes('id="ratios"') ? text : null,
+      status: `reader ${res.status} ${text.length}B`,
+    };
+  } catch {
+    return { html: null, status: 'reader failed' };
+  }
 }
 
-/** Retry once before calling a symbol unverified; the public endpoints
- *  occasionally drop a request. */
+/** Try the direct page, then the reader, twice before calling a symbol
+ *  unverified. */
 async function scrapeRatios(
   symbol: string,
 ): Promise<NonNullable<ReturnType<typeof parseFinologyRatios>> | null> {
+  let last = '';
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const html = await fetchRatiosPage(symbol);
-    const parsed = html ? parseFinologyRatios(html) : null;
-    if (parsed) return parsed;
-    if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 1_500));
+    const direct = await curlRatiosPage(symbol);
+    const parsedDirect = direct.html ? parseFinologyRatios(direct.html) : null;
+    if (parsedDirect) return parsedDirect;
+
+    const reader = await readerRatiosPage(symbol);
+    const parsedReader = reader.html ? parseFinologyRatios(reader.html) : null;
+    if (parsedReader) return parsedReader;
+
+    last = `${direct.status}, ${reader.status}`;
+    console.warn(`audit: ${symbol} scrape attempt ${attempt} failed (${last})`);
+    if (attempt < 2) await sleep(2_000);
   }
+  console.warn(`audit: ${symbol} unverified (${last})`);
   return null;
 }
 
@@ -465,7 +507,8 @@ async function main(): Promise<void> {
 
   const sample = sampleSymbols(universe, SAMPLE_SIZE);
   const results: SampleResult[] = [];
-  for (const symbol of sample) {
+  for (const [index, symbol] of sample.entries()) {
+    if (index > 0) await sleep(1_500);
     const entry = artifact.data[symbol];
     if (!entry) {
       results.push({
@@ -478,8 +521,8 @@ async function main(): Promise<void> {
       continue;
     }
     try {
-      // Scrape Finology exactly the way the deployed API does, so the sample
-      // checks the parser and the stored artifact independently of Vercel.
+      // Re-read the source page and compare it with the stored row, so the
+      // sample checks both parser and artifact independently of Vercel.
       const parsed = await scrapeRatios(symbol);
       results.push(
         compareSnapshots(
