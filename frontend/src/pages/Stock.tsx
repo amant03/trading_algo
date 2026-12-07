@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, reloadFundamentals, CAP_LABEL } from '../ws';
-import { fmt, fmtPct, fmtMoney, cls } from '../format';
+import { fmt, fmtPct, fmtMoney, fmtSessionStamp, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge } from '../components/Badge';
 import AdvChart, { ADV_RANGES, type AdvRangeId } from '../components/charts/AdvChart';
@@ -623,6 +623,8 @@ export default function Stock() {
   const fundamentals = useLive((s) => s.fundamentals);
   const newsBySymbol = useLive((s) => s.newsBySymbol);
   const watchlist = useLive((s) => s.watchlist);
+  const snapshotAt = useLive((s) => s.snapshotAt);
+  const lastEventAt = useLive((s) => s.lastEventAt);
 
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   // Tabs live in the URL so views stay shareable. Old detail URLs like
@@ -805,6 +807,10 @@ export default function Stock() {
   }, [upper, ovRange]);
 
   const changePct = snap?.changePct;
+  // Quote time first; when a symbol has no live quote yet, fall back to the
+  // published snapshot (or the last feed event) so every stock still says
+  // when its price data was refreshed.
+  const priceUpdatedAt = snap?.ts ?? snapshotAt ?? (lastEventAt > 0 ? lastEventAt : null);
   const tech = useMemo(() => computeTech(dayRows), [dayRows]);
   const techRating = useMemo(() => technicalRating(tech), [tech]);
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
@@ -944,6 +950,19 @@ export default function Stock() {
           </div>
           <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
             {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : '-'}
+          </div>
+          <div
+            className="stock-updated"
+            title={
+              priceUpdatedAt
+                ? `Price updated ${new Date(priceUpdatedAt).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    hour12: false,
+                  })} IST${snap?.ts ? '' : ' (latest published snapshot)'}`
+                : 'No price update time available yet'
+            }
+          >
+            {priceUpdatedAt ? `Price updated ${fmtSessionStamp(priceUpdatedAt)} IST` : 'Price update time unavailable'}
           </div>
         </div>
       </header>

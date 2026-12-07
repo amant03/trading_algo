@@ -248,8 +248,10 @@ interface QuoteLike {
   changePct?: number | null;
   change?: number | null;
   prevClose?: number | null;
+  dayOpen?: number | null;
   dayHigh?: number | null;
   dayLow?: number | null;
+  ts?: number | null;
   dayVolume?: number | null;
   volume?: number | null;
   basePrice?: number | null;
@@ -267,6 +269,7 @@ function quotesToSnapshots(list: QuoteLike[], sourceTs?: number): Snapshot[] {
       const changePct = Number(q.changePct ?? 0);
       const prevClose = Number(q.prevClose ?? (price - price * (changePct / 100)));
       const change = Number(q.change ?? price - prevClose);
+      const quoteTs = Number(q.ts ?? now);
       return {
         instrumentId: 0,
         symbol: String(q.symbol),
@@ -274,11 +277,14 @@ function quotesToSnapshots(list: QuoteLike[], sourceTs?: number): Snapshot[] {
         prevClose,
         change,
         changePct,
-        dayOpen: prevClose,
+        dayOpen: Number(q.dayOpen ?? q.prevClose ?? price),
         dayHigh: Number(q.dayHigh ?? price),
         dayLow: Number(q.dayLow ?? price),
         dayVolume: Number(q.dayVolume ?? q.volume ?? 0),
-        ts: now,
+        // Prefer the exchange quote time when the feed carries one; `now`
+        // only means "when this snapshot was fetched" and would label a
+        // 15:30 close as an evening update.
+        ts: Number.isFinite(quoteTs) && quoteTs > 0 ? quoteTs : now,
       } satisfies Snapshot;
     });
 }
