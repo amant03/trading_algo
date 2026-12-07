@@ -92,6 +92,8 @@
 .fc-swatch.bar { background: var(--accent); opacity: 0.45; }
 .fc-swatch.opm { background: var(--up); }
 .fc-swatch.npm { background: var(--amber); }
+.fc-swatch.pe { background: var(--amber); }
+.fc-swatch.avg { background: var(--dim); }
 
 .fc-note { font-size: 10px; color: var(--dim); line-height: 1.5; }
 .fc-empty { padding: 30px 10px; text-align: center; color: var(--dim); font-size: 12px; }
