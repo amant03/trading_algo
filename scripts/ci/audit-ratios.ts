@@ -388,6 +388,20 @@ async function publishIssue(markdown: string, summary: string): Promise<void> {
   }
 }
 
+/** The free reader occasionally drops a request; retry once before calling a
+ *  symbol unverified. */
+async function scrapeRatios(
+  symbol: string,
+): Promise<NonNullable<ReturnType<typeof parseFinologyRatios>> | null> {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const html = await fetchFinologyRatiosHtml(symbol);
+    const parsed = html ? parseFinologyRatios(html) : null;
+    if (parsed) return parsed;
+    if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, 1_500));
+  }
+  return null;
+}
+
 async function main(): Promise<void> {
   const root = process.cwd();
   const publicDir = join(root, 'frontend', 'public');
@@ -424,8 +438,7 @@ async function main(): Promise<void> {
     try {
       // Scrape Finology exactly the way the deployed API does, so the sample
       // checks the parser and the stored artifact independently of Vercel.
-      const html = await fetchFinologyRatiosHtml(symbol);
-      const parsed = html ? parseFinologyRatios(html) : null;
+      const parsed = await scrapeRatios(symbol);
       results.push(
         compareSnapshots(
           symbol,
