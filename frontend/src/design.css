@@ -1900,6 +1900,10 @@ input:focus, select:focus, textarea:focus {
 }
 .doc-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .doc-card-head h4 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+/* Keep every card at one comfortable height until the reader asks for more. */
+.doc-body { position: relative; min-height: 0; }
+.doc-body.has-more { max-height: 190px; overflow: hidden; }
+.doc-card.is-open .doc-body { max-height: none; overflow: visible; }
 .doc-tabs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-bottom: 9px; }
 .doc-tab {
   border: 1px solid transparent;
@@ -1929,7 +1933,10 @@ input:focus, select:focus, textarea:focus {
 }
 .doc-list { list-style: none; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; }
 .doc-item a {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   color: var(--text);
   font-size: 12px;
   line-height: 1.4;
@@ -1943,10 +1950,19 @@ input:focus, select:focus, textarea:focus {
   font-size: 9.5px;
   color: var(--dim);
 }
-.doc-summary { display: block; margin-top: 3px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.doc-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
 .doc-more {
-  margin-top: 9px;
-  padding: 0;
+  margin-top: auto;
+  padding: 9px 0 0;
   border: none;
   background: none;
   color: var(--accent);
