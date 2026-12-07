@@ -31,7 +31,7 @@ const RANGES: { id: RatioRange; label: string }[] = [
 ];
 
 const INFO: Record<Tab, string> = {
-  pe: 'Price divided by earnings per share. It shows how many rupees the market pays for one rupee of annual profit. Compare with the stock’s own history and its industry; a low P/E can mean cheap or a business in trouble.',
+  pe: 'Price divided by earnings per share. The bars are annual EPS; the line is the monthly P/E. A rising P/E with flat EPS means the market is paying more for the same earnings. Compare with the stock’s own history and its industry; a low P/E can mean cheap or a business in trouble.',
   pb: 'Price divided by book value per share. Most useful for banks and asset-heavy businesses. A high P/B can reflect high returns on equity rather than simple expensiveness.',
   salesMargin: 'Annual sales (bars) with operating margin and net margin (lines). Rising margins on flat sales can still be a strong business signal; falling margins on rising sales deserve a closer look.',
   evEbitda: 'Enterprise value divided by EBITDA. EV here is market cap + borrowings; the Screener balance-sheet feed does not publish a clean cash line, so cash is not subtracted. Lower can be cheaper, but compare within the industry.',
@@ -131,6 +131,146 @@ function RatioLineChart({ series, range }: { series: RatioSeries; range: RatioRa
         <div><span>5Y average</span><b>{fmtRatio(series.avg5y)}</b></div>
         <div><span>Range low</span><b>{fmtRatio(Math.min(...ys))}</b></div>
         <div><span>Range high</span><b>{fmtRatio(Math.max(...ys))}</b></div>
+      </div>
+    </div>
+  );
+}
+
+/** P/E line over annual EPS bars, the way Screener presents it. */
+function PeEpsChart({ data, range }: { data: FundamentalSeries; range: RatioRange }) {
+  const lastTs = data.price[data.price.length - 1]?.t ?? Date.now();
+  const pePoints = filterByRange(data.ratios.pe.points, range, lastTs);
+  const epsYears = data.years
+    .filter((y) => y.eps != null)
+    .map((y) => ({ ...y, t: y.date === 'TTM' ? lastTs : Date.parse(`${y.date}T12:00:00Z`) }))
+    .filter((y) => Number.isFinite(y.t));
+  const years = filterByRange(epsYears, range, lastTs);
+  if (!years.length && pePoints.length < 2) return <div className="fc-empty">Not enough history for this range.</div>;
+
+  const W = 980;
+  const H = 330;
+  const pad = { l: 64, r: 58, t: 20, b: 36 };
+  const iw = W - pad.l - pad.r;
+  const ih = H - pad.t - pad.b;
+  const t0 = Math.min(pePoints[0]?.t ?? years[0]?.t ?? Date.now(), years[0]?.t ?? pePoints[0]?.t ?? Date.now());
+  const t1 = Math.max(
+    pePoints[pePoints.length - 1]?.t ?? years[years.length - 1]?.t ?? Date.now(),
+    years[years.length - 1]?.t ?? pePoints[pePoints.length - 1]?.t ?? Date.now(),
+  );
+  const x = (t: number): number => pad.l + ((t - t0) / Math.max(1, t1 - t0)) * iw;
+
+  const peVals = pePoints.map((p) => p.v);
+  let peMin = peVals.length ? Math.min(...peVals) : 0;
+  let peMax = peVals.length ? Math.max(...peVals) : 1;
+  if (peMin === peMax) {
+    peMin -= 1;
+    peMax += 1;
+  }
+  const pePad = (peMax - peMin) * 0.1;
+  peMin -= pePad;
+  peMax += pePad;
+  const yPe = (v: number): number => pad.t + ih - ((v - peMin) / (peMax - peMin)) * ih;
+
+  const epsVals = years.map((y) => y.eps as number);
+  let epsMin = Math.min(0, ...epsVals);
+  let epsMax = Math.max(0, ...epsVals);
+  if (epsMin === epsMax) epsMax += 1;
+  const epsPad = (epsMax - epsMin) * 0.1;
+  epsMin -= epsPad;
+  epsMax += epsPad;
+  const yEps = (v: number): number => pad.t + ih - ((v - epsMin) / (epsMax - epsMin)) * ih;
+
+  const perShare = (v: number): string =>
+    data.currency === 'USD'
+      ? `$${v.toLocaleString('en-US', { maximumFractionDigits: v >= 100 ? 0 : 2 })}`
+      : `₹${v.toLocaleString('en-IN', { maximumFractionDigits: v >= 100 ? 0 : 2 })}`;
+  const pePath = pePoints.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${yPe(p.v).toFixed(1)}`).join(' ');
+  const peArea = pePoints.length
+    ? `${pePath} L${x(pePoints[pePoints.length - 1].t).toFixed(1)},${(pad.t + ih).toFixed(1)} L${x(pePoints[0].t).toFixed(1)},${(pad.t + ih).toFixed(1)} Z`
+    : '';
+  const barW = Math.min(36, Math.max(6, (iw / Math.max(1, years.length)) * 0.36));
+  const peTicks = Array.from({ length: 5 }, (_, i) => peMin + ((peMax - peMin) / 4) * i);
+  const epsTicks = Array.from({ length: 5 }, (_, i) => epsMin + ((epsMax - epsMin) / 4) * i);
+  const labelIdx = years.length
+    ? [0, Math.floor((years.length - 1) / 2), years.length - 1]
+    : [];
+  const avg = data.ratios.pe.avg5y;
+  const avgInRange = avg != null && avg >= peMin && avg <= peMax;
+  const latestEps = years[years.length - 1]?.eps ?? null;
+  const priorEps = years.length > 1 ? years[years.length - 2].eps : null;
+  const epsGrowth = latestEps != null && priorEps != null && priorEps !== 0 ? (latestEps / priorEps - 1) * 100 : null;
+
+  return (
+    <div className="fc-chart-wrap">
+      <svg className="fc-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="P/E line with annual EPS bars">
+        {epsTicks.map((tick) => (
+          <line key={`e${tick}`} x1={pad.l} x2={W - pad.r} y1={yEps(tick)} y2={yEps(tick)} stroke="var(--line)" strokeWidth="0.7" />
+        ))}
+        {epsTicks.map((tick) => (
+          <text key={`el${tick}`} x={pad.l - 9} y={yEps(tick) + 3} textAnchor="end" className="fc-tick">
+            {perShare(tick)}
+          </text>
+        ))}
+        {peTicks.map((tick) => (
+          <text key={`pr${tick}`} x={W - pad.r + 9} y={yPe(tick) + 3} className="fc-tick">
+            {fmtRatio(tick)}
+          </text>
+        ))}
+        {labelIdx.map((i) => (
+          <text
+            key={`${years[i].label}-${i}`}
+            x={x(years[i].t)}
+            y={H - 10}
+            textAnchor={i === 0 ? 'start' : i === years.length - 1 ? 'end' : 'middle'}
+            className="fc-tick"
+          >
+            {years[i].label}
+          </text>
+        ))}
+        {years.map((y) => {
+          const eps = y.eps as number;
+          const zero = yEps(0);
+          const top = yEps(eps);
+          return (
+            <rect
+              key={`bar-${y.label}-${y.t}`}
+              x={x(y.t) - barW / 2}
+              y={Math.min(zero, top)}
+              width={barW}
+              height={Math.max(1, Math.abs(zero - top))}
+              fill="var(--accent)"
+              opacity="0.18"
+              stroke="var(--accent)"
+              strokeWidth="1"
+              strokeOpacity="0.35"
+              rx="2"
+            />
+          );
+        })}
+        {avgInRange && (
+          <g>
+            <line x1={pad.l} x2={W - pad.r} y1={yPe(avg)} y2={yPe(avg)} stroke="var(--dim)" strokeWidth="1" strokeDasharray="5 4" opacity="0.65" />
+            <text x={W - pad.r - 4} y={yPe(avg) - 5} textAnchor="end" className="fc-avg-label">
+              5Y avg P/E {fmtRatio(avg)}
+            </text>
+          </g>
+        )}
+        {peArea && <path d={peArea} fill="var(--amber)" opacity="0.05" />}
+        {pePath && <path d={pePath} fill="none" stroke="var(--amber)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />}
+        {pePoints.length > 0 && (
+          <circle cx={x(pePoints[pePoints.length - 1].t)} cy={yPe(pePoints[pePoints.length - 1].v)} r="4" fill="var(--amber)" stroke="var(--panel)" strokeWidth="2" />
+        )}
+      </svg>
+      <div className="fc-legend">
+        <span><i className="fc-swatch bar" /> EPS (annual)</span>
+        <span><i className="fc-swatch pe" /> P/E (monthly)</span>
+        {avgInRange && <span><i className="fc-swatch avg" /> 5Y avg P/E</span>}
+      </div>
+      <div className="fc-stats">
+        <div><span>Current P/E</span><b>{fmtRatio(data.ratios.pe.current)}</b></div>
+        <div><span>5Y average</span><b>{fmtRatio(avg)}</b></div>
+        <div><span>Latest EPS</span><b>{latestEps == null ? '—' : perShare(latestEps)}</b></div>
+        <div><span>EPS growth</span><b className={(epsGrowth ?? 0) >= 0 ? 'up' : 'down'}>{epsGrowth == null ? '—' : `${epsGrowth >= 0 ? '+' : ''}${epsGrowth.toFixed(1)}%`}</b></div>
       </div>
     </div>
   );
@@ -335,16 +475,20 @@ export default function FundamentalCharts({
 
       {activeTab === 'salesMargin' ? (
         <SalesMarginChart data={data} range={range} currency={data.currency} />
+      ) : activeTab === 'pe' ? (
+        <PeEpsChart data={data} range={range} />
       ) : (
         <RatioLineChart series={data.ratios[activeTab]} range={range} />
       )}
 
       <p className="fc-note">
-        {yahooFinancials
-          ? 'Yahoo annual statements. P/B and EV/EBITDA are not published by this feed, so those tabs are hidden; operating margin is also unavailable, but net margin is shown.'
-          : activeTab === 'evEbitda'
-            ? 'EV = market cap + borrowings. For banks/NBFCs, operating profit is financing profit + other income. Cash is not subtracted because Screener does not publish a clean cash line.'
-            : 'Annual figures from reported statements; monthly price points use the latest annual/TTM share count and EPS. TTM is shown at the latest price date.'}
+        {activeTab === 'pe'
+          ? 'EPS bars are reported annual figures; the P/E line is monthly price divided by the latest annual/TTM EPS.'
+          : yahooFinancials
+            ? 'Yahoo annual statements. P/B and EV/EBITDA are not published by this feed, so those tabs are hidden; operating margin is also unavailable, but net margin is shown.'
+            : activeTab === 'evEbitda'
+              ? 'EV = market cap + borrowings. For banks/NBFCs, operating profit is financing profit + other income. Cash is not subtracted because Screener does not publish a clean cash line.'
+              : 'Annual figures from reported statements; monthly price points use the latest annual/TTM share count and EPS. TTM is shown at the latest price date.'}
       </p>
     </section>
   );
