@@ -92,6 +92,9 @@ function Sparkline({ card }: { card: RatioCard }) {
 
 function RatioTile({ card }: { card: RatioCard }) {
   const hasChart = card.series.length > 1;
+  const missing =
+    card.na ||
+    (card.value == null && card.y1 == null && card.y3 == null && card.y5 == null && !card.series.length);
   const averages = [
     { label: '1 Year', value: card.y1 },
     { label: '3 Year', value: card.y3 },
@@ -124,7 +127,8 @@ function RatioTile({ card }: { card: RatioCard }) {
         </>
       ) : (
         <div className="ratio-single">
-          <b>{formatRatio(card.value, card.unit)}</b>
+          <b>{missing ? 'NA' : formatRatio(card.value, card.unit)}</b>
+          <span>{missing ? 'not reported' : 'latest'}</span>
         </div>
       )}
     </article>

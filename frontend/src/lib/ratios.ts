@@ -16,6 +16,8 @@ export interface RatioCard {
   y5: number | null;
   series: RatioPoint[];
   info: string | null;
+  /** Finology publishes "NA" for ratios with no meaningful value. */
+  na?: boolean;
 }
 
 export interface RatioEssential {

@@ -795,6 +795,9 @@ function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): n
         issues.push(error(file, `data.${symbol}.cards`, `${card.label} series must be an array`));
       }
     }
+    if (!Array.isArray(row.essentials) || row.essentials.length === 0) {
+      issues.push(warning(file, `data.${symbol}.essentials`, 'Company Essentials is empty'));
+    }
   }
   return Object.keys(rows).length;
 }

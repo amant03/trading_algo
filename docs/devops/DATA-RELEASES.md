@@ -40,6 +40,7 @@ and invariants, not investment semantics.
 | `fii-dii.json` | days have dates; numeric fields are finite or null |
 | `concalls.json` | entries have symbols; `latest` has a summary and `http(s)` URL; calls/announcements are arrays |
 | `shareholding.json` | each row has a symbol/asOf; promoter/FII/DII/public/pledge are 0..100 or null; source links present; optional FII/DII quarterly series are 0..100 or null |
+| `finology-ratios.json` | each row has cards and Company Essentials; cards have key/label/unit/values; genuine Finology `NA` cards set `na: true` |
 | `institutional-activity.json` | `stocks` and `sectors` arrays; each stock has symbol/name and numeric-or-null deltas; each sector has slug/name and a stock count |
 | `paper/latest.json` | positive initial capital; finite cash/equity |
 | `paper/state.json` | positive initial capital; finite cash; trades array |
@@ -49,6 +50,17 @@ and invariants, not investment semantics.
 | `paper/learning.json` | `updatedAt` date; strategies map; lessons array |
 
 Every artifact is also scanned for `NaN`/`Infinity` and future timestamps.
+
+### Finology ratio audit
+
+`scripts/ci/audit-ratios.ts` checks every symbol in `analysis.json` against
+`finology-ratios.json`: the row must exist, contain the expected ratio cards and
+Company Essentials, and no card may be silently empty. A seeded random sample
+of 10 symbols is re-scraped from Finology (the same reader path the API uses)
+and compared with the stored values for card labels and numeric values. It
+writes `reports/ratios-audit.md` and `reports/ratios-audit.json`, publishes the
+files to the `data-audit-reports` branch, and the **Ratios audit** workflow
+opens or updates the `data-audit` GitHub issue when problems remain.
 
 **Core files** (`snapshot`, `analysis`, `news`, `signals`, `universe`) are
 required by default. `--allow-missing` downgrades a missing file to a warning,
