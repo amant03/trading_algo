@@ -168,8 +168,11 @@ export default function CompanyNewsCard({
             aria-pressed={sentFilter === 'bullish'}
             onClick={() => setSentFilter(sentFilter === 'bullish' ? 'all' : 'bullish')}
           >
-            <span className="news-tone-dot" aria-hidden="true" />
-            Positive <b>{pos}</b>
+            <span className="news-tone-name">
+              <span className="news-tone-dot" aria-hidden="true" />
+              Positive
+            </span>
+            <b>({pos})</b>
           </button>
           <button
             type="button"
@@ -177,8 +180,11 @@ export default function CompanyNewsCard({
             aria-pressed={sentFilter === 'neutral'}
             onClick={() => setSentFilter(sentFilter === 'neutral' ? 'all' : 'neutral')}
           >
-            <span className="news-tone-dot" aria-hidden="true" />
-            Neutral <b>{neu}</b>
+            <span className="news-tone-name">
+              <span className="news-tone-dot" aria-hidden="true" />
+              Neutral
+            </span>
+            <b>({neu})</b>
           </button>
           <button
             type="button"
@@ -186,8 +192,11 @@ export default function CompanyNewsCard({
             aria-pressed={sentFilter === 'bearish'}
             onClick={() => setSentFilter(sentFilter === 'bearish' ? 'all' : 'bearish')}
           >
-            <span className="news-tone-dot" aria-hidden="true" />
-            Negative <b>{neg}</b>
+            <span className="news-tone-name">
+              <span className="news-tone-dot" aria-hidden="true" />
+              Negative
+            </span>
+            <b>({neg})</b>
           </button>
         </div>
       </div>
