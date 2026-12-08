@@ -55,10 +55,10 @@ interface AgentDay {
     unrealized: number;
     entryTime: string;
     entryReason: string;
-    lastTs: number | null;
-    dayChange: number;
-    dayChangePct: number;
-    dayVolume: number;
+    lastTs?: number | null;
+    dayChange?: number;
+    dayChangePct?: number;
+    dayVolume?: number;
   }[];
 }
 
@@ -394,7 +394,11 @@ function AgentCard({
       )}
       {agent.open.length > 0 && (
         <div className="agent-open-line">
-          HELD {agent.open.map((p) => `${p.symbol} ${inr(p.lastPrice)} (${p.dayChangePct >= 0 ? '+' : ''}${p.dayChangePct.toFixed(1)}% day)`).join(' · ')}
+          HELD {agent.open.map((p) => {
+            const pct = p.dayChangePct;
+            const move = pct == null || !isFinite(pct) ? '' : ` (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% day)`;
+            return `${p.symbol} ${inr(p.lastPrice)}${move}`;
+          }).join(' · ')}
         </div>
       )}
       {brain && (
@@ -475,11 +479,6 @@ export default function AgentLeague() {
     if (!data) return null;
     return data.days.find((d) => d.date === selectedDate) ?? data.today ?? data.days[0] ?? null;
   }, [data, selectedDate]);
-
-  const rankOf = useMemo(() => {
-    if (!data) return new Map<string, number>();
-    return new Map([...data.leaderboard].sort((a, b) => b.totalPnl - a.totalPnl).map((r, i) => [r.id, i + 1]));
-  }, [data]);
 
   const dayRank = useMemo(() => {
     if (!day) return new Map<string, number>();
@@ -777,12 +776,12 @@ export default function AgentLeague() {
                         {p.lastTs ? `NSE: ${fmtSessionStamp(p.lastTs)}` : 'NSE: —'}
                       </span>
                       <span className="stock-updated">
-                        Vol {p.dayVolume > 0 ? fmtCompact(p.dayVolume) : '—'}
+                        Vol {(p.dayVolume ?? 0) > 0 ? fmtCompact(p.dayVolume ?? 0) : '—'}
                       </span>
                     </span>
                     <span className={cls(p.dayChange)}>
-                      {p.dayChange >= 0 ? '+' : ''}{inr(p.dayChange)}
-                      <small> ({p.dayChangePct >= 0 ? '+' : ''}{p.dayChangePct.toFixed(2)}%)</small>
+                      {p.dayChange == null ? '—' : `${p.dayChange >= 0 ? '+' : ''}${inr(p.dayChange)}`}
+                      {p.dayChangePct == null ? null : <small> ({p.dayChangePct >= 0 ? '+' : ''}{p.dayChangePct.toFixed(2)}%)</small>}
                     </span>
                     <span className={cls(p.unrealized)}>{inr(p.unrealized)}</span>
                     <span className="mono muted agent-when">{dateTime(day.date, p.entryTime)}</span>

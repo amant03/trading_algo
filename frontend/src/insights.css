@@ -1500,6 +1500,7 @@ button.agent-tape-row.active { background: rgba(37, 99, 235, 0.07); }
   .agent-trades { overflow-x: auto; }
   .agent-trades .tr { min-width: 1040px; }
   .agent-tape-table .tr { min-width: 860px; }
+  .agent-leaderboard { overflow-x: auto; }
   .agent-leaderboard .tr { min-width: 720px; }
 }
 
@@ -1525,7 +1526,6 @@ button.agent-tape-row.active { background: rgba(37, 99, 235, 0.07); }
 .agent-counterfactual small { font-size: 10.5px; color: var(--muted); line-height: 1.4; }
 
 .agent-rule.tune { color: var(--accent); border-color: rgba(37, 99, 235, 0.25); background: rgba(37, 99, 235, 0.06); }
-
 .agent-open-line {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -1543,11 +1543,9 @@ button.agent-tape-row.active { background: rgba(37, 99, 235, 0.07); }
   color: var(--dim);
   margin: 4px 0 6px;
 }
-
 .agent-open-block .stock-updated { display: block; margin-top: 1px; font-size: 9.5px; color: var(--dim); }
 .agent-open-block .stock-updated .stock-venue { color: var(--muted); }
 
 .watchlist-price .stock-updated { display: block; margin-top: 1px; font-size: 9.5px; }
-
 .agent-feed-age { font-size: 9.5px; line-height: 1.35; color: var(--dim); }
 .agent-feed-age.stale { color: var(--down); font-weight: 600; }
