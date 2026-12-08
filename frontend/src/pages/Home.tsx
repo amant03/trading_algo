@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import StockSearch from '../components/StockSearch';
 import { useLive } from '../ws';
 import { fmt, fmtPct } from '../format';
-import { loadFiiDii, type FiiDiiFile } from '../lib/fiiDii';
+import { latestCashDay, loadFiiDii, type FiiDiiFile } from '../lib/fiiDii';
 import type { Snapshot } from '../types';
 
 /** Stable shortlist: recognisable, liquid names that work as a first search. */
@@ -58,7 +58,7 @@ export default function Home() {
   const list = useMemo(() => Object.values(snapshots).filter(Boolean) as Snapshot[], [snapshots]);
   const adv = overview?.market.advancers ?? list.filter((s) => s.changePct > 0).length;
   const dec = overview?.market.decliners ?? list.filter((s) => s.changePct < 0).length;
-  const latest = flows?.days.length ? flows.days[flows.days.length - 1] : null;
+  const latest = flows ? latestCashDay(flows.days) : null;
 
   return (
     <div className="home-page">

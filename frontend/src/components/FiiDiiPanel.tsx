@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { flowScale, loadFiiDii, summarizeFlows, type FiiDiiFile, type FlowDay, type FlowStreak } from '../lib/fiiDii';
+import {
+  cashDays,
+  flowScale,
+  formatIst,
+  loadFiiDii,
+  summarizeFlows,
+  todayIst,
+  type FiiDiiFile,
+  type FlowDay,
+  type FlowStreak,
+} from '../lib/fiiDii';
 import {
   fmtCr,
   fmtPp,
@@ -82,6 +92,11 @@ function MoveRow({ stock, kind }: { stock: InstitutionalStock; kind: Institution
       <span className="flow-move-value">
         <b className={signCls(value)}>{fmtCr(value)}</b>
         <small className="mono">{fmtPp(delta)}</small>
+        {stock.from && stock.to ? (
+          <small className="flow-move-window">
+            {stock.from} → {stock.to}
+          </small>
+        ) : null}
       </span>
     </Link>
   );
@@ -153,7 +168,7 @@ export default function FiiDiiPanel() {
   }, []);
 
   const summary = useMemo(() => (file ? summarizeFlows(file) : null), [file]);
-  const days = useMemo(() => (file ? file.days.slice(-30) : []), [file]);
+  const days = useMemo(() => (file ? cashDays(file.days).slice(-30) : []), [file]);
   const buys = useMemo(() => (activity ? topStocks(activity, kind, 'buy', 5) : []), [activity, kind]);
   const sells = useMemo(() => (activity ? topStocks(activity, kind, 'sell', 5) : []), [activity, kind]);
   const sectorBuys = useMemo(() => (activity ? topSectors(activity, kind, 'buy', 4) : []), [activity, kind]);
@@ -168,6 +183,7 @@ export default function FiiDiiPanel() {
   }
 
   const latest = summary.latest;
+  const fpi = summary.fpi ?? latest;
   if (!latest) {
     return (
       <div className="panel">
@@ -180,10 +196,13 @@ export default function FiiDiiPanel() {
     <div className="panel flow-panel">
       <header className="flow-head">
         <div>
-          <h3>Today’s flows</h3>
-          <p className="hint">Cash-market, F&amp;O positioning and the latest ownership moves.</p>
+          <h3>{latest.date === todayIst() ? 'Today’s flows' : 'Latest session'}</h3>
+          <p className="hint">Cash-market and F&amp;O for this session. Adding and reducing use each company’s latest shareholding filings.</p>
         </div>
-        <span className="flow-date">{latest.fDate}</span>
+        <div className="flow-stamp">
+          <span className="flow-date">{latest.fDate}</span>
+          <span className="flow-updated">Updated {formatIst(file.generatedAt)} IST</span>
+        </div>
       </header>
 
       <div className="flow-cards">
@@ -214,13 +233,15 @@ export default function FiiDiiPanel() {
           </span>
         </article>
         <article className="flow-card">
-          <span className="flow-card-k">FPI equity · NSDL</span>
-          <strong className={signCls(latest.fpiEquityNet)}>{cr(latest.fpiEquityNet)}</strong>
+          <span className="flow-card-k">
+            FPI equity · NSDL{fpi && fpi.date !== latest.date ? ` · ${fpi.fDate}` : ''}
+          </span>
+          <strong className={signCls(fpi?.fpiEquityNet)}>{cr(fpi?.fpiEquityNet)}</strong>
           <span className="flow-card-sub">
-            bought <b>{cr(latest.fpiEquityBuy)}</b>
+            bought <b>{cr(fpi?.fpiEquityBuy)}</b>
           </span>
           <span className="flow-card-sub">
-            sold <b>{cr(latest.fpiEquitySell)}</b>
+            sold <b>{cr(fpi?.fpiEquitySell)}</b>
           </span>
         </article>
       </div>
@@ -276,7 +297,7 @@ export default function FiiDiiPanel() {
             <h4>Where they moved</h4>
             <p className="hint">
               {activity
-                ? `Change in stake between ${activity.from ?? 'last quarter'} and ${activity.asOf ?? 'this quarter'} · ${activity.coverage} liquid names`
+                ? `${activity.from ?? 'Prior quarter'} → ${activity.asOf ?? 'latest quarter'} for most names · ${activity.coverage} covered · compiled ${formatIst(activity.generatedAt)} IST. Each row is that company’s own two latest filings.`
                 : 'Quarterly ownership detail is still building for the liquid universe.'}
             </p>
           </div>
