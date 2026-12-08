@@ -7,6 +7,7 @@ import type { HistoryRow, NewsArticle } from '../../types';
 import { sma, ema } from '../../indicators';
 import { fmtCompact, fmt } from '../../format';
 import { loadSymbolEvents, type ChartDiv, type ChartEarn } from '../../lib/chartEvents';
+import { applyLiveQuote } from '../../lib/liveSeries';
 import { useLive } from '../../ws';
 
 const RANGES = [
@@ -164,8 +165,9 @@ function linePath(xs: number[], ys: (number | null)[]): string {
 
 export default function AdvChart({
   symbol,
-  rows,
+  rows: history,
   livePrice,
+  liveTs,
   prevClose,
   range,
   onRangeChange,
@@ -174,11 +176,17 @@ export default function AdvChart({
   symbol: string;
   rows: HistoryRow[];
   livePrice?: number | null;
+  /** Quote time in ms. The last candle moves with this print, and a new bar is added once the current one has elapsed. */
+  liveTs?: number | null;
   prevClose?: number | null;
   range: RangeId;
   onRangeChange?: (r: RangeId) => void;
   marketLabel?: string;
 }) {
+  const rows = useMemo(
+    () => applyLiveQuote(history, livePrice, liveTs, range),
+    [history, livePrice, liveTs, range],
+  );
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [w, setW] = useState(640);
   const [hoverI, setHoverI] = useState<number | null>(null);

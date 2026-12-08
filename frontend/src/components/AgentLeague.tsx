@@ -239,22 +239,50 @@ const EXIT_LABEL: Record<Trade['exitClass'], string> = {
   'news-exit': 'News exit',
 };
 
-function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return <span className="muted">—</span>;
+function cumulative(values: number[]): number[] {
   let run = 0;
-  const pts = values.map((v) => (run += v));
-  const w = 96;
-  const h = 28;
+  return values.map((v) => (run += v));
+}
+
+/** Session P&L drawn as a cumulative path, clipped to its own frame. */
+function EquityPath({
+  values,
+  width,
+  height,
+  labelled,
+}: {
+  values: number[];
+  width: number;
+  height: number;
+  labelled?: string;
+}) {
+  if (values.length < 2) return <span className="agent-chart-empty">—</span>;
+  const pts = [0, ...cumulative(values)];
   const min = Math.min(...pts, 0);
   const max = Math.max(...pts, 0);
   const span = Math.max(max - min, 1);
-  const line = pts
-    .map((v, i) => `${((i / (pts.length - 1)) * w).toFixed(1)},${(h - 3 - ((v - min) / span) * (h - 6)).toFixed(1)}`)
-    .join(' ');
-  const color = pts[pts.length - 1] >= 0 ? 'var(--up)' : 'var(--down)';
+  const padX = 2;
+  const padY = 6;
+  const yOf = (v: number) => padY + ((max - v) / span) * (height - padY * 2);
+  const xOf = (i: number) => padX + (i / (pts.length - 1)) * (width - padX * 2);
+  const line = pts.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(' ');
+  const area = `${line} L${xOf(pts.length - 1).toFixed(1)},${height} L${xOf(0).toFixed(1)},${height} Z`;
+  const up = pts[pts.length - 1] >= 0;
+  const zero = yOf(0);
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="agent-spark" aria-hidden="true">
-      <polyline points={line} fill="none" stroke={color} strokeWidth="1.8" />
+    <svg
+      className="agent-equity"
+      viewBox={`0 0 ${width} ${height}`}
+      width={width}
+      height={height}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={labelled ?? (up ? 'Cumulative profit' : 'Cumulative loss')}
+    >
+      <line className="agent-equity-zero" x1={padX} x2={width - padX} y1={zero} y2={zero} />
+      <path className={up ? 'agent-equity-area up' : 'agent-equity-area down'} d={area} />
+      <polyline className={up ? 'agent-equity-line up' : 'agent-equity-line down'} points={line} fill="none" />
+      <circle className={up ? 'up' : 'down'} cx={xOf(pts.length - 1)} cy={yOf(pts[pts.length - 1])} r="2.4" />
     </svg>
   );
 }
@@ -795,18 +823,46 @@ export default function AgentLeague() {
       )}
 
       <div className="agent-bottom">
-        <div className="panel reveal">
+        <div className="panel reveal agent-league-panel">
           <div className="panel-title">
             <h3>League table · last {data.days.length} sessions</h3>
             <span className="hint">cumulative, not just today</span>
           </div>
+          <div className="agent-league-chart">
+            <div className="agent-league-chart-label">
+              <span>All agents, combined</span>
+              <b className={cls(data.leaderboard.reduce((s, r) => s + r.totalPnl, 0))}>
+                {inr(data.leaderboard.reduce((s, r) => s + r.totalPnl, 0))}
+              </b>
+            </div>
+            <EquityPath
+              values={Array.from({ length: Math.max(...data.leaderboard.map((r) => r.spark.length), 0) }, (_, i) =>
+                data.leaderboard.reduce((s, r) => s + (r.spark[i] ?? 0), 0))}
+              width={640}
+              height={92}
+              labelled="Combined cumulative P&L across sessions"
+            />
+          </div>
           <div className="table agent-leaderboard">
             <div className="tr head">
-              <span>#</span><span>Agent</span><span>Total P&amp;L</span><span>Return</span><span>Record</span><span>Stops</span><span>Trend</span>
+              <span>#</span><span>Agent</span><span>Total P&amp;L</span><span>Return</span><span>Record</span><span>Stops</span><span>Path</span>
             </div>
             {data.leaderboard.map((row, i) => (
-              <div className="tr" key={row.id}>
-                <span className="mono muted">{i + 1}</span>
+              <div
+                className={`tr${selectedAgent === row.id ? ' is-on' : ''}`}
+                key={row.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Show ${row.name}`}
+                onClick={() => setSelectedAgent(selectedAgent === row.id ? null : row.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedAgent(selectedAgent === row.id ? null : row.id);
+                  }
+                }}
+              >
+                <span className="mono agent-lb-rank">{i + 1}</span>
                 <span className="agent-lb-name" title={`Agent ${row.num} · ${row.name}`}>
                   <b>Agent {row.num}</b> <span className="muted">{row.name}</span>
                 </span>
@@ -814,13 +870,15 @@ export default function AgentLeague() {
                 <span className={cls(row.totalRetPct)}>{row.totalRetPct >= 0 ? '+' : ''}{row.totalRetPct.toFixed(2)}%</span>
                 <span className="muted">{row.wins}W / {row.losses}L{row.winRate != null ? ` · ${row.winRate}%` : ''}</span>
                 <span className="muted">{row.stoppedOut}</span>
-                <span className="agent-lb-trend"><Spark values={row.spark} /></span>
+                <span className="agent-lb-trend">
+                  <EquityPath values={row.spark} width={148} height={44} labelled={`${row.name} cumulative P&L`} />
+                </span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="panel reveal">
+        <div className="panel reveal agent-brain-panel">
           <div className="panel-title">
             <h3>What the Bot Brain learned</h3>
             <span className="hint">

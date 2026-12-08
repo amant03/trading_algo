@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, reloadFundamentals, CAP_LABEL } from '../ws';
-import { fmt, fmtPct, fmtMoney, fmtSessionStamp, cls } from '../format';
+import { fmt, fmtPct, fmtMoney, fmtCompact, fmtSessionStamp, cls } from '../format';
+import LivePrice from '../components/LivePrice';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge } from '../components/Badge';
 import AdvChart, { ADV_RANGES, type AdvRangeId } from '../components/charts/AdvChart';
@@ -309,7 +310,7 @@ const GROUP_OF: Record<string, (typeof IND_GROUPS)[number]> = {
   'Volume': 'Volume',
 };
 
-function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number | null }) {
+function TechnicalTab({ upper, livePrice, liveTs }: { upper: string; livePrice?: number | null; liveTs?: number | null }) {
   // Daily bars by default: the indicator deck (SMA50/200, ATR, trend) is
   // calibrated for daily data, not 1-minute noise.
   const [range, setRange] = useState<AdvRangeId>('1y');
@@ -319,23 +320,33 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
 
   useEffect(() => {
     let live = true;
-    setLoading(true);
-    setErr(null);
-    get<{ rows: HistoryRow[] }>(`/api/chart?symbol=${encodeURIComponent(upper)}&range=${range}`)
-      .then((r) => {
-        if (live) setRows(Array.isArray(r.rows) ? r.rows : []);
-      })
-      .catch(() => {
-        if (live) {
-          setRows([]);
-          setErr('Chart unavailable - try again in a moment, or check the symbol.');
-        }
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
+    const load = (initial: boolean) => {
+      if (initial) {
+        setLoading(true);
+        setErr(null);
+      }
+      get<{ rows: HistoryRow[] }>(`/api/chart?symbol=${encodeURIComponent(upper)}&range=${range}`)
+        .then((r) => {
+          if (!live) return;
+          if (Array.isArray(r.rows) && r.rows.length) setRows(r.rows);
+          else if (initial) setRows([]);
+        })
+        .catch(() => {
+          if (live && initial) {
+            setRows([]);
+            setErr('Chart unavailable - try again in a moment, or check the symbol.');
+          }
+        })
+        .finally(() => {
+          if (live && initial) setLoading(false);
+        });
+    };
+    load(true);
+    const ms = range === '1d' ? 25_000 : range === '5d' || range === '1mo' ? 60_000 : 0;
+    const timer = ms ? window.setInterval(() => load(false), ms) : 0;
     return () => {
       live = false;
+      if (timer) window.clearInterval(timer);
     };
   }, [upper, range]);
 
@@ -504,7 +515,7 @@ function TechnicalTab({ upper, livePrice }: { upper: string; livePrice?: number 
 
   return (
     <div>
-      <AdvChart symbol={upper} rows={rows} livePrice={livePrice} range={range} onRangeChange={setRange} />
+      <AdvChart symbol={upper} rows={rows} livePrice={livePrice} liveTs={liveTs} range={range} onRangeChange={setRange} />
       {loading && <div className="dim" style={{ fontSize: 12, marginTop: 8, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>loading {range} candles...</div>}
       {!loading && err && <div className="empty">{err}</div>}
 
@@ -623,8 +634,6 @@ export default function Stock() {
   const fundamentals = useLive((s) => s.fundamentals);
   const newsBySymbol = useLive((s) => s.newsBySymbol);
   const watchlist = useLive((s) => s.watchlist);
-  const snapshotAt = useLive((s) => s.snapshotAt);
-  const lastEventAt = useLive((s) => s.lastEventAt);
 
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   // Tabs live in the URL so views stay shareable. Old detail URLs like
@@ -749,9 +758,6 @@ export default function Stock() {
     setModelAttempted(false);
     setModelBusy(false);
     setModelRetryFailed(false);
-    // Show the in-place retry only after the on-demand fetch has had its
-    // chance (or a slow relay has clearly stalled), never as a flash.
-    const modelTimer = setTimeout(() => setModelAttempted(true), 12_000);
     void refreshSymbols([upper]);
     // any symbol - inside or outside the nightly universe - gets full
     // fundamentals/AI/competition data on demand via the free relay
@@ -773,7 +779,20 @@ export default function Stock() {
         // API 404 on the static host - one symbol file, never the full history dump
         loadSignalsFromJson(upper).then(setSignals).catch(() => {});
       });
-    return () => clearTimeout(modelTimer);
+
+    // Keep this stock's own quote warm while the page is open: the bulk relay
+    // only carries the top names, so a mid-cap would otherwise stay frozen at
+    // its mount-time price.
+    const quoteTimer = setInterval(() => {
+      void refreshSymbols([upper]);
+    }, 12_000);
+    // Show the in-place retry only after the on-demand fetch has had its
+    // chance (or a slow relay has clearly stalled), never as a flash.
+    const modelTimer = setTimeout(() => setModelAttempted(true), 12_000);
+    return () => {
+      clearInterval(quoteTimer);
+      clearTimeout(modelTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [upper]);
 
@@ -790,27 +809,32 @@ export default function Stock() {
 
   useEffect(() => {
     let live = true;
-    setDayLoading(true);
-    get<{ rows: HistoryRow[] }>(`/api/chart?symbol=${encodeURIComponent(upper)}&range=${ovRange}`)
-      .then((r) => {
-        if (live) setDayRows(Array.isArray(r.rows) ? r.rows : []);
-      })
-      .catch(() => {
-        if (live) setDayRows([]);
-      })
-      .finally(() => {
-        if (live) setDayLoading(false);
-      });
+    const load = (initial: boolean) => {
+      if (initial) setDayLoading(true);
+      get<{ rows: HistoryRow[] }>(`/api/chart?symbol=${encodeURIComponent(upper)}&range=${ovRange}`)
+        .then((r) => {
+          if (!live) return;
+          if (Array.isArray(r.rows) && r.rows.length) setDayRows(r.rows);
+          else if (initial) setDayRows([]);
+        })
+        .catch(() => {
+          if (live && initial) setDayRows([]);
+        })
+        .finally(() => {
+          if (live && initial) setDayLoading(false);
+        });
+    };
+    load(true);
+    // Intraday bars need a fresh fetch; daily ranges move from the live quote alone.
+    const ms = ovRange === '1d' ? 25_000 : ovRange === '5d' || ovRange === '1mo' ? 60_000 : 0;
+    const timer = ms ? window.setInterval(() => load(false), ms) : 0;
     return () => {
       live = false;
+      if (timer) window.clearInterval(timer);
     };
   }, [upper, ovRange]);
 
   const changePct = snap?.changePct;
-  // Quote time first; when a symbol has no live quote yet, fall back to the
-  // published snapshot (or the last feed event) so every stock still says
-  // when its price data was refreshed.
-  const priceUpdatedAt = snap?.ts ?? snapshotAt ?? (lastEventAt > 0 ? lastEventAt : null);
   const tech = useMemo(() => computeTech(dayRows), [dayRows]);
   const techRating = useMemo(() => technicalRating(tech), [tech]);
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
@@ -896,7 +920,7 @@ export default function Stock() {
   })();
   const verdict = analysis?.verdict;
   const mgmt = analysis?.management ?? null;
-  const livePrice = snap?.price ?? analysis?.price;
+  const quotePrice = snap && snap.price > 0 ? snap.price : null;
   const ltStance = analysis?.opinion?.stance ?? (verdict ? (verdict.rating.includes('Buy') ? 'BUY' : verdict.rating.includes('Sell') ? 'SELL' : 'HOLD') : null);
   const peerList: PeerInfo[] = analysis?.peers?.length
     ? analysis.peers
@@ -946,26 +970,43 @@ export default function Stock() {
         </div>
         <div className="stock-price-block">
           <div className="stock-price-line">
-            <div className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}>{fmt(snap?.price ?? analysis?.price ?? instrument?.basePrice)}</div>
+            <LivePrice
+              quoteKey={upper}
+              price={snap?.price ?? analysis?.price ?? instrument?.basePrice}
+              live={snap != null && snap.price > 0}
+              showMove
+              className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}
+            />
           </div>
           <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
-            {changePct != null ? `${fmtPct(changePct)}  (${fmt(snap?.change, 2)})` : '-'}
+            {changePct != null && snap?.change != null
+              ? `${snap.change >= 0 ? '+' : ''}${fmt(snap.change, 2)}  (${fmtPct(changePct)})`
+              : changePct != null
+                ? fmtPct(changePct)
+                : '-'}
           </div>
           <div
             className="stock-updated"
-            title={
-              priceUpdatedAt
-                ? `Price updated ${new Date(priceUpdatedAt).toLocaleString('en-IN', {
-                    timeZone: 'Asia/Kolkata',
-                    hour12: false,
-                  })} IST${snap?.ts ? '' : ' (latest published snapshot)'}`
-                : 'No price update time available yet'
-            }
+            title={snap?.ts ? `Last quote ${new Date(snap.ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Waiting for a live quote'}
           >
-            {priceUpdatedAt ? `Price updated ${fmtSessionStamp(priceUpdatedAt)} IST` : 'Price update time unavailable'}
+            <span className="stock-venue">{instrument?.exchange ?? 'BSE / NSE'}</span>
+            {snap?.ts ? `: ${fmtSessionStamp(snap.ts)}` : ': awaiting live quote'}
           </div>
         </div>
       </header>
+
+      {snap && (
+        <div className="ohlc-strip" aria-label="Live quote details">
+          <span>Open <b>{fmt(snap.dayOpen)}</b></span>
+          <span>High <b>{fmt(snap.dayHigh)}</b></span>
+          <span>Low <b>{fmt(snap.dayLow)}</b></span>
+          <span>Prev close <b>{fmt(snap.prevClose)}</b></span>
+          <span>
+            Volume <b>{snap.dayVolume > 0 ? fmtCompact(snap.dayVolume) : '—'}</b>
+            {snap.dayVolume > 0 ? <small className="muted"> shares today</small> : null}
+          </span>
+        </div>
+      )}
 
       <div className="tabs">
         {TABS.map((t) => (
@@ -1024,7 +1065,7 @@ export default function Stock() {
                 </span>
               </div>
               {dayRows.length > 1 ? (
-                <AdvChart symbol={upper} rows={dayRows} livePrice={livePrice} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} />
+                <AdvChart symbol={upper} rows={dayRows} livePrice={quotePrice} liveTs={snap?.ts ?? null} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} />
               ) : dayLoading ? (
                 <div className="empty" style={{ minHeight: 330, display: 'grid', placeItems: 'center' }}>
                   <div>
@@ -1048,7 +1089,6 @@ export default function Stock() {
                 </div>
               )}
               <QuickRatios symbol={upper} analysis={analysis} />
-              <FundamentalCharts symbol={upper} analysis={analysis ?? null} embedded />
             </div>
 
             <div className="panel reveal reveal-1">
@@ -1087,17 +1127,12 @@ export default function Stock() {
                 <div>
                   <div className="rating-model-line">
                     <span>Our model</span>
-                    <b>{analysis.verdict.rating}</b>
-                    <GradeBadge grade={analysis.verdict.grade ?? 'C'} />
-                    <span>{analysis.verdict.score}/100</span>
-                    {analysis.verdict.targetMean != null && <span>Street target {fmt(analysis.verdict.targetMean)}</span>}
+                    <b>{verdict?.rating}</b>
+                    <GradeBadge grade={verdict?.grade ?? 'C'} />
+                    <span>{verdict?.score}/100</span>
+                    {verdict?.targetMean != null && <span>Street target {fmt(verdict.targetMean)}</span>}
                   </div>
-                  <VerdictBar
-                    mid={analysis.verdict.fairValueMid}
-                    low={analysis.verdict.fairValueLow}
-                    high={analysis.verdict.fairValueHigh}
-                    price={analysis.price}
-                  />
+                  {verdict && <VerdictBar mid={verdict.fairValueMid} low={verdict.fairValueLow} high={verdict.fairValueHigh} price={analysis.price} />}
                   <div className="dual-verdict">
                     <div className="dv-card">
                       <div className="dv-k" title="Read from the chart: trend, momentum and volume over the last few days to weeks">Technical read - days to weeks</div>
@@ -1109,9 +1144,9 @@ export default function Stock() {
                     <div className="dv-card">
                       <div className="dv-k" title="Read from the business: the scorecards, valuation and growth over the next 3-5 years">Fundamental read - 3-5 years</div>
                       <div className="dv-v" title="Strength is a model heuristic, not a probability" style={{ color: ltStance === 'BUY' ? 'var(--up)' : ltStance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
-                        {ltStance ?? 'pending'}{analysis.opinion ? ` - strength ${analysis.opinion.conviction}%` : ` - ${analysis.verdict.score}/100`}
+                        {ltStance ?? 'pending'}{analysis?.opinion ? ` - strength ${analysis.opinion.conviction}%` : verdict ? ` - ${verdict.score}/100` : ''}
                       </div>
-                      <div className="dv-why">{plain(analysis.opinion?.thesis ?? analysis.verdict.summary) || 'Long-term screen pending.'}</div>
+                      <div className="dv-why">{plain(analysis?.opinion?.thesis ?? verdict?.summary) || 'Long-term screen pending.'}</div>
                     </div>
                   </div>
                   <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 12 }}>
@@ -1150,6 +1185,7 @@ export default function Stock() {
             <CompanyNewsCard articles={stockNewsArt} openLabel="Sector news" onOpenAll={() => setTab('news')} />
           </div>
           <RatioCharts symbol={upper} />
+          <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
           {peerDetailed ? (
             <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
               <div className="panel peer-detailed-head">
@@ -1196,7 +1232,7 @@ export default function Stock() {
 
       {view === 'technical' && (
         <div>
-          <TechnicalTab upper={upper} livePrice={livePrice} />
+          <TechnicalTab upper={upper} livePrice={quotePrice} liveTs={snap?.ts ?? null} />
           <div className="panel" style={{ marginTop: 16 }}>
             <div className="panel-title">
               <h3>Recent signals - {upper}</h3>

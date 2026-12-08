@@ -1,0 +1,89 @@
+name: Paper live league
+
+# Fresh paper prices during the NSE session. The heavy learning/sweep run stays
+# in automation.yml; this job only replays today's bars and republishes
+# paper/agents.json so the 10-agent league moves while the market is open.
+#
+# 03:00-09:45 UTC = 08:30-15:15 IST, Monday-Friday.
+
+on:
+  schedule:
+    - cron: '*/15 3-9 * * 1-5'
+  workflow_dispatch:
+
+concurrency:
+  # Same group as the main automation: both publish automation-data, and the
+  # main job force-pushes it. They must never overlap.
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage league state and inputs
+        run: |
+          mkdir -p frontend/public/paper
+          for f in agents.json agent-brain.json learning.json; do
+            curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/$f" \
+              -o "frontend/public/paper/$f" || echo "no previous paper/$f"
+          done
+          for f in news.json sector-analysis.json; do
+            curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "frontend/public/$f" || echo "no previous $f"
+          done
+
+      - name: Replay today's session (live prices)
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
+        env:
+          PAPER_AGENT_LIVE_ONLY: '1'
+          PAPER_AGENT_SESSIONS: '5'
+          NODE_OPTIONS: '--dns-result-order=ipv4first'
+
+      - name: Validate artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish live league to automation-data
+        run: |
+          if [ ! -f frontend/public/paper/agents.json ]; then
+            echo "no agents.json produced"
+            exit 0
+          fi
+          cp frontend/public/paper/agents.json /tmp/agents.json
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git fetch origin automation-data
+          git checkout -B automation-data origin/automation-data
+          mkdir -p frontend/public/paper
+          cp /tmp/agents.json frontend/public/paper/agents.json
+          git add frontend/public/paper/agents.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+            exit 0
+          fi
+          git commit -m "data(paper): live 10-agent league $(date -u '+%Y-%m-%d %H:%M UTC')"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:automation-data; then
+              echo "published (attempt $attempt)"
+              exit 0
+            fi
+            echo "push raced (attempt $attempt) - rebasing and retrying"
+            git fetch origin automation-data
+            git rebase origin/automation-data || git rebase --abort
+          done
+          echo "publish failed after retries" >&2
+          exit 1

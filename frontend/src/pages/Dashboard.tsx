@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import { get } from '../api';
-import { fmt, fmtPct, cls } from '../format';
+import LivePrice from '../components/LivePrice';
+import { fmtPct, fmtSessionStamp, cls } from '../format';
 import type { Instrument, NewsItem, Snapshot } from '../types';
 import { Sparkline } from '../components/Sparkline';
 import { sessionDailyCloses } from '../lib/dailySeries';
@@ -103,6 +104,8 @@ function MoverTable({
             const inst = instruments.find((i) => i.symbol === s.symbol);
             const full = inst?.name ?? '';
             const name = full ? shortCoName(full) : '';
+            const path = series[s.symbol];
+            const livePath = path?.length && s.price > 0 && path[path.length - 1] !== s.price ? [...path, s.price] : path;
             return (
               <tr
                 key={s.symbol}
@@ -121,8 +124,12 @@ function MoverTable({
                   <div className="sym-cell">{s.symbol}</div>
                   <div className="name-cell" title={full}>{name}</div>
                 </td>
-                <td className="mono">{fmt(s.price)}</td>
-                <td className="spark-cell"><SparkHistory symbol={s.symbol} extra={series[s.symbol]} up={s.changePct >= 0} /></td>
+                <td className="mono">
+                  <LivePrice quoteKey={s.symbol} price={s.price} className={s.changePct >= 0 ? 'up' : 'down'} />
+                </td>
+                <td className="spark-cell">
+                  <SparkHistory symbol={s.symbol} extra={livePath} up={s.changePct >= 0} />
+                </td>
                 <td className="mono"><span className={s.changePct >= 0 ? 'up' : 'down'}>{fmtPct(s.changePct)}</span></td>
               </tr>
             );
@@ -236,12 +243,21 @@ export default function Dashboard() {
       <div className="stat-grid">
         <div className="stat-card reveal">
           <div className="stat-label">NIFTY 50 Index</div>
-          <div className="stat-value mono">{index ? fmt(index.price) : <span className="skeleton">00000</span>}</div>
+          <div className="stat-value mono">
+            {index ? (
+              <LivePrice quoteKey="NIFTY50" price={index.price} showMove className={index.changePct >= 0 ? 'up' : 'down'} />
+            ) : (
+              <span className="skeleton">00000</span>
+            )}
+          </div>
           <div className="stat-sub">
             {index ? (
               <span className={index.changePct >= 0 ? 'up' : 'down'}>{fmtPct(index.changePct)}</span>
             ) : null}
-            <span className="dim">today</span>
+          </div>
+          <div className="stock-updated" title={index?.timestamp ? `Last index quote ${new Date(index.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Waiting for the index quote'}>
+            <span className="stock-venue">NSE</span>
+            {index?.timestamp ? `: ${fmtSessionStamp(index.timestamp)}` : ': awaiting quote'}
           </div>
         </div>
         <div className="stat-card reveal reveal-1">

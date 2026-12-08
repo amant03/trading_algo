@@ -419,3 +419,72 @@
 @media (max-width: 560px) {
   .bb-sector-kpis { grid-template-columns: 1fr; }
 }.bb-sector-uplift { margin-top: 6px !important; padding-top: 6px; border-top: 1px dashed var(--line); }
+/* 10-agent league strip */
+.bb-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.bb-agent-chip {
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--accent);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: var(--panel2);
+  display: grid;
+  gap: 3px;
+}
+.bb-agent-chip.cut { border-top-color: var(--down); }
+.bb-agent-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.bb-agent-num {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.bb-agent-chip.cut .bb-agent-num { color: var(--down); }
+.bb-agent-name { font-size: 13px; line-height: 1.2; }
+.bb-agent-strat { font-size: 10px; color: var(--dim); text-transform: capitalize; }
+.bb-agent-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; }
+.bb-agent-row .muted { font-size: 10px; font-weight: 500; }
+.bb-agent-why { margin: 2px 0 0; font-size: 10.5px; line-height: 1.4; color: var(--muted); }
+
+/* Evolution log */
+.bb-evo-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; }
+.bb-evo-col { min-width: 0; }
+.bb-evo-col h4 { margin: 0 0 7px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.bb-evo-champ {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel2);
+  margin-bottom: 6px;
+}
+.bb-evo-champ b { font-size: 12px; }
+.bb-evo-champ .bb-agent-num { align-self: center; }
+.bb-evo-params { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 10px; color: var(--accent); }
+.bb-evo-champ small { grid-column: 1 / -1; font-size: 10px; color: var(--muted); }
+.bb-evo-lessons { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 360px; overflow: auto; }
+.bb-evo-lessons li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.bb-evo-lessons p { margin: 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.bb-evo-lessons time { font-family: var(--font-mono); font-size: 9.5px; color: var(--dim); }
+.bb-evo-kind {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--muted);
+}
+.bb-evo-kind.promote { color: var(--up); background: rgba(61, 190, 134, 0.10); }
+.bb-evo-kind.bench { color: var(--down); background: rgba(255, 92, 92, 0.10); }
+.bb-evo-kind.stop { color: var(--amber); background: rgba(255, 179, 71, 0.10); }
+@media (max-width: 900px) {
+  .bb-evo-grid { grid-template-columns: 1fr; }
+}

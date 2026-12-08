@@ -47,11 +47,18 @@ interface AgentsBrainFile {
     lessons: string[];
     totals: { pnl: number; trades: number; wins: number; losses: number; winRate: number | null };
   };
+  evolution?: {
+    runs: number;
+    lessons: { date: string; text: string; kind: 'bench' | 'promote' | 'stop' | 'note' }[];
+    agents: Record<string, { strikes: number; losingRuns: number; winningRuns: number; lastPnl: number; lastWinRate: number | null; lastSeen: string; state: 'active' | 'watch' | 'cut' }>;
+    champions: Record<string, { params: Record<string, number>; since: string; pnl: number; trades: number; note: string }>;
+    challengers: { date: string; agentId: string; agentNum: number; variant: Record<string, number>; pnl: number; trades: number; winRate: number | null; promoted: boolean }[];
+  };
 }
 
 const AGENT_BRAIN_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
   '/paper/agents.json',
 ];
 
@@ -184,19 +191,30 @@ export default function BotBrain() {
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      for (const url of AGENT_BRAIN_URLS) {
-        try {
-          const res = await fetch(url, { cache: 'no-store' });
-          if (!res.ok) continue;
-          const ct = res.headers.get('content-type') ?? '';
-          if (ct.includes('text/html')) continue;
-          const data = (await res.json()) as AgentsBrainFile;
-          if (!data?.leaderboard || !data.brain) continue;
-          if (alive) setAgents(data);
-          return;
-        } catch {
-          // try next mirror
-        }
+      const stampParam = Date.now();
+      const results = await Promise.all(
+        AGENT_BRAIN_URLS.map(async (url) => {
+          try {
+            const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}t=${stampParam}`, { cache: 'no-store' });
+            if (!res.ok) return null;
+            const ct = res.headers.get('content-type') ?? '';
+            if (ct.includes('text/html')) return null;
+            const data = (await res.json()) as AgentsBrainFile;
+            if (!data?.leaderboard || !data.brain) return null;
+            return { data, stamp: Date.parse(data.ts) || 0 };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const best = results
+        .filter((r): r is { data: AgentsBrainFile; stamp: number } => r != null)
+        .sort((a, b) => b.stamp - a.stamp)[0];
+      if (alive && best) {
+        setAgents((prev) => {
+          const prevStamp = prev ? Date.parse(prev.ts) || 0 : 0;
+          return best.stamp >= prevStamp ? best.data : prev;
+        });
       }
     };
     void load();
@@ -335,40 +353,29 @@ export default function BotBrain() {
             </div>
             <Link className="btn slim" to="/paper">Open Paper Trades →</Link>
           </header>
-          <div className="bb-table-scroll">
-            <table className="bb-table" aria-label="Agent league trust weights">
-              <thead>
-                <tr>
-                  <th>Agent</th>
-                  <th>Strategy</th>
-                  <th>P&amp;L</th>
-                  <th>Record</th>
-                  <th>Stops</th>
-                  <th>Trust</th>
-                  <th>Why</th>
-                </tr>
-              </thead>
-              <tbody>
-                {agents.leaderboard.map((row) => {
-                  const b = agents.brain.agents[row.id];
-                  return (
-                    <tr key={row.id}>
-                      <td className="bb-date">Agent {row.num} · {row.name}</td>
-                      <td className="muted">{row.strategy.replace(/_/g, ' ')}</td>
-                      <td className={cls(row.totalPnl)}>{inr(row.totalPnl)}</td>
-                      <td className="muted">{row.wins}W / {row.losses}L{row.winRate != null ? ` · ${row.winRate}%` : ''}</td>
-                      <td className="muted">{row.stoppedOut}</td>
-                      <td>
-                        <span className={`bb-status ${b?.status === 'benched' ? 'paused' : 'active'}`}>
-                          {b ? (b.status === 'benched' ? 'Benched' : `${b.weight.toFixed(2)}×`) : '—'}
-                        </span>
-                      </td>
-                      <td className="muted" style={{ maxWidth: 360, lineHeight: 1.45 }}>{b?.reason ?? '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="bb-agent-grid">
+            {agents.leaderboard.map((row) => {
+              const b = agents.brain.agents[row.id];
+              const evo = agents.evolution?.agents?.[row.id]?.state;
+              const cut = evo === 'cut' || (!evo && b?.status === 'benched');
+              return (
+                <div key={row.id} className={`bb-agent-chip${cut ? ' cut' : ''}`}>
+                  <div className="bb-agent-top">
+                    <span className="bb-agent-num">Agent {row.num}</span>
+                    <span className={`bb-status ${cut ? 'paused' : 'active'}`}>
+                      {evo === 'cut' ? 'Quarter vote' : evo === 'watch' ? 'Half vote' : b ? `${b.weight.toFixed(2)}×` : '—'}
+                    </span>
+                  </div>
+                  <b className="bb-agent-name">{row.name}</b>
+                  <span className="bb-agent-strat">{row.strategy.replace(/_/g, ' ')}</span>
+                  <div className="bb-agent-row">
+                    <span className={cls(row.totalPnl)}>{inr(row.totalPnl)}</span>
+                    <span className="muted">{row.wins}W / {row.losses}L{row.winRate != null ? ` · ${row.winRate}%` : ''}</span>
+                  </div>
+                  <p className="bb-agent-why">{b?.reason ?? 'No learning history yet.'}</p>
+                </div>
+              );
+            })}
           </div>
           <ul className="bb-lessons-list" style={{ marginTop: 12 }}>
             {agents.brain.lessons.slice(0, 3).map((text, i) => (
@@ -377,6 +384,54 @@ export default function BotBrain() {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {agents?.evolution && (
+        <section className="panel">
+          <header className="bb-section-head">
+            <div>
+              <span className="section-kicker">Evolution</span>
+              <h3>Build → test → promote</h3>
+              <p>
+                Every full run tries known parameter variants for the strategy agents. A challenger is promoted only
+                when it beats the incumbent by a real margin over at least three round trips; live runs then trade the
+                promoted set. Losing streaks are remembered across runs, not recomputed from scratch.
+              </p>
+            </div>
+            <span className="hint">{agents.evolution.runs} persisted runs</span>
+          </header>
+          <div className="bb-evo-grid">
+            <div className="bb-evo-col">
+              <h4>Champion parameters</h4>
+              {Object.entries(agents.evolution.champions).map(([id, c]) => {
+                const row = agents.leaderboard.find((r) => r.id === id);
+                const keys = Object.keys(c.params ?? {});
+                return (
+                  <div className="bb-evo-champ" key={id}>
+                    <span className="bb-agent-num">Agent {row?.num ?? '—'}</span>
+                    <b>{row?.name ?? id}</b>
+                    <span className="bb-evo-params">
+                      {keys.length ? keys.map((k) => `${k}=${c.params[k]}`).join(' · ') : 'fixed rule'}
+                    </span>
+                    <small>{c.note} · {inr(c.pnl)} over {c.trades} trips</small>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="bb-evo-col">
+              <h4>Mistakes &amp; promotions</h4>
+              <ol className="bb-evo-lessons">
+                {[...(agents.evolution.lessons ?? [])].reverse().slice(0, 10).map((l, i) => (
+                  <li key={`${l.date}-${i}`}>
+                    <span className={`bb-evo-kind ${l.kind}`}>{l.kind}</span>
+                    <p>{l.text}</p>
+                    <time>{l.date}</time>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
         </section>
       )}
 

@@ -6,7 +6,8 @@ import FundamentalCharts from '../components/FundamentalCharts';
 import RatingGauge from '../components/RatingGauge';
 import { get } from '../api';
 import { computeTech } from '../ai';
-import { fmt, fmtPct } from '../format';
+import LivePrice from '../components/LivePrice';
+import { fmt, fmtPct, fmtSessionStamp } from '../format';
 import { assetClassLabel, curatedAsset } from '../lib/globalAssets';
 import { loadGlobalAsset, type GlobalAssetSnapshot } from '../lib/globalAsset';
 import { technicalRating } from '../lib/ratings';
@@ -128,11 +129,12 @@ export default function Asset() {
   const exchangeLabel =
     data.exchange === 'CCC' ? 'Spot' : data.exchange === 'CCY' ? 'FX' : data.exchange === 'CMX' ? 'COMEX' : data.exchange;
   const direction = (quote.changePct ?? 0) >= 0 ? 'up' : 'down';
-  const priceText = quote.price != null ? `${currency}${fmt(quote.price)}` : '-';
   const changeText =
-    quote.changePct != null
-      ? `${fmtPct(quote.changePct)}${quote.change != null ? ` (${fmt(quote.change)})` : ''}`
-      : '-';
+    quote.change != null
+      ? `${quote.change >= 0 ? '+' : ''}${fmt(quote.change)}${quote.changePct != null ? ` (${fmtPct(quote.changePct)})` : ''}`
+      : quote.changePct != null
+        ? fmtPct(quote.changePct)
+        : '-';
   const description =
     data.profile.description?.trim() ||
     `${displayName} is tracked live as a ${assetClassLabel(data.className).toLowerCase()}. The chart, technical rating, key statistics and latest market news are shown below.`;
@@ -174,9 +176,22 @@ export default function Asset() {
         </div>
         <div className="stock-price-block">
           <div className="stock-price-line">
-            <div className={`stock-price ${direction}`}>{priceText}</div>
+            <LivePrice
+              quoteKey={symbol}
+              price={quote.price}
+              showMove
+              prefix={currency}
+              className={`stock-price ${direction}`}
+            />
           </div>
           <div className={`stock-change ${direction}`}>{changeText}</div>
+          <div
+            className="stock-updated"
+            title={data.fetchedAt ? `Quote fetched ${new Date(data.fetchedAt).toLocaleString('en-IN', { hour12: false })}` : 'Waiting for a quote'}
+          >
+            <span className="stock-venue">Updated</span>
+            {data.fetchedAt ? `: ${fmtSessionStamp(data.fetchedAt)}` : ': awaiting quote'}
+          </div>
         </div>
       </header>
 
@@ -193,6 +208,7 @@ export default function Asset() {
               symbol={symbol}
               rows={rows}
               livePrice={quote.price}
+              liveTs={data.fetchedAt ? Date.parse(data.fetchedAt) : null}
               prevClose={quote.previousClose}
               range={range}
               onRangeChange={setRange}
@@ -251,27 +267,6 @@ export default function Asset() {
         </div>
       </div>
 
-      <section className="panel asset-stats">
-        <div className="panel-title">
-          <h3>Key statistics</h3>
-          <span className="hint">
-            {exchangeLabel ?? 'Global'} - {quote.currency ?? data.currency ?? '-'}
-          </span>
-        </div>
-        {data.stats.length ? (
-          <dl className="asset-stats-grid">
-            {data.stats.map((stat) => (
-              <div key={stat.label}>
-                <dt>{stat.label}</dt>
-                <dd>{stat.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="hint">No published statistics for this instrument.</p>
-        )}
-      </section>
-
       {data.className === 'stock' || data.className === 'etf' ? (
         data.financials?.years?.length ? (
           <FundamentalCharts
@@ -297,6 +292,27 @@ export default function Asset() {
           </p>
         </section>
       )}
+
+      <section className="panel asset-stats">
+        <div className="panel-title">
+          <h3>Key statistics</h3>
+          <span className="hint">
+            {exchangeLabel ?? 'Global'} - {quote.currency ?? data.currency ?? '-'}
+          </span>
+        </div>
+        {data.stats.length ? (
+          <dl className="asset-stats-grid">
+            {data.stats.map((stat) => (
+              <div key={stat.label}>
+                <dt>{stat.label}</dt>
+                <dd>{stat.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="hint">No published statistics for this instrument.</p>
+        )}
+      </section>
 
       <div className="overview-brief-grid">
         <section className="panel brief-panel">
