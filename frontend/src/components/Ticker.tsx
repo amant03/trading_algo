@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLive } from '../ws';
+import LivePrice from './LivePrice';
 import { fmtPct, cls, timeAgo } from '../format';
 import type { Snapshot } from '../types';
 
@@ -31,7 +32,7 @@ export default function Ticker() {
         {doubled.map((s, i) => (
           <Link key={`${s.symbol}-${i}`} to={`/stock/${s.symbol}`} className="ticker-item" style={{ textDecoration: 'none' }}>
             <span className="sym">{s.symbol}</span>
-            <span className="px">{s.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <LivePrice quoteKey={s.symbol} price={s.price} className="px" />
             <span className={cls('chg', s.changePct >= 0 ? 'up' : 'down')}>{fmtPct(s.changePct)}</span>
           </Link>
         ))}

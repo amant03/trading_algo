@@ -64,6 +64,24 @@ const isoOf = (d: string): string => {
   return `${m[3]}-${months[m[2].toLowerCase()] ?? '01'}-${m[1]}`;
 };
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+/** "2026-12-08" -> "Tue 08 Dec, 2026". Calendar date, not a clock time. */
+export function sessionLabel(iso: string): string {
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return iso;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] ?? 'Sun';
+  return `${weekday} ${String(day).padStart(2, '0')} ${MONTHS[month - 1] ?? 'Jan'}, ${year}`;
+}
+
+function isSessionLabel(value: string): boolean {
+  return /^[A-Za-z]{3} \d{2} [A-Za-z]{3}, \d{4}$/.test(value);
+}
+
 async function fetchNsdl(): Promise<{ date: string; buy: number | null; sell: number | null; net: number | null; netUsd: number | null }[]> {
   const out: { date: string; buy: number | null; sell: number | null; net: number | null; netUsd: number | null }[] = [];
   try {
@@ -108,9 +126,9 @@ interface McRow {
   fiiStkOpt?: string | number;
 }
 
-async function fetchMoneycontrol(): Promise<McRow[]> {
+async function fetchEmbeddedRows(url: string): Promise<Record<string, unknown>[]> {
   try {
-    const res = await fetch('https://www.moneycontrol.com/stocks/marketstats/fii_dii_activity/index.php', {
+    const res = await fetch(url, {
       headers: { 'User-Agent': UA, Accept: 'text/html' },
       signal: AbortSignal.timeout(25_000),
     });
@@ -124,19 +142,50 @@ async function fetchMoneycontrol(): Promise<McRow[]> {
       const cur = stack.pop() as Record<string, unknown> | null;
       if (!cur || typeof cur !== 'object') continue;
       for (const [k, v] of Object.entries(cur)) {
-        if ((k === 'fiiDiiData' || k === 'fiiDiiChartData') && Array.isArray(v)) return v as McRow[];
+        if ((k === 'fiiDiiData' || k === 'fiiDiiChartData') && Array.isArray(v) && v.length) return v as Record<string, unknown>[];
         if (v && typeof v === 'object') stack.push(v);
       }
     }
   } catch {
-    // Moneycontrol unreachable — NSDL leg still covers FPI equity
+    // That Moneycontrol page is unreachable — the other leg may still have rows.
   }
   return [];
 }
 
+/** Cash + F&O from the legacy activity page. */
+async function fetchMoneycontrol(): Promise<McRow[]> {
+  return fetchEmbeddedRows('https://www.moneycontrol.com/stocks/marketstats/fii_dii_activity/index.php') as Promise<McRow[]>;
+}
+
+/** Cash nets from the current FII/DII cash page. This is often a day ahead of the F&O table. */
+async function fetchMoneycontrolCash(): Promise<Record<string, unknown>[]> {
+  return fetchEmbeddedRows('https://www.moneycontrol.com/markets/fii-dii-data/cash/');
+}
+
+function blankDay(date: string, fDate?: string): FlowDay {
+  return {
+    date,
+    fDate: fDate && isSessionLabel(fDate) ? fDate : sessionLabel(date),
+    fiiCash: null,
+    diiCash: null,
+    fiiIdxFut: null,
+    fiiIdxOpt: null,
+    fiiStkFut: null,
+    fiiStkOpt: null,
+    fpiEquityBuy: null,
+    fpiEquitySell: null,
+    fpiEquityNet: null,
+    fpiEquityNetUsd: null,
+  };
+}
+
+function labelOf(date: string, fDate: unknown): string {
+  return typeof fDate === 'string' && isSessionLabel(fDate) ? fDate : sessionLabel(date);
+}
+
 async function main(): Promise<void> {
-  const [nsdl, mc] = await Promise.all([fetchNsdl(), fetchMoneycontrol()]);
-  console.log(`fii-dii: NSDL ${nsdl.length} days · Moneycontrol ${mc.length} rows`);
+  const [nsdl, mc, cash] = await Promise.all([fetchNsdl(), fetchMoneycontrol(), fetchMoneycontrolCash()]);
+  console.log(`fii-dii: NSDL ${nsdl.length} days · Moneycontrol ${mc.length} rows · cash page ${cash.length} rows`);
 
   const byDate = new Map<string, FlowDay>();
   // Carry previous sessions forward (both feeds are short-window).
@@ -152,13 +201,8 @@ async function main(): Promise<void> {
   }
   for (const r of mc) {
     if (!r.date) continue;
-    const cur = byDate.get(r.date) ?? {
-      date: r.date, fDate: r.fDate ?? r.date,
-      fiiCash: null, diiCash: null, fiiIdxFut: null, fiiIdxOpt: null,
-      fiiStkFut: null, fiiStkOpt: null,
-      fpiEquityBuy: null, fpiEquitySell: null, fpiEquityNet: null, fpiEquityNetUsd: null,
-    };
-    cur.fDate = r.fDate ?? cur.fDate;
+    const cur = byDate.get(r.date) ?? blankDay(r.date, r.fDate);
+    cur.fDate = labelOf(r.date, r.fDate ?? cur.fDate);
     cur.fiiCash = mcNum(r.fiiCM) ?? cur.fiiCash;
     cur.diiCash = mcNum(r.diiCM) ?? cur.diiCash;
     cur.fiiIdxFut = mcNum(r.fiiIdxFut) ?? cur.fiiIdxFut;
@@ -167,17 +211,24 @@ async function main(): Promise<void> {
     cur.fiiStkOpt = mcNum(r.fiiStkOpt) ?? cur.fiiStkOpt;
     byDate.set(r.date, cur);
   }
+  for (const r of cash) {
+    const date = typeof r.date === 'string' ? r.date : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const cur = byDate.get(date) ?? blankDay(date, typeof r.fDate === 'string' ? r.fDate : undefined);
+    cur.fDate = isSessionLabel(cur.fDate) ? cur.fDate : labelOf(date, r.fDate);
+    const fiiNet = mcNum(r.fiiNet);
+    const diiNet = mcNum(r.diiNet);
+    if (fiiNet !== null) cur.fiiCash = fiiNet;
+    if (diiNet !== null) cur.diiCash = diiNet;
+    byDate.set(date, cur);
+  }
   for (const r of nsdl) {
-    const cur = byDate.get(r.date) ?? {
-      date: r.date, fDate: r.date,
-      fiiCash: null, diiCash: null, fiiIdxFut: null, fiiIdxOpt: null,
-      fiiStkFut: null, fiiStkOpt: null,
-      fpiEquityBuy: null, fpiEquitySell: null, fpiEquityNet: null, fpiEquityNetUsd: null,
-    };
+    const cur = byDate.get(r.date) ?? blankDay(r.date);
     cur.fpiEquityBuy = r.buy ?? cur.fpiEquityBuy;
     cur.fpiEquitySell = r.sell ?? cur.fpiEquitySell;
     cur.fpiEquityNet = r.net ?? cur.fpiEquityNet;
     cur.fpiEquityNetUsd = r.netUsd ?? cur.fpiEquityNetUsd;
+    cur.fDate = isSessionLabel(cur.fDate) ? cur.fDate : sessionLabel(r.date);
     byDate.set(r.date, cur);
   }
 

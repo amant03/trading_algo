@@ -177,11 +177,14 @@ interface QuoteLike {
   changePct?: number | null;
   change?: number | null;
   prevClose?: number | null;
+  dayOpen?: number | null;
   dayHigh?: number | null;
   dayLow?: number | null;
   dayVolume?: number | null;
   volume?: number | null;
   basePrice?: number | null;
+  /** Quote time in ms. Without this the UI stamps the fetch time as the quote time. */
+  ts?: number | null;
 }
 
 /** Map /api/instruments rows or snapshot.json quotes into Snapshot shape.
@@ -203,11 +206,11 @@ function quotesToSnapshots(list: QuoteLike[], sourceTs?: number): Snapshot[] {
         prevClose,
         change,
         changePct,
-        dayOpen: prevClose,
+        dayOpen: Number(q.dayOpen ?? q.prevClose ?? price),
         dayHigh: Number(q.dayHigh ?? price),
         dayLow: Number(q.dayLow ?? price),
         dayVolume: Number(q.dayVolume ?? q.volume ?? 0),
-        ts: now,
+        ts: Number(q.ts ?? now),
       } satisfies Snapshot;
     });
 }
@@ -579,8 +582,8 @@ function applyNewsFeed(items: NewsItem[]): void {
 export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
   try {
     const path = symbol
-      ? `/api/news?symbol=${encodeURIComponent(symbol)}`
-      : '/api/news';
+      ? `/api/news?symbol=${encodeURIComponent(symbol)}&limit=100`
+      : '/api/news?limit=48';
     const res = await fetchWithTimeout(path, { cache: 'no-store' });
     if (!res.ok) return [];
     const data = (await res.json()) as { hits?: Array<{ title?: string; source?: string; url?: string; publishedAt?: string; symbol?: string | null }> };

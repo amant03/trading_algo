@@ -1,20 +1,20 @@
 import type { RatingLabel } from '../lib/ratings';
 
 const SEGMENTS: { label: RatingLabel; color: string }[] = [
-  { label: 'Strong sell', color: '#e56b6f' },
-  { label: 'Sell', color: '#f08a8f' },
-  { label: 'Neutral', color: '#8a96a8' },
-  { label: 'Buy', color: '#5eead4' },
-  { label: 'Strong buy', color: '#3fbf8f' },
+  { label: 'Strong sell', color: 'var(--down)' },
+  { label: 'Sell', color: '#e87078' },
+  { label: 'Neutral', color: 'var(--dim)' },
+  { label: 'Buy', color: '#14b8a6' },
+  { label: 'Strong buy', color: 'var(--up)' },
 ];
 
 const TONE: Record<RatingLabel, string> = {
-  'Strong sell': '#e56b6f',
-  Sell: '#f08a8f',
-  Neutral: '#8a96a8',
-  Buy: '#5eead4',
-  'Strong buy': '#3fbf8f',
-  'No coverage': '#5d6672',
+  'Strong sell': 'var(--down)',
+  Sell: '#e87078',
+  Neutral: 'var(--dim)',
+  Buy: '#0d9488',
+  'Strong buy': 'var(--up)',
+  'No coverage': 'var(--dim)',
 };
 
 function polar(cx: number, cy: number, radius: number, degrees: number): { x: number; y: number } {
@@ -100,7 +100,7 @@ export default function RatingGauge({
       )}
       {onMore && moreLabel && (
         <button type="button" className="rg-more" onClick={onMore}>
-          {moreLabel} <span aria-hidden="true">→</span>
+          {moreLabel} <span aria-hidden="true"></span>
         </button>
       )}
     </div>

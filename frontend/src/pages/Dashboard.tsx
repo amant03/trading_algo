@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import { get } from '../api';
-import { fmt, fmtPct, cls } from '../format';
+import LivePrice from '../components/LivePrice';
+import { fmtPct, fmtSessionStamp, cls } from '../format';
 import type { Instrument, NewsItem, Snapshot } from '../types';
 import { Sparkline } from '../components/Sparkline';
 import { sessionDailyCloses } from '../lib/dailySeries';
@@ -103,6 +104,8 @@ function MoverTable({
             const inst = instruments.find((i) => i.symbol === s.symbol);
             const full = inst?.name ?? '';
             const name = full ? shortCoName(full) : '';
+            const path = series[s.symbol];
+            const livePath = path?.length && s.price > 0 && path[path.length - 1] !== s.price ? [...path, s.price] : path;
             return (
               <tr
                 key={s.symbol}
@@ -121,8 +124,12 @@ function MoverTable({
                   <div className="sym-cell">{s.symbol}</div>
                   <div className="name-cell" title={full}>{name}</div>
                 </td>
-                <td className="mono">{fmt(s.price)}</td>
-                <td className="spark-cell"><SparkHistory symbol={s.symbol} extra={series[s.symbol]} up={s.changePct >= 0} /></td>
+                <td className="mono">
+                  <LivePrice quoteKey={s.symbol} price={s.price} className={s.changePct >= 0 ? 'up' : 'down'} />
+                </td>
+                <td className="spark-cell">
+                  <SparkHistory symbol={s.symbol} extra={livePath} up={s.changePct >= 0} />
+                </td>
                 <td className="mono"><span className={s.changePct >= 0 ? 'up' : 'down'}>{fmtPct(s.changePct)}</span></td>
               </tr>
             );
@@ -163,6 +170,7 @@ function QuietSection({
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const location = useLocation();
   const snapshots = useLive((s) => s.snapshots);
   const signals = useLive((s) => s.signals);
   const news = useLive((s) => s.news);
@@ -174,6 +182,20 @@ export default function Dashboard() {
   useEffect(() => {
     setInstruments(storeInstruments);
   }, [storeInstruments]);
+
+  // Deep links from the landing page (`/insights#flows`) land on the section.
+  // Data above it loads asynchronously and shifts the page, so re-scroll once
+  // the tables and top picks have settled.
+  useEffect(() => {
+    if (!location.hash) return;
+    const id = location.hash.slice(1);
+    const timers = [100, 900, 1800].map((delay) =>
+      window.setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, delay),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [location.hash]);
 
   const live = useMemo(() => {
     const list = Object.values(snapshots).filter(Boolean) as Snapshot[];
@@ -221,12 +243,21 @@ export default function Dashboard() {
       <div className="stat-grid">
         <div className="stat-card reveal">
           <div className="stat-label">NIFTY 50 Index</div>
-          <div className="stat-value mono">{index ? fmt(index.price) : <span className="skeleton">00000</span>}</div>
+          <div className="stat-value mono">
+            {index ? (
+              <LivePrice quoteKey="NIFTY50" price={index.price} showMove className={index.changePct >= 0 ? 'up' : 'down'} />
+            ) : (
+              <span className="skeleton">00000</span>
+            )}
+          </div>
           <div className="stat-sub">
             {index ? (
               <span className={index.changePct >= 0 ? 'up' : 'down'}>{fmtPct(index.changePct)}</span>
             ) : null}
-            <span className="dim">today</span>
+          </div>
+          <div className="stock-updated" title={index?.timestamp ? `Last index quote ${new Date(index.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Waiting for the index quote'}>
+            <span className="stock-venue">NSE</span>
+            {index?.timestamp ? `: ${fmtSessionStamp(index.timestamp)}` : ': awaiting quote'}
           </div>
         </div>
         <div className="stat-card reveal reveal-1">
@@ -237,7 +268,7 @@ export default function Dashboard() {
             <span className="down">{dec}</span>
           </div>
           <div className="stat-sub">
-            <span style={{ display: 'inline-block', width: 130, height: 5, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
+            <span style={{ display: 'inline-block', width: 130, height: 5, background: 'rgba(15, 23, 42, 0.06)', borderRadius: 3, overflow: 'hidden' }}>
               <span style={{ display: 'block', width: `${breadth}%`, height: '100%', background: 'linear-gradient(90deg,var(--down),var(--amber),var(--up))' }} />
             </span>
             <span className="dim">{total} liquid names</span>
@@ -307,7 +338,7 @@ export default function Dashboard() {
                   <span className="muted" style={{ fontSize: 12 }}>{s.sector}</span>
                   <span className={cls('mono', s.pct >= 0 ? 'up' : 'down')} style={{ fontSize: 12, fontWeight: 600 }}>{fmtPct(s.pct)}</span>
                 </div>
-                <div style={{ height: 5, background: 'rgba(255,255,255,0.05)', borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ height: 5, background: 'rgba(15, 23, 42, 0.05)', borderRadius: 3, overflow: 'hidden' }}>
                   <span
                     style={{
                       display: 'block',
@@ -321,7 +352,18 @@ export default function Dashboard() {
             ))}
             {sectors.length === 0 && <div className="empty">No sector data.</div>}
           </div>
+          <div style={{ marginTop: 12 }}>
+            <Link to="/sectors" className="btn slim">Open the sector rotation desk →</Link>
+          </div>
         </div>
+      </section>
+
+      <section id="flows" className="dash-section">
+        <header className="dash-head">
+          <h2>Institutional activity</h2>
+          <p>Daily FII/DII cash flows and F&amp;O positioning, plus the stocks and sectors where their stakes moved most last quarter.</p>
+        </header>
+        <FiiDiiPanel />
       </section>
 
       <section id="news" className="dash-section">
@@ -336,10 +378,6 @@ export default function Dashboard() {
           </div>
         </div>
       </section>
-
-      <QuietSection id="flows" title="FII, DII activity" note="Net cash-market flow — open for the day's numbers.">
-        <FiiDiiPanel />
-      </QuietSection>
 
       <QuietSection id="signals" title="Algorithmic signals" note="Latest signals from the eight strategies — open for the feed.">
         <div className="panel dash-signals">

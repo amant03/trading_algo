@@ -48,10 +48,20 @@ interface StaticPage {
 
 const STATIC: Record<string, StaticPage> = {
   '/': { title: HOME_TITLE, description: HOME_DESC },
+  '/insights': {
+    title: 'Market Insights - Movers, Institutional Flows & Signals | TradeAlgo',
+    description:
+      'Today’s top technical-and-fundamental ideas, the strongest and weakest movers, FII/DII institutional flows, sector rotation and the latest algorithmic signals.',
+  },
   '/screener': {
     title: 'Stock Screener — Technical & Fundamental | TradeAlgo',
     description:
       'Rank NSE stocks by technical, fundamental, or blended 50/50 scores with sector and market-cap filters. Click through to the full analysis. Educational, not advice.',
+  },
+  '/sectors': {
+    title: 'Sector Rotation & Trends — NSE Relative Strength | TradeAlgo',
+    description:
+      'See which Indian sectors are leading, improving, weakening, or lagging. Relative strength and momentum ranked across equal-weight sector baskets, with the forward-return evidence behind the Bot Brain gate.',
   },
   '/about': {
     title: 'How TradeAlgo Works — Indian Paper Trading',
@@ -59,9 +69,9 @@ const STATIC: Record<string, StaticPage> = {
       'What TradeAlgo simulates: NSE and BSE research, peer comparison, algorithm signals, and a virtual portfolio. Educational, not advice.',
   },
   '/paper': {
-    title: 'Paper Lab — Simulated Strategy Books | TradeAlgo',
+    title: 'Paper Trades — 10 Simulated Agents | TradeAlgo',
     description:
-      'Watch simulated Indian strategy books: multi-day holds, a fresh intraday book, open positions, and week-by-week results. No real orders.',
+      'Ten simulated Indian trading agents, each starting with ₹10,000 a day. Compare profit, loss, win rate and the exact strategy logic behind every trade. No real orders.',
   },
   '/trading': {
     title: 'Trading Console — Virtual Portfolio | TradeAlgo',
@@ -241,6 +251,20 @@ export function pageMeta(pathname: string): PageMeta {
   const path = pathname.split('?')[0] || '/';
   const learn = learnMeta(path);
   if (learn) return learn;
+  const sector = path.match(/^\/sector\/([^/]+)\/?$/);
+  if (sector) {
+    const slug = decodeURIComponent(sector[1]);
+    const name = slug
+      .split('-')
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
+    return {
+      title: `${name} Sector Analysis — Stocks, RS & Momentum | TradeAlgo`,
+      description: `${name} sector analysis: constituent stocks ranked by score, relative strength, momentum, RSI and trend, with rotation history and why-it-matters checks.`,
+      path,
+    };
+  }
   const stock = path.match(/^\/stock\/([^/]+)\/?$/);
   if (stock) {
     const symbol = decodeURIComponent(stock[1]).toUpperCase();

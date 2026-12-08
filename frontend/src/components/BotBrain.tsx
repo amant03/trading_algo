@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import './BotBrain.css';
 
 interface StratDay { n: number; win: number; net: number; sumRet: number; sumSq: number }
@@ -21,6 +23,44 @@ interface MemoryDay {
   wr: number;
   cumWr: number;
 }
+
+interface AgentRow {
+  id: string;
+  num: number;
+  name: string;
+  strategy: string;
+  totalPnl: number;
+  totalRetPct: number;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+  stoppedOut: number;
+}
+
+interface AgentsBrainFile {
+  ts: string;
+  leaderboard: AgentRow[];
+  brain: {
+    windowDays: number;
+    agents: Record<string, { weight: number; status: 'active' | 'benched'; confidence: number; reason: string }>;
+    lessons: string[];
+    totals: { pnl: number; trades: number; wins: number; losses: number; winRate: number | null };
+  };
+  evolution?: {
+    runs: number;
+    lessons: { date: string; text: string; kind: 'bench' | 'promote' | 'stop' | 'note' }[];
+    agents: Record<string, { strikes: number; losingRuns: number; winningRuns: number; lastPnl: number; lastWinRate: number | null; lastSeen: string; state: 'active' | 'watch' | 'cut' }>;
+    champions: Record<string, { params: Record<string, number>; since: string; pnl: number; trades: number; note: string }>;
+    challengers: { date: string; agentId: string; agentNum: number; variant: Record<string, number>; pnl: number; trades: number; winRate: number | null; promoted: boolean }[];
+  };
+}
+
+const AGENT_BRAIN_URLS = [
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
+  '/paper/agents.json',
+];
 
 const LEARN_URLS = [
   'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/learning.json',
@@ -102,7 +142,19 @@ function AccuracyChart({ days }: { days: MemoryDay[] }) {
 
 export default function BotBrain() {
   const [learn, setLearn] = useState<LearnFile | null>(null);
+  const [agents, setAgents] = useState<AgentsBrainFile | null>(null);
+  const [sector, setSector] = useState<SectorAnalysis | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void loadSectorAnalysis().then((data) => {
+      if (alive) setSector(data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -130,6 +182,45 @@ export default function BotBrain() {
     const t = setInterval(load, 300_000);
     return () => {
       live = false;
+      clearInterval(t);
+    };
+  }, []);
+
+  // The 10-agent league is a second view of the same learning loop. It is
+  // optional: if agents.json has not been published yet, Bot Brain still works.
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const stampParam = Date.now();
+      const results = await Promise.all(
+        AGENT_BRAIN_URLS.map(async (url) => {
+          try {
+            const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}t=${stampParam}`, { cache: 'no-store' });
+            if (!res.ok) return null;
+            const ct = res.headers.get('content-type') ?? '';
+            if (ct.includes('text/html')) return null;
+            const data = (await res.json()) as AgentsBrainFile;
+            if (!data?.leaderboard || !data.brain) return null;
+            return { data, stamp: Date.parse(data.ts) || 0 };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const best = results
+        .filter((r): r is { data: AgentsBrainFile; stamp: number } => r != null)
+        .sort((a, b) => b.stamp - a.stamp)[0];
+      if (alive && best) {
+        setAgents((prev) => {
+          const prevStamp = prev ? Date.parse(prev.ts) || 0 : 0;
+          return best.stamp >= prevStamp ? best.data : prev;
+        });
+      }
+    };
+    void load();
+    const t = setInterval(load, 300_000);
+    return () => {
+      alive = false;
       clearInterval(t);
     };
   }, []);
@@ -248,6 +339,190 @@ export default function BotBrain() {
           </div>
         </article>
       </section>
+
+      {agents && (
+        <section className="panel">
+          <header className="bb-section-head">
+            <div>
+              <span className="section-kicker">10-agent league</span>
+              <h3>Which agents earned trust</h3>
+              <p>
+                The league scores each strategy in its own ₹10,000 account. These are the same weights the
+                ensemble agent (Agent 10) votes with; a sustained bleeder is benched, not quietly kept.
+              </p>
+            </div>
+            <Link className="btn slim" to="/paper">Open Paper Trades →</Link>
+          </header>
+          <div className="bb-agent-grid">
+            {agents.leaderboard.map((row) => {
+              const b = agents.brain.agents[row.id];
+              const evo = agents.evolution?.agents?.[row.id]?.state;
+              const cut = evo === 'cut' || (!evo && b?.status === 'benched');
+              return (
+                <div key={row.id} className={`bb-agent-chip${cut ? ' cut' : ''}`}>
+                  <div className="bb-agent-top">
+                    <span className="bb-agent-num">Agent {row.num}</span>
+                    <span className={`bb-status ${cut ? 'paused' : 'active'}`}>
+                      {evo === 'cut' ? 'Quarter vote' : evo === 'watch' ? 'Half vote' : b ? `${b.weight.toFixed(2)}×` : '—'}
+                    </span>
+                  </div>
+                  <b className="bb-agent-name">{row.name}</b>
+                  <span className="bb-agent-strat">{row.strategy.replace(/_/g, ' ')}</span>
+                  <div className="bb-agent-row">
+                    <span className={cls(row.totalPnl)}>{inr(row.totalPnl)}</span>
+                    <span className="muted">{row.wins}W / {row.losses}L{row.winRate != null ? ` · ${row.winRate}%` : ''}</span>
+                  </div>
+                  <p className="bb-agent-why">{b?.reason ?? 'No learning history yet.'}</p>
+                </div>
+              );
+            })}
+          </div>
+          <ul className="bb-lessons-list" style={{ marginTop: 12 }}>
+            {agents.brain.lessons.slice(0, 3).map((text, i) => (
+              <li key={i} className="bb-lesson">
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {agents?.evolution && (
+        <section className="panel">
+          <header className="bb-section-head">
+            <div>
+              <span className="section-kicker">Evolution</span>
+              <h3>Build → test → promote</h3>
+              <p>
+                Every full run tries known parameter variants for the strategy agents. A challenger is promoted only
+                when it beats the incumbent by a real margin over at least three round trips; live runs then trade the
+                promoted set. Losing streaks are remembered across runs, not recomputed from scratch.
+              </p>
+            </div>
+            <span className="hint">{agents.evolution.runs} persisted runs</span>
+          </header>
+          <div className="bb-evo-grid">
+            <div className="bb-evo-col">
+              <h4>Champion parameters</h4>
+              {Object.entries(agents.evolution.champions).map(([id, c]) => {
+                const row = agents.leaderboard.find((r) => r.id === id);
+                const keys = Object.keys(c.params ?? {});
+                return (
+                  <div className="bb-evo-champ" key={id}>
+                    <span className="bb-agent-num">Agent {row?.num ?? '—'}</span>
+                    <b>{row?.name ?? id}</b>
+                    <span className="bb-evo-params">
+                      {keys.length ? keys.map((k) => `${k}=${c.params[k]}`).join(' · ') : 'fixed rule'}
+                    </span>
+                    <small>{c.note} · {inr(c.pnl)} over {c.trades} trips</small>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="bb-evo-col">
+              <h4>Mistakes &amp; promotions</h4>
+              <ol className="bb-evo-lessons">
+                {[...(agents.evolution.lessons ?? [])].reverse().slice(0, 10).map((l, i) => (
+                  <li key={`${l.date}-${i}`}>
+                    <span className={`bb-evo-kind ${l.kind}`}>{l.kind}</span>
+                    <p>{l.text}</p>
+                    <time>{l.date}</time>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {sector && (
+        <section className="panel bb-sector">
+          <header className="bb-section-head">
+            <div>
+              <span className="section-kicker">Sector overlay</span>
+              <h3>Trade with the rotating bid</h3>
+              <p>
+                Before a long is allowed, its basket must be leading — or improving with a positive
+                rotation score. The split below is measured on this brain's own stored ledger, then on
+                the longer sector history.
+              </p>
+            </div>
+            <Link className="btn slim" to="/sectors">Open sector desk →</Link>
+          </header>
+
+          <div className="bb-sector-grid">
+            <div className="bb-sector-now">
+              <span className="bb-sector-label">Working now</span>
+              {sector.sectors
+                .filter((s) => s.quadrant === 'leading' || (s.quadrant === 'improving' && s.rotationScore > 0))
+                .slice(0, 8)
+                .map((s) => (
+                  <div key={s.slug} className="bb-sector-row">
+                    <span className={`bb-sector-dot ${s.quadrant}`} />
+                    <b>{s.name}</b>
+                    <span className="mono">{s.rotationScore.toFixed(0)}</span>
+                    <small className={(s.monthlyReturn ?? 0) >= 0 ? 'up' : 'down'}>
+                      {(s.monthlyReturn ?? 0) >= 0 ? '+' : ''}{(s.monthlyReturn ?? 0).toFixed(1)}% 1M
+                    </small>
+                  </div>
+                ))}
+              <p className="bb-sector-note">
+                {sector.header.quadrants.leading} leading · {sector.header.quadrants.improving} improving ·{' '}
+                {sector.header.quadrants.weakening} weakening · {sector.header.quadrants.lagging} lagging
+              </p>
+            </div>
+
+            <div className="bb-sector-proof">
+              <div className="bb-sector-kpis">
+                <div>
+                  <span>Overlay vs NIFTY</span>
+                  <b className={sector.edge.overlay.excess >= 0 ? 'up' : 'down'}>
+                    {sector.edge.overlay.excess >= 0 ? '+' : ''}{sector.edge.overlay.excess.toFixed(1)}%
+                  </b>
+                  <small>{sector.edge.overlay.days} sessions · {sector.edge.overlay.rebalance} rebalance</small>
+                </div>
+                <div>
+                  <span>Blocks won</span>
+                  <b>{sector.edge.overlay.winRate.toFixed(0)}%</b>
+                  <small>vs NIFTY {sector.edge.overlay.benchmarkReturn >= 0 ? '+' : ''}{sector.edge.overlay.benchmarkReturn.toFixed(1)}%</small>
+                </div>
+                <div>
+                  <span>Max drawdown</span>
+                  <b className="down">{sector.edge.overlay.maxDrawdown.toFixed(1)}%</b>
+                  <small>NIFTY {sector.edge.overlay.benchmarkMaxDrawdown.toFixed(1)}%</small>
+                </div>
+              </div>
+              {sector.edge.brain.trades > 0 && (
+                <div className="bb-sector-ledger">
+                  <span className="bb-sector-label">This brain's ledger</span>
+                  <p>{sector.edge.brain.verdict}</p>
+                  {sector.edge.brain.uplift && (
+                    <p className="bb-sector-uplift">
+                      Filtering the cold baskets would have kept{' '}
+                      <b className={sector.edge.brain.uplift.net >= 0 ? 'up' : 'down'}>
+                        ₹{Math.round(sector.edge.brain.uplift.net).toLocaleString('en-IN')}
+                      </b>{' '}
+                      more and lifted the win rate by{' '}
+                      <b>{sector.edge.brain.uplift.winRatePts.toFixed(0)} pts</b>.
+                    </p>
+                  )}
+                  <div className="bb-sector-ledger-grid">
+                    {sector.edge.brain.byQuadrant.map((b) => (
+                      <div key={b.quadrant}>
+                        <span>{b.quadrant}</span>
+                        <b className={b.avgRet >= 0 ? 'up' : 'down'}>
+                          {b.avgRet >= 0 ? '+' : ''}{b.avgRet.toFixed(2)}%
+                        </b>
+                        <small>{b.winRate.toFixed(0)}% win · {b.trades} trips</small>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="panel">
         <header className="bb-section-head">

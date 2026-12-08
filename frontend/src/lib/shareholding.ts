@@ -26,28 +26,148 @@ export interface ShareholdingRow {
   sources: { shareholding: string; pledge: string };
 }
 
+export type OwnershipRowKey = 'promoter' | 'fii' | 'dii' | 'government' | 'public' | 'shareholders';
+
+export interface OwnershipQuarter {
+  date: string;
+  label: string;
+}
+
+export interface OwnershipRow {
+  key: OwnershipRowKey;
+  label: string;
+  values: (number | null)[];
+}
+
+export interface PledgePoint {
+  label: string;
+  promoter: number | null;
+  pledge: number | null;
+}
+
+export interface OwnershipSnapshot {
+  symbol: string;
+  asOf: string | null;
+  quarters: OwnershipQuarter[];
+  rows: OwnershipRow[];
+  pledge: { value: number | null; asOf: string | null; series: PledgePoint[] };
+  fetchedAt: string;
+}
+
 interface Artifact {
   generatedAt: string;
   data?: Record<string, ShareholdingRow>;
 }
 
-let cache: Promise<Record<string, ShareholdingRow>> | null = null;
+const SNAPSHOT_TTL = 30 * 60 * 1000;
+const REMOTE_ARTIFACT =
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/shareholding.json';
+const snapshots = new Map<string, { at: number; data: OwnershipSnapshot | null }>();
+const inflight = new Map<string, Promise<OwnershipSnapshot | null>>();
+let artifact: Promise<Record<string, ShareholdingRow>> | null = null;
+
+async function fetchArtifactData(url: string): Promise<Record<string, ShareholdingRow> | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const json = (await res.json()) as Artifact;
+    return json.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function loadArtifact(): Promise<Record<string, ShareholdingRow>> {
+  if (!artifact) {
+    // The data branch is the freshest copy; same-origin is the offline fallback.
+    artifact = (async () =>
+      (await fetchArtifactData(REMOTE_ARTIFACT)) ?? (await fetchArtifactData('/shareholding.json')) ?? {})();
+  }
+  return artifact;
+}
+
+function fromArtifact(row: ShareholdingRow | null): OwnershipSnapshot | null {
+  if (!row) return null;
+  const values: { key: OwnershipRowKey; label: string; value: number | null }[] = [
+    { key: 'promoter', label: 'Promoters', value: row.promoter },
+    { key: 'fii', label: 'FIIs', value: row.fii },
+    { key: 'dii', label: 'DIIs', value: row.dii },
+    { key: 'government', label: 'Government', value: row.government },
+    { key: 'public', label: 'Public', value: row.public },
+    { key: 'shareholders', label: 'No. of Shareholders', value: row.shareholders },
+  ];
+  const rows: OwnershipRow[] = values
+    .filter((entry) => entry.value !== null)
+    .map((entry) => ({ key: entry.key, label: entry.label, values: [entry.value] }));
+  if (!rows.length) return null;
+  return {
+    symbol: row.symbol,
+    asOf: row.asOf || null,
+    quarters: [{ date: row.asOfDate ?? '', label: row.asOf || 'Latest' }],
+    rows,
+    pledge: {
+      value: row.pledge,
+      asOf: row.pledgeAsOf,
+      series: row.pledge == null ? [] : [{ label: row.pledgeAsOf ?? row.asOf, promoter: row.promoter, pledge: row.pledge }],
+    },
+    fetchedAt: row.fetchedAt,
+  };
+}
+
+function isSnapshot(data: unknown): data is OwnershipSnapshot {
+  if (!data || typeof data !== 'object') return false;
+  const body = data as Partial<OwnershipSnapshot>;
+  return (
+    Array.isArray(body.quarters) &&
+    body.quarters.length > 0 &&
+    Array.isArray(body.rows) &&
+    body.rows.length > 0 &&
+    body.rows.every((row) => Array.isArray(row?.values))
+  );
+}
+
+/** Live quarterly shareholding pattern for any symbol. The API scrapes the
+ *  company page anonymously and caches for six hours; the generated artifact
+ *  is a fallback when the live lookup is unavailable. */
+export function loadOwnership(symbol: string): Promise<OwnershipSnapshot | null> {
+  const key = symbol.trim().toUpperCase();
+  if (!key) return Promise.resolve(null);
+
+  const hit = snapshots.get(key);
+  if (hit && Date.now() - hit.at < SNAPSHOT_TTL) return Promise.resolve(hit.data);
+
+  const pending = inflight.get(key);
+  if (pending) return pending;
+
+  const task = fetch(`/api/macro?ownership=${encodeURIComponent(key)}`, {
+    headers: { Accept: 'application/json' },
+  })
+    .then(async (res) => (res.ok ? ((await res.json()) as unknown) : null))
+    .catch(() => null)
+    .then(async (data) => {
+      if (isSnapshot(data)) {
+        snapshots.set(key, { at: Date.now(), data });
+        return data;
+      }
+      const rows = await loadArtifact();
+      const fallback = fromArtifact(rows[key] ?? null);
+      snapshots.set(key, { at: Date.now(), data: fallback });
+      return fallback;
+    })
+    .finally(() => {
+      inflight.delete(key);
+    });
+
+  inflight.set(key, task);
+  return task;
+}
 
 /** Load the ownership artifact once per session. Missing entries are normal:
- *  the nightly Screener batch fills the universe incrementally. */
+ *  the nightly batch fills the universe incrementally. */
 export async function loadShareholding(symbol: string): Promise<ShareholdingRow | null> {
   const key = symbol.trim().toUpperCase();
   if (!key) return null;
-  if (!cache) {
-    cache = fetch('/shareholding.json', { cache: 'no-store' })
-      .then(async (res) => {
-        if (!res.ok) return {};
-        const json = (await res.json()) as Artifact;
-        return json.data ?? {};
-      })
-      .catch(() => ({}));
-  }
-  const data = await cache;
+  const data = await loadArtifact();
   return data[key] ?? null;
 }
 

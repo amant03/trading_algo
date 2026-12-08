@@ -10,7 +10,7 @@ function Row({ label, items }: { label: string; items: { title: string }[] }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
       <span className="mono muted" style={{ width: 44 }}>{label}</span>
-      <span style={{ flex: 1, height: 6, borderRadius: 3, overflow: 'hidden', display: 'flex', background: 'rgba(255,255,255,0.06)' }}>
+      <span style={{ flex: 1, height: 6, borderRadius: 3, overflow: 'hidden', display: 'flex', background: 'rgba(15, 23, 42, 0.06)' }}>
         <span style={{ width: `${(pos / tot) * 100}%`, background: 'var(--up)' }} />
         <span style={{ width: `${(neu / tot) * 100}%`, background: 'rgba(148,163,184,0.35)' }} />
         <span style={{ width: `${(neg / tot) * 100}%`, background: 'var(--down)' }} />

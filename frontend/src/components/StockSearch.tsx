@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLive, refreshSymbols } from '../ws';
 import { fmtPct, cls } from '../format';
 import { rankSearch } from '../lib/searchRank';
+import { GLOBAL_ASSETS, GLOBAL_CLASS_LABEL, assetPath } from '../lib/globalAssets';
 
 interface Row {
   symbol: string;
@@ -12,9 +13,13 @@ interface Row {
   changePct: number;
   series?: string;
   mktCap?: number | null;
+  market?: 'IN' | 'GLOBAL';
+  raw?: string;
+  aliases?: string[];
+  priority?: number;
 }
 
-export default function StockSearch() {
+export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'hero' }) {
   const navigate = useNavigate();
   const instruments = useLive((s) => s.instruments);
   const universe = useLive((s) => s.universe);
@@ -37,10 +42,15 @@ export default function StockSearch() {
       changePct = 0,
       series?: string,
       mktCap?: number | null,
+      market: 'IN' | 'GLOBAL' = 'IN',
+      raw?: string,
+      aliases?: string[],
+      priority?: number,
     ) => {
       const s = snapshots[symbol];
-      const prev = map.get(symbol);
-      map.set(symbol, {
+      const key = `${market}:${symbol}`;
+      const prev = map.get(key);
+      map.set(key, {
         symbol,
         name: name || prev?.name || symbol,
         sector: sector || prev?.sector || '',
@@ -48,6 +58,10 @@ export default function StockSearch() {
         changePct: s?.changePct ?? (prev?.changePct || changePct),
         series: series || prev?.series,
         mktCap: mktCap || prev?.mktCap || 0,
+        market,
+        raw: raw || prev?.raw,
+        aliases: aliases ?? prev?.aliases,
+        priority: priority ?? prev?.priority,
       });
     };
     for (const u of universe) add(u.symbol, u.name, `${u.exchange} · ${u.cap}`, 0, 0, u.series, u.mktCap);
@@ -56,7 +70,26 @@ export default function StockSearch() {
       const f = fundamentals[sym];
       add(sym, f.name ?? sym, f.sector ?? '', f.price, 0, undefined, f.marketCap);
     }
-    for (const r of remote) add(r.symbol, r.name, r.sector, r.price, r.changePct);
+    for (const r of remote) {
+      add(r.symbol, r.name, r.sector, r.price, r.changePct, undefined, 0, r.market, r.raw, r.aliases);
+    }
+    // Curated entries win the display fields (names/classes) over raw Yahoo
+    // hits; the map is keyed by market+symbol, so this overwrites in place.
+    for (const asset of GLOBAL_ASSETS) {
+      add(
+        asset.symbol,
+        asset.name,
+        GLOBAL_CLASS_LABEL[asset.className],
+        0,
+        0,
+        undefined,
+        0,
+        'GLOBAL',
+        asset.symbol,
+        asset.aliases,
+        1,
+      );
+    }
     return [...map.values()];
   }, [instruments, universe, fundamentals, snapshots, remote]);
 
@@ -74,14 +107,16 @@ export default function StockSearch() {
     const t = setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(term)}`, { cache: 'no-store', signal: ctrl.signal })
         .then((r) => r.json())
-        .then((d: { hits?: { symbol: string; name: string; exchange: string }[] }) => {
+        .then((d: { hits?: { symbol: string; name: string; exchange: string; type?: string; market?: 'IN' | 'GLOBAL' }[] }) => {
           setRemote(
             (d.hits ?? []).map((h) => ({
               symbol: h.symbol,
               name: h.name,
-              sector: h.exchange,
+              sector: h.exchange || h.type || (h.market === 'GLOBAL' ? 'Global' : 'NSE'),
               price: 0,
               changePct: 0,
+              market: h.market ?? 'IN',
+              raw: h.symbol,
             })),
           );
         })
@@ -99,10 +134,14 @@ export default function StockSearch() {
     setHi(0);
   };
 
-  const go = (sym: string) => {
+  const go = (row: Row) => {
     reset();
-    void refreshSymbols([sym]);
-    navigate(`/stock/${sym}`);
+    if (row.market === 'GLOBAL') {
+      navigate(assetPath(row.raw ?? row.symbol));
+      return;
+    }
+    void refreshSymbols([row.symbol]);
+    navigate(`/stock/${row.symbol}`);
   };
 
   // Ctrl+K / Cmd+K focuses search from anywhere (standard command-palette key).
@@ -140,13 +179,21 @@ export default function StockSearch() {
       setHi((h) => (h - 1 + results.length) % results.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (results[hi]) go(results[hi].symbol);
-      else if (/^[A-Za-z0-9][A-Za-z0-9&-]{0,19}$/.test(q.trim())) go(q.trim().toUpperCase());
+      if (results[hi]) go(results[hi]);
+      else if (/[-=^]/.test(q.trim())) navigate(assetPath(q.trim()));
+      else if (/^[A-Za-z0-9][A-Za-z0-9&-]{0,19}$/.test(q.trim())) go({
+        symbol: q.trim().toUpperCase(),
+        name: q.trim().toUpperCase(),
+        sector: '',
+        price: 0,
+        changePct: 0,
+        market: 'IN',
+      });
     }
   };
 
   return (
-    <div className="stock-search">
+    <div className={cls('stock-search', variant === 'hero' && 'stock-search-hero')}>
       <svg className="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <circle cx="11" cy="11" r="7" />
         <line x1="16.5" y1="16.5" x2="21" y2="21" />
@@ -154,7 +201,7 @@ export default function StockSearch() {
       <input
         ref={box}
         className="search-input"
-        placeholder="Search 5,000+ NSE & BSE stocks…"
+        placeholder={variant === 'hero' ? 'Search a company, crypto, gold or currency…' : 'Search stocks, crypto, gold, USD/INR…'}
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
@@ -170,9 +217,12 @@ export default function StockSearch() {
         <div className="search-results" ref={listRef} role="listbox">
           {results.length === 0 && <div className="search-empty">No match in the listed universe — press Enter to open {q.trim().toUpperCase()}</div>}
           {results.map((r, i) => (
-            <div key={r.symbol} role="option" aria-selected={i === hi} className={cls('search-item', i === hi && 'hi')} onMouseDown={(e) => { e.preventDefault(); go(r.symbol); }} onMouseEnter={() => setHi(i)}>
+            <div key={`${r.market ?? 'IN'}:${r.symbol}`} role="option" aria-selected={i === hi} className={cls('search-item', i === hi && 'hi')} onMouseDown={(e) => { e.preventDefault(); go(r); }} onMouseEnter={() => setHi(i)}>
               <span className="sym">{r.symbol}</span>
-              <span className="name">{r.name || r.sector || '—'}</span>
+              <span className="name">
+                {r.name || r.sector || '—'}
+                {r.market === 'GLOBAL' && r.sector ? ` · ${r.sector}` : ''}
+              </span>
               <span className="px mono">{r.price ? r.price.toLocaleString('en-IN') : '—'}</span>
               <span className={cls('mono', r.changePct >= 0 ? 'up' : 'down')}>{r.changePct ? fmtPct(r.changePct) : '—'}</span>
             </div>

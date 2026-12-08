@@ -3,39 +3,14 @@ import { Link } from 'react-router-dom';
 import type { PeerComparison } from '../lib/peerTable';
 import { fetchScreenerCompany } from '../lib/screenerCompany';
 
-const PREFERRED_COLUMNS: RegExp[] = [
-  /\bcmp\b|current price/i,
-  /\bp\/e\b|stock p\/e/i,
-  /mar cap|market cap/i,
-  /div yld|dividend yield/i,
-  /\broce\b|\broe\b/i,
-  /sales|revenue/i,
-  /profit/i,
-];
-
-function chooseColumns(sheet: PeerComparison): number[] {
-  const standard = sheet.columns
-    .map((column, index) => ({ column, index }))
-    .filter(({ column }) => column.group === 'standard');
-  const picked: number[] = [];
-  for (const pattern of PREFERRED_COLUMNS) {
-    const hit = standard.find(({ column }) => pattern.test(column.label));
-    if (hit && !picked.includes(hit.index)) picked.push(hit.index);
-    if (picked.length >= 5) break;
-  }
-  for (const { index } of standard) {
-    if (picked.length >= 5) break;
-    if (!picked.includes(index)) picked.push(index);
-  }
-  return picked.sort((a, b) => a - b).slice(0, 5);
-}
-
 export default function PeerSnapshot({
   symbol,
-  onFullComparison,
+  onDetailedComparison,
+  onOpenResearch,
 }: {
   symbol: string;
-  onFullComparison: () => void;
+  onDetailedComparison: () => void;
+  onOpenResearch: () => void;
 }) {
   const [sheet, setSheet] = useState<PeerComparison | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -56,7 +31,9 @@ export default function PeerSnapshot({
     return () => { live = false; };
   }, [symbol]);
 
-  const columns = useMemo(() => (sheet ? chooseColumns(sheet) : []), [sheet]);
+  // Show every default ratio the public peer table carries, not a hand-picked
+  // subset. The table scrolls sideways and keeps the company names pinned.
+  const columns = useMemo(() => (sheet ? sheet.columns.map((_, index) => index) : []), [sheet]);
   const rows = sheet?.rows.slice(0, 9) ?? [];
   const trailing = Boolean(sheet?.broad && sheet?.industry && sheet.broad !== sheet.industry);
 
@@ -64,14 +41,14 @@ export default function PeerSnapshot({
     <section className="panel peer-snapshot" aria-labelledby={`peers-${symbol}`}>
       <header className="peer-snapshot-head">
         <div>
-          <span className="section-kicker">Screener.in peer set</span>
+          <span className="section-kicker">Industry peer set</span>
           <h2 id={`peers-${symbol}`}>Peer comparison</h2>
           {sheet && (
             <p className="peer-snapshot-breadcrumb">
               {trailing ? (
                 <>
                   <span>{sheet.broad}</span>
-                  <span aria-hidden="true">›</span>
+                  <span aria-hidden="true">&gt;</span>
                   <span>{sheet.industry}</span>
                 </>
               ) : (
@@ -81,8 +58,11 @@ export default function PeerSnapshot({
           )}
         </div>
         <div className="peer-snapshot-actions">
-          <button type="button" className="btn slim" onClick={onFullComparison}>
-            Full comparison <span aria-hidden="true">→</span>
+          <button type="button" className="btn slim" onClick={onDetailedComparison}>
+            Detailed comparison
+          </button>
+          <button type="button" className="peer-snapshot-link" onClick={onOpenResearch}>
+            Open in research <span aria-hidden="true"></span>
           </button>
         </div>
       </header>
@@ -95,8 +75,8 @@ export default function PeerSnapshot({
 
       {state === 'error' && (
         <div className="peer-snapshot-empty">
-          Screener has not published a peer table for {symbol}. No substitute industry list is shown because it
-          would compare companies that are not real peers.
+          No peer table is published for {symbol}. No substitute industry list is shown because it would compare
+          companies that are not real peers.
         </div>
       )}
 
@@ -136,7 +116,7 @@ export default function PeerSnapshot({
                         {row.self && <span className="peer-self-tag">This company</span>}
                       </td>
                       {columns.map((index) => (
-                        <td key={sheet.columns[index].id}>{row.cells[index]?.text ?? '—'}</td>
+                        <td key={sheet.columns[index].id}>{row.cells[index]?.text ?? '-'}</td>
                       ))}
                     </tr>
                   </Fragment>
@@ -146,15 +126,15 @@ export default function PeerSnapshot({
                 <tr>
                   <td className="peer-co">{sheet.medianLabel || 'Median'}</td>
                   {columns.map((index) => (
-                    <td key={sheet.columns[index].id}>{sheet.median[index]?.text ?? '—'}</td>
+                    <td key={sheet.columns[index].id}>{sheet.median[index]?.text ?? '-'}</td>
                   ))}
                 </tr>
               </tfoot>
             </table>
           </div>
           <p className="peer-snapshot-note">
-            The same companies and columns Screener uses on its peer table. Figures in ₹ crore unless the column says
-            otherwise.
+            Default public ratios for this industry. Scroll sideways for more columns, or open the detailed
+            comparison to add your own ratios.
           </p>
         </>
       )}

@@ -1,11 +1,54 @@
 import type { RatioUnit, SectorRatioCard, StockAnalysis } from '../types';
 import { fmtCompact } from '../format';
+import InfoTip from './InfoTip';
 
 interface Tile {
   k: string;
   v: string;
   sub?: string;
+  info?: string;
 }
+
+const RATIO_INFO: Record<string, string> = {
+  'p/e': 'Price divided by earnings per share. It shows how many rupees the market pays for one rupee of annual profit. Compare with the stock’s own history and its industry; a low P/E can mean cheap or a business in trouble.',
+  'p/b': 'Price divided by book value per share. Most useful for banks and asset-heavy businesses. A high P/B can reflect high returns on equity rather than simple expensiveness.',
+  'p/s': 'Market capitalisation divided by annual sales. Useful when profits are volatile or negative. It ignores debt and margins, so read it with EV/EBITDA and the margin trend.',
+  peg: 'P/E divided by expected earnings growth. A PEG near or below 1 is often treated as cheap relative to growth, but the result is only as good as the growth estimate.',
+  'div yld': 'Annual dividend per share divided by the share price. It is a cash return, not a promise that the dividend will stay the same.',
+  'mkt cap': 'Share price multiplied by shares outstanding. It is the market’s current price for the whole company.',
+  roe: 'Net profit divided by shareholders’ equity. It shows how much profit the business generates on the money owners have left in it.',
+  roce: 'Operating profit divided by capital employed (equity + debt). It shows how efficiently the business uses all long-term capital, before financing choices.',
+  roa: 'Net profit divided by total assets. It shows how much profit the business generates from its asset base.',
+  growth: 'The change in earnings over the period shown. A single year can be noisy; look at the multi-year trend.',
+  'rev gth': 'The change in revenue over the period shown. Revenue growth without margin expansion may not reach profit.',
+  'net mar': 'Net profit divided by sales. It is what the business keeps after every cost, including interest and tax.',
+  'op mar': 'Operating profit divided by sales. It shows the profitability of the core business before interest and tax.',
+  'gross mar': 'Gross profit divided by sales. It shows the direct cost of producing the goods or services sold.',
+  'd/e': 'Total debt divided by shareholders’ equity. Higher leverage magnifies both returns and risk.',
+  'cur ratio': 'Current assets divided by current liabilities. It is a short-term liquidity check; a very high number can also mean idle cash or inventory.',
+  'qk ratio': 'Current assets excluding inventory, divided by current liabilities. A stricter liquidity check than the current ratio.',
+  eps: 'Net profit divided by shares outstanding. It is the profit attributable to each share.',
+  'bv/sh': 'Shareholders’ equity divided by shares outstanding. It is the accounting book value of one share.',
+  beta: 'How much the stock has moved relative to the market. A beta above 1 means it has tended to move more than the index.',
+  'gross npa': 'Gross non-performing assets as a share of gross advances. Lower is better for a bank.',
+  'net npa': 'Net non-performing assets after provisions, as a share of net advances. Lower is better for a bank.',
+  'sales growth': 'The compounded change in net sales over the period. Look at the trend, not one year.',
+  'profit growth': 'The compounded change in net profit over the period. Compare it with sales growth to see whether margins are helping.',
+  'debt/equity': 'Total debt divided by shareholders’ equity. Higher leverage magnifies both returns and risk.',
+  'interest cover ratio': 'Operating profit divided by interest expense. It shows how easily the company can service its debt.',
+  'price to cash flow': 'Market capitalisation divided by operating cash flow. It is an alternative valuation check when accounting earnings are noisy.',
+  'cfo pat 5 yr avg': 'Average operating cash flow divided by net profit over five years. A ratio near or above 1 means profits are being converted into cash.',
+};
+
+const infoFor = (label: string): string | undefined => {
+  const key = label
+    .toLowerCase()
+    .replace(/%/g, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return RATIO_INFO[key] ?? RATIO_INFO[key.replace(/\s+/g, '')];
+};
 
 const cr2 = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(2));
 const cr1 = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(1));
@@ -97,7 +140,10 @@ export default function KeyRatios({ analysis }: { analysis: StockAnalysis }) {
     <div className="ratio-grid" style={{ marginBottom: 14 }}>
       {tiles.map((t) => (
         <div className="ratio" key={t.k}>
-          <div className="k">{t.k}</div>
+          <div className="k">
+            <span>{t.k}</span>
+            {(t.info ?? infoFor(t.k)) && <InfoTip text={(t.info ?? infoFor(t.k))!} />}
+          </div>
           <div className="v">{t.v}</div>
           {t.sub && <div className="sub">{t.sub}</div>}
         </div>

@@ -8,10 +8,12 @@ import StockSearch from './StockSearch';
 /** Keep the primary analysis path up front; the two signature paper features
  *  are direct links rather than tabs hidden behind Paper Lab. */
 const NAV: { to: string; label: string; search?: string }[] = [
-  { to: '/', label: 'Insights' },
+  { to: '/', label: 'Home' },
+  { to: '/insights', label: 'Insights' },
+  { to: '/sectors', label: 'Sectors' },
   { to: '/screener', label: 'Screener' },
   { to: '/learn', label: 'Learn' },
-  { to: '/paper', search: '?tab=paper', label: 'India Paper Lab' },
+  { to: '/paper', search: '?tab=paper', label: 'Paper Trades' },
   { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
   { to: '/watchlist', label: 'Watchlist' },
 ];
@@ -61,6 +63,7 @@ export default function Topbar() {
   const logout = useAuth((s) => s.logout);
   const navigate = useNavigate();
   const location = useLocation();
+  const home = location.pathname === '/';
 
   const color = MODE_COLOR[mode];
   const hint =
@@ -69,7 +72,7 @@ export default function Topbar() {
       : MODE_HINT[mode];
 
   return (
-    <header className="topbar">
+    <header className={`topbar${home ? ' topbar-home' : ''}`}>
       <Link to="/" className="brand">
         <div className="brand-mark">TA</div>
         <div>
@@ -88,8 +91,12 @@ export default function Topbar() {
             className={({ isActive }) => {
               // NavLink matches pathname, not search params. The two Paper
               // destinations share a route, so distinguish their selected tab.
+              // The league is the default tab, so it also owns `/paper` itself.
               if (n.to === '/paper' && n.search) {
-                return location.pathname === n.to && location.search === n.search ? 'active' : '';
+                if (location.pathname !== n.to) return '';
+                const tab = new URLSearchParams(location.search).get('tab');
+                if (n.search === '?tab=paper') return !tab || tab === 'paper' || tab === 'live' || tab === 'legacy' ? 'active' : '';
+                return tab === 'brain' ? 'active' : '';
               }
               return isActive && location.pathname !== '/paper' ? 'active' : '';
             }}
@@ -98,7 +105,7 @@ export default function Topbar() {
           </NavLink>
         ))}
       </nav>
-      <StockSearch />
+      {!home && <StockSearch />}
       <div className="topbar-right">
         {user ? (
           <span className="account-menu">

@@ -46,7 +46,7 @@ export default function FeatureReel() {
         </p>
         <ol className="reel-list">
           <li>
-            <Link to="/">Market insights</Link>
+            <Link to="/insights">Market insights</Link>
             <span> — today's top ideas, movers, sectors, FII/DII, and the day's news tone.</span>
           </li>
           <li>
@@ -62,7 +62,7 @@ export default function FeatureReel() {
             <span> — filter NSE stocks by chart signals, business quality, or both.</span>
           </li>
           <li>
-            <Link to="/paper?tab=paper">India Paper Lab</Link>
+            <Link to="/paper?tab=paper">Paper Trades</Link>
             <span> — simulated India strategy books. Nothing is sent to an exchange.</span>
           </li>
           <li>

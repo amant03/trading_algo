@@ -9,6 +9,8 @@ on:
     - cron: '30 4,6,8 * * 1-5'
     # 15:45 IST post-close snapshot — finalises the daily paper trade result.
     - cron: '15 10 * * 1-5'
+    # 19:45 IST — provisional FII/DII cash and F&O are usually out by then.
+    - cron: '15 14 * * 1-5'
     # Once-a-day deep run (03:00 IST): strategy window + report + fundamentals
     # (DB seed + nightly market-cap-ordered coverage batch) + management +
     # full-set news. Also promotes the snapshot to main.
@@ -25,7 +27,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
 
     services:
       postgres:
@@ -78,7 +80,8 @@ jobs:
         run: |
           if [ "${{ github.event.schedule }}" = "46 3 * * 1-5" ] || \
              [ "${{ github.event.schedule }}" = "30 4,6,8 * * 1-5" ] || \
-             [ "${{ github.event.schedule }}" = "15 10 * * 1-5" ]; then
+             [ "${{ github.event.schedule }}" = "15 10 * * 1-5" ] || \
+             [ "${{ github.event.schedule }}" = "15 14 * * 1-5" ]; then
             echo "MODE=news" >> "$GITHUB_ENV"
           else
             echo "MODE=full" >> "$GITHUB_ENV"
@@ -116,6 +119,16 @@ jobs:
       - name: Chart events (earnings, revenue, dividends)
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/chart-events.ts
 
+      # Ratio charts from the public company pages. The dedicated Finology
+      # ratios workflow owns the refresh; this step only carries the latest
+      # artifact through the run so the force-push below never drops it.
+      - name: Pre-stage previous ratio charts and company profiles
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/finology-ratios.json \
+            -o frontend/public/finology-ratios.json || echo "no previous ratio charts"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/company-profiles.json \
+            -o frontend/public/company-profiles.json || echo "no previous company profiles"
+
       # ---- market-hours news only (no DB / services / fundamentals) -------
       - name: Refresh per-stock news (market hours)
         if: env.MODE == 'news'
@@ -137,12 +150,23 @@ jobs:
             -o frontend/public/paper/live.json || echo "no live paper state yet"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json \
             -o frontend/public/paper/learning.json || echo "no bot brain yet"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
+            -o frontend/public/paper/agents.json || echo "no agent league yet"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agent-brain.json \
+            -o frontend/public/paper/agent-brain.json || echo "no agent brain yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-news.json fii-dii.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json institutional-activity.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
+
+      # After the pre-stage curl, so a market-hours run refreshes flows instead
+      # of republishing Friday's snapshot. Provisional cash usually lands after
+      # the close; the 19:45 IST run is the one that catches the same session.
+      - name: FII/DII flows (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/fii-dii.ts
 
       # Must run AFTER the pre-stage curl above. That curl restores the previous
       # sector-news.json so a skipped run cannot wipe it, and running this
@@ -162,6 +186,21 @@ jobs:
       - name: Daily Paper trade (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-daily.ts
+
+      # 10-agent league (market hours): each agent gets a fresh ₹10,000,
+      # 2% hard stop, all ten strategies compared on one scoreboard.
+      # Learning pass: rebuild the five-session league and fold the result into
+      # the persistent brain. The live pass below then replaces today's card
+      # with open, marked-to-market positions.
+      - name: Agent brain update (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
+
+      - name: 10-agent Paper Trades live league (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
+        env:
+          PAPER_AGENT_LIVE_ONLY: '1'
 
       # Weekly Duel (market hours): fresh ₹10,000 NSE every day, 5 sessions
       # replayed, 1% stop, no take-profit (see paper-week.ts). India focus.
@@ -280,9 +319,10 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding.ts
         env:
-          SHAREHOLDING_BATCH: '80'
+          SHAREHOLDING_BATCH: '60'
+          SHAREHOLDING_CONCURRENCY: '3'
           SHAREHOLDING_STALE_DAYS: '30'
-          SHAREHOLDING_GAP_MS: '1200'
+          SHAREHOLDING_GAP_MS: '300'
 
       # Apply the Screener top-strip ratios from the same pages: Screener wins
       # ROE/ROCE/PE/PB/book value conflicts over Yahoo/Finology.
@@ -374,11 +414,15 @@ jobs:
             -o frontend/public/paper/live.json || echo "no previous live paper state — first seed run"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json \
             -o frontend/public/paper/learning.json || echo "no previous bot brain — first seed run"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
+            -o frontend/public/paper/agents.json || echo "no previous agent league — first seed run"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agent-brain.json \
+            -o frontend/public/paper/agent-brain.json || echo "no previous agent brain — first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-news.json fii-dii.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json institutional-activity.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
-              -o "frontend/public/$f" || echo "no previous $f — first run"
+              -o "frontend/public/$f" || echo "no previous $f - first run"
           done
 
       # Same daily refresh as per-stock news. After the pre-stage curl so the
@@ -395,11 +439,31 @@ jobs:
         env:
           LIVE_STOP_CHECK: '1'
 
+      # Sector rotation: equal-weight baskets vs NIFTY, RS/momentum/quadrants,
+      # plus the forward-return evidence the Bot Brain's sector gate uses.
+      - name: Sector rotation analysis
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-analysis.ts
+
+      # Where institutions moved: quarterly FII/DII stake change per stock,
+      # rolled up by sector. Derived from shareholding.json + sector-analysis.
+      - name: Institutional stock/sector activity
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/institutional-activity.ts
+
       # Daily Paper trade: fresh ₹1,00,000 every market day, intraday on
       # 5-min bars, all positions squared off at session close.
       - name: Daily Paper trade
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-daily.ts
+
+      # 10-agent league: ten independent ₹10,000 accounts, 2% hard stop,
+      # every strategy family compared over the last five sessions.
+      - name: 10-agent Paper Trades league
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
+        env:
+          PAPER_AGENT_SWEEP: '1'
 
       # Weekly Duel: fresh ₹10,000 NSE per day over the last 5 sessions,
       # 1% stop-loss, unlimited upside, EOD square-off. India focus.
@@ -493,9 +557,13 @@ jobs:
           git add frontend/public/fii-dii.json 2>/dev/null || true
           git add frontend/public/sector-news.json 2>/dev/null || true
           git add frontend/public/sectors.json 2>/dev/null || true
+          git add frontend/public/sector-analysis.json 2>/dev/null || true
+          git add frontend/public/institutional-activity.json 2>/dev/null || true
           git add frontend/public/coverage.json 2>/dev/null || true
           git add frontend/public/fills.json 2>/dev/null || true
           git add frontend/public/shareholding.json 2>/dev/null || true
+          git add frontend/public/finology-ratios.json 2>/dev/null || true
+          git add frontend/public/company-profiles.json 2>/dev/null || true
           git add frontend/public/paper/ 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "Nothing new to commit"

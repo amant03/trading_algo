@@ -34,12 +34,12 @@ const REFRESH_MS = 10 * 60 * 1000;
 const FOOD_DELIVERY = new Set(['ETERNAL', 'SWIGGY']);
 
 const WINDOWS = [
-  { id: '1d', label: '1 day', ms: 86_400_000 },
-  { id: '3d', label: '3 days', ms: 3 * 86_400_000 },
-  { id: '1w', label: '1 week', ms: 7 * 86_400_000 },
-  { id: '2w', label: '2 weeks', ms: 14 * 86_400_000 },
-  { id: '1m', label: '1 month', ms: 30 * 86_400_000 },
-  { id: '3m', label: '3 months', ms: 90 * 86_400_000 },
+  { id: '1d', label: '1 day', short: '1D', ms: 86_400_000 },
+  { id: '3d', label: '3 days', short: '3D', ms: 3 * 86_400_000 },
+  { id: '1w', label: '1 week', short: '1W', ms: 7 * 86_400_000 },
+  { id: '2w', label: '2 weeks', short: '2W', ms: 14 * 86_400_000 },
+  { id: '1m', label: '1 month', short: '1M', ms: 30 * 86_400_000 },
+  { id: '3m', label: '3 months', short: '3M', ms: 90 * 86_400_000 },
 ] as const;
 
 // Sentiment filter over the grid. The barometer deliberately ignores it: a
@@ -157,7 +157,7 @@ function Barometer({ score, mood }: { score: number; mood: Mood }) {
 export default function SectorNews({ symbol }: { symbol: string }) {
   const [sectors, setSectors] = useState<string[] | null>(null);
   const [items, setItems] = useState<(SectorItem & { viaSector: string })[] | null>(null);
-  const [windowId, setWindowId] = useState<WindowId>('1w');
+  const [windowId, setWindowId] = useState<WindowId>('1m');
   const [sentId, setSentId] = useState<SentId>('all');
   const [page, setPage] = useState(1);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -227,8 +227,24 @@ export default function SectorNews({ symbol }: { symbol: string }) {
     return () => { live = false; };
   }, [symbol]);
 
-  if (sectors == null || items == null || sectors.length === 0) return null;
-  const span = WINDOWS.find((w) => w.id === windowId) ?? WINDOWS[1];
+  if (sectors == null || items == null) return null;
+  if (!sectors.length) {
+    return (
+      <div className="panel sector-news" style={{ marginBottom: 16 }}>
+        <div className="panel-title sector-news-title">
+          <div>
+            <h3>Sector news</h3>
+            <span className="hint">policy + peers affecting {symbol}</span>
+          </div>
+        </div>
+        <div className="empty">
+          This symbol is not mapped to a sector news basket yet. Sector headlines appear once the
+          sector map includes it.
+        </div>
+      </div>
+    );
+  }
+  const span = WINDOWS.find((w) => w.id === windowId) ?? WINDOWS[4];
   const cutoff = Date.now() - span.ms;
   const inWindow = items.filter((a) => {
     const t = Date.parse(a.publishedAt);
@@ -253,16 +269,24 @@ export default function SectorNews({ symbol }: { symbol: string }) {
           <span className="hint">policy + peers affecting {symbol}</span>
         </div>
         <div className="sector-news-tools">
-          <select
-            className="sector-news-select"
-            value={windowId}
-            onChange={(e) => { setWindowId(e.target.value as WindowId); setPage(1); }}
-            aria-label="Sector news duration"
-          >
+          <div className="sector-news-ranges" role="group" aria-label="Sector news duration">
             {WINDOWS.map((w) => (
-              <option key={w.id} value={w.id}>{w.label}</option>
+              <button
+                key={w.id}
+                type="button"
+                className={cls('sector-news-range', windowId === w.id && 'on')}
+                title={`Past ${w.label}`}
+                aria-pressed={windowId === w.id}
+                onClick={() => {
+                  setWindowId(w.id);
+                  setPage(1);
+                }}
+              >
+                <span className="sector-news-range-full">{w.label}</span>
+                <span className="sector-news-range-short">{w.short}</span>
+              </button>
             ))}
-          </select>
+          </div>
           <select
             className="sector-news-select"
             value={sentId}

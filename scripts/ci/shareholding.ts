@@ -33,6 +33,14 @@ export interface ScreenerRatios {
   low: number | null;
 }
 
+/** One quarter of an ownership series. The artifact keeps the last few
+ *  quarters so the dashboard can show *change*, not just the latest level. */
+export interface HoldingPoint {
+  date: string;
+  label: string;
+  value: number | null;
+}
+
 export interface ShareholdingRow {
   symbol: string;
   asOf: string;
@@ -45,6 +53,10 @@ export interface ShareholdingRow {
   shareholders: number | null;
   pledge: number | null;
   pledgeAsOf: string | null;
+  /** Quarterly FII / DII series, oldest -> newest. Optional for entries
+   *  written before the series was added to the collector. */
+  fiiSeries?: HoldingPoint[];
+  diiSeries?: HoldingPoint[];
   ratios: ScreenerRatios | null;
   fetchedAt: string;
   sources: { shareholding: string; pledge: string };
@@ -91,8 +103,11 @@ function tableAfter(html: string, marker: string): string {
 
 export function parseScreenerShareholding(
   html: string,
-): Omit<ShareholdingRow, 'symbol' | 'fetchedAt' | 'sources' | 'pledge' | 'pledgeAsOf' | 'ratios'> | null {
-  const quarterly = html.slice(html.indexOf('id="quarterly-shp"'));
+): Omit<
+  ShareholdingRow,
+  'symbol' | 'fetchedAt' | 'sources' | 'pledge' | 'pledgeAsOf' | 'ratios'
+> | null {
+  const quarterly = html.slice(html.lastIndexOf('id="quarterly-shp"'));
   const table = quarterly.match(/<table[^>]*class="[^"]*data-table[^"]*"[^>]*>([\s\S]*?)<\/table>/i)?.[0];
   if (!table) return null;
 
@@ -117,6 +132,21 @@ export function parseScreenerShareholding(
     return values && values.length ? values[values.length - 1] : undefined;
   };
 
+  // Keep the most recent eight quarters (two years) of FII and DII levels.
+  // Two quarters are enough for a change; eight give the stock page a trend.
+  const series = (label: string): HoldingPoint[] => {
+    const values = rows.get(label);
+    if (!values || !dates.length) return [];
+    return dates
+      .map((quarter, index) => ({
+        date: quarter.date,
+        label: quarter.label,
+        value: toNumber(values[index]),
+      }))
+      .filter((point) => point.value !== null)
+      .slice(-8);
+  };
+
   const promoter = toNumber(last('promoters'));
   const fii = toNumber(last('fiis'));
   const dii = toNumber(last('diis'));
@@ -135,6 +165,8 @@ export function parseScreenerShareholding(
     government,
     public: publicHolding,
     shareholders,
+    fiiSeries: series('fiis'),
+    diiSeries: series('diis'),
   };
 }
 
@@ -206,7 +238,7 @@ async function fetchHtml(url: string): Promise<string> {
         'Accept-Language': 'en-US,en;q=0.9',
       },
       redirect: 'follow',
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(12_000),
     });
     if (res.ok) return res.text();
   } catch {
@@ -220,8 +252,10 @@ async function fetchHtml(url: string): Promise<string> {
     [
       '-sS',
       '-L',
+      '--connect-timeout',
+      '5',
       '--max-time',
-      '25',
+      '10',
       '-A',
       UA,
       '-H',
@@ -238,6 +272,19 @@ async function fetchHtml(url: string): Promise<string> {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Run `worker` over `items` with a fixed concurrency. Keeps rate limits
+ *  polite while avoiding the 20-minute sequential stall on CI runners. */
+async function mapWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  const runners = Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, async () => {
+    while (queue.length) {
+      const item = queue.shift();
+      if (item !== undefined) await worker(item);
+    }
+  });
+  await Promise.all(runners);
 }
 
 function readArtifact(path: string): ShareholdingArtifact {
@@ -306,27 +353,34 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log(`shareholding: refreshing ${symbols.length} symbols`);
+  const concurrency = Math.max(1, Math.min(6, Number(process.env.SHAREHOLDING_CONCURRENCY ?? 3)));
+  console.log(`shareholding: refreshing ${symbols.length} symbols (concurrency ${concurrency})`);
   let updated = 0;
   let failed = 0;
 
-  for (const symbol of symbols) {
+  await mapWithConcurrency(symbols, concurrency, async (symbol) => {
     const screenerUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`;
     const finologyUrl = `https://ticker.finology.in/company/${encodeURIComponent(symbol)}`;
     try {
-      const html = await fetchHtml(screenerUrl);
+      // Screener and Finology are different hosts; fetch them in parallel to
+      // keep the 60-symbol nightly batch inside the job timeout.
+      const [screenerResult, finologyResult] = await Promise.allSettled([
+        fetchHtml(screenerUrl),
+        fetchHtml(finologyUrl),
+      ]);
+      if (screenerResult.status !== 'fulfilled') throw new Error(screenerResult.reason?.message ?? 'screener failed');
+      const html = screenerResult.value;
       const parsed = parseScreenerShareholding(html);
       if (!parsed) throw new Error('shareholding table not found');
 
       let pledge: number | null = null;
       let pledgeAsOf: string | null = null;
-      try {
-        const finology = await fetchHtml(finologyUrl);
-        const parsedPledge = parseFinologyPledge(finology);
+      if (finologyResult.status === 'fulfilled') {
+        const parsedPledge = parseFinologyPledge(finologyResult.value);
         pledge = parsedPledge.pledge;
         pledgeAsOf = parsedPledge.asOf;
-      } catch (error) {
-        console.warn(`shareholding: ${symbol} pledge unavailable (${(error as Error).message})`);
+      } else {
+        console.warn(`shareholding: ${symbol} pledge unavailable (${(finologyResult.reason as Error)?.message ?? 'failed'})`);
       }
 
       artifact.data[symbol] = {
@@ -346,8 +400,8 @@ async function main(): Promise<void> {
       failed += 1;
       console.warn(`shareholding: ${symbol} failed (${(error as Error).message})`);
     }
-    await sleep(Number(process.env.SHAREHOLDING_GAP_MS ?? 1200));
-  }
+    await sleep(Number(process.env.SHAREHOLDING_GAP_MS ?? 200));
+  });
 
   artifact.generatedAt = new Date().toISOString();
   artifact.count = Object.keys(artifact.data).length;

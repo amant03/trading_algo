@@ -883,6 +883,11 @@ async function getMacro(request?: Request): Promise<Response> {
     // Peer comparison shares this function too. /api/macro?peers=SYMBOL and
     // /api/macro?suggest= read the company page. A bare ?symbol= is still deps.
     if (q.has('concall')) return concallResponse(request);
+    if (q.has('profile')) return finologyResponse(request);
+    if (q.has('ownership')) return ownershipResponse(request);
+    if (q.has('ratios')) return ratiosResponse(request);
+    if (q.has('documents')) return documentsResponse(request);
+    if (q.has('global')) return globalResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
     if (raw) return depsResponse(request, raw);
@@ -1288,7 +1293,7 @@ interface CompanyProfile {
   noteGated: boolean;
 }
 
-const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li']);
+const ALLOWED = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'sup', 'a', 'ul', 'li', 'h3', 'h4']);
 
 function sanitizeBrief(html: string): string {
   let s = html
@@ -1376,6 +1381,520 @@ function parseCompanyProfile(html: string): CompanyProfile {
     ratios: parseTopRatios(html),
     noteGated: /data-url="\/wiki\/company\/\d+\/commentary/i.test(html),
   };
+}
+
+// Screener company-page Documents section: announcements, annual reports,
+// credit ratings and concalls. All four are server-rendered, so one anonymous
+// page read is enough; the "Important" announcements tab is one extra fragment.
+
+interface DocItem {
+  title: string;
+  url: string;
+  date: string | null;
+  meta: string | null;
+  summary: string | null;
+}
+
+interface DocumentConcall {
+  period: string;
+  transcript: string | null;
+  ppt: string | null;
+  rec: string | null;
+  aiSummaryUrl: string | null;
+}
+
+interface ScreenerDocuments {
+  companyId: string | null;
+  allAnnouncementsUrl: string | null;
+  announcements: { recent: DocItem[]; important: DocItem[] };
+  annualReports: DocItem[];
+  creditRatings: DocItem[];
+  concalls: DocumentConcall[];
+}
+
+function docText(html: string): string {
+  return decode(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function parseDocItems(html: string): DocItem[] {
+  const out: DocItem[] = [];
+  for (const match of html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const link = /<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const url = link[1];
+    const inner = link[2];
+    const time = /<time[^>]*datetime="([^"]+)"[^>]*>([\s\S]*?)<\/time>/i.exec(inner);
+    const summaryBlock = /<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(inner);
+    const summary = summaryBlock
+      ? docText(summaryBlock[1].replace(/<time[\s\S]*?<\/time>/i, '')).replace(/^[\s\-–—]+/, '')
+      : null;
+    const title = docText(
+      inner
+        .replace(/<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>[\s\S]*?<\/div>/i, '')
+        .replace(/<time[\s\S]*?<\/time>/i, ''),
+    );
+    if (!title) continue;
+    const meta = summaryBlock ? null : docText(inner);
+    out.push({ title, url, date: time?.[1] ?? null, meta, summary: summary || null });
+  }
+  return out;
+}
+
+export function parseScreenerDocuments(html: string): ScreenerDocuments | null {
+  const start = html.indexOf('id="documents"');
+  if (start < 0) return null;
+  const section = html.slice(start, start + 80000);
+  const annStart = section.indexOf('company-announcements-tab');
+  const annualStart = section.indexOf('Annual reports');
+  const creditStart = section.indexOf('Credit ratings');
+  const concallStart = section.indexOf('documents concalls', creditStart >= 0 ? creditStart : 0);
+  if (annStart < 0 || annualStart < 0 || creditStart < 0) return null;
+
+  const announcementHtml = section.slice(annStart, annualStart);
+  const annualHtml = section.slice(annualStart, creditStart);
+  const creditHtml = section.slice(creditStart, concallStart > creditStart ? concallStart : undefined);
+  const concallHtml = concallStart > 0 ? section.slice(concallStart) : '';
+
+  const companyId = /\/announcements\/recent\/(\d+)\//i.exec(announcementHtml)?.[1] ?? null;
+  const allAnnouncementsUrl =
+    /<a[^>]*href="([^"]+)"[^>]*class="[^"]*button[^"]*"[^>]*>\s*All\b/i.exec(announcementHtml)?.[1] ??
+    /<a[^>]*class="[^"]*button[^"]*"[^>]*href="([^"]+)"[^>]*>\s*All\b/i.exec(announcementHtml)?.[1] ??
+    null;
+
+  const annualReports: DocItem[] = [];
+  for (const match of annualHtml.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const link = /<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const title = docText(link[2]);
+    if (!title) continue;
+    const meta = /<span[^>]*>\s*(from\s+[^<]+)<\/span>/i.exec(block)?.[1]?.trim() ?? null;
+    annualReports.push({ title, url: link[1], date: null, meta, summary: null });
+  }
+
+  const creditRatings: DocItem[] = [];
+  for (const match of creditHtml.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const link = /<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const inner = link[2];
+    const metaBlock = /<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(inner);
+    const meta = metaBlock ? docText(metaBlock[1]) : null;
+    const title = docText(inner.replace(/<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>[\s\S]*?<\/div>/i, ''));
+    if (!title) continue;
+    creditRatings.push({
+      title,
+      url: link[1],
+      date: /(\d{1,2}\s+[A-Za-z]{3}(?:\s+\d{4})?)/.exec(meta ?? '')?.[1] ?? null,
+      meta,
+      summary: null,
+    });
+  }
+
+  const concalls: DocumentConcall[] = [];
+  for (const match of concallHtml.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1];
+    const period = docText(
+      /<div[^>]*class="[^"]*ink-600[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block)?.[1] ?? '',
+    );
+    if (!period) continue;
+    const anchor = (label: string): string | null => {
+      for (const a of block.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+        if (docText(a[2]).toLowerCase() === label) return a[1];
+      }
+      return null;
+    };
+    const summary = /<button[^>]*data-url="([^"]*\/concalls\/summary\/[^"]*)"[^>]*>/i.exec(block)?.[1] ?? null;
+    concalls.push({
+      period,
+      transcript: anchor('transcript'),
+      ppt: anchor('ppt'),
+      rec: anchor('rec'),
+      aiSummaryUrl: summary,
+    });
+  }
+
+  return {
+    companyId,
+    allAnnouncementsUrl,
+    announcements: { recent: parseDocItems(announcementHtml), important: [] },
+    annualReports,
+    creditRatings,
+    concalls,
+  };
+}
+
+async function documentsResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('documents') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = documentsCache.get(symbol);
+  if (hit && Date.now() - hit.at < DOCUMENTS_TTL) return peersJson(hit.body);
+
+  try {
+    const html = await companyHtml(symbol);
+    if (!html) return peersJson({ error: 'company page unavailable' }, 502);
+    const parsed = parseScreenerDocuments(html);
+    if (!parsed) return peersJson({ error: 'documents section unavailable' }, 404);
+
+    const body = { symbol, ...parsed, fetchedAt: new Date().toISOString() };
+    documentsCache.set(symbol, { at: Date.now(), body });
+    capCache(documentsCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    return peersJson({ error: err instanceof Error ? err.message : 'documents lookup failed' }, 502);
+  }
+}
+
+// GET /api/macro?global=BTC-USD
+// Quote, profile, statistics and news for a global instrument (crypto, FX,
+// bullion, commodity, index, ETF or international stock). Yahoo's quoteSummary
+// needs an anonymous crumb/cookie handshake; the chart meta is the fallback.
+
+interface GlobalNewsItem {
+  title: string;
+  url: string;
+  source: string;
+  publishedAt: string;
+}
+
+interface GlobalStat {
+  label: string;
+  value: string;
+}
+
+const GLOBAL_TTL = 5 * 60 * 1000;
+const globalCache = new Map<string, { at: number; body: unknown }>();
+let yahooSession: { at: number; cookie: string; crumb: string } | null = null;
+
+function yValue(module: Record<string, unknown> | undefined, key: string): number | null {
+  const value = module?.[key];
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof value === 'object') {
+    const raw = (value as { raw?: unknown }).raw;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  }
+  return null;
+}
+
+function yString(module: Record<string, unknown> | undefined, key: string): string | null {
+  const value = module?.[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function moneyCompact(value: number | null, currency?: string | null): string | null {
+  if (value == null) return null;
+  const symbol = currency === 'INR' ? '₹' : currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '';
+  const abs = Math.abs(value);
+  if (abs >= 1e12) return `${symbol}${(value / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${symbol}${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${symbol}${(value / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${symbol}${(value / 1e3).toFixed(1)}K`;
+  return `${symbol}${value.toFixed(2)}`;
+}
+
+function fmtNum(value: number | null, digits = 2): string | null {
+  return value == null ? null : value.toLocaleString('en-IN', { maximumFractionDigits: digits });
+}
+
+function pct(value: number | null): string | null {
+  if (value == null) return null;
+  const p = Math.abs(value) <= 1.5 ? value * 100 : value;
+  return `${p.toFixed(2)}%`;
+}
+
+function rawPct(value: number | null): string | null {
+  return value == null ? null : `${value.toFixed(2)}%`;
+}
+
+async function yahooSessionGet(): Promise<{ cookie: string; crumb: string } | null> {
+  if (yahooSession && Date.now() - yahooSession.at < 30 * 60 * 1000) return yahooSession;
+  try {
+    const home = await fetch('https://fc.yahoo.com', {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8_000),
+    });
+    const setCookies =
+      (home.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+    const cookie = setCookies.map((entry) => entry.split(';')[0]).join('; ');
+    if (!cookie) return null;
+    const crumbRes = await fetch('https://query1.finance.yahoo.com/v1/test/getcrumb', {
+      headers: { 'User-Agent': PEERS_UA, Cookie: cookie, Accept: 'text/plain' },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!crumbRes.ok) return null;
+    const crumb = (await crumbRes.text()).trim();
+    if (!crumb || crumb.length > 40) return null;
+    yahooSession = { at: Date.now(), cookie, crumb };
+    return yahooSession;
+  } catch {
+    return null;
+  }
+}
+
+function globalClass(symbol: string, quoteType: string | null): string {
+  const type = (quoteType ?? '').toUpperCase();
+  if (type === 'CRYPTOCURRENCY') return 'crypto';
+  if (type === 'CURRENCY') return 'forex';
+  if (type === 'INDEX') return 'index';
+  if (type === 'ETF') return 'etf';
+  if (type === 'FUTURE') return /^(GC|SI|PL)=/.test(symbol.toUpperCase()) ? 'bullion' : 'commodity';
+  return 'stock';
+}
+
+function newsQueryFor(symbol: string, name: string): string {
+  const key = symbol.toUpperCase();
+  const fixed: Record<string, string> = {
+    'BTC-USD': 'Bitcoin',
+    'ETH-USD': 'Ethereum',
+    'SOL-USD': 'Solana',
+    'XRP-USD': 'XRP',
+    'GC=F': 'gold price',
+    'SI=F': 'silver price',
+    'CL=F': 'crude oil',
+    'NG=F': 'natural gas',
+    'HG=F': 'copper price',
+    'INR=X': 'USD INR',
+    'USDINR=X': 'USD INR',
+    '^NSEI': 'Nifty 50',
+    '^NSEBANK': 'Bank Nifty',
+    '^GSPC': 'S&P 500',
+    '^IXIC': 'Nasdaq',
+    '^DJI': 'Dow Jones',
+  };
+  return fixed[key] ?? (name.replace(/\s+(USD|Futures?.*)$/i, '').trim() || symbol);
+}
+
+function parseGoogleNews(xml: string): GlobalNewsItem[] {
+  const out: GlobalNewsItem[] = [];
+  for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const block = match[1];
+    const rawTitle = /<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i.exec(block)?.[1] ?? '';
+    const link = /<link>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/link>/i.exec(block)?.[1] ?? '';
+    const pub = /<pubDate>([\s\S]*?)<\/pubDate>/i.exec(block)?.[1] ?? '';
+    const source = /<source[^>]*>([\s\S]*?)<\/source>/i.exec(block)?.[1] ?? '';
+    let title = decode(rawTitle).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const cleanSource = decode(source).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cleanSource && title.endsWith(` - ${cleanSource}`)) {
+      title = title.slice(0, -(cleanSource.length + 3)).trim();
+    }
+    if (!title || !link) continue;
+    out.push({
+      title,
+      url: decode(link).trim(),
+      source: cleanSource || 'News',
+      publishedAt: pub ? new Date(pub).toISOString() : new Date().toISOString(),
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+async function globalNews(symbol: string, name: string): Promise<GlobalNewsItem[]> {
+  const q = newsQueryFor(symbol, name);
+  try {
+    const res = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`,
+      {
+        headers: { 'User-Agent': PEERS_UA, Accept: 'application/rss+xml,text/xml' },
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    if (!res.ok) return [];
+    return parseGoogleNews(await res.text());
+  } catch {
+    return [];
+  }
+}
+
+async function globalResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('global') ?? '').trim();
+  if (!/^[A-Za-z0-9^.=_/-]{1,24}$/.test(symbol)) {
+    return peersJson({ error: 'missing or invalid symbol' }, 400);
+  }
+
+  const hit = globalCache.get(symbol);
+  if (hit && Date.now() - hit.at < GLOBAL_TTL) return peersJson(hit.body);
+
+  let result: Record<string, Record<string, unknown>> = {};
+  const session = await yahooSessionGet();
+  if (session) {
+    try {
+      const res = await fetch(
+        `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}` +
+          `?modules=assetProfile,summaryDetail,defaultKeyStatistics,financialData,price,quoteType` +
+          `&crumb=${encodeURIComponent(session.crumb)}`,
+        {
+          headers: {
+            'User-Agent': PEERS_UA,
+            Cookie: session.cookie,
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          quoteSummary?: { result?: Array<Record<string, Record<string, unknown>>> };
+        };
+        result = json.quoteSummary?.result?.[0] ?? {};
+      }
+    } catch {
+      result = {};
+    }
+  }
+
+  let meta: Record<string, unknown> = {};
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
+        `?range=5d&interval=1d&includePrePost=false`,
+      { headers: { 'User-Agent': PEERS_UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8_000) },
+    );
+    if (res.ok) {
+      const json = (await res.json()) as {
+        chart?: { result?: Array<{ meta?: Record<string, unknown> }> };
+      };
+      meta = json.chart?.result?.[0]?.meta ?? {};
+    }
+  } catch {
+    // quoteSummary alone can still provide the quote
+  }
+
+  const priceMod = result.price;
+  const quoteTypeMod = result.quoteType;
+  const summary = result.summaryDetail;
+  const keyStats = result.defaultKeyStatistics;
+  const financial = result.financialData;
+  const profileMod = result.assetProfile;
+
+  const name =
+    yString(priceMod, 'longName') ??
+    yString(priceMod, 'shortName') ??
+    yString(quoteTypeMod, 'longName') ??
+    yString(quoteTypeMod, 'shortName') ??
+    (typeof meta.longName === 'string' ? meta.longName : null) ??
+    (typeof meta.shortName === 'string' ? meta.shortName : null) ??
+    symbol;
+  const quoteType = yString(quoteTypeMod, 'quoteType') ?? yString(priceMod, 'quoteType');
+  const currency = yString(priceMod, 'currency') ?? (typeof meta.currency === 'string' ? meta.currency : null);
+  const exchange =
+    yString(priceMod, 'exchangeName') ??
+    yString(quoteTypeMod, 'exchange') ??
+    (typeof meta.exchangeName === 'string' ? meta.exchangeName : null);
+
+  const metaNum = (key: string): number | null => {
+    const value = meta[key];
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  };
+  const priceValue = yValue(priceMod, 'regularMarketPrice') ?? metaNum('regularMarketPrice');
+  const previousClose =
+    yValue(priceMod, 'regularMarketPreviousClose') ??
+    metaNum('chartPreviousClose') ??
+    metaNum('previousClose');
+  const changeRaw = yValue(priceMod, 'regularMarketChange');
+  const changePctRaw = yValue(priceMod, 'regularMarketChangePercent');
+  const change = changeRaw ?? (priceValue != null && previousClose != null ? priceValue - previousClose : null);
+  const changePct =
+    changePctRaw != null
+      ? changePctRaw * 100
+      : change != null && previousClose
+        ? (change / previousClose) * 100
+        : null;
+  const dayHigh = yValue(priceMod, 'regularMarketDayHigh') ?? yValue(summary, 'dayHigh') ?? metaNum('regularMarketDayHigh');
+  const dayLow = yValue(priceMod, 'regularMarketDayLow') ?? yValue(summary, 'dayLow') ?? metaNum('regularMarketDayLow');
+  const volume = yValue(priceMod, 'regularMarketVolume') ?? yValue(summary, 'volume') ?? metaNum('regularMarketVolume');
+  const marketCap = yValue(priceMod, 'marketCap') ?? yValue(summary, 'marketCap');
+  const fiftyTwoLow = yValue(summary, 'fiftyTwoWeekLow') ?? metaNum('fiftyTwoWeekLow');
+  const fiftyTwoHigh = yValue(summary, 'fiftyTwoWeekHigh') ?? metaNum('fiftyTwoWeekHigh');
+
+  const quote = {
+    price: priceValue,
+    change,
+    changePct,
+    previousClose,
+    open: yValue(priceMod, 'regularMarketOpen') ?? yValue(summary, 'open'),
+    dayHigh,
+    dayLow,
+    volume,
+    marketCap,
+    fiftyTwoWeekLow: fiftyTwoLow,
+    fiftyTwoWeekHigh: fiftyTwoHigh,
+    currency,
+  };
+
+  const stats: GlobalStat[] = [];
+  const add = (label: string, value: string | null) => {
+    if (value != null && value !== '—') stats.push({ label, value });
+  };
+  add('Market cap', moneyCompact(marketCap, currency));
+  add('Enterprise value', moneyCompact(yValue(keyStats, 'enterpriseValue'), currency));
+  add('P/E (TTM)', fmtNum(yValue(summary, 'trailingPE')));
+  add('Forward P/E', fmtNum(yValue(summary, 'forwardPE') ?? yValue(keyStats, 'forwardPE')));
+  add('PEG ratio', fmtNum(yValue(keyStats, 'pegRatio')));
+  add('Price/Sales', fmtNum(yValue(summary, 'priceToSalesTrailing12Months')));
+  add('Price/Book', fmtNum(yValue(keyStats, 'priceToBook')));
+  add('EPS (TTM)', moneyCompact(yValue(keyStats, 'trailingEps'), currency));
+  add('Dividend yield', pct(yValue(summary, 'dividendYield')));
+  add('Beta', fmtNum(yValue(summary, 'beta') ?? yValue(keyStats, 'beta')));
+  add('Revenue', moneyCompact(yValue(financial, 'totalRevenue'), currency));
+  add('Gross margin', pct(yValue(financial, 'grossMargins')));
+  add('Operating margin', pct(yValue(financial, 'operatingMargins')));
+  add('Profit margin', pct(yValue(financial, 'profitMargins')));
+  add('ROE', pct(yValue(financial, 'returnOnEquity')));
+  add('ROA', pct(yValue(financial, 'returnOnAssets')));
+  add('Debt/Equity', rawPct(yValue(financial, 'debtToEquity')));
+  add('Current ratio', fmtNum(yValue(financial, 'currentRatio')));
+  add('Total cash', moneyCompact(yValue(financial, 'totalCash'), currency));
+  add('Total debt', moneyCompact(yValue(financial, 'totalDebt'), currency));
+  add('Shares outstanding', moneyCompact(yValue(keyStats, 'sharesOutstanding')));
+  add('Float', moneyCompact(yValue(keyStats, 'floatShares')));
+  add('Avg volume', (() => {
+    const value = yValue(summary, 'averageVolume');
+    return value != null && value > 0 ? moneyCompact(value) : null;
+  })());
+  add('Day range', dayLow != null && dayHigh != null ? `${fmtNum(dayLow)} – ${fmtNum(dayHigh)}` : null);
+  add('52-week range', fiftyTwoLow != null && fiftyTwoHigh != null ? `${fmtNum(fiftyTwoLow)} – ${fmtNum(fiftyTwoHigh)}` : null);
+  add('Open interest', moneyCompact(yValue(summary, 'openInterest')));
+  add('Circulating supply', moneyCompact(yValue(summary, 'circulatingSupply') ?? yValue(keyStats, 'circulatingSupply')));
+  add('Max supply', moneyCompact(yValue(summary, 'maxSupply') ?? yValue(keyStats, 'maxSupply')));
+  add('Bid', (() => {
+    const value = yValue(summary, 'bid');
+    return value != null && value > 0 ? fmtNum(value) : null;
+  })());
+  add('Ask', (() => {
+    const value = yValue(summary, 'ask');
+    return value != null && value > 0 ? fmtNum(value) : null;
+  })());
+
+  const profile = {
+    sector: yString(profileMod, 'sector'),
+    industry: yString(profileMod, 'industry'),
+    description: yString(profileMod, 'longBusinessSummary'),
+    website: yString(profileMod, 'website'),
+    country: yString(profileMod, 'country'),
+    employees: yValue(profileMod, 'fullTimeEmployees'),
+  };
+
+  const news = await globalNews(symbol, name);
+  const body = {
+    symbol,
+    name,
+    className: globalClass(symbol, quoteType),
+    quoteType,
+    exchange,
+    currency,
+    quote,
+    profile,
+    stats,
+    news,
+    fetchedAt: new Date().toISOString(),
+  };
+  globalCache.set(symbol, { at: Date.now(), body });
+  capCache(globalCache, PAGE_CACHE_MAX);
+  return peersJson(body);
 }
 
 // Screener.in peer-comparison table, parsed from the company page HTML.
@@ -1891,6 +2410,9 @@ function capCache(cache: Map<string, { at: number }>, max: number): void {
 const PAGE_CACHE_MAX = 500;
 const READ_CACHE_MAX = 300;
 
+const DOCUMENTS_TTL = 6 * 3600 * 1000;
+const documentsCache = new Map<string, { at: number; body: unknown }>();
+
 function peersJson(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -1917,7 +2439,13 @@ async function companyHtml(symbol: string): Promise<string | null> {
       const html = await res.text();
       // The About section and the peer table come from the same page, but
       // either can be missing on its own. Take the page when it has either.
-      if (html.includes('id="peers"') || html.includes('class="company-profile"')) return html;
+      if (
+        html.includes('id="peers"') ||
+        html.includes('class="company-profile"') ||
+        html.includes('id="quarterly-shp"')
+      ) {
+        return html;
+      }
     } catch {
       // try the other consolidation view
     }
@@ -1943,6 +2471,338 @@ async function suggest(q: string): Promise<Response> {
   } catch {
     return peersJson([]);
   }
+}
+
+const FINOLOGY_TTL = 6 * 3600 * 1000;
+const finologyCache = new Map<string, { at: number; body: FinologyNote }>();
+
+interface FinologyNote {
+  symbol: string;
+  html: string;
+  summaryHtml: string;
+  briefHtml: string;
+  sourceUrl: string;
+  asOf: string;
+}
+
+function escapeHtmlText(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function inlineMarkdown(s: string): string {
+  let text = escapeHtmlText(s);
+  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, label: string, url: string) => {
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
+  text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Source prose occasionally runs words together around a bold name or a
+  // full stop ("Mumbai.As", "market,**BSE**provides"). Restore the spaces in
+  // text nodes only, never inside an href or tag name.
+  text = text.replace(/(^|>)([^<]*)(?=<|$)/g, (_m, open: string, body: string) =>
+    open + body.replace(/([.,;:])(?=[A-Z])/g, '$1 '),
+  );
+  text = text.replace(/([.,;:])(<strong>)/g, '$1 $2');
+  text = text.replace(/<\/(strong)>(?=[A-Za-z0-9])/g, '</$1> ');
+  return text;
+}
+
+function markdownToHtml(markdown: string): string {
+  const lines = markdown.replace(/\r/g, '').split('\n');
+  const out: string[] = [];
+  let inList = false;
+  const closeList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    if (!line.trim()) {
+      closeList();
+      continue;
+    }
+    if (/^\[\]\(/.test(line.trim()) || /^---+$/.test(line.trim())) continue;
+    if (/finology|screener\.in/i.test(line)) continue;
+    const heading = line.match(/^(#{2,6})\s+(.*)$/);
+    if (heading) {
+      closeList();
+      const tag = heading[1].length >= 4 ? 'h4' : 'h3';
+      out.push(`<${tag}>${inlineMarkdown(heading[2])}</${tag}>`);
+      continue;
+    }
+    const bullet = line.match(/^\s*[-*]\s+(.*)$/);
+    if (bullet) {
+      if (!inList) {
+        out.push('<ul>');
+        inList = true;
+      }
+      out.push(`<li>${inlineMarkdown(bullet[1])}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p>${inlineMarkdown(line)}</p>`);
+  }
+  closeList();
+  return out.join('').replace(/<p>\s*<\/p>/g, '');
+}
+
+function trimFinologyFooter(markdown: string): string {
+  const stop = markdown.search(
+    /\n(?:\*\*)?(?:Sources\s*&\s*References|References)(?:\*\*)?\s*\n|\nWant to filter out|\nThe information presented above|\nThe best stock screening|\nFinology®|\nCopyright ©|\nSEBI Registration|\nHow to Use/i,
+  );
+  return stop > 0 ? markdown.slice(0, stop) : markdown;
+}
+
+function extractFinologySection(markdown: string): string | null {
+  const heading = /^##\s+.*Business Overview.*Financial Analysis.*$/im.exec(markdown);
+  if (!heading) return null;
+  const start = heading.index + heading[0].length;
+  const rest = markdown.slice(start);
+  const next = rest.slice(1).search(/\n##\s+/);
+  const body = trimFinologyFooter((next >= 0 ? rest.slice(0, next + 1) : rest).slice(0, 45000));
+  const html = markdownToHtml(body).trim();
+  return html.length >= 100 ? html : null;
+}
+
+function extractFinologyBrief(markdown: string): string {
+  const heading = /^#{3,6}\s+Brief about .*$/im.exec(markdown);
+  if (!heading) return '';
+  const start = heading.index + heading[0].length;
+  const rest = markdown.slice(start);
+  const next = rest.slice(1).search(/\n#{2,6}\s+/);
+  const body = (next >= 0 ? rest.slice(0, next + 1) : rest).slice(0, 24000);
+  return markdownToHtml(body).trim();
+}
+
+/** Some newer Finology pages skip the dedicated Business Overview heading and
+ *  open straight into the company description. Keep that public prose rather
+ *  than returning an empty profile. */
+function extractFinologyFallback(markdown: string): string | null {
+  const marker = markdown.indexOf('Markdown Content:');
+  let body = marker >= 0 ? markdown.slice(marker + 'Markdown Content:'.length) : markdown;
+  const end = body.search(/\n(?:\*\*Awards and Accreditations\*\*|Awards and Accreditations|#{2,6}\s+)/);
+  if (end > 0) body = body.slice(0, end);
+  const html = markdownToHtml(trimFinologyFooter(body).slice(0, 30000)).trim();
+  return looksLikeProse(html) ? html : null;
+}
+
+/** Reject navigation chrome that the reader puts before the real article. */
+function looksLikeProse(html: string): boolean {
+  const text = innerText(html);
+  if (text.length < 100) return false;
+  if (/(?:ticker\.finology\.in|https?:\/\/)/i.test(text)) return false;
+  if (/^\s*(?:Home|Market|IPO|Screener|Bundles|Super Investors|Sector|Discover)\b/i.test(text)) return false;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words < 12) return false;
+  const stops = (text.match(/[.!?](?:\s|$)/g) ?? []).length;
+  return stops >= 2;
+}
+
+/** Several pages leave the "Brief about" block empty but still publish a full
+ *  company-profile article under a "Share Price ... Company Profile" heading.
+ *  Use that article, and its "About" subsection for the card summary. */
+function extractFinologyArticle(markdown: string): { html: string; aboutHtml: string } | null {
+  const heading = /^##\s+.*Share Price.*(?:Company Profile|Company Analysis|Financials).*$/im.exec(markdown);
+  if (!heading) return null;
+  const rest = markdown.slice(heading.index + heading[0].length);
+  const stop = rest.search(/\n##\s+(?:Frequently Asked|FAQs?\b|Disclaimer|Related|Trending|Latest|Popular|More )/i);
+  const body = trimFinologyFooter((stop > 0 ? rest.slice(0, stop) : rest).slice(0, 45000));
+  const html = markdownToHtml(body).trim();
+  if (!looksLikeProse(html)) return null;
+
+  const aboutHeading = /^###\s+About\s+.*$/im.exec(body);
+  if (aboutHeading) {
+    const after = body.slice(aboutHeading.index + aboutHeading[0].length);
+    const next = after.search(/\n#{2,4}\s+/);
+    const aboutBody = (next > 0 ? after.slice(0, next) : after).slice(0, 14000);
+    const about = markdownToHtml(aboutBody).trim();
+    if (looksLikeProse(about)) return { html, aboutHtml: about };
+  }
+  return { html, aboutHtml: companyParagraphs(html) };
+}
+
+/** Build the profile payload from one anonymous page read. Shared by the live
+ *  endpoint and the nightly profile collector. */
+export function buildFinologyNote(
+  symbol: string,
+  markdown: string,
+): Pick<FinologyNote, 'html' | 'summaryHtml' | 'briefHtml' | 'asOf'> | null {
+  const standard = extractFinologySection(markdown);
+  const generic = standard ? null : extractFinologyFallback(markdown);
+  const article = standard || generic ? null : extractFinologyArticle(markdown);
+  const html = standard ?? generic ?? article?.html ?? null;
+  if (!html) return null;
+  return {
+    html,
+    summaryHtml: standard || generic ? firstParagraphs(html) : article?.aboutHtml || firstParagraphs(html),
+    briefHtml: extractFinologyBrief(markdown),
+    asOf: new Date().toISOString(),
+  };
+}
+
+function firstParagraphs(html: string, maxChars = 700): string {
+  const paras = [...html.matchAll(/<p>[\s\S]*?<\/p>/gi)].map((m) => m[0]);
+  const out: string[] = [];
+  let length = 0;
+  for (const para of paras) {
+    if (!para.trim()) continue;
+    out.push(para);
+    length += para.replace(/<[^>]+>/g, '').length;
+    if (length >= maxChars || out.length >= 2) break;
+  }
+  return out.join('');
+}
+
+/** Skip "Welcome to this analysis page" intros and start at the company. */
+function companyParagraphs(html: string, maxChars = 800): string {
+  const paras = [...html.matchAll(/<p>[\s\S]*?<\/p>/gi)].map((m) => m[0]);
+  const out: string[] = [];
+  let length = 0;
+  for (const para of paras) {
+    const text = para.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (/^(?:welcome to|this page|the page|read on|in this section|explore |note:)/i.test(text)) continue;
+    if (/price chart on this page|15-minute delay|data with a \d+-minute/i.test(text)) continue;
+    out.push(para);
+    length += text.length;
+    if (length >= maxChars || out.length >= 2) break;
+  }
+  return out.length ? out.join('') : firstParagraphs(html, maxChars);
+}
+
+/** Full Business Overview + Financial Analysis from Finology's public page.
+ *  Fetched anonymously through the reader proxy, never with a user's session. */
+async function fetchFinologyMarkdown(symbol: string): Promise<string | null> {
+  const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+    headers: { 'User-Agent': PEERS_UA, Accept: 'text/plain' },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return null;
+  return res.text();
+}
+
+/** Only the shareholding section, so the pledge table arrives without the
+ *  whole 900 KB page. The reader translates the section to HTML; a narrow CSS
+ *  target keeps the response small and stable. */
+async function fetchFinologyPledgeHtml(symbol: string): Promise<string | null> {
+  const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+    headers: {
+      'User-Agent': PEERS_UA,
+      Accept: 'text/html',
+      'X-Return-Format': 'html',
+      'X-Target-Selector': '#mainContent_DivShp',
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return null;
+  return res.text();
+}
+
+const PROFILE_ARTIFACT_TTL = 30 * 60 * 1000;
+const PROFILE_ARTIFACT_FRESH = 30 * 24 * 3600 * 1000;
+
+interface ProfileArtifactEntry extends FinologyNote {
+  fetchedAt?: string;
+}
+
+interface ProfileArtifact {
+  generatedAt: string;
+  data?: Record<string, ProfileArtifactEntry>;
+}
+
+let profileArtifactCache: { at: number; data: Record<string, ProfileArtifactEntry> } | null = null;
+
+async function artifactProfile(request: Request, symbol: string): Promise<ProfileArtifactEntry | null> {
+  if (profileArtifactCache && Date.now() - profileArtifactCache.at < PROFILE_ARTIFACT_TTL) {
+    return profileArtifactCache.data[symbol] ?? null;
+  }
+  try {
+    const origin = new URL(request.url).origin;
+    const res = await fetch(`${origin}/company-profiles.json`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as ProfileArtifact;
+    const data = json?.data && typeof json.data === 'object' ? json.data : {};
+    profileArtifactCache = { at: Date.now(), data };
+    return data[symbol] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function finologyResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('profile') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = finologyCache.get(symbol);
+  if (hit && Date.now() - hit.at < FINOLOGY_TTL) return peersJson(hit.body);
+
+  const artifact = await artifactProfile(request, symbol);
+  const artifactAge = artifact ? Date.now() - Date.parse(artifact.asOf) : Number.POSITIVE_INFINITY;
+  if (artifact?.html && Number.isFinite(artifactAge) && artifactAge < PROFILE_ARTIFACT_FRESH) {
+    finologyCache.set(symbol, { at: Date.now(), body: artifact });
+    capCache(finologyCache, PAGE_CACHE_MAX);
+    return peersJson(artifact);
+  }
+
+  const cacheAndReturn = (body: FinologyNote): Response => {
+    finologyCache.set(symbol, { at: Date.now(), body });
+    capCache(finologyCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  };
+
+  try {
+    const markdown = await fetchFinologyMarkdown(symbol);
+    const note = markdown ? buildFinologyNote(symbol, markdown) : null;
+    if (note) {
+      return cacheAndReturn({
+        symbol,
+        ...note,
+        sourceUrl: `https://ticker.finology.in/company/${symbol}`,
+      });
+    }
+  } catch {
+    // fall through to the company page
+  }
+
+  // No usable profile block on Finology (some pages leave it blank). The
+  // company page's public About section covers the same ground anonymously.
+  try {
+    const html = await companyHtml(symbol);
+    if (html) {
+      const profile = parseCompanyProfile(html);
+      const about = profile.aboutHtml.trim();
+      const points = profile.pointsHtml.trim();
+      if (about || points) {
+        const body = `${about}${points}`;
+        return cacheAndReturn({
+          symbol,
+          html: body,
+          summaryHtml: firstParagraphs(about || points, 800),
+          briefHtml: '',
+          sourceUrl: `https://www.screener.in/company/${encodeURIComponent(symbol)}/`,
+          asOf: new Date().toISOString(),
+        });
+      }
+    }
+  } catch {
+    // keep the stale artifact below rather than blanking a known profile
+  }
+
+  if (artifact?.html) {
+    finologyCache.set(symbol, { at: Date.now(), body: artifact });
+    capCache(finologyCache, PAGE_CACHE_MAX);
+    return peersJson(artifact);
+  }
+  return peersJson({ error: 'No company profile for this symbol' }, 404);
 }
 
 async function peersResponse(request: Request): Promise<Response> {
@@ -1990,6 +2850,544 @@ async function peersResponse(request: Request): Promise<Response> {
   pageCache.set(symbol, { at: Date.now(), body });
   capCache(pageCache, PAGE_CACHE_MAX);
   return peersJson(body);
+}
+
+// GET /api/macro?ownership=TCS
+// Quarterly shareholding pattern for any covered symbol, with the promoter
+// pledge series read from the anonymous Finology reader. Both fetches are
+// cookie-free; the response is cached for six hours per symbol.
+
+type OwnershipRowKey = 'promoter' | 'fii' | 'dii' | 'government' | 'public' | 'shareholders';
+
+interface OwnershipRow {
+  key: OwnershipRowKey;
+  label: string;
+  values: (number | null)[];
+}
+
+interface OwnershipQuarter {
+  date: string;
+  label: string;
+}
+
+interface PledgePoint {
+  label: string;
+  promoter: number | null;
+  pledge: number | null;
+}
+
+interface OwnershipBody {
+  symbol: string;
+  asOf: string | null;
+  quarters: OwnershipQuarter[];
+  rows: OwnershipRow[];
+  pledge: { value: number | null; asOf: string | null; series: PledgePoint[] };
+  fetchedAt: string;
+}
+
+const OWNERSHIP_TTL = 6 * 3600 * 1000;
+const OWNERSHIP_QUARTERS = 12;
+const ownershipCache = new Map<string, { at: number; body: OwnershipBody }>();
+
+const SHP_ROWS: { key: OwnershipRowKey; label: string; aliases: string[] }[] = [
+  { key: 'promoter', label: 'Promoters', aliases: ['promoters'] },
+  { key: 'fii', label: 'FIIs', aliases: ['fiis'] },
+  { key: 'dii', label: 'DIIs', aliases: ['diis'] },
+  { key: 'government', label: 'Government', aliases: ['government'] },
+  { key: 'public', label: 'Public', aliases: ['public'] },
+  { key: 'shareholders', label: 'No. of Shareholders', aliases: ['no. of shareholders', 'shareholders'] },
+];
+
+function shpNumber(text: string): number | null {
+  const cleaned = text.replace(/%/g, '').replace(/,/g, '').trim();
+  if (!cleaned || cleaned === '-' || cleaned.toLowerCase() === 'na') return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function parseShareholdingPattern(html: string): { quarters: OwnershipQuarter[]; rows: OwnershipRow[] } | null {
+  const start = html.lastIndexOf('id="quarterly-shp"');
+  if (start < 0) return null;
+  const table = html
+    .slice(start)
+    .match(/<table[^>]*class="[^"]*data-table[^"]*"[^>]*>[\s\S]*?<\/table>/i)?.[0];
+  if (!table) return null;
+
+  const head = table.match(/<thead>([\s\S]*?)<\/thead>/i)?.[1] ?? '';
+  const allQuarters = [...head.matchAll(/<th[^>]*data-date-key="([^"]+)"[^>]*>([\s\S]*?)<\/th>/gi)].map((match) => ({
+    date: match[1],
+    label: cleanHtml(match[2]),
+  }));
+  if (!allQuarters.length) return null;
+  const quarters = allQuarters.slice(-OWNERSHIP_QUARTERS);
+  const drop = allQuarters.length - quarters.length;
+
+  const body = table.match(/<tbody>([\s\S]*?)<\/tbody>/i)?.[1] ?? '';
+  const found = new Map<string, (number | null)[]>();
+  for (const rowMatch of body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...rowMatch[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => cleanHtml(cell[1]));
+    if (cells.length < 2) continue;
+    const label = cells[0].replace(/\s*\+\s*$/, '').trim().toLowerCase();
+    found.set(label, cells.slice(1).map(shpNumber));
+  }
+
+  const rows: OwnershipRow[] = [];
+  for (const row of SHP_ROWS) {
+    const values = row.aliases.map((alias) => found.get(alias)).find(Boolean);
+    if (!values) continue;
+    rows.push({ key: row.key, label: row.label, values: values.slice(drop, drop + quarters.length) });
+  }
+  if (!rows.length) return null;
+  return { quarters, rows };
+}
+
+export function parsePledgeHtml(html: string): { value: number | null; asOf: string | null; series: PledgePoint[] } {
+  const empty = { value: null, asOf: null, series: [] as PledgePoint[] };
+  const re = /Promoter\s*Pledging/gi;
+  let marker = -1;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) marker = match.index;
+  if (marker < 0) return empty;
+
+  const table = html.slice(marker).match(/<table[^>]*>([\s\S]*?)<\/table>/i)?.[0];
+  if (!table) return empty;
+
+  const headRow =
+    (table.match(/<thead>[\s\S]*?<\/thead>/i)?.[0] ?? table).match(/<tr[^>]*>([\s\S]*?)<\/tr>/i)?.[1] ?? '';
+  const header = [...headRow.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((cell) =>
+    cleanHtml(cell[1]).toLowerCase(),
+  );
+  const pledgeIndex = header.findIndex((cell) => cell.includes('pledge'));
+  if (pledgeIndex < 0) return empty;
+  const dateIndex = Math.max(0, header.findIndex((cell) => cell.includes('date')));
+  const promoterIndex = header.findIndex((cell) => cell.includes('promoter'));
+
+  const body = table.match(/<tbody>([\s\S]*?)<\/tbody>/i)?.[1] ?? table;
+  const series: PledgePoint[] = [];
+  for (const rowMatch of body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...rowMatch[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => cleanHtml(cell[1]));
+    if (cells.length <= pledgeIndex) continue;
+    const label = cells[dateIndex] ?? '';
+    const pledge = shpNumber(cells[pledgeIndex]);
+    if (!label || pledge === null) continue;
+    series.push({
+      label,
+      promoter: promoterIndex >= 0 ? shpNumber(cells[promoterIndex] ?? '') : null,
+      pledge,
+    });
+  }
+  if (!series.length) return empty;
+  return { value: series[0].pledge, asOf: series[0].label, series: series.slice(0, OWNERSHIP_QUARTERS) };
+}
+
+async function ownershipResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('ownership') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = ownershipCache.get(symbol);
+  if (hit && Date.now() - hit.at < OWNERSHIP_TTL) return peersJson(hit.body);
+
+  try {
+    const [screener, finology] = await Promise.allSettled([companyHtml(symbol), fetchFinologyPledgeHtml(symbol)]);
+    if (screener.status !== 'fulfilled' || !screener.value) {
+      return peersJson({ error: 'company page unavailable' }, 502);
+    }
+    const pattern = parseShareholdingPattern(screener.value);
+    if (!pattern) return peersJson({ error: 'shareholding pattern unavailable' }, 404);
+    const pledge =
+      finology.status === 'fulfilled' && finology.value
+        ? parsePledgeHtml(finology.value)
+        : { value: null, asOf: null, series: [] };
+
+    const body: OwnershipBody = {
+      symbol,
+      asOf: pattern.quarters[pattern.quarters.length - 1]?.label ?? null,
+      quarters: pattern.quarters,
+      rows: pattern.rows,
+      pledge,
+      fetchedAt: new Date().toISOString(),
+    };
+    ownershipCache.set(symbol, { at: Date.now(), body });
+    capCache(ownershipCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    return peersJson({ error: err instanceof Error ? err.message : 'shareholding lookup failed' }, 502);
+  }
+}
+
+// GET /api/macro?ratios=TCS
+// Financial-ratio cards from the company page: the value, the 1/3/5-year
+// averages, the five-year chart series and the info-button text. The live
+// section is read through the reader because the company page rejects direct
+// requests from the serverless runtime; a pre-built artifact from the nightly
+// scraper answers instantly when it is fresh.
+
+type RatioUnit = 'pct' | 'x' | 'days' | 'rs' | 'cr' | 'number';
+
+interface RatioEssential {
+  key: string;
+  label: string;
+  value: string;
+}
+
+interface RatioCard {
+  key: string;
+  label: string;
+  unit: RatioUnit;
+  /** Sales/Profit growth charts plot rupees crore while their averages are % */
+  chartUnit: RatioUnit;
+  value: number | null;
+  y1: number | null;
+  y3: number | null;
+  y5: number | null;
+  series: { label: string; value: number }[];
+  info: string | null;
+}
+
+interface RatiosBody {
+  symbol: string;
+  asOf: string | null;
+  cards: RatioCard[];
+  essentials: RatioEssential[];
+  fetchedAt: string;
+  source: 'live' | 'artifact';
+}
+
+interface RatiosArtifactEntry {
+  symbol: string;
+  asOf: string | null;
+  fetchedAt: string;
+  cards: RatioCard[];
+  essentials?: RatioEssential[];
+}
+
+interface RatiosArtifact {
+  generatedAt: string;
+  data?: Record<string, RatiosArtifactEntry>;
+}
+
+const RATIOS_TTL = 6 * 3600 * 1000;
+const RATIOS_ARTIFACT_TTL = 30 * 60 * 1000;
+const RATIOS_ARTIFACT_FRESH = 45 * 24 * 3600 * 1000;
+const ratiosCache = new Map<string, { at: number; body: RatiosBody }>();
+let ratiosArtifactCache: { at: number; data: Record<string, RatiosArtifactEntry> } | null = null;
+
+/** Strip tags while respecting quoted attributes: a tooltip may contain a
+ *  literal `>` (for example "PE > growth") and a naive tag regex would cut
+ *  the tag early and leak the rest of the tooltip into the card label. */
+function stripRatioTags(html: string): string {
+  let out = '';
+  let index = 0;
+  while (index < html.length) {
+    if (html[index] === '<') {
+      let quote: string | null = null;
+      let cursor = index + 1;
+      for (; cursor < html.length; cursor += 1) {
+        const char = html[cursor];
+        if (quote) {
+          if (char === quote) quote = null;
+        } else if (char === '"' || char === "'") {
+          quote = char;
+        } else if (char === '>') {
+          cursor += 1;
+          break;
+        }
+      }
+      out += ' ';
+      index = cursor;
+    } else {
+      out += html[index];
+      index += 1;
+    }
+  }
+  return out;
+}
+
+function ratioNumber(text: string): number | null {
+  const cleaned = ratioText(text)
+    .replace(/%/g, '')
+    .replace(/,/g, '')
+    .replace(/[₹]/g, '')
+    .trim();
+  if (!cleaned || cleaned === '-' || /^n\/?a$/i.test(cleaned)) return null;
+  const match = cleaned.match(/-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const parsed = Number(match[0]);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function ratioText(value: string): string {
+  return stripRatioTags(value)
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const code = Number(dec);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ratioKey(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/\+$/g, '')
+    .replace(/%/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function ratioUnit(label: string, key: string): RatioUnit {
+  const text = label.toLowerCase();
+  if (/%/.test(text) || /\b(roe|roce|roa|npa|nim|car|margin|growth|yield|casa|payout)\b/.test(text)) return 'pct';
+  if (/\bdays\b/.test(text)) return 'days';
+  if (/debt ?\/? ?equity|debt to equity|price to cash flow|interest cover|peg|current ratio|quick ratio|cfo ?\/? ?pat/.test(key)) {
+    return 'x';
+  }
+  if (/\beps\b|book value|face value/.test(text)) return 'rs';
+  return 'number';
+}
+
+function ratioLabel(head: string): string {
+  return ratioText(
+    head
+      .replace(/<span[^>]*class=['"]?infolink['"]?[\s\S]*?<\/span>/gi, ' ')
+      .replace(/-->/g, ' ')
+      .replace(/[↑↓]/g, ' '),
+  ).replace(/\s*\+\s*$/, '');
+}
+
+function ratioInfo(head: string): string | null {
+  const original = /(?:^|\s)data-original-title=(?:"([^"]*)"|'([^']*)')/i.exec(head);
+  const title = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/i.exec(head);
+  const raw = (original?.[1] || original?.[2])?.trim() ? original : title;
+  const value = (raw?.[1] || raw?.[2] || '').trim();
+  if (!value) return null;
+  return ratioText(value);
+}
+
+function ratioSeries(body: string): { label: string; value: number }[] {
+  const rawValues = /data-chart_values="([^"]*)"/i.exec(body)?.[1];
+  if (!rawValues) return [];
+  const rawLabels = /data-chart_labels="([^"]*)"/i.exec(body)?.[1];
+  try {
+    const values = JSON.parse(rawValues) as unknown;
+    const labels = rawLabels ? (JSON.parse(rawLabels) as unknown) : [];
+    if (!Array.isArray(values)) return [];
+    const labelList = Array.isArray(labels) ? labels : [];
+    return values
+      .map((value, index) => ({
+        label: String(labelList[index] ?? index + 1).trim(),
+        value: Number(value),
+      }))
+      .filter((point) => Number.isFinite(point.value));
+  } catch {
+    return [];
+  }
+}
+
+export function parseFinologyEssentials(html: string): RatioEssential[] {
+  const start = html.indexOf('id="mainContent_updAddRatios"');
+  if (start < 0) return [];
+  const end = html.indexOf('class="noteremarks"', start);
+  const section = html.slice(start, end > start ? end : Math.min(html.length, start + 30000));
+  const out: RatioEssential[] = [];
+  for (const match of section.matchAll(
+    /<div[^>]*class=(?:"[^"]*\bcompess\b[^"]*"|'[^']*\bcompess\b[^']*')[^>]*>([\s\S]*?)<\/div>/gi,
+  )) {
+    const block = match[1];
+    const small = block.match(/<small>([\s\S]*?)<\/small>/i);
+    if (!small) continue;
+    const label = ratioText(small[1])
+      .replace(/-->\s*$/, '')
+      .replace(/\s*\+\s*$/, '')
+      .trim();
+    if (!label || /add your ratio/i.test(label)) continue;
+    const value = block.match(/<p>([\s\S]*?)<\/p>/i)?.[1];
+    const text = value ? ratioText(value) : '';
+    if (!text) continue;
+    out.push({ key: ratioKey(label), label, value: text });
+  }
+  return out;
+}
+
+export function parseFinologyRatios(
+  html: string,
+): { asOf: string | null; cards: RatioCard[]; essentials: RatioEssential[] } | null {
+  const start = html.indexOf('id="ratios"');
+  if (start < 0) return null;
+  const stops = ['id="mainContent_ShareHolding"', 'id="mainContent_ProsAndCons"', '</body>']
+    .map((marker) => html.indexOf(marker, start))
+    .filter((index) => index > start);
+  const section = html.slice(start, stops.length ? Math.min(...stops) : html.length);
+
+  const heads = [...section.matchAll(/<h4[^>]*>[\s\S]*?<\/h4>/gi)];
+  if (!heads.length) return null;
+
+  const cards: RatioCard[] = [];
+  const seen = new Set<string>();
+  let asOf: string | null = null;
+
+  for (let i = 0; i < heads.length; i += 1) {
+    const head = heads[i];
+    const bodyEnd = i + 1 < heads.length ? (heads[i + 1].index ?? section.length) : section.length;
+    const body = section.slice((head.index ?? 0) + head[0].length, bodyEnd);
+    const label = ratioLabel(head[0]);
+    if (!label || label.length > 80) continue;
+    const key = ratioKey(label);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+
+    const unit = ratioUnit(label, key);
+    const chartUnit: RatioUnit = key === 'sales growth' || key === 'profit growth' ? 'cr' : unit;
+    const series = ratioSeries(body);
+
+    let y1: number | null = null;
+    let y3: number | null = null;
+    let y5: number | null = null;
+    for (const match of body.matchAll(
+      /<span class="duration">([\s\S]*?)<\/span>\s*<span class="durationvalue">([\s\S]*?)<\/span>/gi,
+    )) {
+      const duration = ratioText(match[1]).toLowerCase();
+      const value = ratioNumber(match[2]);
+      if (duration.startsWith('1')) y1 = value;
+      else if (duration.startsWith('3')) y3 = value;
+      else if (duration.startsWith('5')) y5 = value;
+    }
+
+    let value = y1;
+    if (value == null) {
+      const headline = /<span class="h2">([\s\S]*?)<\/span>\s*<\/span>/i.exec(body)?.[1];
+      if (headline) value = ratioNumber(headline);
+    }
+    if (value == null && series.length) value = series[series.length - 1].value;
+    if (value == null && y3 == null && y5 == null && !series.length) continue;
+
+    if (!asOf && series.length) asOf = series[series.length - 1].label;
+    cards.push({
+      key,
+      label,
+      unit,
+      chartUnit,
+      value,
+      y1,
+      y3,
+      y5,
+      series,
+      info: ratioInfo(head[0]),
+    });
+  }
+
+  return cards.length ? { asOf, cards, essentials: parseFinologyEssentials(html) } : null;
+}
+
+async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+      headers: {
+        'User-Agent': PEERS_UA,
+        Accept: 'text/html',
+        'X-Return-Format': 'html',
+        'X-Target-Selector': '#mainContent_updAddRatios, #ratios',
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    return html.includes('id="ratios"') ? html : null;
+  } catch {
+    return null;
+  }
+}
+
+async function artifactRatios(request: Request, symbol: string): Promise<RatiosArtifactEntry | null> {
+  if (ratiosArtifactCache && Date.now() - ratiosArtifactCache.at < RATIOS_ARTIFACT_TTL) {
+    return ratiosArtifactCache.data[symbol] ?? null;
+  }
+  try {
+    const origin = new URL(request.url).origin;
+    const res = await fetch(`${origin}/finology-ratios.json`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as RatiosArtifact;
+    const data = json?.data && typeof json.data === 'object' ? json.data : {};
+    ratiosArtifactCache = { at: Date.now(), data };
+    return data[symbol] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function ratiosResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('ratios') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = ratiosCache.get(symbol);
+  if (hit && Date.now() - hit.at < RATIOS_TTL) return peersJson(hit.body);
+
+  const artifact = await artifactRatios(request, symbol);
+  const artifactAge = artifact ? Date.now() - Date.parse(artifact.fetchedAt) : Number.POSITIVE_INFINITY;
+  if (
+    artifact &&
+    artifact.cards.length &&
+    artifact.essentials?.length &&
+    Number.isFinite(artifactAge) &&
+    artifactAge < RATIOS_ARTIFACT_FRESH
+  ) {
+    const body: RatiosBody = {
+      symbol,
+      asOf: artifact.asOf,
+      cards: artifact.cards,
+      essentials: artifact.essentials ?? [],
+      fetchedAt: artifact.fetchedAt,
+      source: 'artifact',
+    };
+    ratiosCache.set(symbol, { at: Date.now(), body });
+    capCache(ratiosCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  }
+
+  try {
+    const html = await fetchFinologyRatiosHtml(symbol);
+    const parsed = html ? parseFinologyRatios(html) : null;
+    if (!parsed) throw new Error('ratio section unavailable');
+    const body: RatiosBody = {
+      symbol,
+      asOf: parsed.asOf,
+      cards: parsed.cards,
+      essentials: parsed.essentials,
+      fetchedAt: new Date().toISOString(),
+      source: 'live',
+    };
+    ratiosCache.set(symbol, { at: Date.now(), body });
+    capCache(ratiosCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    if (artifact && artifact.cards.length) {
+      const body: RatiosBody = {
+        symbol,
+        asOf: artifact.asOf,
+        cards: artifact.cards,
+        essentials: artifact.essentials ?? [],
+        fetchedAt: artifact.fetchedAt,
+        source: 'artifact',
+      };
+      ratiosCache.set(symbol, { at: Date.now(), body });
+      capCache(ratiosCache, PAGE_CACHE_MAX);
+      return peersJson(body);
+    }
+    return peersJson({ error: err instanceof Error ? err.message : 'ratio charts unavailable' }, 502);
+  }
 }
 
 // Free reader for one concall, and for a four-call industry comparison.

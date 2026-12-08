@@ -1,0 +1,191 @@
+import { useEffect, useId, useState } from 'react';
+import {
+  formatRatio,
+  loadRatios,
+  ratioUnitLabel,
+  type RatioCard,
+  type RatiosSnapshot,
+} from '../lib/ratios';
+
+interface Props {
+  symbol: string;
+}
+
+function InfoTip({ text }: { text: string }) {
+  const id = useId();
+  return (
+    <span className="ratio-info">
+      <button type="button" className="ratio-info-btn" aria-label="What this ratio means" aria-describedby={id}>
+        i
+      </button>
+      <span className="ratio-info-pop" role="tooltip" id={id}>
+        {text}
+      </span>
+    </span>
+  );
+}
+
+function Sparkline({ card }: { card: RatioCard }) {
+  const [active, setActive] = useState<number | null>(null);
+  const points = card.series;
+  if (points.length < 2) return null;
+
+  const width = 240;
+  const height = 64;
+  const pad = 7;
+  const values = points.map((point) => point.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || Math.abs(max) || 1;
+  const x = (index: number) => pad + (index * (width - pad * 2)) / (points.length - 1);
+  const y = (value: number) => height - pad - ((value - min) / span) * (height - pad * 2);
+  const line = points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point.value).toFixed(1)}`)
+    .join(' ');
+  const area = `${line} L${x(points.length - 1).toFixed(1)},${height - pad} L${x(0).toFixed(1)},${height - pad} Z`;
+  const shown = points[active ?? points.length - 1];
+  const gradient = `ratio-grad-${card.key.replace(/[^a-z0-9]+/g, '-')}`;
+
+  return (
+    <div className="ratio-spark">
+      <div className="ratio-spark-read" aria-live="polite">
+        <span>{shown.label}</span>
+        <b>{formatRatio(shown.value, card.chartUnit)}</b>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${card.label} five-year trend`}>
+        <defs>
+          <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        <path d={area} fill={`url(#${gradient})`} />
+        <path
+          d={line}
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {points.map((point, index) => (
+          <circle
+            key={`${point.label}-${index}`}
+            className={`ratio-dot${index === (active ?? points.length - 1) ? ' is-active' : ''}`}
+            cx={x(index)}
+            cy={y(point.value)}
+            r={index === (active ?? points.length - 1) ? 3.4 : 2.1}
+            tabIndex={0}
+            aria-label={`${point.label}: ${formatRatio(point.value, card.chartUnit)}`}
+            onMouseEnter={() => setActive(index)}
+            onFocus={() => setActive(index)}
+            onMouseLeave={() => setActive(null)}
+            onBlur={() => setActive(null)}
+          >
+            <title>{`${point.label}: ${formatRatio(point.value, card.chartUnit)}`}</title>
+          </circle>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function RatioTile({ card }: { card: RatioCard }) {
+  const hasChart = card.series.length > 1;
+  const averages = [
+    { label: '1 Year', value: card.y1 },
+    { label: '3 Year', value: card.y3 },
+    { label: '5 Year', value: card.y5 },
+  ].filter((entry) => entry.value != null);
+
+  return (
+    <article className="ratio-card">
+      <header>
+        <h4>
+          {card.label}
+          {card.unit === 'cr' && !hasChart ? <span className="ratio-unit"> {ratioUnitLabel(card.unit)}</span> : null}
+        </h4>
+        {card.info ? <InfoTip text={card.info} /> : null}
+      </header>
+
+      {hasChart ? (
+        <>
+          <Sparkline card={card} />
+          {averages.length ? (
+            <div className="ratio-averages">
+              {averages.map((entry) => (
+                <div key={entry.label} className="ratio-avg">
+                  <span>{entry.label}</span>
+                  <b>{formatRatio(entry.value, card.unit)}</b>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div className="ratio-single">
+          <b>{formatRatio(card.value, card.unit)}</b>
+          <span>latest</span>
+        </div>
+      )}
+    </article>
+  );
+}
+
+export default function RatioCharts({ symbol }: Props) {
+  const [data, setData] = useState<RatiosSnapshot | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
+
+  useEffect(() => {
+    let alive = true;
+    setState('loading');
+    loadRatios(symbol)
+      .then((result) => {
+        if (!alive) return;
+        setData(result);
+        setState(result ? 'ready' : 'missing');
+      })
+      .catch(() => {
+        if (alive) setState('missing');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [symbol]);
+
+  if (state === 'loading') {
+    return (
+      <section className="panel ratios-panel">
+        <div className="panel-title">
+          <h3>Financial ratios</h3>
+          <span className="hint">loading trends</span>
+        </div>
+        <div className="ratio-grid ratio-grid-loading" aria-hidden="true">
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="ratio-card ratio-card-skeleton" />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (state === 'missing' || !data || !data.cards.length) return null;
+
+  return (
+    <section className="panel ratios-panel">
+      <div className="panel-title">
+        <h3>Financial ratios</h3>
+        <span className="hint">{data.asOf ? `5-year trend - ${data.asOf}` : '5-year trend'}</span>
+      </div>
+      <div className="ratio-grid">
+        {data.cards.map((card) => (
+          <RatioTile key={card.key} card={card} />
+        ))}
+      </div>
+      <p className="hint ratio-foot">
+        Annual figures from reported statements, with 1, 3 and 5-year averages. Ratios are context, not a
+        recommendation.
+      </p>
+    </section>
+  );
+}

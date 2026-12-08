@@ -179,7 +179,7 @@ export default function WeekDuel() {
         <div style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 320px', minWidth: 260 }}>
             <div className="panel-title" style={{ marginBottom: 6 }}>
-              <h3>Week backtest — NSE, last 5 sessions replayed</h3>
+              <h3>Weekly Replay — last 5 NSE sessions, re-run</h3>
             </div>
             <div style={{ display: 'flex', gap: 28, marginBottom: 8 }}>
               <div>
@@ -188,9 +188,10 @@ export default function WeekDuel() {
               </div>
             </div>
             <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
-              <b>Historical replay</b>, not live trading: each of the last 5 NSE sessions is replayed with a fresh{' '}
-              <b>{inr(store.config.inCapital)}</b> split across the methods. Each buy is sold the same day.
-              <b> 1% hard stop-loss, flat by 15:15.</b> For today&apos;s live positions, see the Live tab.
+              <b>This is a test, not a second trading account.</b> The same rule book is re-run over the last 5 NSE
+              sessions so you can see whether it survives different days. Each session starts with a fresh{' '}
+              <b>{inr(store.config.inCapital)}</b>, every buy is sold the same day, and the stop is 1% here (the
+              10-agent league uses the 2% cap you asked for). For the live scoreboard, open <b>Paper Trades</b>.
             </div>
           </div>
           <WeekSpark cards={store.in} />

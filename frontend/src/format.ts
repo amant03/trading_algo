@@ -1,11 +1,11 @@
 export const fmt = (n: number | null | undefined, digits = 2): string =>
-  n == null || Number.isNaN(n) ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  n == null || Number.isNaN(n) ? '-' : n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export const fmtPct = (n: number | null | undefined): string =>
-  n == null || Number.isNaN(n) ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+  n == null || Number.isNaN(n) ? '-' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
 
 export const fmtCompact = (n: number | null | undefined): string => {
-  if (n == null || Number.isNaN(n)) return '—';
+  if (n == null || Number.isNaN(n)) return '-';
   const abs = Math.abs(n);
   if (abs >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
   if (abs >= 1e7) return `${(n / 1e7).toFixed(2)}Cr`;
@@ -19,13 +19,36 @@ export const fmtTime = (ts: number | string): string => {
   return d.toLocaleTimeString('en-IN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
 };
 
+/** "Today, 10:42" in the quote's market timezone — the label under a price. */
+export const fmtSessionStamp = (
+  ts: number | string | null | undefined,
+  timeZone = 'Asia/Kolkata',
+): string => {
+  if (ts == null) return '—';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dayKey = (value: Date): string =>
+    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(value);
+  const day =
+    dayKey(d) === dayKey(new Date())
+      ? 'Today'
+      : new Intl.DateTimeFormat('en-IN', { timeZone, day: 'numeric', month: 'short' }).format(d);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
+  return `${day}, ${time}`;
+};
+
 export const fmtDate = (ts: number | string): string => {
   const d = new Date(ts);
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 };
 
 export const fmtMoney = (n: number | null | undefined): string =>
-  n == null || Number.isNaN(n) ? '—' : `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+  n == null || Number.isNaN(n) ? '-' : `Rs ${n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
 export const timeAgo = (ts: number): string => {
   const s = Math.floor((Date.now() - ts) / 1000);

@@ -8,13 +8,18 @@ import Footer from './components/Footer';
 import RequireAuth from './components/RequireAuth';
 import Seo from './components/Seo';
 import { Toasts } from './components/Toasts';
-import Dashboard from './pages/Dashboard';
+import Home from './pages/Home';
 import './learn.css';
 import './insights.css';
+import './pages/home.css';
 
 // Route-level code splitting: only the shell + landing page load up front.
+const DashInsights = lazy(() => import('./pages/Dashboard'));
 const Screener = lazy(() => import('./pages/Screener'));
+const Sectors = lazy(() => import('./pages/Sectors'));
+const SectorDetail = lazy(() => import('./pages/SectorDetail'));
 const Stock = lazy(() => import('./pages/Stock'));
+const AssetDetail = lazy(() => import('./pages/Asset'));
 const Trading = lazy(() => import('./pages/Trading'));
 const Algorithms = lazy(() => import('./pages/Algorithms'));
 const Watchlist = lazy(() => import('./pages/Watchlist'));
@@ -42,9 +47,10 @@ export default function App() {
   const path = useLocation().pathname;
   const learning = path.startsWith('/learn');
   const stock = path.startsWith('/stock/');
-  // The section rail only makes sense on the Insights home — elsewhere it
-  // offered scroll targets for a page the user isn't on.
+  const globalAsset = path.startsWith('/asset/');
   const home = path === '/';
+  const insights = path === '/insights';
+  // The section rail only makes sense on the insights desk.
   return (
     <div className="app">
       <div className="grain" />
@@ -56,24 +62,32 @@ export default function App() {
       <div
         className={
           home
-            ? 'main'
-            : learning
-              ? 'main main-no-sidebar learn-main'
-              : stock
-                ? 'main main-stock'
-                : 'main main-no-sidebar'
+            ? 'main main-no-sidebar home-main'
+            : insights
+              ? 'main'
+              : learning
+                ? 'main main-no-sidebar learn-main'
+                : stock
+                  ? 'main main-stock'
+                  : globalAsset
+                    ? 'main main-stock'
+                    : 'main main-no-sidebar'
         }
       >
-        {home && <Sidebar />}
+        {insights && <Sidebar />}
         <main className="content" id="main">
           <Suspense fallback={<RouteFallback />}>
             <Routes>
-              <Route path="/" element={<Dashboard />} />
+              <Route path="/" element={<Home />} />
+              <Route path="/insights" element={<DashInsights />} />
               <Route path="/screener" element={<Screener />} />
+              <Route path="/sectors" element={<Sectors />} />
+              <Route path="/sector/:slug" element={<SectorDetail />} />
               <Route path="/learn" element={<LearnHome />} />
               <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
               <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />
               <Route path="/stock/:symbol" element={<Stock />} />
+              <Route path="/asset/:symbol" element={<AssetDetail />} />
               <Route path="/trading" element={<RequireAuth><Trading /></RequireAuth>} />
               <Route path="/algorithms" element={<RequireAuth><Algorithms /></RequireAuth>} />
               <Route path="/watchlist" element={<RequireAuth><Watchlist /></RequireAuth>} />
