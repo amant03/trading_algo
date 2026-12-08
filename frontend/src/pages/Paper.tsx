@@ -505,11 +505,11 @@ export default function Paper() {
   // The old links (`?tab=paper`, `?tab=live`) now land on the agent league.
   // `legacy` keeps the single-account daily + swing books reachable, collapsed
   // behind one link, so nothing is lost while the default view stays simple.
-  const tab: 'trades' | 'week' | 'brain' | 'legacy' =
-    tabParam === 'week' || tabParam === 'brain' || tabParam === 'legacy'
+  const tab: 'trades' | 'week' | 'today' | 'brain' | 'legacy' =
+    tabParam === 'week' || tabParam === 'today' || tabParam === 'brain' || tabParam === 'legacy'
       ? tabParam
       : 'trades';
-  const setTab = (next: 'trades' | 'week' | 'brain' | 'legacy') => {
+  const setTab = (next: 'trades' | 'week' | 'today' | 'brain' | 'legacy') => {
     const params = new URLSearchParams(searchParams);
     if (next === 'trades') params.delete('tab');
     else params.set('tab', next);
@@ -587,8 +587,9 @@ export default function Paper() {
 
   // Each tab is a different job — say which one you're on in plain English.
   const TAB_PURPOSE: Record<string, string> = {
-    trades: 'The 10-agent league — ₹10,000 each, every trade and the logic behind it',
+    trades: 'Every session before today — each day’s fills, with the bot, price and exit',
     week: 'Not another account: the last 5 sessions re-run to test the same rules',
+    today: 'Today’s book — date, time, price action, which bot, and the exit',
     brain: 'What the agents learned, and which ones earned more trust',
     legacy: 'Older single-account books (daily intraday + multi-day swing)',
   };
@@ -618,11 +619,15 @@ export default function Paper() {
       <div className="tabs paper-tabs" role="tablist" aria-label="Paper Trades sections" style={{ marginBottom: 20 }}>
         <button type="button" role="tab" aria-selected={tab === 'trades' || tab === 'legacy'} className={tab === 'trades' || tab === 'legacy' ? 'active' : ''} onClick={() => setTab('trades')}>
           <span className="paper-tab-title">Paper Trades</span>
-          <span className="paper-tab-help">10 agents · ₹10,000 each · today + each session</span>
+          <span className="paper-tab-help">Earlier sessions · every fill, every bot</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
           <span className="paper-tab-title">Weekly Replay</span>
           <span className="paper-tab-help">Last 5 sessions re-run — a test, not a second account</span>
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}>
+          <span className="paper-tab-title">Today’s trades</span>
+          <span className="paper-tab-help">This session · time, price action, bot, exit</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'brain'} className={tab === 'brain' ? 'active' : ''} onClick={() => setTab('brain')}>
           <span className="paper-tab-title">Bot Brain</span>
@@ -632,7 +637,7 @@ export default function Paper() {
 
       {tab === 'trades' && (
         <>
-          <AgentLeague />
+          <AgentLeague scope="history" />
           <div className="muted" style={{ fontSize: 11.5, marginTop: 12, textAlign: 'center' }}>
             Looking for the older single-account books?{' '}
             <button type="button" className="linklike" onClick={() => setTab('legacy')}>
@@ -644,6 +649,8 @@ export default function Paper() {
       )}
 
       {tab === 'week' && <WeekDuel />}
+
+      {tab === 'today' && <AgentLeague scope="today" />}
 
       {tab === 'brain' && <BotBrain />}
 
