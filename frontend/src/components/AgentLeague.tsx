@@ -452,11 +452,6 @@ export default function AgentLeague() {
     return data.days.find((d) => d.date === selectedDate) ?? data.today ?? data.days[0] ?? null;
   }, [data, selectedDate]);
 
-  const rankOf = useMemo(() => {
-    if (!data) return new Map<string, number>();
-    return new Map([...data.leaderboard].sort((a, b) => b.totalPnl - a.totalPnl).map((r, i) => [r.id, i + 1]));
-  }, [data]);
-
   const dayRank = useMemo(() => {
     if (!day) return new Map<string, number>();
     return new Map([...day.agents].sort((a, b) => b.dayPnl - a.dayPnl).map((a, i) => [a.id, i + 1]));
@@ -753,7 +748,7 @@ export default function AgentLeague() {
                         {p.lastTs ? `NSE: ${fmtSessionStamp(p.lastTs)}` : 'NSE: —'}
                       </span>
                       <span className="stock-updated">
-                        Vol {p.dayVolume > 0 ? fmtCompact(p.dayVolume) : '—'}
+                        Vol {(p.dayVolume ?? 0) > 0 ? fmtCompact(p.dayVolume ?? 0) : '—'}
                       </span>
                     </span>
                     <span className={cls(p.dayChange)}>
