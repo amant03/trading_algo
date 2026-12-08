@@ -322,6 +322,44 @@ input:focus, select:focus, textarea:focus {
   0% { background: color-mix(in srgb, var(--down) 34%, transparent); }
   100% { background: transparent; }
 }
+.model-retry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: rgba(148, 163, 184, 0.06);
+}
+.model-retry-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.model-retry-copy b {
+  color: var(--text);
+  font-size: 12.5px;
+}
+.model-retry-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.model-retry-error {
+  color: var(--down);
+  font-size: 11.5px;
+}
+.model-retry .btn { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .model-retry {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
 .stock-change { font-size: 13px; font-weight: 500; margin-top: 2px; }
 .stock-updated {
   margin-top: 4px;
@@ -1761,7 +1799,7 @@ input:focus, select:focus, textarea:focus {
 .company-news-range:hover { color: var(--text); background: rgba(37, 99, 235, 0.06); }
 .company-news-range.on { color: var(--accent); background: var(--accent-soft); }
 .news-meter {
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg2);
@@ -1776,11 +1814,11 @@ input:focus, select:focus, textarea:focus {
 .news-meter.is-bullish .news-meter-verdict { color: var(--up); }
 .news-meter.is-bearish .news-meter-verdict { color: var(--down); }
 .news-meter.is-neutral .news-meter-verdict { color: var(--muted); }
-.news-meter-sample { font-family: var(--font-mono); font-size: 9.5px; color: var(--dim); }
+.news-meter-sample { font-family: var(--font-mono); font-size: 10px; color: var(--dim); }
 .news-meter-bar {
   display: flex;
-  height: 7px;
-  margin: 8px 0 6px;
+  height: 8px;
+  margin: 9px 0 8px;
   border-radius: 99px;
   overflow: hidden;
   background: rgba(148, 163, 184, 0.18);
@@ -1791,23 +1829,29 @@ input:focus, select:focus, textarea:focus {
 .news-meter-counts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin-top: 6px;
+  gap: 6px;
+  margin-top: 2px;
 }
 .news-tone {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 4px 5px;
+  gap: 1px;
+  padding: 6px 4px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font: 600 10px var(--font-mono);
-  text-align: left;
+  font: 600 11px/1.2 var(--font-mono);
+  text-align: center;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.news-tone-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 .news-tone-dot {
   width: 6px;
@@ -1817,9 +1861,10 @@ input:focus, select:focus, textarea:focus {
   background: rgba(148, 163, 184, 0.6);
 }
 .news-tone b {
-  margin-left: auto;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 .news-tone.pos b { color: var(--up); }
 .news-tone.neg b { color: var(--down); }
@@ -1902,6 +1947,9 @@ input:focus, select:focus, textarea:focus {
 }
 .doc-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .doc-card-head h4 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.doc-body { position: relative; min-height: 0; }
+.doc-body.has-more { max-height: 190px; overflow: hidden; }
+.doc-card.is-open .doc-body { max-height: none; overflow: visible; }
 .doc-tabs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-bottom: 9px; }
 .doc-tab {
   border: 1px solid transparent;
@@ -1931,7 +1979,10 @@ input:focus, select:focus, textarea:focus {
 }
 .doc-list { list-style: none; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; }
 .doc-item a {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   color: var(--text);
   font-size: 12px;
   line-height: 1.4;
@@ -1945,10 +1996,19 @@ input:focus, select:focus, textarea:focus {
   font-size: 9.5px;
   color: var(--dim);
 }
-.doc-summary { display: block; margin-top: 3px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.doc-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
 .doc-more {
-  margin-top: 9px;
-  padding: 0;
+  margin-top: auto;
+  padding: 9px 0 0;
   border: none;
   background: none;
   color: var(--accent);

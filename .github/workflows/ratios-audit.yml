@@ -1,0 +1,104 @@
+name: Ratios audit
+
+# Separate data-health job: audits Finology ratio coverage for the whole
+# universe, compares a seeded 10-stock sample with a fresh source scrape,
+# writes reports/ratios-audit.md and opens/updates the `data-audit` issue.
+on:
+  workflow_dispatch:
+  schedule:
+    # 04:00 UTC = 09:30 IST, after the nightly automation has refreshed data.
+    - cron: '0 4 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ci/audit-ratios.ts'
+      - '.github/workflows/ratios-audit.yml'
+
+concurrency:
+  # Never let two report publishes race on the data-audit-reports branch.
+  group: ratios-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pull latest published artifacts
+        run: |
+          set -e
+          mkdir -p frontend/public
+          # Remove the checked-out copies so a failed download cannot silently
+          # fall back to an older universe checked into main.
+          rm -f frontend/public/finology-ratios.json frontend/public/analysis.json
+          curl --retry 5 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/finology-ratios.json" \
+            -o frontend/public/finology-ratios.json
+          curl --retry 5 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json" \
+            -o frontend/public/analysis.json
+          ls -lh frontend/public/finology-ratios.json frontend/public/analysis.json
+
+      - name: Audit ratio coverage + correctness
+        id: audit
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RATIOS_AUDIT_SAMPLE_SIZE: '10'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-ratios.ts
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ratios-audit
+          path: |
+            reports/ratios-audit.md
+            reports/ratios-audit.json
+
+      # Keep the latest report durable without pushing to protected main: a
+      # single-commit orphan branch holds the Markdown/JSON that the issue links.
+      - name: Publish report branch
+        if: always()
+        run: |
+          set -e
+          mkdir -p /tmp/audit-reports
+          cp reports/ratios-audit.md reports/ratios-audit.json /tmp/audit-reports/
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git checkout --orphan data-audit-reports
+          git rm -rf . >/dev/null 2>&1 || true
+          mkdir -p reports
+          cp /tmp/audit-reports/ratios-audit.md /tmp/audit-reports/ratios-audit.json reports/
+          git add reports
+          git commit -m "chore(audit): refresh ratios report"
+          for attempt in 1 2 3 4; do
+            if git push -f origin HEAD:data-audit-reports; then
+              exit 0
+            fi
+            echo "report push failed (attempt $attempt), retrying"
+            sleep 5
+          done
+          echo "report push failed after retries"
+          exit 1
+
+      - name: Surface audit result
+        if: steps.audit.outcome == 'failure'
+        run: |
+          echo "Ratio audit found coverage/correctness issues. See the uploaded report and the data-audit issue."
+          exit 1

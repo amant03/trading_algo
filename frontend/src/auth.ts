@@ -1,43 +1,44 @@
 import { create } from 'zustand';
 import { ApiError, AUTH_TOKEN_KEY, get as apiGet, post as apiPost, patch as apiPatch } from './api';
 import type { AuthResponse, AuthUser } from './types';
-import { syncWatchlist } from './ws';
-
-const USER_KEY = 'tradealgo.auth.user.v1';
+import { setWatchlistProfile, syncWatchlist } from './ws';
+import {
+  LOCAL_TOKEN_PREFIX,
+  LocalAuthError,
+  createLocalAccount,
+  findLocalAccount,
+  toAuthUser,
+  updateLocalAccount,
+  verifyLocalAccount,
+} from './lib/localAccounts';
 
 // When the build carries a backend origin (VITE_API_URL) the Fastify API is
-// called directly on its native /auth/* routes — unchanged behavior. Without
-// one (static Vercel deploy, local dev) everything goes through the
-// same-origin /api/auth relay. NOTE: the serverless relay is currently parked
-// at frontend/serverless/auth.ts — Vercel Hobby caps deployments at 12
-// functions and this would be the 13th (issues.md D2) — so on the static
-// deploy this path 404s and failureMessage() below turns that into the
-// friendly "accounts unavailable" message instead of an error.
+// called directly on its native /auth/* routes. Without one — the static
+// Vercel deploy and local dev — accounts are stored in this browser instead.
 const API_ORIGIN: string = import.meta.env.VITE_API_URL ?? '';
+
+/** True when profiles live in this browser rather than on a hosted API. */
+export const accountsAreLocal = !API_ORIGIN;
 
 const authPath = (op: 'signup' | 'login' | 'logout' | 'me'): string =>
   API_ORIGIN ? `/auth/${op}` : `/api/auth?op=${op}`;
 
 const UNAVAILABLE_MSG =
-  "Accounts aren't available in this deployment — your watchlist is saved locally on this device.";
+  'Accounts are unavailable in this deployment. Your watchlist is saved locally on this device.';
 
 /**
- * Turn a failed auth call into something worth showing a person. The relay
- * answers 503 `accounts-unavailable` when no backend is configured, and a
- * static deploy without the relay hands back HTML that blows up res.json()
- * with a SyntaxError — neither is a real credential error, so don't surface
- * parser gibberish or pretend the password was wrong.
+ * Turn a failed auth call into something worth showing a person. Local
+ * profiles carry a friendly message; server failures are mapped so a parked
+ * relay never leaks raw status text.
  */
 function failureMessage(e: unknown): string {
+  if (e instanceof LocalAuthError) return e.message;
   if (e instanceof SyntaxError) return UNAVAILABLE_MSG;
   if (e instanceof ApiError) {
-    // 503 = relay present but no backend configured; 404 = no relay function
-    // on this deployment (Hobby 12-function cap) — neither is a credential
-    // error, so never surface raw status gibberish.
     if (e.status === 503 || e.status === 404 || e.message === 'accounts-unavailable') return UNAVAILABLE_MSG;
     return e.message;
   }
-  return e instanceof Error ? e.message : 'Something went wrong — please try again.';
+  return e instanceof Error ? e.message : 'Something went wrong. Please try again.';
 }
 
 export function loadToken(): string | null {
@@ -48,26 +49,37 @@ export function loadToken(): string | null {
   }
 }
 
-function loadCachedUser(): AuthUser | null {
-  try {
-    const raw = localStorage.getItem(USER_KEY);
-    if (!raw) return null;
-    const u = JSON.parse(raw) as AuthUser;
-    return typeof u?.id === 'number' && typeof u?.email === 'string' ? u : null;
-  } catch {
-    return null;
-  }
-}
-
-function persist(token: string | null, user: AuthUser | null): void {
+/** Only the opaque session marker is stored; the profile is rebuilt from the
+ *  local account row so the UI never keeps a second copy of the user record. */
+function persist(token: string | null): void {
   try {
     if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
     else localStorage.removeItem(AUTH_TOKEN_KEY);
-    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
-    else localStorage.removeItem(USER_KEY);
   } catch {
     // storage unavailable — session lasts until reload
   }
+}
+
+/** Opaque session marker for a device-local profile. */
+function localToken(id: number): string {
+  return `${LOCAL_TOKEN_PREFIX}${id}.${crypto.randomUUID()}`;
+}
+
+function isLocalToken(token: string | null): boolean {
+  return typeof token === 'string' && token.startsWith(LOCAL_TOKEN_PREFIX);
+}
+
+function localUserId(token: string | null): number | null {
+  if (!isLocalToken(token)) return null;
+  const id = Number((token as string).split('.')[1]);
+  return Number.isFinite(id) ? id : null;
+}
+
+function userFromSession(token: string | null): AuthUser | null {
+  const id = localUserId(token);
+  if (id == null) return null;
+  const record = findLocalAccount(id);
+  return record ? toAuthUser(record) : null;
 }
 
 interface AuthState {
@@ -84,22 +96,37 @@ interface AuthState {
   setError: (e: string | null) => void;
 }
 
+const startToken = loadToken();
+
 export const useAuth = create<AuthState>((set, get) => ({
-  token: loadToken(),
-  user: loadCachedUser(),
+  token: startToken,
+  user: userFromSession(startToken),
   ready: false,
   busy: false,
   error: null,
 
   signup: async (email, password, displayName) => {
     set({ busy: true, error: null });
+    if (accountsAreLocal) {
+      try {
+        const record = await createLocalAccount({ email, password, displayName });
+        const token = localToken(record.id);
+        const user = toAuthUser(record);
+        persist(token);
+        set({ token, user, ready: true, busy: false });
+        // Carry an anonymous list into the first profile on this device.
+        setWatchlistProfile(record.id, { seedFromGuest: true });
+        return true;
+      } catch (e) {
+        set({ busy: false, error: failureMessage(e) });
+        return false;
+      }
+    }
     try {
-      // BASE points at the self-hosted API in production (VITE_API_URL) and
-      // stays same-origin otherwise — the /api/auth relay (or the local Vite
-      // proxy) forwards to the backend.
       const r = await apiPost<AuthResponse>(authPath('signup'), { email, password, displayName });
-      persist(r.token, r.user);
+      persist(r.token);
       set({ token: r.token, user: r.user, ready: true, busy: false });
+      setWatchlistProfile(r.user.id);
       void syncWatchlist();
       return true;
     } catch (e) {
@@ -110,10 +137,25 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   login: async (email, password) => {
     set({ busy: true, error: null });
+    if (accountsAreLocal) {
+      try {
+        const record = await verifyLocalAccount(email, password);
+        const token = localToken(record.id);
+        const user = toAuthUser(record);
+        persist(token);
+        set({ token, user, ready: true, busy: false });
+        setWatchlistProfile(record.id);
+        return true;
+      } catch (e) {
+        set({ busy: false, error: failureMessage(e) });
+        return false;
+      }
+    }
     try {
       const r = await apiPost<AuthResponse>(authPath('login'), { email, password });
-      persist(r.token, r.user);
+      persist(r.token);
       set({ token: r.token, user: r.user, ready: true, busy: false });
+      setWatchlistProfile(r.user.id);
       void syncWatchlist();
       return true;
     } catch (e) {
@@ -124,26 +166,52 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   logout: () => {
     const { token } = get();
-    if (token) apiPost(authPath('logout'), {}).catch(() => {});
-    persist(null, null);
+    if (token && !isLocalToken(token)) apiPost(authPath('logout'), {}).catch(() => {});
+    persist(null);
     set({ token: null, user: null, ready: true, error: null });
+    setWatchlistProfile(null);
   },
 
   refresh: async () => {
     const { token } = get();
     if (!token) {
-      set({ ready: true });
+      // A cached user without a session token is a half-cleared store.
+      if (get().user) setWatchlistProfile(null);
+      set({ user: null, ready: true });
+      return;
+    }
+    if (accountsAreLocal || isLocalToken(token)) {
+      if (!isLocalToken(token)) {
+        // A server token left over from an older build cannot authenticate a
+        // device-local profile.
+        persist(null);
+        set({ token: null, user: null, ready: true });
+        setWatchlistProfile(null);
+        return;
+      }
+      // Device-local session: keep it only while the profile still exists.
+      const id = localUserId(token);
+      const record = id == null ? null : findLocalAccount(id);
+      if (!record) {
+        persist(null);
+        set({ token: null, user: null, ready: true });
+        setWatchlistProfile(null);
+        return;
+      }
+      const fresh = toAuthUser(record);
+      set({ user: fresh, ready: true });
+      setWatchlistProfile(fresh.id);
       return;
     }
     try {
       const r = await apiGet<{ user: AuthUser; accountId: number }>(authPath('me'));
-      persist(token, r.user);
       set({ user: r.user, ready: true });
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         // Token rejected by the backend — drop the dead session.
-        persist(null, null);
+        persist(null);
         set({ token: null, user: null, ready: true });
+        setWatchlistProfile(null);
       } else {
         // Network error / no backend (offline & snapshot modes) — keep the
         // cached session; anonymous browsing and local paper trading continue.
@@ -155,9 +223,14 @@ export const useAuth = create<AuthState>((set, get) => ({
   setOnboarded: async () => {
     const { token, user } = get();
     if (!token || !user || user.hasOnboarded) return;
+    if (accountsAreLocal || isLocalToken(token)) {
+      const updated = updateLocalAccount(user.id, { hasOnboarded: true });
+      if (!updated) return;
+      set({ user: toAuthUser(updated) });
+      return;
+    }
     try {
       const r = await apiPatch<{ user: AuthUser }>(authPath('me'), { hasOnboarded: true });
-      persist(token, r.user);
       set({ user: r.user });
     } catch {
       // offline — walkthrough state just won't persist server-side

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AdvChart, { ADV_RANGES, type AdvRangeId } from '../components/charts/AdvChart';
 import CompanyNewsCard from '../components/CompanyNewsCard';
+import FundamentalCharts from '../components/FundamentalCharts';
 import RatingGauge from '../components/RatingGauge';
 import { get } from '../api';
 import { computeTech } from '../ai';
@@ -265,6 +266,32 @@ export default function Asset() {
           )}
         </div>
       </div>
+
+      {data.className === 'stock' || data.className === 'etf' ? (
+        data.financials?.years?.length ? (
+          <FundamentalCharts
+            symbol={symbol}
+            analysis={null}
+            yahooFinancials={data.financials}
+            global
+            title="Valuation history (Yahoo)"
+          />
+        ) : (
+          <section className="panel asset-stats">
+            <div className="panel-title"><h3>Valuation history</h3></div>
+            <p className="hint">Yahoo does not publish annual statements for this instrument, so the price chart is the available history.</p>
+          </section>
+        )
+      ) : (
+        <section className="panel asset-stats">
+          <div className="panel-title"><h3>Valuation history</h3></div>
+          <p className="hint">
+            {data.className === 'crypto'
+              ? 'Crypto has no earnings, book value or sales, so there are no P/E, P/B or EV/EBITDA charts. The price chart above is the full read available for this asset.'
+              : 'This asset class has no company earnings or balance sheet, so price is the fundamental history available.'}
+          </p>
+        </section>
+      )}
 
       <section className="panel asset-stats">
         <div className="panel-title">

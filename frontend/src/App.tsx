@@ -18,6 +18,7 @@ const DashInsights = lazy(() => import('./pages/Dashboard'));
 const Screener = lazy(() => import('./pages/Screener'));
 const Sectors = lazy(() => import('./pages/Sectors'));
 const SectorDetail = lazy(() => import('./pages/SectorDetail'));
+const RatioTest = lazy(() => import('./pages/RatioTest'));
 const Stock = lazy(() => import('./pages/Stock'));
 const AssetDetail = lazy(() => import('./pages/Asset'));
 const Trading = lazy(() => import('./pages/Trading'));
@@ -83,6 +84,7 @@ export default function App() {
               <Route path="/screener" element={<Screener />} />
               <Route path="/sectors" element={<Sectors />} />
               <Route path="/sector/:slug" element={<SectorDetail />} />
+              <Route path="/ratio-test" element={<RatioTest />} />
               <Route path="/learn" element={<LearnHome />} />
               <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
               <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />

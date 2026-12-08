@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
-import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, CAP_LABEL } from '../ws';
+import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, reloadFundamentals, CAP_LABEL } from '../ws';
 import { fmt, fmtPct, fmtMoney, fmtCompact, fmtSessionStamp, cls } from '../format';
 import LivePrice from '../components/LivePrice';
 import { useToast } from '../components/Toasts';
@@ -670,6 +670,23 @@ export default function Stock() {
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
   const [peerDetailed, setPeerDetailed] = useState(false);
   const peerScrollPending = useRef(false);
+  const [modelAttempted, setModelAttempted] = useState(false);
+  const [modelBusy, setModelBusy] = useState(false);
+  const [modelRetryFailed, setModelRetryFailed] = useState(false);
+
+  const retryModel = async () => {
+    setModelBusy(true);
+    setModelRetryFailed(false);
+    try {
+      const ok = await reloadFundamentals(upper);
+      if (!ok) setModelRetryFailed(true);
+    } catch {
+      setModelRetryFailed(true);
+    } finally {
+      setModelBusy(false);
+      setModelAttempted(true);
+    }
+  };
 
   const [importState, setImportState] = useState<'idle' | 'busy' | 'queued' | 'error'>('idle');
   const requestImport = async () => {
@@ -738,10 +755,13 @@ export default function Stock() {
     if (symbolChanged) setTab('overview', true);
     setOvRange('1y');
     setDayRows([]);
+    setModelAttempted(false);
+    setModelBusy(false);
+    setModelRetryFailed(false);
     void refreshSymbols([upper]);
     // any symbol - inside or outside the nightly universe - gets full
     // fundamentals/AI/competition data on demand via the free relay
-    void ensureFundamentals([upper]);
+    void ensureFundamentals([upper]).finally(() => setModelAttempted(true));
     void fetchRelayNews(upper).then((arts) => {
       if (arts.length) setStockNewsArt(arts);
     });
@@ -766,7 +786,13 @@ export default function Stock() {
     const quoteTimer = setInterval(() => {
       void refreshSymbols([upper]);
     }, 12_000);
-    return () => clearInterval(quoteTimer);
+    // Show the in-place retry only after the on-demand fetch has had its
+    // chance (or a slow relay has clearly stalled), never as a flash.
+    const modelTimer = setTimeout(() => setModelAttempted(true), 12_000);
+    return () => {
+      clearInterval(quoteTimer);
+      clearTimeout(modelTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [upper]);
 
@@ -1097,7 +1123,7 @@ export default function Stock() {
                 <span><b className="sell">{techRating.sell}</b> sell</span>
                 <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>
               </div>
-              {analysis ? (
+              {analysis && analysis.verdict?.rating ? (
                 <div>
                   <div className="rating-model-line">
                     <span>Our model</span>
@@ -1135,7 +1161,22 @@ export default function Stock() {
                   </div>
                 </div>
               ) : (
-                <div className="empty">Analyst model pending - appears after the next automation run.</div>
+                <div className={`model-retry${modelRetryFailed ? ' failed' : ''}`} role="status" aria-live="polite">
+                  <div className="model-retry-copy">
+                    <b>{modelAttempted ? 'Model unavailable right now' : 'Loading our model...'}</b>
+                    <p>
+                      {modelAttempted
+                        ? 'The data relay did not return a rating. Retry this card; the rest of the page stays as it is.'
+                        : 'Fetching the latest rating and fair-value check.'}
+                    </p>
+                    {modelRetryFailed && <span className="model-retry-error">Still unavailable. Try again in a moment.</span>}
+                  </div>
+                  {modelAttempted && (
+                    <button type="button" className="btn slim" onClick={retryModel} disabled={modelBusy}>
+                      {modelBusy ? 'Reloading...' : 'Reload model'}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

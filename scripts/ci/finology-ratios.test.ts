@@ -58,6 +58,24 @@ const html = `
     </div>
   </div>
 
+  <div id="mainContent_divROA" class="col-12 col-md-3">
+    <div class="card cardscreen cardsmall">
+      <h4>ROA%
+        <span class="infolink" data-tooltip="tooltip" title="Return on assets."><i class="fas fa-info-circle"></i></span>
+      </h4>
+      <h2><span class="Number">4.4644</span></h2>
+    </div>
+  </div>
+
+  <div id="mainContent_divPEG" class="col-12 col-md-3">
+    <div class="card cardscreen cardsmall">
+      <h4>PEG Ratio
+        <span class="infolink" data-tooltip="tooltip" title="Price/earnings to growth."><i class="fas fa-info-circle"></i></span>
+      </h4>
+      <span class="h2">NA</span>
+    </div>
+  </div>
+
   <div id="mainContent_divEmpty" class="col-12 col-md-3">
     <div class="card cardscreen cardsmall">
       <h4>Nothing</h4>
@@ -68,7 +86,7 @@ const html = `
 const parsed = parseFinologyRatios(html);
 assert(parsed, 'ratio section should parse');
 assert.equal(parsed.asOf, '2026');
-assert.equal(parsed.cards.length, 4);
+assert.equal(parsed.cards.length, 6);
 
 const essentials = new Map(parsed.essentials.map((entry) => [entry.key, entry.value]));
 assert.equal(essentials.get('market cap'), '9,21,165 Cr');
@@ -113,6 +131,18 @@ assert(cfo);
 assert.equal(cfo.label, 'CFO/PAT (5 Yr. Avg.)');
 assert.equal(cfo.value, 0.91);
 assert.equal(cfo.series.length, 0);
+
+const roa = parsed.cards.find((card) => card.key === 'roa');
+assert(roa);
+assert.equal(roa.value, 4.4644);
+assert.equal(roa.unit, 'pct');
+
+const peg = parsed.cards.find((card) => card.key === 'peg ratio');
+assert(peg);
+assert.equal(peg.value, null);
+assert.equal(peg.na, true);
+assert.equal(peg.unit, 'x');
+assert.equal(peg.info, 'Price/earnings to growth.');
 
 assert.equal(parsed.cards.some((card) => card.label === 'Nothing'), false);
 assert.equal(parseFinologyRatios('<p>no ratios</p>'), null);

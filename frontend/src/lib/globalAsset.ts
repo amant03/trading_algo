@@ -13,23 +13,6 @@ export interface GlobalAssetQuote {
   currency: string | null;
 }
 
-/** Annual income-statement rows carried by the macro endpoint for US names. */
-export interface GlobalFinancialYear {
-  label: string;
-  date: string;
-  revenue: number | null;
-  operatingIncome: number | null;
-  netIncome: number | null;
-  eps: number | null;
-  shares: number | null;
-}
-
-export interface GlobalFinancials {
-  years: GlobalFinancialYear[];
-  debt: number | null;
-  shares: number | null;
-}
-
 export interface GlobalAssetProfile {
   sector: string | null;
   industry: string | null;
@@ -46,6 +29,26 @@ export interface GlobalAssetNews {
   publishedAt: string;
 }
 
+export interface GlobalFinancialYear {
+  label: string;
+  date: string;
+  revenue: number | null;
+  operatingIncome: number | null;
+  netIncome: number | null;
+  eps: number | null;
+  shares: number | null;
+}
+
+export interface GlobalFinancials {
+  years: GlobalFinancialYear[];
+  shares: number | null;
+  marketCap: number | null;
+  price: number | null;
+  debt: number | null;
+  cash: number | null;
+  source: 'yahoo';
+}
+
 export interface GlobalAssetSnapshot {
   symbol: string;
   name: string;
@@ -57,6 +60,8 @@ export interface GlobalAssetSnapshot {
   profile: GlobalAssetProfile;
   stats: { label: string; value: string }[];
   news: GlobalAssetNews[];
+  /** Present for US stocks/ETFs where Yahoo publishes annual statements. */
+  financials?: GlobalFinancials | null;
   fetchedAt: string;
 }
 

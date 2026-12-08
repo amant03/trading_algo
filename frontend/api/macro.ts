@@ -1724,7 +1724,7 @@ async function globalResponse(request: Request): Promise<Response> {
     try {
       const res = await fetch(
         `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}` +
-          `?modules=assetProfile,summaryDetail,defaultKeyStatistics,financialData,price,quoteType` +
+          `?modules=assetProfile,summaryDetail,defaultKeyStatistics,financialData,price,quoteType,incomeStatementHistory` +
           `&crumb=${encodeURIComponent(session.crumb)}`,
         {
           headers: {
@@ -1878,6 +1878,42 @@ async function globalResponse(request: Request): Promise<Response> {
     employees: yValue(profileMod, 'fullTimeEmployees'),
   };
 
+  const incomeMod = result.incomeStatementHistory as
+    | { incomeStatementHistory?: Array<Record<string, unknown>> }
+    | undefined;
+  const shares = yValue(keyStats, 'sharesOutstanding');
+  const financialYears = (incomeMod?.incomeStatementHistory ?? [])
+    .map((row) => {
+      const end = yValue(row, 'endDate');
+      if (end == null) return null;
+      const date = new Date(end * 1000).toISOString().slice(0, 10);
+      const revenue = yValue(row, 'totalRevenue');
+      const operatingIncome = yValue(row, 'operatingIncome');
+      const netIncome = yValue(row, 'netIncome');
+      return {
+        label: `FY${date.slice(2, 4)}`,
+        date,
+        revenue,
+        operatingIncome,
+        netIncome,
+        eps: netIncome != null && shares ? netIncome / shares : null,
+        shares,
+      };
+    })
+    .filter((y): y is NonNullable<typeof y> => y != null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const financials = financialYears.length
+    ? {
+        years: financialYears,
+        shares,
+        marketCap,
+        price: priceValue,
+        debt: yValue(financial, 'totalDebt'),
+        cash: yValue(financial, 'totalCash'),
+        source: 'yahoo' as const,
+      }
+    : null;
+
   const news = await globalNews(symbol, name);
   const body = {
     symbol,
@@ -1890,6 +1926,7 @@ async function globalResponse(request: Request): Promise<Response> {
     profile,
     stats,
     news,
+    financials,
     fetchedAt: new Date().toISOString(),
   };
   globalCache.set(symbol, { at: Date.now(), body });
@@ -2236,28 +2273,71 @@ async function screenerHtml(symbol: string): Promise<string | null> {
 }
 
 async function filingText(url: string): Promise<string | null> {
+  // The transcript is usually a BSE/NSE PDF behind a viewer URL. Try the
+  // direct filing URL first (with the exchange referer), then the original
+  // link, then a neutral request. A single blocked redirect used to discard
+  // an otherwise readable transcript.
+  const attempts: { url: string; referer?: string }[] = [];
   try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': PEERS_UA, Accept: '*/*', Referer: 'https://www.screener.in/' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!res.ok) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 5 || buf.subarray(0, 4).toString() !== '%PDF' || buf.length > 8_000_000) return null;
-    // Loaded only for a filing. A top-level import crashes this function on Vercel.
-    const { createRequire } = await import('node:module');
-    const pdfParse = createRequire(`${process.cwd()}/package.json`)('pdf-parse/lib/pdf-parse.js') as (b: Buffer) => Promise<{ text?: string }>;
-    const parsed = await pdfParse(buf);
-    const text = String(parsed.text ?? '')
-      .replace(/ﬁ/g, 'fi')
-      .replace(/ﬂ/g, 'fl')
-      .replace(/[ \t]+/g, ' ')
-      .trim();
-    if (text.length < 200 || isFilingError(text)) return null;
-    return text;
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    const onBse = host === 'bseindia.com' || host.endsWith('.bseindia.com');
+    const onNse = host === 'nseindia.com' || host.endsWith('.nseindia.com');
+    if (onBse) {
+      const pname = parsed.searchParams.get('Pname');
+      if (pname) {
+        for (const bucket of ['AttachHis', 'AttachLive', 'AttachCorp']) {
+          attempts.push({
+            url: `https://www.bseindia.com/xml-data/corpfiling/${bucket}/${encodeURIComponent(pname)}`,
+            referer: 'https://www.bseindia.com/',
+          });
+        }
+      }
+    }
+    if (onNse) {
+      attempts.push({ url, referer: 'https://www.nseindia.com/' });
+    }
   } catch {
-    return null;
+    // fall through to the generic attempts
   }
+  attempts.push(
+    { url, referer: 'https://www.bseindia.com/' },
+    { url, referer: 'https://www.screener.in/' },
+    { url },
+  );
+
+  for (const attempt of attempts) {
+    try {
+      const res = await fetch(attempt.url, {
+        headers: {
+          'User-Agent': PEERS_UA,
+          Accept: '*/*',
+          ...(attempt.referer ? { Referer: attempt.referer } : {}),
+        },
+        signal: AbortSignal.timeout(12_000),
+        redirect: 'follow',
+      });
+      if (!res.ok) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 5 || buf.subarray(0, 4).toString() !== '%PDF' || buf.length > 8_000_000) continue;
+      // A static dynamic import lets Vercel's file tracer include pdf-parse.
+      // A top-level import crashes this function on Vercel because pdf-parse's
+      // index reads a bundled test PDF when it has no parent module.
+      const mod = await import('pdf-parse/lib/pdf-parse.js');
+      const pdfParse = ((mod as { default?: unknown }).default ?? mod) as (b: Buffer) => Promise<{ text?: string }>;
+      const parsed = await pdfParse(buf);
+      const text = String(parsed.text ?? '')
+        .replace(/\uFB01/g, 'fi')
+        .replace(/\uFB02/g, 'fl')
+        .replace(/[ \t]+/g, ' ')
+        .trim();
+      if (text.length < 200 || isFilingError(text)) continue;
+      return text;
+    } catch {
+      // try the next source
+    }
+  }
+  return null;
 }
 
 function pageName(html: string, symbol: string): string {
@@ -3042,6 +3122,8 @@ interface RatioCard {
   y5: number | null;
   series: { label: string; value: number }[];
   info: string | null;
+  /** Finology publishes "NA" for ratios with no meaningful value. */
+  na?: boolean;
 }
 
 interface RatiosBody {
@@ -3194,6 +3276,22 @@ function ratioSeries(body: string): { label: string; value: number }[] {
   }
 }
 
+/** Screener-style cards put the headline in <h2><span class="Number">X</span>,
+ *  while others use <span class="h2">X</span> or <span class="h2"><span
+ *  class="Number">X</span></span>. Read both shapes. */
+function ratioHeadline(body: string): number | null {
+  const h2 = /<h2[^>]*>([\s\S]*?)<\/h2>/i.exec(body)?.[1];
+  if (h2) {
+    const value = ratioNumber(h2);
+    if (value !== null) return value;
+  }
+  const span =
+    /<span[^>]*class=(?:"[^"]*\bh2\b[^"]*"|'[^']*\bh2\b[^']*')[^>]*>([\s\S]*?)<\/span>/i.exec(
+      body,
+    )?.[1];
+  return span ? ratioNumber(span) : null;
+}
+
 export function parseFinologyEssentials(html: string): RatioEssential[] {
   const start = html.indexOf('id="mainContent_updAddRatios"');
   if (start < 0) return [];
@@ -3247,7 +3345,8 @@ export function parseFinologyRatios(
     seen.add(key);
 
     const unit = ratioUnit(label, key);
-    const chartUnit: RatioUnit = key === 'sales growth' || key === 'profit growth' ? 'cr' : unit;
+    const chartUnit: RatioUnit =
+      key === 'sales growth' || key === 'profit growth' || key === 'income growth' ? 'cr' : unit;
     const series = ratioSeries(body);
 
     let y1: number | null = null;
@@ -3264,12 +3363,14 @@ export function parseFinologyRatios(
     }
 
     let value = y1;
-    if (value == null) {
-      const headline = /<span class="h2">([\s\S]*?)<\/span>\s*<\/span>/i.exec(body)?.[1];
-      if (headline) value = ratioNumber(headline);
-    }
+    if (value == null) value = ratioHeadline(body);
     if (value == null && series.length) value = series[series.length - 1].value;
-    if (value == null && y3 == null && y5 == null && !series.length) continue;
+    const info = ratioInfo(head[0]);
+    const na = value == null && y1 == null && y3 == null && y5 == null && !series.length;
+    // A card with no number and no info is a malformed/empty tile, not a
+    // ratio. Keep genuine Finology "NA" cards (PEG, EPS growth) so the page
+    // still shows all eight tiles.
+    if (na && !info) continue;
 
     if (!asOf && series.length) asOf = series[series.length - 1].label;
     cards.push({
@@ -3282,14 +3383,15 @@ export function parseFinologyRatios(
       y3,
       y5,
       series,
-      info: ratioInfo(head[0]),
+      info,
+      ...(na ? { na: true } : {}),
     });
   }
 
   return cards.length ? { asOf, cards, essentials: parseFinologyEssentials(html) } : null;
 }
 
-async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
+export async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
   try {
     const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
       headers: {

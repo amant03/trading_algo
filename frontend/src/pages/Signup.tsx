@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../auth';
+import { accountsAreLocal, useAuth } from '../auth';
 
 export default function Signup() {
   const navigate = useNavigate();
@@ -21,9 +21,9 @@ export default function Signup() {
 
   return (
     <div style={{ maxWidth: 420, margin: '48px auto' }}>
-      <h1 style={{ marginBottom: 4 }}>Create your account</h1>
+      <h1 style={{ marginBottom: 4 }}>Create a profile</h1>
       <p className="muted" style={{ marginBottom: 20, fontSize: 13 }}>
-        Free forever. You get a ₹1,00,000 virtual paper-trading portfolio — no real money involved, ever.
+        Just an email and a password. Each profile keeps its own watchlist.
       </p>
       <div className="panel reveal">
         <form onSubmit={submit}>
@@ -59,7 +59,7 @@ export default function Signup() {
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder="At least 8 characters"
               minLength={8}
               required
             />
@@ -70,12 +70,17 @@ export default function Signup() {
             </div>
           )}
           <button className="btn primary" style={{ width: '100%' }} disabled={busy}>
-            {busy ? 'Creating…' : 'Create account'}
+            {busy ? 'Creating profile...' : 'Create profile'}
           </button>
         </form>
       </div>
+      {accountsAreLocal && (
+        <p className="muted" style={{ marginTop: 12, fontSize: 12 }}>
+          This profile is saved in this browser on this device. Clearing site data removes it.
+        </p>
+      )}
       <p className="muted" style={{ marginTop: 14, fontSize: 13 }}>
-        Already have one? <Link to={`/login${next !== '/' ? `?next=${encodeURIComponent(next)}` : ''}`}>Log in</Link>
+        Already have a profile? <Link to={`/login${next !== '/' ? `?next=${encodeURIComponent(next)}` : ''}`}>Log in</Link>
       </p>
     </div>
   );

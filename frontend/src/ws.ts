@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { get, post, del, fetchWithTimeout } from './api';
+import { AUTH_TOKEN_KEY, get, post, del, fetchWithTimeout } from './api';
 import { sessionDailyPoints } from './lib/dailySeries';
 import { NSE_UNIVERSE } from './lib/nse';
 import type { Snapshot, Signal, NewsItem, NewsArticle, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
@@ -63,39 +63,102 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 let relayTimer: ReturnType<typeof setTimeout> | null = null;
 let snapshotTimer: ReturnType<typeof setInterval> | null = null;
 
-// ---- persistent watchlist (works on the static deploy with no backend) ----
-const WL_KEY = 'tradealgo.watchlist.v1';
-
-function loadWatchlist(): string[] {
+// ---- per-profile persistent watchlist ----
+// The static deploy has no accounts backend, so each device-local profile
+// gets its own list. Guest keeps the older single-list behaviour (and the
+// legacy v1 key is adopted once on first run).
+const WL_LEGACY_KEY = 'tradealgo.watchlist.v1';
+const WL_KEY_PREFIX = 'tradealgo.watchlist.v2';
+function readCachedUserId(): number | null {
   try {
-    const raw = localStorage.getItem(WL_KEY);
-    if (raw) {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) return [...new Set(arr.filter((x): x is string => typeof x === 'string'))];
-    }
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token || !token.startsWith('local.')) return null;
+    const id = Number(token.split('.')[1]);
+    return Number.isFinite(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+let activeWatchlistUserId: number | null = readCachedUserId();
+
+const watchlistKey = (userId: number | null): string =>
+  `${WL_KEY_PREFIX}.${userId == null ? 'guest' : `u${userId}`}`;
+
+function readList(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const arr = JSON.parse(raw) as unknown;
+    if (Array.isArray(arr)) return [...new Set(arr.filter((x): x is string => typeof x === 'string'))];
   } catch {
     // ignore corrupt storage
   }
   return [];
 }
 
-function saveWatchlist(list: string[]): void {
+function writeList(key: string, list: string[]): void {
   try {
-    localStorage.setItem(WL_KEY, JSON.stringify(list));
+    localStorage.setItem(key, JSON.stringify(list));
   } catch {
     // storage unavailable — skip persistence
   }
 }
 
-/** Merge the server watchlist in when a real backend is reachable. */
+function loadWatchlist(userId: number | null = activeWatchlistUserId): string[] {
+  const key = watchlistKey(userId);
+  const own = readList(key);
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(key);
+  } catch {
+    // storage unavailable
+  }
+  if (stored) return own;
+  if (userId == null) {
+    const legacy = readList(WL_LEGACY_KEY);
+    if (legacy.length) {
+      writeList(key, legacy);
+      return legacy;
+    }
+  }
+  return own;
+}
+
+/**
+ * Point future watchlist writes at a profile and load that profile's list.
+ * `seedFromGuest` carries a list built before signup into the new profile.
+ */
+export function setWatchlistProfile(
+  userId: number | null,
+  options: { seedFromGuest?: boolean } = {},
+): void {
+  const switched = activeWatchlistUserId !== userId;
+  activeWatchlistUserId = userId;
+  let list = loadWatchlist(userId);
+  if (options.seedFromGuest && userId != null) {
+    const guest = loadWatchlist(null);
+    if (guest.length) {
+      list = [...new Set([...guest, ...list])];
+      writeList(watchlistKey(userId), list);
+    }
+  }
+  const current = useLive.getState().watchlist;
+  const changed = switched || current.length !== list.length || current.some((sym, i) => sym !== list[i]);
+  if (changed) useLive.getState().setWatchlist(list);
+}
+
+/** Merge the server watchlist in when a real backend session is present. */
 export async function syncWatchlist(): Promise<void> {
   try {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token || token.startsWith('local.')) return;
     const server = await get<string[]>('/api/watchlist');
     if (!Array.isArray(server)) return;
     const st = useLive.getState();
     const merged = [...new Set([...st.watchlist, ...server])];
     useLive.getState().setWatchlist(merged);
-    saveWatchlist(merged);
+    writeList(watchlistKey(activeWatchlistUserId), merged);
   } catch {
     // no backend — local list stands
   }
@@ -138,13 +201,21 @@ export const useLive = create<LiveState>((set, get) => ({
     const had = cur.includes(sym);
     const next = had ? cur.filter((s) => s !== sym) : [...cur, sym];
     set({ watchlist: next });
-    saveWatchlist(next);
+    writeList(watchlistKey(activeWatchlistUserId), next);
     // watchlisted symbols get priority on-demand fundamentals immediately
     if (!had) void ensureFundamentals([sym]);
-    // best-effort server sync — never blocks or errors the UI when there is
-    // no backend (local list wins).
-    if (!had) post(`/api/watchlist/${encodeURIComponent(sym)}`, {}).catch(() => {});
-    else del(`/api/watchlist/${encodeURIComponent(sym)}`).catch(() => {});
+    // Best-effort server sync for a hosted backend session. Device-local
+    // profiles skip it entirely — there is no account row to write to.
+    let token: string | null = null;
+    try {
+      token = localStorage.getItem(AUTH_TOKEN_KEY);
+    } catch {
+      // storage unavailable
+    }
+    if (token && !token.startsWith('local.')) {
+      if (!had) post(`/api/watchlist/${encodeURIComponent(sym)}`, {}).catch(() => {});
+      else del(`/api/watchlist/${encodeURIComponent(sym)}`).catch(() => {});
+    }
     return !had;
   },
   updateSnapshots: (items) => {
@@ -180,11 +251,10 @@ interface QuoteLike {
   dayOpen?: number | null;
   dayHigh?: number | null;
   dayLow?: number | null;
+  ts?: number | null;
   dayVolume?: number | null;
   volume?: number | null;
   basePrice?: number | null;
-  /** Quote time in ms. Without this the UI stamps the fetch time as the quote time. */
-  ts?: number | null;
 }
 
 /** Map /api/instruments rows or snapshot.json quotes into Snapshot shape.
@@ -199,6 +269,7 @@ function quotesToSnapshots(list: QuoteLike[], sourceTs?: number): Snapshot[] {
       const changePct = Number(q.changePct ?? 0);
       const prevClose = Number(q.prevClose ?? (price - price * (changePct / 100)));
       const change = Number(q.change ?? price - prevClose);
+      const quoteTs = Number(q.ts ?? now);
       return {
         instrumentId: 0,
         symbol: String(q.symbol),
@@ -210,7 +281,10 @@ function quotesToSnapshots(list: QuoteLike[], sourceTs?: number): Snapshot[] {
         dayHigh: Number(q.dayHigh ?? price),
         dayLow: Number(q.dayLow ?? price),
         dayVolume: Number(q.dayVolume ?? q.volume ?? 0),
-        ts: Number(q.ts ?? now),
+        // Prefer the exchange quote time when the feed carries one; `now`
+        // only means "when this snapshot was fetched" and would label a
+        // 15:30 close as an evening update.
+        ts: Number.isFinite(quoteTs) && quoteTs > 0 ? quoteTs : now,
       } satisfies Snapshot;
     });
 }
@@ -634,12 +708,45 @@ const fundaFetching = new Set<string>();
 
 const fundaRefreshed = new Set<string>();
 
+const FUNDA_TIMEOUT_MS = 22_000;
+const FUNDA_REFRESH_TIMEOUT_MS = 28_000;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 function staleAnalysis(s: string): boolean {
   const existing = useLive.getState().fundamentals[s];
   if (!existing || !existing.financials) return true;
+  // Partial rows (older artifact entries, or a relay that answered without
+  // the model) must be fetched again instead of counting as complete.
+  if (!existing.verdict?.rating) return true;
+  const view = existing.financials.views?.[existing.financials.defaultView];
+  const hasStatements = Boolean(view?.pl?.years?.length);
+  if (!hasStatements) return true;
   if (fundaRefreshed.has(s)) return false;
   if (!existing.financials.finology) return true;
   return false;
+}
+
+/** One /api/funda call. Returns the symbols that came back with a usable
+ *  verdict, so a partial/failed response never gets marked as refreshed. */
+async function fetchFundaBatch(
+  batch: string[],
+  options: { refresh?: boolean } = {},
+): Promise<Set<string>> {
+  const query =
+    `/api/funda?symbols=${encodeURIComponent(batch.join(','))}` +
+    (options.refresh ? '&refresh=1' : '');
+  const res = await fetchWithTimeout(
+    query,
+    { cache: 'no-store' },
+    options.refresh ? FUNDA_REFRESH_TIMEOUT_MS : FUNDA_TIMEOUT_MS,
+  );
+  if (!res.ok) return new Set();
+  const data = (await res.json()) as { stocks?: Record<string, StockAnalysis> };
+  const stocks = data?.stocks;
+  if (!stocks) return new Set();
+  useLive.getState().setAnalysis(stocks, {});
+  return new Set(Object.keys(stocks).filter((s) => Boolean(stocks[s]?.verdict?.rating)));
 }
 
 export async function ensureFundamentals(symbols: string[]): Promise<void> {
@@ -649,23 +756,59 @@ export async function ensureFundamentals(symbols: string[]): Promise<void> {
   });
   if (!missing.length) return;
   for (const s of missing) fundaFetching.add(s);
+  const settled = new Set<string>();
   try {
     for (let i = 0; i < missing.length; i += 8) {
       const batch = missing.slice(i, i + 8);
-      try {
-        const res = await fetchWithTimeout(`/api/funda?symbols=${encodeURIComponent(batch.join(','))}`, { cache: 'no-store' });
-        if (!res.ok) continue;
-        const data = (await res.json()) as { stocks?: Record<string, StockAnalysis> };
-        if (data?.stocks) useLive.getState().setAnalysis(data.stocks, {});
-      } catch {
-        // relay hiccup — a later ensure call retries
+      const needsStatements = batch.some((s) => {
+        const existing = useLive.getState().fundamentals[s];
+        const view = existing?.financials?.views?.[existing.financials.defaultView];
+        return !view?.pl?.years?.length;
+      });
+      // A cold serverless start or a slow upstream is usually gone by the
+      // second attempt. Without this, one timeout blanked the model until a
+      // full page reload.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const got = await fetchFundaBatch(batch, { refresh: needsStatements });
+          for (const sym of got) settled.add(sym);
+          if (batch.every((sym) => got.has(sym))) break;
+        } catch {
+          // fall through to the backoff retry
+        }
+        if (attempt === 0) await sleep(600);
       }
     }
   } finally {
     for (const s of missing) {
       fundaFetching.delete(s);
-      fundaRefreshed.add(s);
+      // Only a real row counts as refreshed; a failure stays retryable.
+      if (settled.has(s)) fundaRefreshed.add(s);
     }
+  }
+}
+
+/** Force a fresh model for one symbol. Used by the in-place reload button. */
+export async function reloadFundamentals(symbol: string): Promise<boolean> {
+  const sym = symbol.trim().toUpperCase();
+  if (!sym) return false;
+  fundaFetching.add(sym);
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const got = await fetchFundaBatch([sym], { refresh: true });
+        if (got.has(sym) && useLive.getState().fundamentals[sym]?.verdict?.rating) {
+          fundaRefreshed.add(sym);
+          return true;
+        }
+      } catch {
+        // retry below
+      }
+      if (attempt < 2) await sleep(700 * (attempt + 1));
+    }
+    return false;
+  } finally {
+    fundaFetching.delete(sym);
   }
 }
 
