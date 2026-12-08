@@ -609,7 +609,7 @@
 
 .paper-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   overflow: visible;
   border: 0;
@@ -1376,6 +1376,25 @@
   background: var(--panel);
   z-index: 1;
 }
+.agent-daybooks { display: grid; gap: 14px; }
+.table.agent-daybook-table .tr {
+  grid-template-columns: 7.8rem minmax(7.4rem, 0.9fr) 5.2rem 4.6rem 2.6rem 5.4rem 7.4rem 8rem minmax(210px, 1.35fr) minmax(170px, 1.05fr);
+  width: 100%;
+}
+.table.agent-daybook-table .tr.head {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 1;
+}
+.agent-px {
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 button.agent-tape-row {
   display: grid;
   font: inherit;
@@ -1500,6 +1519,7 @@ button.agent-tape-row.active { background: rgba(37, 99, 235, 0.07); }
   .agent-trades { overflow-x: auto; }
   .agent-trades .tr { min-width: 1040px; }
   .agent-tape-table .tr { min-width: 860px; }
+  .agent-daybook-table .tr { min-width: 1280px; }
   .agent-leaderboard { overflow-x: auto; }
   .agent-leaderboard .tr { min-width: 720px; }
 }

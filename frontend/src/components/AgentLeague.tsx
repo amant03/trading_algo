@@ -420,7 +420,113 @@ function AgentCard({
   );
 }
 
-export default function AgentLeague() {
+function sessionRows(day: DayFile) {
+  const rows = day.agents.flatMap((a) =>
+    a.trades.map((t, i) => ({
+      ...t,
+      date: day.date,
+      agentNum: a.num,
+      agentName: a.name,
+      agentId: a.id,
+      ord: i,
+    })),
+  );
+  rows.sort((a, b) => {
+    if (a.time !== b.time) return a.time < b.time ? 1 : -1;
+    if (a.agentNum !== b.agentNum) return a.agentNum - b.agentNum;
+    return b.ord - a.ord;
+  });
+  return rows;
+}
+
+function DayBook({
+  day,
+  selectedAgent,
+  onSelectAgent,
+}: {
+  day: DayFile;
+  selectedAgent: string | null;
+  onSelectAgent: (id: string) => void;
+}) {
+  const rows = sessionRows(day);
+  const bought = rows.filter((t) => t.side === 'BUY').length;
+  const sold = rows.filter((t) => t.side === 'SELL').length;
+  return (
+    <div className="panel reveal agent-tape">
+      <div className="panel-title" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <span className="section-kicker">{day.status === 'open' ? 'Live session' : 'Closed session'}</span>
+          <h3 style={{ margin: '2px 0 0' }}>{prettyDate(day.date)}</h3>
+        </div>
+        <span className="hint">
+          {rows.length} fill{rows.length === 1 ? '' : 's'}
+          {' · '}{bought} bought · {sold} sold
+          {' · '}{day.totalPnl >= 0 ? '+' : ''}{inr(day.totalPnl)}
+          {' · '}newest first
+        </span>
+      </div>
+      {rows.length === 0 ? (
+        <div className="empty">No fills this session — each agent stays in cash until its setup triggers.</div>
+      ) : (
+        <div className="agent-tape-scroll">
+          <div className="table agent-daybook-table">
+            <div className="tr head">
+              <span>Date / time</span>
+              <span>Bot</span>
+              <span>Symbol</span>
+              <span>Action</span>
+              <span>Qty</span>
+              <span>Price</span>
+              <span>P&amp;L</span>
+              <span>Exit</span>
+              <span>Price action</span>
+              <span>Why</span>
+            </div>
+            {rows.map((t) => (
+              <button
+                type="button"
+                className={`tr agent-tape-row${selectedAgent === t.agentId ? ' active' : ''}`}
+                key={`${t.date}-${t.agentId}-${t.time}-${t.symbol}-${t.side}-${t.ord}`}
+                onClick={() => onSelectAgent(t.agentId)}
+              >
+                <span className="mono agent-when">{dateTime(t.date, t.time)}</span>
+                <span className="agent-tape-who">
+                  <b>Agent {t.agentNum}</b>
+                  <span className="muted">{t.agentName}</span>
+                  <span className="muted">{STRAT_LABEL[t.strategy] ?? t.strategy}</span>
+                </span>
+                <span>
+                  <Link className="mono" to={`/stock/${t.symbol}`} onClick={(e) => e.stopPropagation()}>{t.symbol}</Link>
+                </span>
+                <span className={t.side === 'BUY' ? 'up' : 'down'} style={{ fontWeight: 700 }}>{t.side === 'BUY' ? 'Bought' : 'Sold'}</span>
+                <span className="mono">{t.qty}</span>
+                <span className="mono">{inr(t.price, 2)}</span>
+                <span className={cls(t.side === 'SELL' ? t.pnl : null)} style={{ fontWeight: 600 }}>
+                  {t.side === 'SELL' ? `${inr(t.pnl)}${t.retPct != null ? ` (${t.retPct >= 0 ? '+' : ''}${t.retPct}%)` : ''}` : '—'}
+                </span>
+                <span>
+                  <span className={`agent-exit ${t.exitClass}`}>{t.side === 'BUY' ? 'Entry' : EXIT_LABEL[t.exitClass]}</span>
+                  {t.newsDriven && <span className="agent-news">NEWS</span>}
+                </span>
+                <span className="mono agent-px">{t.tech || '—'}</span>
+                <span className="agent-why">
+                  <div>{t.reason}</div>
+                  {t.stopPrice != null && (
+                    <div className="muted agent-levels">
+                      stop {inr(t.stopPrice, 2)} · target {inr(t.targetPrice, 2)}
+                    </div>
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AgentLeague({ scope = 'history' }: { scope?: 'history' | 'today' }) {
   const [data, setData] = useState<AgentsFile | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -454,15 +560,34 @@ export default function AgentLeague() {
       );
       const best = results
         .filter((r): r is { json: AgentsFile; stamp: number } => r != null)
-        .sort((a, b) => b.stamp - a.stamp)[0];
+        .sort((a, b) => {
+          // A mirror can be hours behind on the CDN. Prefer the file whose
+          // newest session is later, then the later publish timestamp.
+          const aDay = a.json.today?.date ?? a.json.days[0]?.date ?? '';
+          const bDay = b.json.today?.date ?? b.json.days[0]?.date ?? '';
+          if (aDay !== bDay) return aDay < bDay ? 1 : -1;
+          return b.stamp - a.stamp;
+        })[0];
       if (!live) return;
       if (best) {
         setData((prev) => {
-          const prevStamp = prev ? Date.parse(prev.ts) || 0 : 0;
+          if (!prev) return best.json;
+          const prevDay = prev.today?.date ?? prev.days[0]?.date ?? '';
+          const nextDay = best.json.today?.date ?? best.json.days[0]?.date ?? '';
+          if (nextDay !== prevDay) return nextDay > prevDay ? best.json : prev;
+          const prevStamp = Date.parse(prev.ts) || 0;
           return best.stamp >= prevStamp ? best.json : prev;
         });
         setErr(null);
-        setSelectedDate((prev) => prev ?? best.json.today?.date ?? best.json.days[0]?.date ?? null);
+        setSelectedDate((prev) => {
+          const today = istToday();
+          const dates = best.json.days
+            .map((d) => d.date)
+            .filter((d) => (scope === 'today' ? d === today : d !== today))
+            .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+          if (prev && dates.includes(prev)) return prev;
+          return dates[0] ?? null;
+        });
       } else {
         setErr('The agent league has not been published yet — it is generated by the automation run.');
       }
@@ -473,35 +598,29 @@ export default function AgentLeague() {
       live = false;
       clearInterval(t);
     };
-  }, []);
+  }, [scope]);
 
-  const day = useMemo(() => {
+  const calendarToday = istToday();
+  const todayDay = useMemo(() => {
     if (!data) return null;
-    return data.days.find((d) => d.date === selectedDate) ?? data.today ?? data.days[0] ?? null;
-  }, [data, selectedDate]);
+    return data.days.find((d) => d.date === calendarToday)
+      ?? (data.today?.date === calendarToday ? data.today : null);
+  }, [data, calendarToday]);
+  const previousDays = useMemo(() => {
+    if (!data) return [];
+    return data.days
+      .filter((d) => d.date !== calendarToday)
+      .slice()
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }, [data, calendarToday]);
+  const day = useMemo(() => {
+    if (scope === 'today') return todayDay;
+    return previousDays.find((d) => d.date === selectedDate) ?? previousDays[0] ?? null;
+  }, [scope, todayDay, previousDays, selectedDate]);
 
   const dayRank = useMemo(() => {
     if (!day) return new Map<string, number>();
     return new Map([...day.agents].sort((a, b) => b.dayPnl - a.dayPnl).map((a, i) => [a.id, i + 1]));
-  }, [day]);
-
-  const tape = useMemo(() => {
-    if (!day) return [];
-    const rows = day.agents.flatMap((a) =>
-      a.trades.map((t, i) => ({
-        ...t,
-        agentNum: a.num,
-        agentName: a.name,
-        agentId: a.id,
-        ord: i,
-      })),
-    );
-    rows.sort((a, b) => {
-      if (a.time !== b.time) return a.time < b.time ? 1 : -1;
-      if (a.agentNum !== b.agentNum) return a.agentNum - b.agentNum;
-      return b.ord - a.ord;
-    });
-    return rows;
   }, [day]);
 
   const lessons = useMemo(() => {
@@ -518,7 +637,16 @@ export default function AgentLeague() {
   }, [data]);
 
   if (err) return <div className="empty">{err}</div>;
-  if (!data || !day) return <div className="empty">Loading the 10-agent league…</div>;
+  if (!data) return <div className="empty">Loading the 10-agent league…</div>;
+  if (!day) {
+    return (
+      <div className="empty">
+        {scope === 'today'
+          ? `No session published for ${prettyDate(calendarToday)} yet. The league file was last written ${new Date(data.ts).toLocaleString('en-IN')}.`
+          : `No earlier sessions are stored yet. Today’s fills are on the Today’s trades tab.`}
+      </div>
+    );
+  }
 
   const totalPnl = day.totalPnl;
   const totalEquity = data.config.totalCapital + totalPnl;
@@ -528,7 +656,6 @@ export default function AgentLeague() {
   const worst = [...day.agents].sort((a, b) => a.dayPnl - b.dayPnl)[0];
   const best = [...day.agents].sort((a, b) => b.dayPnl - a.dayPnl)[0];
   const selected = day.agents.find((a) => a.id === selectedAgent) ?? null;
-  const calendarToday = istToday();
   const latestDay = data.today ?? data.days[0] ?? null;
   const showingLatest = latestDay != null && day.date === latestDay.date;
   const todayIsPublished = latestDay?.date === calendarToday;
@@ -568,28 +695,37 @@ export default function AgentLeague() {
           <span className="section-kicker">What this is</span>
           <h3>Ten agents. ₹10,000 each. One clean scoreboard.</h3>
           <p>
-            Every agent runs a different strategy on NSE 5-minute bars. Each starts the session with a fresh
+            Every agent runs a different strategy on real NSE 5-minute bars. Each starts the session with a fresh
             <b> ₹{data.config.capitalPerAgent.toLocaleString('en-IN')}</b>, can lose at most
             <b> {Math.round(data.config.stopLossPct * 100)}% per trade</b> ({inr(data.config.capitalPerAgent * data.config.stopLossPct)}),
-            and is flat by 15:15. Click any agent to see today’s trades, every past fill, the indicator logic, and the exit reason.
+            and is flat by 15:15.
+            {scope === 'today'
+              ? ` This tab is ${prettyDate(calendarToday)} only: time, price action, which bot, price, exit and reason.`
+              : ` This tab keeps every session before ${prettyDate(calendarToday)}, day by day. Today’s fills are on the Today’s trades tab.`}
           </p>
         </div>
         <div className="agent-session-pick">
-          <label htmlFor="agent-day">Session</label>
-          <select
-            id="agent-day"
-            value={day.date}
-            onChange={(e) => {
-              setSelectedDate(e.target.value);
-              setSelectedAgent(null);
-            }}
-          >
-            {data.days.map((d) => (
-              <option key={d.date} value={d.date}>
-                {d.date} · {d.weekday}
-              </option>
-            ))}
-          </select>
+          {scope === 'history' ? (
+            <>
+              <label htmlFor="agent-day">Earlier session</label>
+              <select
+                id="agent-day"
+                value={day.date}
+                onChange={(e) => {
+                  setSelectedDate(e.target.value);
+                  setSelectedAgent(null);
+                }}
+              >
+                {previousDays.map((d) => (
+                  <option key={d.date} value={d.date}>
+                    {d.date} · {d.weekday}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <span>{prettyDate(day.date)}</span>
+          )}
           <span className={`agent-status ${day.status}`}>{day.status === 'open' ? 'SESSION LIVE' : 'CLOSED'}</span>
           <span className={`agent-feed-age${staleFeed ? ' stale' : ''}`}>
             {ageMin <= 0 ? 'league file updated just now' : `league file updated ${ageMin}m ago`}
@@ -600,7 +736,11 @@ export default function AgentLeague() {
 
       <div className="agent-summary panel reveal">
         <div className="agent-summary-main">
-          <div className="muted small">{day.status === 'open' ? 'League P&L today' : `League P&L · ${prettyDate(day.date)}`}</div>
+          <div className="muted small">
+            {scope === 'today'
+              ? (day.status === 'open' ? 'League P&L today' : `Today’s league · ${prettyDate(day.date)}`)
+              : `Earlier session · ${prettyDate(day.date)}`}
+          </div>
           <div className={`agent-summary-pnl ${cls(totalPnl)}`}>
             {totalPnl >= 0 ? '+' : ''}{inr(totalPnl)}
             <small>{totalPnl >= 0 ? '+' : ''}{((totalPnl / data.config.totalCapital) * 100).toFixed(2)}%</small>
@@ -635,67 +775,15 @@ export default function AgentLeague() {
         </div>
       </div>
 
-      <div className="panel reveal agent-tape">
-        <div className="panel-title" style={{ flexWrap: 'wrap', gap: 10 }}>
-          <div>
-            <span className="section-kicker">{day.status === 'open' ? 'Live tape' : 'Session tape'}</span>
-            <h3 style={{ margin: '2px 0 0' }}>
-              Bought and sold · {dateTime(day.date, '')}
-            </h3>
-          </div>
-          <span className="hint">
-            {tape.filter((t) => t.side === 'BUY').length} bought
-            {' · '}
-            {tape.filter((t) => t.side === 'SELL').length} sold
-            {' · '}
-            {day.agents.reduce((n, a) => n + a.open.length, 0)} still holding
-            {' · '}newest first
-          </span>
-        </div>
-        {tape.length === 0 ? (
-          <div className="empty">No fills yet this session — each agent stays in cash until its setup triggers.</div>
-        ) : (
-          <div className="agent-tape-scroll">
-            <div className="table agent-tape-table">
-              <div className="tr head">
-                <span>Date / time</span>
-                <span>Agent</span>
-                <span>What happened</span>
-                <span>Qty</span>
-                <span>Price</span>
-                <span>P&amp;L</span>
-                <span>Exit</span>
-              </div>
-              {tape.map((t) => (
-                <button
-                  type="button"
-                  className={`tr agent-tape-row${selectedAgent === t.agentId ? ' active' : ''}`}
-                  key={`${t.agentId}-${t.time}-${t.symbol}-${t.side}-${t.ord}`}
-                  onClick={() => setSelectedAgent(selectedAgent === t.agentId ? null : t.agentId)}
-                >
-                  <span className="mono agent-when">{dateTime(day.date, t.time)}</span>
-                  <span className="agent-tape-who">
-                    <b>Agent {t.agentNum}</b>
-                    <span className="muted">{t.agentName}</span>
-                  </span>
-                  <span className={`agent-action ${t.side === 'BUY' ? 'buy' : 'sell'}`}>
-                    {t.side === 'BUY' ? 'Bought' : 'Sold'}{' '}
-                    <Link className="mono" to={`/stock/${t.symbol}`} onClick={(e) => e.stopPropagation()}>{t.symbol}</Link>
-                  </span>
-                  <span className="mono">{t.qty}</span>
-                  <span className="mono">{inr(t.price, 2)}</span>
-                  <span className={cls(t.side === 'SELL' ? t.pnl : null)} style={{ fontWeight: 600 }}>
-                    {t.side === 'SELL' ? `${inr(t.pnl)}${t.retPct != null ? ` (${t.retPct >= 0 ? '+' : ''}${t.retPct}%)` : ''}` : '—'}
-                  </span>
-                  <span>
-                    <span className={`agent-exit ${t.exitClass}`}>{t.side === 'BUY' ? 'Entry' : EXIT_LABEL[t.exitClass]}</span>
-                    {t.newsDriven && <span className="agent-news">NEWS</span>}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+      <div className="agent-daybooks">
+        {(scope === 'today' ? [day] : previousDays).map((book) => (
+          <DayBook
+            key={book.date}
+            day={book}
+            selectedAgent={selectedAgent}
+            onSelectAgent={(id) => setSelectedAgent(selectedAgent === id ? null : id)}
+          />
+        ))}
       </div>
 
       <div className="agent-cards">
