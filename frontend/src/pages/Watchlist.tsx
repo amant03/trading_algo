@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLive, refreshSymbols } from '../ws';
 import { useAuth } from '../auth';
-import { fmt, fmtPct, cls } from '../format';
+import LivePrice from '../components/LivePrice';
+import { fmtPct, fmtCompact, fmtSessionStamp, cls } from '../format';
 import { useToast } from '../components/Toasts';
 import type { Instrument } from '../types';
 
@@ -88,6 +89,8 @@ export default function Watchlist() {
         sector: i?.sector ?? (fundamentals[sym]?.sector ?? '—'),
         price: s?.price ?? i?.basePrice ?? 0,
         changePct: s?.changePct ?? 0,
+        volume: s?.dayVolume ?? 0,
+        ts: s?.ts ?? null,
       };
     })
     .sort((a, b) => a.symbol.localeCompare(b.symbol));
@@ -164,7 +167,7 @@ export default function Watchlist() {
           <div className="table-wrap">
             <table className="watchlist-table">
               <thead>
-                <tr><th>Company</th><th>Sector</th><th>Last price</th><th>Today</th><th><span className="sr-only">Actions</span></th></tr>
+                <tr><th>Company</th><th>Sector</th><th>Last price</th><th>Today</th><th>Volume</th><th><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody>
                 {items.map((w) => (
@@ -185,19 +188,25 @@ export default function Watchlist() {
                       </div>
                     </td>
                     <td className="watchlist-sector">{w.sector || '—'}</td>
-                    <td className="mono watchlist-price">{w.price > 0 ? `₹${fmt(w.price)}` : '—'}</td>
+                    <td className="mono watchlist-price">
+                      {w.price > 0 ? (
+                        <LivePrice quoteKey={w.symbol} price={w.price} showMove prefix="₹" className="watchlist-px" />
+                      ) : '—'}
+                      {w.ts ? <span className="stock-updated">NSE: {fmtSessionStamp(w.ts)}</span> : null}
+                    </td>
                     <td>
                       <span className={cls('watchlist-change', w.changePct >= 0 ? 'up' : 'down')}>
                         {w.price > 0 ? fmtPct(w.changePct) : '—'}
                       </span>
                     </td>
+                    <td className="mono muted">{w.volume > 0 ? fmtCompact(w.volume) : '—'}</td>
                     <td className="watchlist-actions">
                       <button
                         className="watchlist-open"
                         type="button"
                         onClick={(e) => { e.stopPropagation(); navigate(`/stock/${w.symbol}`); }}
                       >
-                        View analysis
+                        View analysis <span aria-hidden="true">→</span>
                       </button>
                       <button
                         className="watchlist-remove"

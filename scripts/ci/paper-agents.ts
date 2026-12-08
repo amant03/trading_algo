@@ -47,9 +47,14 @@ const RSI_CHASE_CEIL = 70; // never chase a crowded move
 const ENTRY_BUDGET = 0.98; // leave a little cash for slippage
 const NEWS_FRESH_MS = 18 * 60 * 60_000;
 const SESSIONS = Number(process.env.PAPER_AGENT_SESSIONS ?? 5);
+const LIVE_ONLY = process.env.PAPER_AGENT_LIVE_ONLY === '1';
+const SWEEP = !LIVE_ONLY && process.env.PAPER_AGENT_SWEEP === '1';
 const POOL_SIZE = 8;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
+
+const BRAIN_LOG_FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'agent-brain.json');
+const AGENTS_FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'agents.json');
 
 type Family = 'trend' | 'reversal' | 'breakout' | 'sector' | 'news' | 'ensemble';
 type Dir = 'BUY' | 'SELL';
@@ -63,6 +68,8 @@ interface AgentCfg {
   tagline: string;
   logic: string;
   rules: string[];
+  /** Tunable parameters. The nightly sweep may promote a better set. */
+  params?: Record<string, number>;
 }
 
 const AGENTS: AgentCfg[] = [
@@ -75,6 +82,7 @@ const AGENTS: AgentCfg[] = [
     tagline: 'Rides a fresh moving-average cross in the trend direction.',
     logic: 'Buys when SMA7 crosses above SMA18 with at least 0.08% separation and price above SMA20. Follows the trend, never picks a bottom.',
     rules: ['SMA7 × SMA18 golden cross', 'Price above SMA20', 'No falling knife (day move ≥ 0%)', '2% hard stop'],
+    params: { fast: 7, slow: 18 },
   },
   {
     num: 2,
@@ -85,6 +93,7 @@ const AGENTS: AgentCfg[] = [
     tagline: 'Buys an oversold bounce, not a falling knife.',
     logic: 'Waits for RSI(14) to climb back out of oversold (<30) while still below 45, then buys the first sign of a turn.',
     rules: ['RSI leaves oversold', 'RSI still ≤ 45 (not a chase)', 'Day move ≥ −1%', '2% hard stop'],
+    params: { period: 14, oversold: 30, buyMax: 45 },
   },
   {
     num: 3,
@@ -95,6 +104,7 @@ const AGENTS: AgentCfg[] = [
     tagline: 'Buys when MACD momentum flips positive.',
     logic: 'Buys the bar the MACD histogram crosses above zero and the name is above its session open. Exits on momentum failure.',
     rules: ['MACD histogram crosses 0', 'Price above SMA20', 'No thin-volume poke', '2% hard stop'],
+    params: { fast: 12, slow: 26, signal: 9 },
   },
   {
     num: 4,
@@ -105,6 +115,7 @@ const AGENTS: AgentCfg[] = [
     tagline: 'Buys a close above the upper Bollinger band.',
     logic: 'A 2σ close above the 20-period Bollinger band is a volatility expansion. The agent buys strength and refuses a band poke.',
     rules: ['Close clears upper band by 0.05%', 'Price above SMA20', 'Day move ≥ 0%', '2% hard stop'],
+    params: { period: 20, mult: 2 },
   },
   {
     num: 5,
@@ -125,6 +136,7 @@ const AGENTS: AgentCfg[] = [
     tagline: 'Buys a 20-bar high with a real buffer.',
     logic: 'A close 0.15% above the 20-bar Donchian high is new strength, not a one-tick poke. The agent buys the breakout.',
     rules: ['Close > 20-bar high + 0.15%', 'Price above SMA20', 'Volume ≥ 10-bar average', '2% hard stop'],
+    params: { period: 20 },
   },
   {
     num: 7,
@@ -135,6 +147,7 @@ const AGENTS: AgentCfg[] = [
     tagline: 'Buys a %K/%D cross near oversold.',
     logic: 'Stochastic %K crossing above %D below 35 is an early reversal cue. The agent takes the turn and cuts it fast.',
     rules: ['%K crosses above %D', '%K < 35 (oversold zone)', 'Day move ≥ −1%', '2% hard stop'],
+    params: { kPeriod: 14, dPeriod: 3, oversoldMax: 35 },
   },
   {
     num: 8,
@@ -221,6 +234,7 @@ interface AgentDay {
   tagline: string;
   logic: string;
   rules: string[];
+  params?: Record<string, number>;
   startCapital: number;
   cash: number;
   equity: number;
@@ -236,7 +250,19 @@ interface AgentDay {
   stopLossPct: number;
   maxLossCap: number;
   trades: Trade[];
-  open: { symbol: string; qty: number; entryPrice: number; lastPrice: number; unrealized: number; entryTime: string; entryReason: string }[];
+  open: {
+    symbol: string;
+    qty: number;
+    entryPrice: number;
+    lastPrice: number;
+    unrealized: number;
+    entryTime: string;
+    entryReason: string;
+    lastTs: number | null;
+    dayChange: number;
+    dayChangePct: number;
+    dayVolume: number;
+  }[];
 }
 
 interface DayFile {
@@ -256,6 +282,45 @@ interface AgentBrain {
   n: number;
   winRate: number | null;
   expectancy: number;
+}
+
+interface BrainLogAgent {
+  strikes: number;
+  losingRuns: number;
+  winningRuns: number;
+  lastPnl: number;
+  lastWinRate: number | null;
+  lastSeen: string;
+  state: 'active' | 'watch' | 'cut';
+}
+
+interface Champion {
+  params: Record<string, number>;
+  since: string;
+  pnl: number;
+  trades: number;
+  note: string;
+}
+
+interface Challenger {
+  date: string;
+  agentId: string;
+  agentNum: number;
+  variant: Record<string, number>;
+  pnl: number;
+  trades: number;
+  winRate: number | null;
+  promoted: boolean;
+}
+
+interface BrainLog {
+  version: number;
+  updatedAt: string;
+  runs: number;
+  lessons: { date: string; text: string; kind: 'bench' | 'promote' | 'stop' | 'note' }[];
+  agents: Record<string, BrainLogAgent>;
+  champions: Record<string, Champion>;
+  challengers: Challenger[];
 }
 
 interface Store {
@@ -300,6 +365,13 @@ interface Store {
     agents: Record<string, AgentBrain>;
     lessons: string[];
     totals: { pnl: number; trades: number; wins: number; losses: number; winRate: number | null };
+  };
+  evolution: {
+    runs: number;
+    lessons: BrainLog['lessons'];
+    agents: BrainLog['agents'];
+    champions: BrainLog['champions'];
+    challengers: BrainLog['challengers'];
   };
 }
 
@@ -456,7 +528,11 @@ function techSnapshot(bars: Bar[]): string {
 }
 
 /** Bullish signal for one method, with the actual numbers in the reason. */
-function signalFor(strategy: string, bars: Bar[]): { dir: Dir; why: string; strength: number } | null {
+function signalFor(
+  strategy: string,
+  bars: Bar[],
+  p: Record<string, number> = {},
+): { dir: Dir; why: string; strength: number } | null {
   if (bars.length < 30) return null;
   const c = bars.map((b) => b.c);
   const last = c[c.length - 1];
@@ -464,72 +540,88 @@ function signalFor(strategy: string, bars: Bar[]): { dir: Dir; why: string; stre
 
   switch (strategy) {
     case 'ma_cross': {
-      const f = sma(c, 7);
-      const s = sma(c, 18);
+      const fast = p.fast ?? 7;
+      const slow = p.slow ?? 18;
+      const f = sma(c, fast);
+      const s = sma(c, slow);
       const pF = f[f.length - 2];
       const pS = s[s.length - 2];
       const cF = f[f.length - 1];
       const cS = s[s.length - 1];
       if ([pF, pS, cF, cS].some((v) => Number.isNaN(v))) return null;
       if (pF <= pS && cF > cS && last > 0 && (cF - cS) / last >= 0.0008) {
-        return { dir: 'BUY', why: `Golden cross: SMA7 ${cF.toFixed(2)} crossed above SMA18 ${cS.toFixed(2)} (separation ${(((cF - cS) / last) * 100).toFixed(2)}%)`, strength: Math.min(1, (cF - cS) / last / 0.01) };
+        return { dir: 'BUY', why: `Golden cross: SMA${fast} ${cF.toFixed(2)} crossed above SMA${slow} ${cS.toFixed(2)} (separation ${(((cF - cS) / last) * 100).toFixed(2)}%)`, strength: Math.min(1, (cF - cS) / last / 0.01) };
       }
       return null;
     }
     case 'rsi_reversal': {
-      const r = rsi(c, 14);
-      const p = r[r.length - 2];
+      const period = p.period ?? 14;
+      const oversold = p.oversold ?? 30;
+      const buyMax = p.buyMax ?? 45;
+      const r = rsi(c, period);
+      const pv = r[r.length - 2];
       const x = r[r.length - 1];
-      if (Number.isNaN(p) || Number.isNaN(x)) return null;
-      if (p <= 30 && x > 30 && x <= 45) {
-        return { dir: 'BUY', why: `RSI(14) rebounded from ${p.toFixed(1)} to ${x.toFixed(1)} — out of oversold, not yet a chase`, strength: (45 - x) / 45 };
+      if (Number.isNaN(pv) || Number.isNaN(x)) return null;
+      if (pv <= oversold && x > oversold && x <= buyMax) {
+        return { dir: 'BUY', why: `RSI(${period}) rebounded from ${pv.toFixed(1)} to ${x.toFixed(1)} — out of oversold, not yet a chase`, strength: (buyMax - x) / Math.max(1, buyMax) };
       }
       return null;
     }
     case 'macd_cross': {
-      const line = macd(c, 12, 26, 9).map((m) => m.histogram);
-      const p = line[line.length - 2];
+      const fast = p.fast ?? 12;
+      const slow = p.slow ?? 26;
+      const sig = p.signal ?? 9;
+      const line = macd(c, fast, slow, sig).map((m) => m.histogram);
+      const pv = line[line.length - 2];
       const x = line[line.length - 1];
-      if (Number.isNaN(p) || Number.isNaN(x)) return null;
-      if (p <= 0 && x > 0) return { dir: 'BUY', why: `MACD histogram crossed above zero (${p.toFixed(3)} → ${x.toFixed(3)}) — momentum turning up`, strength: Math.min(1, Math.abs(x) / 5) };
+      if (Number.isNaN(pv) || Number.isNaN(x)) return null;
+      if (pv <= 0 && x > 0) return { dir: 'BUY', why: `MACD(${fast},${slow},${sig}) histogram crossed above zero (${pv.toFixed(3)} → ${x.toFixed(3)}) — momentum turning up`, strength: Math.min(1, Math.abs(x) / 5) };
       return null;
     }
     case 'bb_breakout': {
-      const bb = bollinger(c, 20, 2);
+      const period = p.period ?? 20;
+      const mult = p.mult ?? 2;
+      const bb = bollinger(c, period, mult);
       const pB = bb[bb.length - 2];
       const cB = bb[bb.length - 1];
       if (Number.isNaN(pB.upper) || Number.isNaN(cB.upper)) return null;
       if (prev <= pB.upper && last > cB.upper * 1.0005) {
-        return { dir: 'BUY', why: `Close ${last.toFixed(2)} broke above the upper Bollinger band ${cB.upper.toFixed(2)} (2σ, basis ${cB.middle.toFixed(2)})`, strength: Math.min(1, (last / cB.upper - 1) / 0.01) };
+        return { dir: 'BUY', why: `Close ${last.toFixed(2)} broke above the upper Bollinger band ${cB.upper.toFixed(2)} (${mult}σ, basis ${cB.middle.toFixed(2)})`, strength: Math.min(1, (last / cB.upper - 1) / 0.01) };
       }
       return null;
     }
     case 'supertrend': {
-      const st = supertrend(bars.map((b) => ({ high: b.h, low: b.l, close: b.c })), 7, 2);
-      const p = st[st.length - 2];
+      const period = p.period ?? 7;
+      const mult = p.mult ?? 2;
+      const st = supertrend(bars.map((b) => ({ high: b.h, low: b.l, close: b.c })), period, mult);
+      const pv = st[st.length - 2];
       const x = st[st.length - 1];
-      if (Number.isNaN(p.line) || Number.isNaN(x.line)) return null;
-      if (p.direction === 'down' && x.direction === 'up') {
-        return { dir: 'BUY', why: `SuperTrend(7,2) flipped UP — line ${x.line.toFixed(2)} now below price ${last.toFixed(2)}`, strength: 0.7 };
+      if (Number.isNaN(pv.line) || Number.isNaN(x.line)) return null;
+      if (pv.direction === 'down' && x.direction === 'up') {
+        return { dir: 'BUY', why: `SuperTrend(${period},${mult}) flipped UP — line ${x.line.toFixed(2)} now below price ${last.toFixed(2)}`, strength: 0.7 };
       }
       return null;
     }
     case 'donchian_breakout': {
-      if (bars.length < 22) return null;
-      const window = bars.slice(-21, -1);
+      const period = p.period ?? 20;
+      if (bars.length < period + 2) return null;
+      const window = bars.slice(-period - 1, -1);
       const hi = Math.max(...window.map((b) => b.h));
       if (last > hi * 1.0015) {
-        return { dir: 'BUY', why: `Donchian breakout: close ${last.toFixed(2)} cleared the 20-bar high ${hi.toFixed(2)} by ${(((last / hi) - 1) * 100).toFixed(2)}%`, strength: Math.min(1, (last / hi - 1) / 0.01) };
+        return { dir: 'BUY', why: `Donchian breakout: close ${last.toFixed(2)} cleared the ${period}-bar high ${hi.toFixed(2)} by ${(((last / hi) - 1) * 100).toFixed(2)}%`, strength: Math.min(1, (last / hi - 1) / 0.01) };
       }
       return null;
     }
     case 'stoch_cross': {
-      const st = stochastic(bars.map((b) => ({ high: b.h, low: b.l, close: b.c })), 14, 3, 3);
-      const p = st[st.length - 2];
+      const kPeriod = p.kPeriod ?? 14;
+      const dPeriod = p.dPeriod ?? 3;
+      const oversoldMax = p.oversoldMax ?? 35;
+      const st = stochastic(bars.map((b) => ({ high: b.h, low: b.l, close: b.c })), kPeriod, 3, dPeriod);
+      const pv = st[st.length - 2];
       const x = st[st.length - 1];
-      if (!p || !x || [p.k, p.d, x.k, x.d].some((v) => Number.isNaN(v))) return null;
-      if (p.k <= p.d && x.k > x.d && x.k < 35) {
-        return { dir: 'BUY', why: `Stochastic %K ${x.k.toFixed(1)} crossed above %D ${x.d.toFixed(1)} in the oversold zone (<35)`, strength: (35 - x.k) / 35 };
+      if (!pv || !x || [pv.k, pv.d, x.k, x.d].some((v) => Number.isNaN(v))) return null;
+      if (pv.k <= pv.d && x.k > x.d && x.k < oversoldMax) {
+        return { dir: 'BUY', why: `Stochastic %K ${x.k.toFixed(1)} crossed above %D ${x.d.toFixed(1)} in the oversold zone (<${oversoldMax})`, strength: (oversoldMax - x.k) / Math.max(1, oversoldMax) };
       }
       return null;
     }
@@ -611,6 +703,32 @@ interface BrainRuntime {
   nifty: Map<number, number>;
   niftyOpenByDay: Map<string, number>;
 }
+
+/** Known parameter variants the nightly sweep is allowed to try. */
+const SWEEP_VARIANTS: Record<string, Record<string, number>[]> = {
+  'agent-01': [
+    { fast: 5, slow: 13 },
+    { fast: 9, slow: 21 },
+    { fast: 12, slow: 26 },
+  ],
+  'agent-02': [
+    { period: 7, oversold: 25, buyMax: 40 },
+    { period: 14, oversold: 30, buyMax: 50 },
+  ],
+  'agent-03': [
+    { fast: 8, slow: 21, signal: 5 },
+    { fast: 5, slow: 13, signal: 4 },
+  ],
+  'agent-04': [
+    { period: 14, mult: 2 },
+    { period: 20, mult: 2.5 },
+  ],
+  'agent-06': [{ period: 10 }, { period: 30 }],
+  'agent-07': [
+    { kPeriod: 9, dPeriod: 3, oversoldMax: 30 },
+    { kPeriod: 14, dPeriod: 5, oversoldMax: 40 },
+  ],
+};
 
 /** Which method each agent's account represents, for the walk-forward vote. */
 const AGENT_METHOD: Record<string, string> = {
@@ -741,10 +859,10 @@ function warmFor(ctx: DayCtx, sym: string, i: number): Bar[] {
   return bars;
 }
 
-function signalAt(ctx: DayCtx, method: string, sym: string, i: number) {
-  const key = `${method}|${sym}|${i}`;
+function signalAt(ctx: DayCtx, method: string, sym: string, i: number, params?: Record<string, number>) {
+  const key = `${method}|${sym}|${i}|${params ? JSON.stringify(params) : ''}`;
   if (ctx.signalCache.has(key)) return ctx.signalCache.get(key) ?? null;
-  const sig = signalFor(method, warmFor(ctx, sym, i));
+  const sig = signalFor(method, warmFor(ctx, sym, i), params);
   ctx.signalCache.set(key, sig);
   return sig;
 }
@@ -795,7 +913,7 @@ function driftAt(ctx: DayCtx, sym: string, i: number): number {
   return v;
 }
 
-function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime): AgentDay {
+function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime, keepOpen = false): AgentDay {
   let cash = CAPITAL_PER_AGENT;
   let realized = 0;
   let wins = 0;
@@ -980,7 +1098,7 @@ function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime): AgentDay {
           if (!volAt(ctx, sym, i)) continue;
         }
       } else {
-        sig = signalAt(ctx, agent.strategy, sym, i);
+        sig = signalAt(ctx, agent.strategy, sym, i, agent.params);
         if (sig?.dir === 'BUY') {
           score = sig.strength;
           if (agent.family === 'trend' || agent.family === 'breakout') {
@@ -1036,17 +1154,40 @@ function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime): AgentDay {
     }
   }
 
-  // Force-close any leftover at the last tradable bar.
+  // A live run keeps the still-open position marked to the latest bar. A
+  // historical run (and anything after 15:15) always squares off.
+  const sessionLive = keepOpen && ctx.date === dayOf(Date.now()) && minutesOf(Date.now()) < SESSION_END_MIN;
   if (position) {
     const pos = position;
-    const bars = (ctx.today.get(pos.symbol) ?? []).filter((b) => minutesOf(b.ts) < SESSION_END_MIN);
-    const last = bars[bars.length - 1];
-    const exitPrice = last ? last.c : pos.entryPrice;
-    const lastIdx = Math.max(0, (ctx.today.get(pos.symbol)?.length ?? 1) - 1);
-    closePosition(pos, exitPrice, 'eod', '15:15 square-off (finalise) — no overnight risk', last ? timeOf(last.ts) : '15:15', techAt(ctx, pos.symbol, lastIdx));
+    if (sessionLive) {
+      const bars = ctx.today.get(pos.symbol) ?? [];
+      const last = bars[bars.length - 1];
+      const lastPrice = last?.c ?? pos.entryPrice;
+      const firstOpen = bars[0]?.o ?? lastPrice;
+      openAtEnd.push({
+        symbol: pos.symbol,
+        qty: pos.qty,
+        entryPrice: r2(pos.entryPrice),
+        lastPrice: r2(lastPrice),
+        unrealized: r2(pos.qty * lastPrice * (1 - SLIPPAGE) - pos.qty * pos.entryPrice),
+        entryTime: pos.entryTime,
+        entryReason: pos.entryReason,
+        lastTs: last?.ts ?? null,
+        dayChange: r2(lastPrice - firstOpen),
+        dayChangePct: r2(firstOpen > 0 ? ((lastPrice / firstOpen) - 1) * 100 : 0),
+        dayVolume: bars.reduce((s, b) => s + b.v, 0),
+      });
+    } else {
+      const bars = (ctx.today.get(pos.symbol) ?? []).filter((b) => minutesOf(b.ts) < SESSION_END_MIN);
+      const last = bars[bars.length - 1];
+      const exitPrice = last ? last.c : pos.entryPrice;
+      const lastIdx = Math.max(0, (ctx.today.get(pos.symbol)?.length ?? 1) - 1);
+      closePosition(pos, exitPrice, 'eod', '15:15 square-off (finalise) — no overnight risk', last ? timeOf(last.ts) : '15:15', techAt(ctx, pos.symbol, lastIdx));
+    }
   }
 
-  const equity = cash; // flat after square-off
+  const mtm = openAtEnd.reduce((s, p) => s + p.qty * p.lastPrice * (1 - SLIPPAGE), 0);
+  const equity = cash + mtm;
   const dayPnl = equity - CAPITAL_PER_AGENT;
   const roundTrips = wins + losses;
 
@@ -1059,6 +1200,7 @@ function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime): AgentDay {
     tagline: agent.tagline,
     logic: agent.logic,
     rules: agent.rules,
+    ...(agent.params ? { params: agent.params } : {}),
     startCapital: CAPITAL_PER_AGENT,
     cash: r2(cash),
     equity: r2(equity),
@@ -1177,6 +1319,175 @@ function buildBrain(days: DayFile[], board: Store['leaderboard']): Store['brain'
   };
 }
 
+// ---- persistent learning log ------------------------------------------------
+// agents.json is rebuilt from the latest bars; agent-brain.json is NOT. It is
+// the memory that survives runs: consecutive losing runs, promotions, and the
+// plain-English lessons the Bot Brain tab shows.
+
+function freshBrainLog(): BrainLog {
+  return { version: 1, updatedAt: new Date().toISOString(), runs: 0, lessons: [], agents: {}, champions: {}, challengers: [] };
+}
+
+function loadBrainLog(): BrainLog {
+  const fresh = freshBrainLog();
+  try {
+    if (!existsSync(BRAIN_LOG_FILE)) return fresh;
+    const raw = JSON.parse(readFileSync(BRAIN_LOG_FILE, 'utf8')) as Partial<BrainLog>;
+    if (!raw || typeof raw !== 'object') return fresh;
+    return {
+      ...fresh,
+      ...raw,
+      lessons: Array.isArray(raw.lessons)
+        ? raw.lessons
+            .filter((l) => !l.text.includes('positive run (₹0)'))
+            .map((l) => ({ ...l, text: l.text.replace('cut from the ensemble vote', 'cut to a quarter vote') }))
+        : [],
+      agents: raw.agents ?? {},
+      champions: raw.champions ?? {},
+      challengers: Array.isArray(raw.challengers) ? raw.challengers : [],
+    };
+  } catch {
+    return fresh;
+  }
+}
+
+function saveBrainLog(log: BrainLog): void {
+  log.updatedAt = new Date().toISOString();
+  mkdirSync(join(process.cwd(), 'frontend', 'public', 'paper'), { recursive: true });
+  writeFileSync(BRAIN_LOG_FILE, JSON.stringify(log));
+}
+
+function pushLesson(log: BrainLog, date: string, kind: BrainLog['lessons'][number]['kind'], text: string): void {
+  if (log.lessons.some((l) => l.text === text)) return;
+  log.lessons.push({ date, text, kind });
+  log.lessons = log.lessons.slice(-160);
+}
+
+/** Promoted parameters from a previous sweep become today's strategy. */
+function applyChampions(log: BrainLog): void {
+  for (const agent of AGENTS) {
+    const champ = log.champions[agent.id];
+    if (champ?.params && Object.keys(champ.params).length) {
+      agent.params = { ...agent.params, ...champ.params };
+    }
+  }
+}
+
+/**
+ * Persistent strikes change today's ensemble vote. A cut agent is removed from
+ * the vote; a watched agent keeps a half vote. This is the difference between
+ * "the brain noticed" and "the brain stopped doing it".
+ */
+function applyPersistentBrain(rt: BrainRuntime, log: BrainLog): void {
+  for (const [agentId, state] of Object.entries(log.agents)) {
+    const method = AGENT_METHOD[agentId];
+    if (!method) continue;
+    if (state.state === 'cut') {
+      // Not a full ban: a quarter vote can still join a strong confluence,
+      // but it cannot drag the ensemble into a repeat loss by itself.
+      rt.weights[method] = 0.25;
+    } else if (state.state === 'watch') {
+      rt.weights[method] = Math.max(0.25, (rt.weights[method] ?? 1) * 0.5);
+    }
+  }
+}
+
+function loadPreviousStore(): Store | null {
+  try {
+    if (!existsSync(AGENTS_FILE)) return null;
+    const raw = JSON.parse(readFileSync(AGENTS_FILE, 'utf8')) as Store;
+    if (!raw || !Array.isArray(raw.days)) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fold this run into the persistent brain. A strike is a losing run (the whole
+ * window, not one trade). Two strikes = watch, three = cut from the ensemble's
+ * vote. The agent still paper-trades, because that is how it can earn parole.
+ */
+function updateBrainLog(
+  log: BrainLog,
+  days: DayFile[],
+  board: Store['leaderboard'],
+  promotions: { agentId: string; agentNum: number; variant: Record<string, number>; pnl: number; trades: number; winRate: number | null }[],
+): void {
+  const date = days[days.length - 1]?.date ?? dayOf(Date.now());
+  log.runs += 1;
+
+  for (const row of board) {
+    const prev: BrainLogAgent = log.agents[row.id] ?? {
+      strikes: 0,
+      losingRuns: 0,
+      winningRuns: 0,
+      lastPnl: 0,
+      lastWinRate: null,
+      lastSeen: '',
+      state: 'active',
+    };
+    const losing = row.totalPnl < 0;
+    const flat = Math.abs(row.totalPnl) < 0.5;
+    // A flat run is not evidence of recovery. Keep the strike count; only a
+    // positive run earns parole, only a losing run adds a strike.
+    const strikes = losing ? prev.strikes + 1 : flat ? prev.strikes : 0;
+    const state: BrainLogAgent['state'] = strikes >= 3 ? 'cut' : strikes >= 2 ? 'watch' : 'active';
+    log.agents[row.id] = {
+      strikes,
+      losingRuns: losing ? prev.losingRuns + 1 : 0,
+      winningRuns: row.totalPnl > 0 ? prev.winningRuns + 1 : 0,
+      lastPnl: row.totalPnl,
+      lastWinRate: row.winRate,
+      lastSeen: date,
+      state,
+    };
+    if (state !== prev.state) {
+      if (state === 'watch') pushLesson(log, date, 'bench', `Agent ${row.num} ${row.name} on watch: ${strikes} losing runs in a row. Its vote is down-weighted.`);
+      else if (state === 'cut') pushLesson(log, date, 'bench', `Agent ${row.num} ${row.name} cut to a quarter vote after ${strikes} losing runs. It keeps paper-trading to earn parole.`);
+      else if (prev.state !== 'active' && row.totalPnl > 0) pushLesson(log, date, 'note', `Agent ${row.num} ${row.name} back to active after a positive run (${inr(row.totalPnl)}).`);
+    }
+    const params = AGENTS.find((a) => a.id === row.id)?.params ?? {};
+    const champ = log.champions[row.id];
+    if (!champ || JSON.stringify(champ.params) !== JSON.stringify(params)) {
+      log.champions[row.id] = {
+        params,
+        since: date,
+        pnl: row.totalPnl,
+        trades: row.trades,
+        note: `adopted ${date}`,
+      };
+    } else {
+      champ.pnl = row.totalPnl;
+      champ.trades = row.trades;
+    }
+  }
+
+  const top = board[0];
+  const worst = [...board].sort((a, b) => a.totalPnl - b.totalPnl)[0];
+  if (top) pushLesson(log, date, 'note', `Top agent this run: Agent ${top.num} ${top.name} at ${top.totalPnl >= 0 ? '+' : ''}${inr(top.totalPnl)}.`);
+  if (worst) pushLesson(log, date, 'note', `Weakest agent this run: Agent ${worst.num} ${worst.name} at ${worst.totalPnl >= 0 ? '+' : ''}${inr(worst.totalPnl)}.`);
+
+  for (const p of promotions) {
+    log.challengers.push({ date, agentId: p.agentId, agentNum: p.agentNum, variant: p.variant, pnl: p.pnl, trades: p.trades, winRate: p.winRate, promoted: true });
+    pushLesson(
+      log,
+      date,
+      'promote',
+      `PROMOTED Agent ${p.agentNum} parameters to ${JSON.stringify(p.variant)} — ${inr(p.pnl)} over ${p.trades} trips (${p.winRate ?? '—'}% win) beat the incumbent.`,
+    );
+    const champ = log.champions[p.agentId];
+    if (champ) {
+      champ.params = { ...champ.params, ...p.variant };
+      champ.since = date;
+      champ.pnl = p.pnl;
+      champ.trades = p.trades;
+      champ.note = `promoted ${date}`;
+    }
+  }
+  log.challengers = log.challengers.slice(-80);
+}
+
 // ---- main -------------------------------------------------------------------
 
 async function main(): Promise<void> {
@@ -1186,7 +1497,15 @@ async function main(): Promise<void> {
     .filter(Boolean);
   const unique = [...new Set(symbols)];
 
-  console.log(`paper-agents: ${unique.length} symbols · ${AGENTS.length} agents · ₹${CAPITAL_PER_AGENT}/agent`);
+  const brainLog = loadBrainLog();
+  applyChampions(brainLog);
+
+  const sessionLimit = LIVE_ONLY ? 1 : SESSIONS;
+  const fetchRange = LIVE_ONLY ? '2d' : `${SESSIONS + 2}d`;
+  console.log(
+    `paper-agents: ${unique.length} symbols · ${AGENTS.length} agents · ₹${CAPITAL_PER_AGENT}/agent · ` +
+      `${LIVE_ONLY ? 'LIVE session' : `${sessionLimit} sessions`}${SWEEP ? ' · parameter sweep' : ''} · runs=${brainLog.runs}`,
+  );
 
   let cursor = 0;
   const fetched: { symbol: string; bars: Bar[] }[] = [];
@@ -1196,7 +1515,7 @@ async function main(): Promise<void> {
       cursor += 1;
       if (idx >= unique.length) return;
       const symbol = unique[idx];
-      const bars = await intradayBars(symbol, `${SESSIONS + 2}d`);
+      const bars = await intradayBars(symbol, fetchRange);
       if (bars.length) fetched.push({ symbol, bars });
     }
   };
@@ -1210,7 +1529,7 @@ async function main(): Promise<void> {
       for (const bars of series.values()) n += bars.filter((b) => dayOf(b.ts) === d).length;
       return n >= 20;
     })
-    .slice(-SESSIONS);
+    .slice(-sessionLimit);
 
   if (!dates.length) {
     console.error('paper-agents: no NSE sessions returned by Yahoo — leaving the previous file untouched');
@@ -1224,9 +1543,11 @@ async function main(): Promise<void> {
   rt.nifty = nifty.bars;
   rt.niftyOpenByDay = nifty.openByDay;
   rt.sector = loadSectorRegime();
+  applyPersistentBrain(rt, brainLog);
 
   const now = Date.now();
   const days: DayFile[] = [];
+  const contexts: DayCtx[] = [];
   for (const date of dates) {
     const today = new Map<string, Bar[]>();
     for (const [sym, bars] of series) {
@@ -1239,7 +1560,8 @@ async function main(): Promise<void> {
       now >= Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) + (9 * 60 + 45) * 60_000 ||
       minutesOf(now) >= SESSION_END_MIN;
     const ctx = makeDayCtx(date, series, today);
-    const agents = AGENTS.map((a) => replayAgent(a, ctx, rt));
+    contexts.push(ctx);
+    const agents = AGENTS.map((a) => replayAgent(a, ctx, rt, LIVE_ONLY && date === dayOf(now)));
 
     // Walk-forward learning: today's league result changes tomorrow's vote.
     // No lookahead — the ensemble only sees what was already booked.
@@ -1268,8 +1590,90 @@ async function main(): Promise<void> {
     );
   }
 
-  const board = leaderboard(days);
-  const brain = buildBrain(days, board);
+  // Live runs replace only today's card in the published history; full runs
+  // rebuild the five-session window. Either way the leaderboard always reads
+  // chronological sessions.
+  let newest: DayFile[];
+  let chrono: DayFile[];
+  if (LIVE_ONLY) {
+    const previous = loadPreviousStore();
+    const byDate = new Map<string, DayFile>();
+    for (const d of previous?.days ?? []) byDate.set(d.date, d);
+    for (const d of days) byDate.set(d.date, d);
+    newest = [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, SESSIONS);
+    chrono = [...newest].reverse();
+  } else {
+    chrono = days;
+    newest = [...days].reverse();
+  }
+
+  const board = leaderboard(chrono);
+  const brain = buildBrain(chrono, board);
+
+  // Nightly parameter sweep: try a few known variants per strategy, promote a
+  // challenger only when it beats the incumbent by a real margin over at least
+  // three round trips. Live runs skip this and use the last promoted params.
+  const promotions: {
+    agentId: string;
+    agentNum: number;
+    variant: Record<string, number>;
+    pnl: number;
+    trades: number;
+    winRate: number | null;
+  }[] = [];
+  if (SWEEP) {
+    const sweepDate = chrono[chrono.length - 1]?.date ?? dayOf(now);
+    for (const [agentId, variants] of Object.entries(SWEEP_VARIANTS)) {
+      const agent = AGENTS.find((a) => a.id === agentId);
+      const incumbent = board.find((b) => b.id === agentId);
+      if (!agent || !incumbent) continue;
+      let best: { variant: Record<string, number>; pnl: number; trades: number; winRate: number | null } | null = null;
+      for (const variant of variants) {
+        const cfg: AgentCfg = { ...agent, params: { ...agent.params, ...variant } };
+        let pnl = 0;
+        let trades = 0;
+        let wins = 0;
+        for (const ctx of contexts) {
+          const d = replayAgent(cfg, ctx, rt);
+          pnl += d.realizedPnl;
+          trades += d.roundTrips;
+          wins += d.wins;
+        }
+        pnl = r2(pnl);
+        const winRate = trades > 0 ? Math.round((wins / trades) * 100) : null;
+        brainLog.challengers.push({
+          date: sweepDate,
+          agentId,
+          agentNum: agent.num,
+          variant,
+          pnl,
+          trades,
+          winRate,
+          promoted: false,
+        });
+        if (!best || pnl > best.pnl) best = { variant, pnl, trades, winRate };
+      }
+      if (best && best.trades >= 3 && best.pnl > incumbent.totalPnl + 40) {
+        promotions.push({ agentId, agentNum: agent.num, ...best });
+        console.log(
+          `  sweep: Agent ${agent.num} promoted ${JSON.stringify(best.variant)} · ${inr(best.pnl)} vs incumbent ${inr(incumbent.totalPnl)}`,
+        );
+      } else if (best) {
+        console.log(
+          `  sweep: Agent ${agent.num} keeps current params · best challenger ${inr(best.pnl)} vs ${inr(incumbent.totalPnl)}`,
+        );
+      }
+    }
+    brainLog.challengers = brainLog.challengers.slice(-80);
+  }
+
+  // Full/market-hours runs advance the persistent memory; the 15-minute live
+  // workflow only refreshes prices so it does not spam the lesson log.
+  if (!LIVE_ONLY) {
+    updateBrainLog(brainLog, chrono, board, promotions);
+    saveBrainLog(brainLog);
+  }
+
   const store: Store = {
     ts: new Date().toISOString(),
     config: {
@@ -1279,21 +1683,28 @@ async function main(): Promise<void> {
       takeProfitPct: TP_PCT,
       trailArmPct: TRAIL_ARM_PCT,
       trailGivebackPct: TRAIL_GIVEBACK_PCT,
-      sessions: days.length,
+      sessions: chrono.length,
       agents: AGENTS,
       note: `Ten independent agents. Each starts every session with ₹${CAPITAL_PER_AGENT.toLocaleString('en-IN')}; each trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
       costNote: 'Simulated fills: 0.05% slippage per side. Brokerage, STT, stamp duty, market impact and circuit limits are not modelled.',
     },
-    today: days[days.length - 1] ?? null,
-    days: [...days].reverse(),
+    today: newest[0] ?? null,
+    days: newest,
     leaderboard: board,
     brain,
+    evolution: {
+      runs: brainLog.runs,
+      lessons: brainLog.lessons.slice(-40),
+      agents: brainLog.agents,
+      champions: brainLog.champions,
+      challengers: brainLog.challengers.slice(-20),
+    },
   };
 
   mkdirSync(join(process.cwd(), 'frontend', 'public', 'paper'), { recursive: true });
   writeFileSync(join(process.cwd(), 'frontend', 'public', 'paper', 'agents.json'), JSON.stringify(store));
   console.log(
-    `paper-agents: wrote agents.json · ${days.length} sessions · league P&L ${store.today?.totalPnl != null && store.today.totalPnl >= 0 ? '+' : ''}${store.today ? inr(store.today.totalPnl) : '—'} · ` +
+    `paper-agents: wrote agents.json · ${store.days.length} sessions · league P&L ${store.today?.totalPnl != null && store.today.totalPnl >= 0 ? '+' : ''}${store.today ? inr(store.today.totalPnl) : '—'} · ` +
       `leader ${board[0]?.name ?? '—'} ${board[0] ? inr(board[0].totalPnl) : ''}`,
   );
 }

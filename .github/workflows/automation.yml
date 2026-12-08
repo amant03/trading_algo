@@ -152,6 +152,8 @@ jobs:
             -o frontend/public/paper/learning.json || echo "no bot brain yet"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
             -o frontend/public/paper/agents.json || echo "no agent league yet"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agent-brain.json \
+            -o frontend/public/paper/agent-brain.json || echo "no agent brain yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
           for f in sectors.json sector-analysis.json sector-news.json fii-dii.json institutional-activity.json coverage.json fills.json; do
@@ -187,9 +189,18 @@ jobs:
 
       # 10-agent league (market hours): each agent gets a fresh ₹10,000,
       # 2% hard stop, all ten strategies compared on one scoreboard.
-      - name: 10-agent Paper Trades league (market hours)
+      # Learning pass: rebuild the five-session league and fold the result into
+      # the persistent brain. The live pass below then replaces today's card
+      # with open, marked-to-market positions.
+      - name: Agent brain update (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
+
+      - name: 10-agent Paper Trades live league (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
+        env:
+          PAPER_AGENT_LIVE_ONLY: '1'
 
       # Weekly Duel (market hours): fresh ₹10,000 NSE every day, 5 sessions
       # replayed, 1% stop, no take-profit (see paper-week.ts). India focus.
@@ -405,6 +416,8 @@ jobs:
             -o frontend/public/paper/learning.json || echo "no previous bot brain — first seed run"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
             -o frontend/public/paper/agents.json || echo "no previous agent league — first seed run"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agent-brain.json \
+            -o frontend/public/paper/agent-brain.json || echo "no previous agent brain — first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
           for f in sectors.json sector-analysis.json sector-news.json fii-dii.json institutional-activity.json coverage.json fills.json; do
@@ -449,6 +462,8 @@ jobs:
       - name: 10-agent Paper Trades league
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
+        env:
+          PAPER_AGENT_SWEEP: '1'
 
       # Weekly Duel: fresh ₹10,000 NSE per day over the last 5 sessions,
       # 1% stop-loss, unlimited upside, EOD square-off. India focus.

@@ -36,6 +36,14 @@ _Avoid_: Sell signal, unless explicitly describing a model output
 A rule-based screen that organizes ratios or price behavior. Its status is a heuristic, not a probability or investment recommendation.
 _Avoid_: AI prediction, conviction probability
 
-**Paper Lab**:
-A set of simulated strategy books for learning and review. Trades use virtual money and are not sent to an exchange.
-_Avoid_: Live trading account
+**Paper Trades**:
+The simulated trading surface under `/paper`. Its default tab is a league of ten independent agents, each starting every NSE session with ₹10,000 and capped at a 2% loss per trade. Trades use virtual money and are not sent to an exchange.
+_Avoid_: Live trading account, India Paper Lab
+
+**Agent league**:
+Ten side-by-side paper accounts, one per strategy family (MA cross, RSI reversal, MACD, Bollinger, VWAP, Donchian, Stochastic, sector rotation, news fusion, Bot Brain ensemble). Each agent has its own P&L, trade ledger and lesson so strategies are comparable.
+_Avoid_: Portfolio (they are independent accounts)
+
+**Weekly Replay**:
+A five-session re-run of the same rule book. It is a test/backtest of the rules, not a second live account; the live scoreboard is Paper Trades.
+_Avoid_: Live session, second book

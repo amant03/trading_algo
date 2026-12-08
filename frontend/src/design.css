@@ -281,6 +281,85 @@ input:focus, select:focus, textarea:focus {
   letter-spacing: -0.03em;
   line-height: 1.05;
 }
+.live-quote {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+}
+.live-quote-px {
+  border-radius: 6px;
+  padding: 0 3px;
+  margin: 0 -3px;
+}
+.live-quote-px.tick-up { animation: px-flash-up 1.1s ease; }
+.live-quote-px.tick-down { animation: px-flash-down 1.1s ease; }
+.live-move {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.live-move.up {
+  color: var(--up);
+  background: color-mix(in srgb, var(--up) 14%, transparent);
+}
+.live-move.down {
+  color: var(--down);
+  background: color-mix(in srgb, var(--down) 14%, transparent);
+}
+.watchlist-px { font-weight: 650; }
+.ticker-item .live-quote { gap: 0; }
+@keyframes px-flash-up {
+  0% { background: color-mix(in srgb, var(--up) 38%, transparent); }
+  100% { background: transparent; }
+}
+@keyframes px-flash-down {
+  0% { background: color-mix(in srgb, var(--down) 34%, transparent); }
+  100% { background: transparent; }
+}
+.model-retry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: rgba(148, 163, 184, 0.06);
+}
+.model-retry-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.model-retry-copy b {
+  color: var(--text);
+  font-size: 12.5px;
+}
+.model-retry-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.model-retry-error {
+  color: var(--down);
+  font-size: 11.5px;
+}
+.model-retry .btn { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .model-retry {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
 .stock-change { font-size: 13px; font-weight: 500; margin-top: 2px; }
 .stock-updated {
   margin-top: 4px;
@@ -290,6 +369,7 @@ input:focus, select:focus, textarea:focus {
   color: var(--dim);
   white-space: nowrap;
 }
+.stock-venue { color: var(--muted); font-weight: 700; }
 
 .quote-bar {
   display: flex;
@@ -1182,47 +1262,6 @@ input:focus, select:focus, textarea:focus {
   font-weight: 500;
 }
 
-/* In-place retry when the model row did not arrive. */
-.model-retry {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: rgba(148, 163, 184, 0.06);
-}
-.model-retry-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.model-retry-copy b {
-  color: var(--text);
-  font-size: 12.5px;
-}
-.model-retry-copy p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.model-retry-error {
-  color: var(--down);
-  font-size: 11.5px;
-}
-.model-retry .btn { flex-shrink: 0; }
-
-@media (max-width: 640px) {
-  .model-retry {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-
 .rating-breakdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1908,7 +1947,6 @@ input:focus, select:focus, textarea:focus {
 }
 .doc-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .doc-card-head h4 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
-/* Keep every card at one comfortable height until the reader asks for more. */
 .doc-body { position: relative; min-height: 0; }
 .doc-body.has-more { max-height: 190px; overflow: hidden; }
 .doc-card.is-open .doc-body { max-height: none; overflow: visible; }

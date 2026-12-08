@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchWithTimeout } from '../api';
+import { fmtCompact, fmtSessionStamp } from '../format';
 
 interface Trade {
   time: string;
@@ -30,6 +31,7 @@ interface AgentDay {
   tagline: string;
   logic: string;
   rules: string[];
+  params?: Record<string, number>;
   startCapital: number;
   cash: number;
   equity: number;
@@ -45,7 +47,19 @@ interface AgentDay {
   stopLossPct: number;
   maxLossCap: number;
   trades: Trade[];
-  open: { symbol: string; qty: number; entryPrice: number; lastPrice: number; unrealized: number; entryTime: string; entryReason: string }[];
+  open: {
+    symbol: string;
+    qty: number;
+    entryPrice: number;
+    lastPrice: number;
+    unrealized: number;
+    entryTime: string;
+    entryReason: string;
+    lastTs: number | null;
+    dayChange: number;
+    dayChangePct: number;
+    dayVolume: number;
+  }[];
 }
 
 interface DayFile {
@@ -88,6 +102,31 @@ interface AgentBrain {
   expectancy: number;
 }
 
+interface EvolutionLesson {
+  date: string;
+  text: string;
+  kind: 'bench' | 'promote' | 'stop' | 'note';
+}
+
+interface Champion {
+  params: Record<string, number>;
+  since: string;
+  pnl: number;
+  trades: number;
+  note: string;
+}
+
+interface Challenger {
+  date: string;
+  agentId: string;
+  agentNum: number;
+  variant: Record<string, number>;
+  pnl: number;
+  trades: number;
+  winRate: number | null;
+  promoted: boolean;
+}
+
 interface AgentsFile {
   ts: string;
   config: {
@@ -111,11 +150,20 @@ interface AgentsFile {
     lessons: string[];
     totals: { pnl: number; trades: number; wins: number; losses: number; winRate: number | null };
   };
+  evolution: {
+    runs: number;
+    lessons: EvolutionLesson[];
+    agents: Record<string, { strikes: number; losingRuns: number; winningRuns: number; lastPnl: number; lastWinRate: number | null; lastSeen: string; state: 'active' | 'watch' | 'cut' }>;
+    champions: Record<string, Champion>;
+    challengers: Challenger[];
+  };
 }
 
+// Raw GitHub first: the live workflow publishes every 15 minutes during the
+// session, and jsDelivr's branch cache can lag well behind that.
 const AGENT_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
   '/paper/agents.json',
 ];
 
@@ -151,6 +199,22 @@ function istToday(now = new Date()): string {
   }).format(now);
 }
 
+function istMarketOpen(now = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const wd = parts.find((p) => p.type === 'weekday')?.value ?? '';
+  if (wd === 'Sat' || wd === 'Sun') return false;
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+  const hm = hour * 60 + minute;
+  return hm >= 9 * 60 + 15 && hm <= 15 * 60 + 30;
+}
+
 const STRAT_LABEL: Record<string, string> = {
   ma_cross: 'Moving-average crossover',
   rsi_reversal: 'RSI reversal',
@@ -175,22 +239,50 @@ const EXIT_LABEL: Record<Trade['exitClass'], string> = {
   'news-exit': 'News exit',
 };
 
-function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return <span className="muted">—</span>;
+function cumulative(values: number[]): number[] {
   let run = 0;
-  const pts = values.map((v) => (run += v));
-  const w = 96;
-  const h = 28;
+  return values.map((v) => (run += v));
+}
+
+/** Session P&L drawn as a cumulative path, clipped to its own frame. */
+function EquityPath({
+  values,
+  width,
+  height,
+  labelled,
+}: {
+  values: number[];
+  width: number;
+  height: number;
+  labelled?: string;
+}) {
+  if (values.length < 2) return <span className="agent-chart-empty">—</span>;
+  const pts = [0, ...cumulative(values)];
   const min = Math.min(...pts, 0);
   const max = Math.max(...pts, 0);
   const span = Math.max(max - min, 1);
-  const line = pts
-    .map((v, i) => `${((i / (pts.length - 1)) * w).toFixed(1)},${(h - 3 - ((v - min) / span) * (h - 6)).toFixed(1)}`)
-    .join(' ');
-  const color = pts[pts.length - 1] >= 0 ? 'var(--up)' : 'var(--down)';
+  const padX = 2;
+  const padY = 6;
+  const yOf = (v: number) => padY + ((max - v) / span) * (height - padY * 2);
+  const xOf = (i: number) => padX + (i / (pts.length - 1)) * (width - padX * 2);
+  const line = pts.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(' ');
+  const area = `${line} L${xOf(pts.length - 1).toFixed(1)},${height} L${xOf(0).toFixed(1)},${height} Z`;
+  const up = pts[pts.length - 1] >= 0;
+  const zero = yOf(0);
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="agent-spark" aria-hidden="true">
-      <polyline points={line} fill="none" stroke={color} strokeWidth="1.8" />
+    <svg
+      className="agent-equity"
+      viewBox={`0 0 ${width} ${height}`}
+      width={width}
+      height={height}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={labelled ?? (up ? 'Cumulative profit' : 'Cumulative loss')}
+    >
+      <line className="agent-equity-zero" x1={padX} x2={width - padX} y1={zero} y2={zero} />
+      <path className={up ? 'agent-equity-area up' : 'agent-equity-area down'} d={area} />
+      <polyline className={up ? 'agent-equity-line up' : 'agent-equity-line down'} points={line} fill="none" />
+      <circle className={up ? 'up' : 'down'} cx={xOf(pts.length - 1)} cy={yOf(pts[pts.length - 1])} r="2.4" />
     </svg>
   );
 }
@@ -212,7 +304,7 @@ function TradeTable({
       <div className="tr head">
         <span>Date / time</span>
         <span>Symbol</span>
-        <span>Side</span>
+        <span>Action</span>
         <span>Qty</span>
         <span>Price</span>
         <span>P&amp;L</span>
@@ -221,11 +313,11 @@ function TradeTable({
       </div>
       {trades.map((t, i) => (
         <div className="tr" key={`${t.sessionDate ?? date ?? ''}-${t.time}-${t.symbol}-${t.side}-${i}`}>
-          <span className="mono muted">{dateTime(t.sessionDate ?? date ?? '', t.time)}</span>
+          <span className="mono muted agent-when">{dateTime(t.sessionDate ?? date ?? '', t.time)}</span>
           <span>
             <Link className="mono" to={`/stock/${t.symbol}`}>{t.symbol}</Link>
           </span>
-          <span className={t.side === 'BUY' ? 'up' : 'down'} style={{ fontWeight: 700 }}>{t.side}</span>
+          <span className={t.side === 'BUY' ? 'up' : 'down'} style={{ fontWeight: 700 }}>{t.side === 'BUY' ? 'Bought' : 'Sold'}</span>
           <span className="mono">{t.qty}</span>
           <span className="mono">{inr(t.price, 2)}</span>
           <span className={cls(t.side === 'SELL' ? t.pnl : null)}>
@@ -253,16 +345,21 @@ function TradeTable({
 function AgentCard({
   agent,
   rank,
+  sessionDate,
   brain,
+  persistent,
   active,
   onSelect,
 }: {
   agent: AgentDay;
   rank: number;
+  sessionDate: string;
   brain: AgentBrain | undefined;
+  persistent: 'active' | 'watch' | 'cut' | undefined;
   active: boolean;
   onSelect: () => void;
 }) {
+  const last = [...agent.trades].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0))[0];
   return (
     <button
       type="button"
@@ -289,10 +386,30 @@ function AgentCard({
         <span className="agent-cap">cap {inr(agent.maxLossCap)}</span>
       </div>
       <div className="agent-tag">{agent.tagline}</div>
+      {last && (
+        <div className={`agent-last ${last.side === 'BUY' ? 'up' : 'down'}`}>
+          {last.side === 'BUY' ? 'Bought' : 'Sold'} {last.symbol}
+          <span> · {dateTime(sessionDate, last.time)}</span>
+        </div>
+      )}
+      {agent.open.length > 0 && (
+        <div className="agent-open-line">
+          HELD {agent.open.map((p) => `${p.symbol} ${inr(p.lastPrice)} (${p.dayChangePct >= 0 ? '+' : ''}${p.dayChangePct.toFixed(1)}% day)`).join(' · ')}
+        </div>
+      )}
       {brain && (
         <div className="agent-trust">
-          Brain trust <b>{brain.weight.toFixed(2)}×</b>
-          <span className={brain.status === 'benched' ? 'down' : ''}>{brain.status === 'benched' ? 'benched' : `${brain.confidence}% confidence`}</span>
+          Brain trust{' '}
+          <b>{(persistent === 'cut' ? 0.25 : persistent === 'watch' ? Math.max(0.25, brain.weight * 0.5) : brain.weight).toFixed(2)}×</b>
+          <span className={persistent === 'cut' ? 'down' : ''}>
+            {persistent === 'cut'
+              ? 'quarter vote'
+              : persistent === 'watch'
+                ? 'half vote'
+                : brain.status === 'benched'
+                  ? 'cut next session'
+                  : `${brain.confidence}% confidence`}
+          </span>
         </div>
       )}
     </button>
@@ -308,25 +425,43 @@ export default function AgentLeague() {
   useEffect(() => {
     let live = true;
     const load = async () => {
-      for (const url of AGENT_URLS) {
-        try {
-          const res = await fetchWithTimeout(url, { cache: 'no-store' }, 12_000);
-          if (!res.ok) continue;
-          const ct = res.headers.get('content-type') ?? '';
-          if (ct.includes('text/html')) continue;
-          const json = (await res.json()) as AgentsFile;
-          if (!json || !Array.isArray(json.days)) continue;
-          if (live) {
-            setData(json);
-            setErr(null);
-            setSelectedDate((prev) => prev ?? json.today?.date ?? json.days[0]?.date ?? null);
+      // Read every mirror, then keep the freshest by its own `ts`. Returning
+      // the first HTTP 200 used to pin the page to an old CDN copy while a
+      // newer local/live file was already available.
+      const stampParam = Date.now();
+      const results = await Promise.all(
+        AGENT_URLS.map(async (url) => {
+          try {
+            const res = await fetchWithTimeout(
+              `${url}${url.includes('?') ? '&' : '?'}t=${stampParam}`,
+              { cache: 'no-store' },
+              12_000,
+            );
+            if (!res.ok) return null;
+            const ct = res.headers.get('content-type') ?? '';
+            if (ct.includes('text/html')) return null;
+            const json = (await res.json()) as AgentsFile;
+            if (!json || !Array.isArray(json.days)) return null;
+            return { json, stamp: Date.parse(json.ts) || 0 };
+          } catch {
+            return null;
           }
-          return;
-        } catch {
-          // try next mirror
-        }
+        }),
+      );
+      const best = results
+        .filter((r): r is { json: AgentsFile; stamp: number } => r != null)
+        .sort((a, b) => b.stamp - a.stamp)[0];
+      if (!live) return;
+      if (best) {
+        setData((prev) => {
+          const prevStamp = prev ? Date.parse(prev.ts) || 0 : 0;
+          return best.stamp >= prevStamp ? best.json : prev;
+        });
+        setErr(null);
+        setSelectedDate((prev) => prev ?? best.json.today?.date ?? best.json.days[0]?.date ?? null);
+      } else {
+        setErr('The agent league has not been published yet — it is generated by the automation run.');
       }
-      if (live) setErr('The agent league has not been published yet — it is generated by the automation run.');
     };
     void load();
     const t = setInterval(load, 60_000);
@@ -350,6 +485,38 @@ export default function AgentLeague() {
     if (!day) return new Map<string, number>();
     return new Map([...day.agents].sort((a, b) => b.dayPnl - a.dayPnl).map((a, i) => [a.id, i + 1]));
   }, [day]);
+
+  const tape = useMemo(() => {
+    if (!day) return [];
+    const rows = day.agents.flatMap((a) =>
+      a.trades.map((t, i) => ({
+        ...t,
+        agentNum: a.num,
+        agentName: a.name,
+        agentId: a.id,
+        ord: i,
+      })),
+    );
+    rows.sort((a, b) => {
+      if (a.time !== b.time) return a.time < b.time ? 1 : -1;
+      if (a.agentNum !== b.agentNum) return a.agentNum - b.agentNum;
+      return b.ord - a.ord;
+    });
+    return rows;
+  }, [day]);
+
+  const lessons = useMemo(() => {
+    if (!data) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const historical = [...(data.evolution?.lessons ?? [])].reverse().map((l) => l.text);
+    for (const text of [...historical, ...data.brain.lessons]) {
+      if (seen.has(text)) continue;
+      seen.add(text);
+      out.push(text);
+    }
+    return out.slice(0, 8);
+  }, [data]);
 
   if (err) return <div className="empty">{err}</div>;
   if (!data || !day) return <div className="empty">Loading the 10-agent league…</div>;
@@ -382,6 +549,18 @@ export default function AgentLeague() {
   const totalTrips = day.agents.reduce((s, a) => s + a.roundTrips, 0);
   const wins = day.agents.reduce((s, a) => s + a.wins, 0);
   const losses = day.agents.reduce((s, a) => s + a.losses, 0);
+  const ageMin = Math.max(0, Math.floor((Date.now() - (Date.parse(data.ts) || Date.now())) / 60_000));
+  const staleFeed = istMarketOpen() && ageMin > 20;
+
+  // Illustration only: re-size the same agents by the brain's next-session
+  // trust. Weights are learned after the session, so this is not a live result;
+  // it shows whether cutting the bleeders would have improved the day.
+  const trust = day.agents.map((a) => Math.max(0, data.brain.agents[a.id]?.weight ?? 1));
+  const trustSum = trust.reduce((s, w) => s + w, 0);
+  const trustWeightedPnl =
+    trustSum > 0
+      ? day.agents.reduce((s, a, i) => s + a.dayPnl * ((trust[i] * day.agents.length) / trustSum), 0)
+      : totalPnl;
 
   return (
     <div className="agent-league">
@@ -413,6 +592,10 @@ export default function AgentLeague() {
             ))}
           </select>
           <span className={`agent-status ${day.status}`}>{day.status === 'open' ? 'SESSION LIVE' : 'CLOSED'}</span>
+          <span className={`agent-feed-age${staleFeed ? ' stale' : ''}`}>
+            {ageMin <= 0 ? 'league file updated just now' : `league file updated ${ageMin}m ago`}
+            {staleFeed ? ' · live worker has not published this session yet' : ''}
+          </span>
         </div>
       </div>
 
@@ -453,6 +636,69 @@ export default function AgentLeague() {
         </div>
       </div>
 
+      <div className="panel reveal agent-tape">
+        <div className="panel-title" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <span className="section-kicker">{day.status === 'open' ? 'Live tape' : 'Session tape'}</span>
+            <h3 style={{ margin: '2px 0 0' }}>
+              Bought and sold · {dateTime(day.date, '')}
+            </h3>
+          </div>
+          <span className="hint">
+            {tape.filter((t) => t.side === 'BUY').length} bought
+            {' · '}
+            {tape.filter((t) => t.side === 'SELL').length} sold
+            {' · '}
+            {day.agents.reduce((n, a) => n + a.open.length, 0)} still holding
+            {' · '}newest first
+          </span>
+        </div>
+        {tape.length === 0 ? (
+          <div className="empty">No fills yet this session — each agent stays in cash until its setup triggers.</div>
+        ) : (
+          <div className="agent-tape-scroll">
+            <div className="table agent-tape-table">
+              <div className="tr head">
+                <span>Date / time</span>
+                <span>Agent</span>
+                <span>What happened</span>
+                <span>Qty</span>
+                <span>Price</span>
+                <span>P&amp;L</span>
+                <span>Exit</span>
+              </div>
+              {tape.map((t) => (
+                <button
+                  type="button"
+                  className={`tr agent-tape-row${selectedAgent === t.agentId ? ' active' : ''}`}
+                  key={`${t.agentId}-${t.time}-${t.symbol}-${t.side}-${t.ord}`}
+                  onClick={() => setSelectedAgent(selectedAgent === t.agentId ? null : t.agentId)}
+                >
+                  <span className="mono agent-when">{dateTime(day.date, t.time)}</span>
+                  <span className="agent-tape-who">
+                    <b>Agent {t.agentNum}</b>
+                    <span className="muted">{t.agentName}</span>
+                  </span>
+                  <span className={`agent-action ${t.side === 'BUY' ? 'buy' : 'sell'}`}>
+                    {t.side === 'BUY' ? 'Bought' : 'Sold'}{' '}
+                    <Link className="mono" to={`/stock/${t.symbol}`} onClick={(e) => e.stopPropagation()}>{t.symbol}</Link>
+                  </span>
+                  <span className="mono">{t.qty}</span>
+                  <span className="mono">{inr(t.price, 2)}</span>
+                  <span className={cls(t.side === 'SELL' ? t.pnl : null)} style={{ fontWeight: 600 }}>
+                    {t.side === 'SELL' ? `${inr(t.pnl)}${t.retPct != null ? ` (${t.retPct >= 0 ? '+' : ''}${t.retPct}%)` : ''}` : '—'}
+                  </span>
+                  <span>
+                    <span className={`agent-exit ${t.exitClass}`}>{t.side === 'BUY' ? 'Entry' : EXIT_LABEL[t.exitClass]}</span>
+                    {t.newsDriven && <span className="agent-news">NEWS</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="agent-cards">
         {[...day.agents]
           .sort((a, b) => b.dayPnl - a.dayPnl)
@@ -461,7 +707,9 @@ export default function AgentLeague() {
               key={a.id}
               agent={a}
               rank={dayRank.get(a.id) ?? 0}
+              sessionDate={day.date}
               brain={data.brain.agents[a.id]}
+              persistent={data.evolution?.agents[a.id]?.state}
               active={selectedAgent === a.id}
               onSelect={() => setSelectedAgent(selectedAgent === a.id ? null : a.id)}
             />
@@ -486,6 +734,12 @@ export default function AgentLeague() {
             {selected.rules.map((r) => (
               <span className="agent-rule" key={r}>{r}</span>
             ))}
+            {selected.params && Object.keys(selected.params).length > 0 && (
+              <span className="agent-rule tune">
+                tuned {Object.entries(selected.params).map(([k, v]) => `${k}=${v}`).join(' · ')}
+                {data.evolution?.champions[selected.id]?.since ? ` · since ${data.evolution.champions[selected.id].since}` : ''}
+              </span>
+            )}
             <span className="agent-rule stop">max loss {inr(selected.maxLossCap)}</span>
           </div>
 
@@ -502,6 +756,41 @@ export default function AgentLeague() {
           <div className="muted" style={{ fontSize: 12, margin: '4px 0 10px' }}>
             {data.brain.agents[selected.id]?.reason ?? 'No learning history yet for this agent.'}
           </div>
+
+          {selected.open.length > 0 && (
+            <div className="agent-open-block">
+              <div className="muted" style={{ fontSize: 11, letterSpacing: '0.08em', marginBottom: 5 }}>
+                HELD NOW — MARKED TO THE LATEST 5-MINUTE BAR
+              </div>
+              <div className="table">
+                <div className="tr head">
+                  <span>Symbol</span><span>Qty</span><span>Entry</span><span>Last</span><span>Day change</span><span>Unrealised</span><span>Bought</span>
+                </div>
+                {selected.open.map((p) => (
+                  <div className="tr" key={p.symbol}>
+                    <span><Link className="mono" to={`/stock/${p.symbol}`}>{p.symbol}</Link></span>
+                    <span className="mono">{p.qty}</span>
+                    <span className="mono">{inr(p.entryPrice, 2)}</span>
+                    <span className="mono">
+                      {inr(p.lastPrice, 2)}
+                      <span className="stock-updated">
+                        {p.lastTs ? `NSE: ${fmtSessionStamp(p.lastTs)}` : 'NSE: —'}
+                      </span>
+                      <span className="stock-updated">
+                        Vol {p.dayVolume > 0 ? fmtCompact(p.dayVolume) : '—'}
+                      </span>
+                    </span>
+                    <span className={cls(p.dayChange)}>
+                      {p.dayChange >= 0 ? '+' : ''}{inr(p.dayChange)}
+                      <small> ({p.dayChangePct >= 0 ? '+' : ''}{p.dayChangePct.toFixed(2)}%)</small>
+                    </span>
+                    <span className={cls(p.unrealized)}>{inr(p.unrealized)}</span>
+                    <span className="mono muted agent-when">{dateTime(day.date, p.entryTime)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {!showingLatest && (
             <div className="agent-open-block">
@@ -534,37 +823,79 @@ export default function AgentLeague() {
         </div>
       )}
 
-      <div className="grid-2 agent-bottom">
-        <div className="panel reveal">
+      <div className="agent-bottom">
+        <div className="panel reveal agent-league-panel">
           <div className="panel-title">
             <h3>League table · last {data.days.length} sessions</h3>
             <span className="hint">cumulative, not just today</span>
           </div>
+          <div className="agent-league-chart">
+            <div className="agent-league-chart-label">
+              <span>All agents, combined</span>
+              <b className={cls(data.leaderboard.reduce((s, r) => s + r.totalPnl, 0))}>
+                {inr(data.leaderboard.reduce((s, r) => s + r.totalPnl, 0))}
+              </b>
+            </div>
+            <EquityPath
+              values={Array.from({ length: Math.max(...data.leaderboard.map((r) => r.spark.length), 0) }, (_, i) =>
+                data.leaderboard.reduce((s, r) => s + (r.spark[i] ?? 0), 0))}
+              width={640}
+              height={92}
+              labelled="Combined cumulative P&L across sessions"
+            />
+          </div>
           <div className="table agent-leaderboard">
             <div className="tr head">
-              <span>#</span><span>Agent</span><span>Total P&amp;L</span><span>Return</span><span>Record</span><span>Stops</span><span>Trend</span>
+              <span>#</span><span>Agent</span><span>Total P&amp;L</span><span>Return</span><span>Record</span><span>Stops</span><span>Path</span>
             </div>
             {data.leaderboard.map((row, i) => (
-              <div className="tr" key={row.id}>
-                <span className="mono muted">{i + 1}</span>
-                <span><b>Agent {row.num}</b> <span className="muted">{row.name}</span></span>
+              <div
+                className={`tr${selectedAgent === row.id ? ' is-on' : ''}`}
+                key={row.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Show ${row.name}`}
+                onClick={() => setSelectedAgent(selectedAgent === row.id ? null : row.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedAgent(selectedAgent === row.id ? null : row.id);
+                  }
+                }}
+              >
+                <span className="mono agent-lb-rank">{i + 1}</span>
+                <span className="agent-lb-name" title={`Agent ${row.num} · ${row.name}`}>
+                  <b>Agent {row.num}</b> <span className="muted">{row.name}</span>
+                </span>
                 <span className={cls(row.totalPnl)}>{inr(row.totalPnl)}</span>
                 <span className={cls(row.totalRetPct)}>{row.totalRetPct >= 0 ? '+' : ''}{row.totalRetPct.toFixed(2)}%</span>
                 <span className="muted">{row.wins}W / {row.losses}L{row.winRate != null ? ` · ${row.winRate}%` : ''}</span>
                 <span className="muted">{row.stoppedOut}</span>
-                <span><Spark values={row.spark} /></span>
+                <span className="agent-lb-trend">
+                  <EquityPath values={row.spark} width={148} height={44} labelled={`${row.name} cumulative P&L`} />
+                </span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="panel reveal">
+        <div className="panel reveal agent-brain-panel">
           <div className="panel-title">
             <h3>What the Bot Brain learned</h3>
-            <span className="hint">trust weights for the next session</span>
+            <span className="hint">
+              {data.evolution?.runs ? `${data.evolution.runs} learning runs` : 'trust weights for the next session'}
+            </span>
+          </div>
+          <div className={`agent-counterfactual ${cls(trustWeightedPnl)}`}>
+            <span>If capital followed the brain's trust</span>
+            <b>{trustWeightedPnl >= 0 ? '+' : ''}{inr(trustWeightedPnl)}</b>
+            <small>
+              vs {totalPnl >= 0 ? '+' : ''}{inr(totalPnl)} equal-weight · illustration — the weights are learned
+              after the session, not used to trade it
+            </small>
           </div>
           <ul className="agent-lessons">
-            {data.brain.lessons.map((l, i) => (
+            {lessons.map((l, i) => (
               <li key={i}>{l}</li>
             ))}
           </ul>

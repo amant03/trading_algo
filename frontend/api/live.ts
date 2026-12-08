@@ -213,6 +213,7 @@ export interface LiveQuote {
   prevClose: number;
   changePct: number;
   change: number;
+  dayOpen: number;
   dayHigh: number;
   dayLow: number;
   volume: number;
@@ -367,7 +368,11 @@ export async function fetchChart(symbol: string, range: string, interval: string
   return null;
 }
 
-function quoteFromMeta(symbol: string, meta: Record<string, unknown>): LiveQuote | null {
+function quoteFromMeta(
+  symbol: string,
+  meta: Record<string, unknown>,
+  dayOpen?: number | null,
+): LiveQuote | null {
   const price = META_NUM(meta, 'regularMarketPrice');
   const prevClose = META_NUM(meta, 'chartPreviousClose') ?? META_NUM(meta, 'previousClose') ?? META_NUM(meta, 'regularMarketPreviousClose');
   if (price == null || prevClose == null || prevClose <= 0) return null;
@@ -383,6 +388,7 @@ function quoteFromMeta(symbol: string, meta: Record<string, unknown>): LiveQuote
     prevClose,
     changePct: (change / prevClose) * 100,
     change,
+    dayOpen: META_NUM(meta, 'regularMarketOpen') ?? dayOpen ?? price,
     dayHigh: META_NUM(meta, 'regularMarketDayHigh') ?? price,
     dayLow: META_NUM(meta, 'regularMarketDayLow') ?? price,
     volume: Math.round(META_NUM(meta, 'regularMarketVolume') ?? 0),
@@ -439,6 +445,7 @@ async function fetchQuotesSpark(symbols: string[]): Promise<LiveQuote[]> {
       prevClose,
       changePct,
       change: typeof v.fulldayChange === 'number' ? v.fulldayChange : price - prevClose,
+      dayOpen: closes.length ? closes[0] : price,
       dayHigh: closes.length ? Math.max(...closes) : price,
       dayLow: closes.length ? Math.min(...closes) : price,
       volume: 0,
@@ -463,7 +470,7 @@ async function fetchQuotesChart(symbols: string[]): Promise<LiveQuote[]> {
         const qs = `/v8/finance/chart/${encodeURIComponent(ticker)}?range=1d&interval=5m&includePrePost=false`;
         const body = await yahooJson<ChartBody>(qs, 5_000);
         const parsed = rowsFromChart(body);
-        q = quoteFromMeta(symbol, parsed?.meta ?? {});
+        q = quoteFromMeta(symbol, parsed?.meta ?? {}, parsed?.rows[0]?.o ?? null);
         if (q) break;
       }
       if (q) out.push(q);
@@ -502,7 +509,18 @@ export async function fetchLiveBundle(extra: string[] = []): Promise<{
   quotes: LiveQuote[];
   index: IndexQuote | null;
 }> {
-  const quotes = await fetchQuotesFor(extra.length ? extra : LIVE_SYMBOLS);
+  // The spark endpoint is fast but carries no volume. An explicit symbol
+  // request (the stock page asks for one name) uses the chart endpoint so the
+  // UI gets live price, day range AND traded volume.
+  let quotes: LiveQuote[];
+  if (extra.length) {
+    quotes = await fetchQuotesChart(extra);
+    const seen = new Set(quotes.map((q) => q.symbol));
+    const missing = extra.filter((s) => !seen.has(s));
+    if (missing.length) quotes = quotes.concat(await fetchQuotesFor(missing));
+  } else {
+    quotes = await fetchQuotesFor(LIVE_SYMBOLS);
+  }
 
   let index: IndexQuote | null = null;
   const niftySpark = await fetchQuotesSpark(['^NSEI']);

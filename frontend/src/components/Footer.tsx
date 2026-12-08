@@ -13,7 +13,7 @@ export default function Footer() {
         <Link to="/insights">Insights</Link>
         <Link to="/screener">Screener</Link>
         <Link to="/learn">Learn</Link>
-        <Link to="/paper">Paper Lab</Link>
+        <Link to="/paper">Paper Trades</Link>
         <Link to="/about">About</Link>
         <Link to="/signup">Create profile</Link>
       </nav>

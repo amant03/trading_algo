@@ -587,7 +587,7 @@ export default function Paper() {
 
   // Each tab is a different job — say which one you're on in plain English.
   const TAB_PURPOSE: Record<string, string> = {
-    trades: 'Today’s 10 agents, ₹10,000 each — every trade and the logic behind it',
+    trades: 'The 10-agent league — ₹10,000 each, every trade and the logic behind it',
     week: 'Not another account: the last 5 sessions re-run to test the same rules',
     brain: 'What the agents learned, and which ones earned more trust',
     legacy: 'Older single-account books (daily intraday + multi-day swing)',
@@ -616,7 +616,7 @@ export default function Paper() {
       </div>
 
       <div className="tabs paper-tabs" role="tablist" aria-label="Paper Trades sections" style={{ marginBottom: 20 }}>
-        <button type="button" role="tab" aria-selected={tab === 'trades'} className={tab === 'trades' ? 'active' : ''} onClick={() => setTab('trades')}>
+        <button type="button" role="tab" aria-selected={tab === 'trades' || tab === 'legacy'} className={tab === 'trades' || tab === 'legacy' ? 'active' : ''} onClick={() => setTab('trades')}>
           <span className="paper-tab-title">Paper Trades</span>
           <span className="paper-tab-help">10 agents · ₹10,000 each · today + each session</span>
         </button>
@@ -651,6 +651,14 @@ export default function Paper() {
       <>
       {err && <div className="empty">{err}</div>}
       {!r && !err && !daily && <div className="empty">Loading paper account…</div>}
+
+      <div className="panel reveal" style={{ marginBottom: 12, padding: '10px 14px' }}>
+        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+          <b>Legacy books.</b> These are the older single-account simulations. The multi-day swing book still uses its
+          original wider stop (8% hard / 12% trailing), so it does <b>not</b> follow your 2%-maximum rule. The
+          10-agent league on <b>Paper Trades</b> is the book that does.
+        </div>
+      </div>
 
       <MethodGuide />
 
