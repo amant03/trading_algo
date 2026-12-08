@@ -9,6 +9,8 @@ on:
     - cron: '30 4,6,8 * * 1-5'
     # 15:45 IST post-close snapshot — finalises the daily paper trade result.
     - cron: '15 10 * * 1-5'
+    # 19:45 IST — provisional FII/DII cash and F&O are usually out by then.
+    - cron: '15 14 * * 1-5'
     # Once-a-day deep run (03:00 IST): strategy window + report + fundamentals
     # (DB seed + nightly market-cap-ordered coverage batch) + management +
     # full-set news. Also promotes the snapshot to main.
@@ -78,7 +80,8 @@ jobs:
         run: |
           if [ "${{ github.event.schedule }}" = "46 3 * * 1-5" ] || \
              [ "${{ github.event.schedule }}" = "30 4,6,8 * * 1-5" ] || \
-             [ "${{ github.event.schedule }}" = "15 10 * * 1-5" ]; then
+             [ "${{ github.event.schedule }}" = "15 10 * * 1-5" ] || \
+             [ "${{ github.event.schedule }}" = "15 14 * * 1-5" ]; then
             echo "MODE=news" >> "$GITHUB_ENV"
           else
             echo "MODE=full" >> "$GITHUB_ENV"
@@ -155,6 +158,13 @@ jobs:
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
+
+      # After the pre-stage curl, so a market-hours run refreshes flows instead
+      # of republishing Friday's snapshot. Provisional cash usually lands after
+      # the close; the 19:45 IST run is the one that catches the same session.
+      - name: FII/DII flows (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/fii-dii.ts
 
       # Must run AFTER the pre-stage curl above. That curl restores the previous
       # sector-news.json so a skipped run cannot wipe it, and running this
