@@ -28,26 +28,90 @@ const URLS = [
 
 let artifact: Promise<FiiDiiFile | null> | null = null;
 
-/** Load the daily FII/DII artifact once per session. */
+function cashDate(file: FiiDiiFile): string {
+  for (let i = file.days.length - 1; i >= 0; i -= 1) {
+    const day = file.days[i];
+    if (typeof day.fiiCash === 'number' || typeof day.diiCash === 'number') return day.date;
+  }
+  return file.days[file.days.length - 1]?.date ?? '';
+}
+
+/** Prefer the snapshot whose cash session is newest, then the one fetched latest. */
+export function pickFiiDii(files: Array<FiiDiiFile | null | undefined>): FiiDiiFile | null {
+  let best: FiiDiiFile | null = null;
+  let bestKey = '';
+  for (const file of files) {
+    if (!file || !Array.isArray(file.days) || file.days.length === 0) continue;
+    const key = `${cashDate(file)}|${file.generatedAt ?? ''}`;
+    if (!best || key > bestKey) {
+      best = file;
+      bestKey = key;
+    }
+  }
+  return best;
+}
+
+async function readFiiDii(url: string): Promise<FiiDiiFile | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const type = res.headers.get('content-type') ?? '';
+    if (type.includes('text/html')) return null;
+    const data = (await res.json()) as FiiDiiFile;
+    return data && Array.isArray(data.days) && data.days.length ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Load the daily FII/DII artifact once per session, keeping the freshest mirror. */
 export function loadFiiDii(): Promise<FiiDiiFile | null> {
   if (!artifact) {
-    artifact = (async () => {
-      for (const url of URLS) {
-        try {
-          const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-          if (!res.ok) continue;
-          const type = res.headers.get('content-type') ?? '';
-          if (type.includes('text/html')) continue;
-          const data = (await res.json()) as FiiDiiFile;
-          if (data && Array.isArray(data.days) && data.days.length) return data;
-        } catch {
-          // Mirror unreachable — try the next one.
-        }
-      }
-      return null;
-    })();
+    artifact = Promise.all(URLS.map((url) => readFiiDii(url))).then((files) => pickFiiDii(files));
   }
   return artifact;
+}
+
+/** Latest session that actually has FII or DII cash. A later FPI-only row is not this. */
+export function latestCashDay(days: FlowDay[]): FlowDay | null {
+  for (let i = days.length - 1; i >= 0; i -= 1) {
+    const day = days[i];
+    if (typeof day.fiiCash === 'number' || typeof day.diiCash === 'number') return day;
+  }
+  return days.length ? days[days.length - 1] : null;
+}
+
+/** Latest session with an NSDL FPI equity print. May be a day ahead of provisional cash. */
+export function latestFpiDay(days: FlowDay[]): FlowDay | null {
+  for (let i = days.length - 1; i >= 0; i -= 1) {
+    const day = days[i];
+    if (typeof day.fpiEquityNet === 'number') return day;
+  }
+  return null;
+}
+
+export function cashDays(days: FlowDay[]): FlowDay[] {
+  return days.filter((day) => typeof day.fiiCash === 'number' || typeof day.diiCash === 'number');
+}
+
+/** Calendar date in India, YYYY-MM-DD. */
+export function todayIst(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
+}
+
+/** Fetch time for the stamp next to the session date. */
+export function formatIst(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 /** Sum of non-null values over the last `count` sessions. */
@@ -96,6 +160,7 @@ export function fnoNet(day: FlowDay): number | null {
 export interface FlowSummary {
   latest: FlowDay | null;
   previous: FlowDay | null;
+  fpi: FlowDay | null;
   fii5d: number | null;
   dii5d: number | null;
   fii20d: number | null;
@@ -108,8 +173,8 @@ export interface FlowSummary {
 }
 
 export function summarizeFlows(file: FiiDiiFile): FlowSummary {
-  const days = file.days;
-  const latest = days.length ? days[days.length - 1] : null;
+  const days = cashDays(file.days);
+  const latest = latestCashDay(file.days);
   const previous = days.length > 1 ? days[days.length - 2] : null;
   const last20 = days.slice(-20);
   let divergenceDays = 0;
@@ -120,6 +185,7 @@ export function summarizeFlows(file: FiiDiiFile): FlowSummary {
   return {
     latest,
     previous,
+    fpi: latestFpiDay(file.days),
     fii5d: sumLast(days, 'fiiCash', 5),
     dii5d: sumLast(days, 'diiCash', 5),
     fii20d: sumLast(days, 'fiiCash', 20),

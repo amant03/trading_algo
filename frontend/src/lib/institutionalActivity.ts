@@ -43,23 +43,39 @@ const URLS = [
 
 let artifact: Promise<InstitutionalActivity | null> | null = null;
 
+/** Prefer the copy compiled most recently. */
+export function pickInstitutionalActivity(
+  files: Array<InstitutionalActivity | null | undefined>,
+): InstitutionalActivity | null {
+  let best: InstitutionalActivity | null = null;
+  let bestAt = '';
+  for (const file of files) {
+    if (!file || !Array.isArray(file.stocks) || file.stocks.length === 0) continue;
+    const at = file.generatedAt ?? '';
+    if (!best || at > bestAt) {
+      best = file;
+      bestAt = at;
+    }
+  }
+  return best;
+}
+
+async function readActivity(url: string): Promise<InstitutionalActivity | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const type = res.headers.get('content-type') ?? '';
+    if (type.includes('text/html')) return null;
+    const data = (await res.json()) as InstitutionalActivity;
+    return data && Array.isArray(data.stocks) && data.stocks.length ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 export function loadInstitutionalActivity(): Promise<InstitutionalActivity | null> {
   if (!artifact) {
-    artifact = (async () => {
-      for (const url of URLS) {
-        try {
-          const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-          if (!res.ok) continue;
-          const type = res.headers.get('content-type') ?? '';
-          if (type.includes('text/html')) continue;
-          const data = (await res.json()) as InstitutionalActivity;
-          if (data && Array.isArray(data.stocks) && data.stocks.length) return data;
-        } catch {
-          // Try the next mirror.
-        }
-      }
-      return null;
-    })();
+    artifact = Promise.all(URLS.map((url) => readActivity(url))).then((files) => pickInstitutionalActivity(files));
   }
   return artifact;
 }
