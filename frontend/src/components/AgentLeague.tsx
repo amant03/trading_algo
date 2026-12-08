@@ -133,6 +133,24 @@ const prettyDate = (date: string): string => {
     : d.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 };
 
+/** Session date plus the bar clock, e.g. "08 Dec 15:10". Trades store time only. */
+const dateTime = (date: string, time: string): string => {
+  const d = new Date(`${date}T12:00:00`);
+  const day = isNaN(d.getTime())
+    ? date
+    : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  return time ? `${day} ${time}` : day;
+};
+
+function istToday(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
 const STRAT_LABEL: Record<string, string> = {
   ma_cross: 'Moving-average crossover',
   rsi_reversal: 'RSI reversal',
@@ -177,14 +195,22 @@ function Spark({ values }: { values: number[] }) {
   );
 }
 
-function TradeTable({ trades }: { trades: Trade[] }) {
+function TradeTable({
+  trades,
+  date,
+  empty = 'No trade this session — the agent waited for its setup and stayed in cash.',
+}: {
+  trades: (Trade & { sessionDate?: string })[];
+  date?: string;
+  empty?: string;
+}) {
   if (!trades.length) {
-    return <div className="empty">No trade this session — the agent waited for its setup and stayed in cash.</div>;
+    return <div className="empty">{empty}</div>;
   }
   return (
     <div className="table paper-ledger agent-trades">
       <div className="tr head">
-        <span>Time</span>
+        <span>Date / time</span>
         <span>Symbol</span>
         <span>Side</span>
         <span>Qty</span>
@@ -194,8 +220,8 @@ function TradeTable({ trades }: { trades: Trade[] }) {
         <span>Why / logic</span>
       </div>
       {trades.map((t, i) => (
-        <div className="tr" key={`${t.time}-${t.symbol}-${t.side}-${i}`}>
-          <span className="mono muted">{t.time}</span>
+        <div className="tr" key={`${t.sessionDate ?? date ?? ''}-${t.time}-${t.symbol}-${t.side}-${i}`}>
+          <span className="mono muted">{dateTime(t.sessionDate ?? date ?? '', t.time)}</span>
           <span>
             <Link className="mono" to={`/stock/${t.symbol}`}>{t.symbol}</Link>
           </span>
@@ -336,6 +362,23 @@ export default function AgentLeague() {
   const worst = [...day.agents].sort((a, b) => a.dayPnl - b.dayPnl)[0];
   const best = [...day.agents].sort((a, b) => b.dayPnl - a.dayPnl)[0];
   const selected = day.agents.find((a) => a.id === selectedAgent) ?? null;
+  const calendarToday = istToday();
+  const latestDay = data.today ?? data.days[0] ?? null;
+  const showingLatest = latestDay != null && day.date === latestDay.date;
+  const todayIsPublished = latestDay?.date === calendarToday;
+  const latestAgent = selected && latestDay
+    ? latestDay.agents.find((a) => a.id === selected.id) ?? null
+    : null;
+  const selectedHistory = selected
+    ? data.days.flatMap((d) => {
+        const agent = d.agents.find((a) => a.id === selected.id);
+        if (!agent) return [];
+        return agent.trades.map((t) => ({ ...t, sessionDate: d.date }));
+      }).sort((a, b) => {
+        if (a.sessionDate !== b.sessionDate) return a.sessionDate < b.sessionDate ? 1 : -1;
+        return a.time < b.time ? 1 : -1;
+      })
+    : [];
   const totalTrips = day.agents.reduce((s, a) => s + a.roundTrips, 0);
   const wins = day.agents.reduce((s, a) => s + a.wins, 0);
   const losses = day.agents.reduce((s, a) => s + a.losses, 0);
@@ -350,7 +393,7 @@ export default function AgentLeague() {
             Every agent runs a different strategy on NSE 5-minute bars. Each starts the session with a fresh
             <b> ₹{data.config.capitalPerAgent.toLocaleString('en-IN')}</b>, can lose at most
             <b> {Math.round(data.config.stopLossPct * 100)}% per trade</b> ({inr(data.config.capitalPerAgent * data.config.stopLossPct)}),
-            and is flat by 15:15. Click any agent to see every trade, the indicator logic, and the exit reason.
+            and is flat by 15:15. Click any agent to see today’s trades, every past fill, the indicator logic, and the exit reason.
           </p>
         </div>
         <div className="agent-session-pick">
@@ -460,7 +503,34 @@ export default function AgentLeague() {
             {data.brain.agents[selected.id]?.reason ?? 'No learning history yet for this agent.'}
           </div>
 
-          <TradeTable trades={selected.trades} />
+          {!showingLatest && (
+            <div className="agent-open-block">
+              <div className="agent-ledger-kicker">This session · {prettyDate(day.date)}</div>
+              <TradeTable trades={selected.trades} date={day.date} />
+            </div>
+          )}
+
+          <div className="agent-open-block">
+            <div className="agent-ledger-kicker">
+              {todayIsPublished ? 'Today’s trades' : 'Latest session'}
+              {latestDay ? ` · ${prettyDate(latestDay.date)}` : ''}
+              {!todayIsPublished && latestDay ? ' · today’s book is not published yet' : ''}
+            </div>
+            <TradeTable
+              trades={latestAgent?.trades ?? []}
+              date={latestDay?.date}
+              empty={todayIsPublished
+                ? 'No trades yet today — this agent stayed in cash until its setup triggers.'
+                : 'No fills in the latest published session.'}
+            />
+          </div>
+
+          <div className="agent-open-block">
+            <div className="agent-ledger-kicker">
+              All transactions · {selectedHistory.length} fill{selectedHistory.length === 1 ? '' : 's'} · {data.days.length} sessions
+            </div>
+            <TradeTable trades={selectedHistory} empty="No transactions stored for this agent yet." />
+          </div>
         </div>
       )}
 
