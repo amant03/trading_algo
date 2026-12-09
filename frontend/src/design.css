@@ -1700,7 +1700,7 @@ input:focus, select:focus, textarea:focus {
 /* ---------- overview key ratios, news meter and rating rationale ---------- */
 .overview-brief-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
 }
@@ -1750,7 +1750,7 @@ input:focus, select:focus, textarea:focus {
   .quick-ratios-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.company-news { display: flex; flex-direction: column; padding: 22px; min-width: 0; }
+.company-news { display: flex; flex-direction: column; padding: 22px; min-width: 0; container-type: inline-size; }
 .company-news-head {
   display: flex;
   flex-direction: column;
@@ -1875,42 +1875,97 @@ input:focus, select:focus, textarea:focus {
 .news-tone.on.pos { border-color: rgba(15, 157, 110, 0.35); background: var(--up-soft); }
 .news-tone.on.neg { border-color: rgba(217, 45, 63, 0.35); background: var(--down-soft); }
 .news-tone:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.company-news-list {
+.company-news-stories {
   list-style: none;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  margin: 12px 0 0;
+  margin: 14px 0 0;
   padding: 0;
 }
-.company-news-list li { display: flex; align-items: flex-start; gap: 8px; }
-.company-news-dot {
-  flex-shrink: 0;
-  width: 6px;
-  height: 6px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: rgba(148, 163, 184, 0.55);
+@container (min-width: 640px) {
+  .company-news-stories { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.company-news-list li.is-bullish .company-news-dot { background: var(--up); }
-.company-news-list li.is-bearish .company-news-dot { background: var(--down); }
-.company-news-list a {
-  display: block;
+.company-news-story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  gap: 12px;
+  align-items: center;
+  min-height: 96px;
+  height: 100%;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
   color: var(--text);
-  font-size: 12.5px;
-  line-height: 1.4;
   text-decoration: none;
 }
-.company-news-list a:hover { color: var(--accent); }
-.company-news-meta {
-  display: block;
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--dim);
+.company-news-story:hover { border-color: var(--line2); background: var(--bg2); }
+.company-news-story-copy { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.company-news-story-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
 }
+.company-news-story-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.company-news-story-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.company-news-story-mark,
+.company-news-story-thumb {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg2);
+  flex: none;
+}
+.company-news-story-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+.company-news-story-mark img,
+.company-news-story-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.company-news-story-thumb {
+  width: 92px;
+  height: 72px;
+  border-radius: 8px;
+  padding: 8px;
+}
+.company-news-mark-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+.company-news-mark-fallback.is-large { font-size: 16px; }
 .company-news-empty { margin-top: 12px; }
+@media (max-width: 520px) {
+  .company-news-story { grid-template-columns: minmax(0, 1fr) 76px; }
+  .company-news-story-thumb { width: 76px; height: 60px; }
+}
 
 .rating-why-title {
   margin-bottom: 10px;

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { NewsArticle } from '../types';
 import { classifySentiment, type SentLabel } from '../lib/sentiment';
-import { timeAgo } from '../format';
 
 const PAGE_SIZE = 4;
 
@@ -22,6 +21,82 @@ const TONE_LABEL: Record<SentLabel, string> = {
   bearish: 'Negative',
   neutral: 'Neutral',
 };
+
+const SOURCE_HOSTS: Record<string, string> = {
+  'business standard': 'business-standard.com',
+  'economic times': 'economictimes.indiatimes.com',
+  'the economic times': 'economictimes.indiatimes.com',
+  moneycontrol: 'moneycontrol.com',
+  livemint: 'livemint.com',
+  mint: 'livemint.com',
+  'business today': 'businesstoday.in',
+  'financial express': 'financialexpress.com',
+  reuters: 'reuters.com',
+  bloomberg: 'bloomberg.com',
+  'cnbc tv18': 'cnbctv18.com',
+  cnbctv18: 'cnbctv18.com',
+  'the hindu': 'thehindu.com',
+  'hindu businessline': 'thehindubusinessline.com',
+  'the hindu business line': 'thehindubusinessline.com',
+  ndtv: 'ndtv.com',
+  'ndtv profit': 'ndtvprofit.com',
+  'et now': 'etnownews.com',
+  'zee business': 'zeebiz.com',
+  outlook: 'outlookbusiness.com',
+  'yahoo finance': 'finance.yahoo.com',
+  'nse india': 'nseindia.com',
+  'bse india': 'bseindia.com',
+};
+
+function storyAge(ts: number): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+function publisherHost(article: NewsArticle): string | null {
+  const from = (raw: string | undefined): string | null => {
+    if (!raw) return null;
+    try {
+      const host = new URL(raw).hostname.replace(/^www\./, '');
+      if (!host || host === 'news.google.com' || host.endsWith('.google.com')) return null;
+      return host;
+    } catch {
+      return null;
+    }
+  };
+  return (
+    from(article.sourceUrl) ??
+    from(article.url) ??
+    SOURCE_HOSTS[article.source.trim().toLowerCase()] ??
+    null
+  );
+}
+
+function publisherMark(host: string | null, size: number): string | null {
+  if (!host) return null;
+  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=${size}`;
+}
+
+function PublisherMark({ host, source, large }: { host: string | null; source: string; large?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const initials = source.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'N';
+  const src = publisherMark(host, large ? 128 : 64);
+  if (!src || failed) {
+    return <span className={`company-news-mark-fallback${large ? ' is-large' : ''}`} aria-hidden="true">{initials}</span>;
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 function Chevron({ direction }: { direction: 'left' | 'right' }) {
   return (
@@ -203,22 +278,32 @@ export default function CompanyNewsCard({
 
       {pageArticles.length ? (
         <>
-          <ul className="company-news-list">
+          <ul className="company-news-stories">
             {pageArticles.map((article, index) => {
-              const tone = toneOf(article);
               const ts = Date.parse(article.publishedAt);
+              const host = publisherHost(article);
               return (
-                <li key={`${article.url}-${start + index}`} className={`is-${tone}`}>
-                  <span className="company-news-dot" aria-hidden="true" />
-                  <div>
-                    <a href={article.url} target="_blank" rel="noopener noreferrer">
-                      {article.title}
-                    </a>
-                    <span className="company-news-meta">
-                      {article.source}
-                      {Number.isFinite(ts) ? ` - ${timeAgo(ts)}` : ''}
+                <li key={`${article.url}-${start + index}`}>
+                  <a className="company-news-story" href={article.url} target="_blank" rel="noopener noreferrer">
+                    <span className="company-news-story-copy">
+                      <span className="company-news-story-title">{article.title}</span>
+                      <span className="company-news-story-meta">
+                        <span className="company-news-story-mark">
+                          <PublisherMark host={host} source={article.source} />
+                        </span>
+                        <span className="company-news-story-source">{article.source}</span>
+                        {Number.isFinite(ts) ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{storyAge(ts)}</span>
+                          </>
+                        ) : null}
+                      </span>
                     </span>
-                  </div>
+                    <span className="company-news-story-thumb">
+                      <PublisherMark host={host} source={article.source} large />
+                    </span>
+                  </a>
                 </li>
               );
             })}

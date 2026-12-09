@@ -660,12 +660,13 @@ export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
       : '/api/news?limit=48';
     const res = await fetchWithTimeout(path, { cache: 'no-store' });
     if (!res.ok) return [];
-    const data = (await res.json()) as { hits?: Array<{ title?: string; source?: string; url?: string; publishedAt?: string; symbol?: string | null }> };
+    const data = (await res.json()) as { hits?: Array<{ title?: string; source?: string; sourceUrl?: string; url?: string; publishedAt?: string; symbol?: string | null }> };
     const hits: NewsArticle[] = (data.hits ?? [])
       .filter((h) => h.title && h.url)
       .map((h) => ({
         title: String(h.title),
         source: String(h.source || 'Google News'),
+        sourceUrl: h.sourceUrl || undefined,
         url: String(h.url),
         publishedAt: h.publishedAt || new Date().toISOString(),
         symbol: h.symbol || symbol || '',
