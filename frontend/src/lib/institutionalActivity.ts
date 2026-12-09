@@ -4,12 +4,15 @@ export interface InstitutionalStock {
   sector: string | null;
   sectorName: string | null;
   marketCapCr: number | null;
+  price: number | null;
   fiiPct: number | null;
   diiPct: number | null;
   fiiDeltaPp: number | null;
   diiDeltaPp: number | null;
   fiiValueCr: number | null;
   diiValueCr: number | null;
+  fiiQty: number | null;
+  diiQty: number | null;
   from: string | null;
   to: string | null;
 }
@@ -109,7 +112,8 @@ export function topStocks(
   return activity.stocks
     .filter((stock) => {
       const delta = stock[dk];
-      if (delta === null || delta === 0) return false;
+      const value = stock[vk];
+      if (delta === null || delta === 0 || value === null) return false;
       return side === 'buy' ? delta > 0 : delta < 0;
     })
     .sort((a, b) => magnitude(b[vk], b[dk]) - magnitude(a[vk], a[dk]))
@@ -137,12 +141,44 @@ export function topSectors(
     .slice(0, limit);
 }
 
+/** Largest stock moves inside one sector, for the sector leaderboard. */
+export function topSectorStocks(
+  activity: InstitutionalActivity,
+  sectorSlug: string,
+  kind: Institution,
+  side: MoveSide,
+  limit = 5,
+): InstitutionalStock[] {
+  const dk = deltaKey(kind);
+  const vk = valueKey(kind);
+  return activity.stocks
+    .filter((stock) => {
+      if (stock.sector !== sectorSlug) return false;
+      const delta = stock[dk];
+      const value = stock[vk];
+      if (delta === null || delta === 0 || value === null) return false;
+      return side === 'buy' ? delta > 0 : delta < 0;
+    })
+    .sort((a, b) => magnitude(b[vk], b[dk]) - magnitude(a[vk], a[dk]))
+    .slice(0, limit);
+}
+
 /** Format an estimated ₹ crore amount, keeping the sign explicit. */
 export function fmtCr(value: number | null | undefined, digits = 0): string {
   if (value == null || !Number.isFinite(value)) return '—';
   const abs = Math.abs(value);
   const body = abs.toLocaleString('en-IN', { maximumFractionDigits: digits });
   return `${value < 0 ? '−' : '+'}₹${body} cr`;
+}
+
+/** Estimated share count, Indian compact units. */
+export function fmtQty(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '— sh';
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '−' : '+';
+  if (abs >= 1e7) return `${sign}${(abs / 1e7).toFixed(2)} Cr sh`;
+  if (abs >= 1e5) return `${sign}${(abs / 1e5).toFixed(2)} L sh`;
+  return `${sign}${Math.round(abs).toLocaleString('en-IN')} sh`;
 }
 
 export function fmtPp(value: number | null | undefined): string {

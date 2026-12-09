@@ -48,12 +48,18 @@ export interface SectorAnalysisArtifact {
   symbolSectors?: Record<string, string>;
 }
 
+export interface AnalysisArtifact {
+  stocks?: Record<string, { price?: number | null }>;
+}
+
 export interface InstitutionalStock {
   symbol: string;
   name: string;
   sector: string | null;
   sectorName: string | null;
   marketCapCr: number | null;
+  /** Last close used to turn the estimated ₹ value into shares. */
+  price: number | null;
   /** Latest quarter level, % of equity. */
   fiiPct: number | null;
   diiPct: number | null;
@@ -63,6 +69,9 @@ export interface InstitutionalStock {
   /** Estimate: delta fraction × latest market cap, ₹ crore. */
   fiiValueCr: number | null;
   diiValueCr: number | null;
+  /** Estimate: ₹ value ÷ last close, number of shares. */
+  fiiQty: number | null;
+  diiQty: number | null;
   from: string | null;
   to: string | null;
 }
@@ -96,6 +105,13 @@ function round(value: number, digits = 2): number {
 
 function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** ₹ crore ÷ ₹ per share -> shares. 1 crore = 10,000,000. */
+function sharesOf(valueCr: number | null, price: number | null): number | null {
+  if (valueCr === null || price === null || !(price > 0)) return null;
+  const shares = Math.round((valueCr * 1e7) / price);
+  return Number.isFinite(shares) ? shares : null;
 }
 
 /** The quarter most companies report, so a few early filers don't relabel the page. */
@@ -132,6 +148,7 @@ export function buildInstitutionalActivity(
   rows: Record<string, ShareholdingRow>,
   sector: SectorAnalysisArtifact,
   generatedAt = new Date().toISOString(),
+  prices: Record<string, number | null> = {},
 ): InstitutionalActivity {
   const sectorMap = sector.symbolSectors ?? {};
   const sectorNames = new Map((sector.sectors ?? []).map((s) => [s.slug, s.name]));
@@ -148,6 +165,9 @@ export function buildInstitutionalActivity(
     if (!fii && !dii) continue;
 
     const marketCapCr = num(row.ratios?.marketCapCr);
+    const price = num(prices[symbol]);
+    const fiiValueCr = fii && marketCapCr !== null ? round((fii.delta / 100) * marketCapCr) : null;
+    const diiValueCr = dii && marketCapCr !== null ? round((dii.delta / 100) * marketCapCr) : null;
     const slug = sectorMap[symbol] ?? null;
     stocks.push({
       symbol,
@@ -155,12 +175,15 @@ export function buildInstitutionalActivity(
       sector: slug,
       sectorName: slug ? (sectorNames.get(slug) ?? slug) : null,
       marketCapCr,
+      price,
       fiiPct: num(row.fii) ?? fii?.latest ?? null,
       diiPct: num(row.dii) ?? dii?.latest ?? null,
       fiiDeltaPp: fii?.delta ?? null,
       diiDeltaPp: dii?.delta ?? null,
-      fiiValueCr: fii && marketCapCr !== null ? round((fii.delta / 100) * marketCapCr) : null,
-      diiValueCr: dii && marketCapCr !== null ? round((dii.delta / 100) * marketCapCr) : null,
+      fiiValueCr,
+      diiValueCr,
+      fiiQty: sharesOf(fiiValueCr, price),
+      diiQty: sharesOf(diiValueCr, price),
       from: (fii ?? dii)?.from ?? null,
       to: (fii ?? dii)?.to ?? null,
     });
@@ -249,7 +272,7 @@ export function buildInstitutionalActivity(
     asOf,
     from,
     basis:
-      'Quarterly change in FII/DII shareholding (Screener.in). ₹ values are an estimate — change in stake × latest market cap — not daily cash-market trades.',
+      'Quarterly change in FII/DII shareholding (Screener.in). ₹ values are an estimate — change in stake × latest market cap — not daily cash-market trades. Share quantities are that value ÷ the last close.',
     coverage: stocks.length,
     stocks,
     sectors,
@@ -269,12 +292,18 @@ function main(): void {
   const publicDir = join(process.cwd(), 'frontend', 'public');
   const shareholding = readJson<ShareholdingArtifact>(join(publicDir, 'shareholding.json'));
   const sector = readJson<SectorAnalysisArtifact>(join(publicDir, 'sector-analysis.json'));
+  const analysis = readJson<AnalysisArtifact>(join(publicDir, 'analysis.json'));
   if (!shareholding?.data || !sector) {
     console.warn('institutional-activity: shareholding or sector-analysis artifact missing');
     return;
   }
 
-  const activity = buildInstitutionalActivity(shareholding.data, sector);
+  const prices: Record<string, number | null> = {};
+  for (const [symbol, row] of Object.entries(analysis?.stocks ?? {})) {
+    prices[symbol] = num(row.price);
+  }
+
+  const activity = buildInstitutionalActivity(shareholding.data, sector, new Date().toISOString(), prices);
   const out = join(publicDir, 'institutional-activity.json');
   const tmp = `${out}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(activity)}\n`);

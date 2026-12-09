@@ -14,7 +14,9 @@ import {
 import {
   fmtCr,
   fmtPp,
+  fmtQty,
   loadInstitutionalActivity,
+  topSectorStocks,
   topSectors,
   topStocks,
   type Institution,
@@ -93,9 +95,20 @@ function FlowChart({ days }: { days: FlowDay[] }) {
 
 const MOVE_LIMIT = 20;
 
-function MoveRow({ stock, kind, rank }: { stock: InstitutionalStock; kind: Institution; rank: number }) {
+function MoveRow({
+  stock,
+  kind,
+  rank,
+  showSector = true,
+}: {
+  stock: InstitutionalStock;
+  kind: Institution;
+  rank: number;
+  showSector?: boolean;
+}) {
   const value = kind === 'fii' ? stock.fiiValueCr : stock.diiValueCr;
   const delta = kind === 'fii' ? stock.fiiDeltaPp : stock.diiDeltaPp;
+  const qty = kind === 'fii' ? stock.fiiQty : stock.diiQty;
   return (
     <Link className="flow-move" to={`/stock/${stock.symbol}`}>
       <span className="flow-move-rank mono">{rank}</span>
@@ -103,10 +116,10 @@ function MoveRow({ stock, kind, rank }: { stock: InstitutionalStock; kind: Insti
         <b>{stock.symbol}</b>
         <small>{stock.name}</small>
       </span>
-      <span className="flow-move-sector">{stock.sectorName ?? '—'}</span>
+      {showSector ? <span className="flow-move-sector">{stock.sectorName ?? '—'}</span> : null}
       <span className="flow-move-value">
         <b className={signCls(value)}>{fmtCr(value)}</b>
-        <small className="mono">{fmtPp(delta)}</small>
+        <small className="mono">{fmtQty(qty)} · {fmtPp(delta)}</small>
         {stock.from && stock.to ? (
           <small className="flow-move-window">
             {stock.from} → {stock.to}
@@ -123,12 +136,14 @@ function MoveColumn({
   stocks,
   kind,
   side,
+  showSector = true,
 }: {
   title: string;
   note: string;
   stocks: InstitutionalStock[];
   kind: Institution;
   side: MoveSide;
+  showSector?: boolean;
 }) {
   return (
     <div className={`flow-move-column ${side}`}>
@@ -137,7 +152,7 @@ function MoveColumn({
         <small>{note}</small>
       </div>
       {stocks.map((stock, index) => (
-        <MoveRow key={stock.symbol} stock={stock} kind={kind} rank={index + 1} />
+        <MoveRow key={stock.symbol} stock={stock} kind={kind} rank={index + 1} showSector={showSector} />
       ))}
       {stocks.length === 0 && <p className="hint flow-move-empty">No covered names on this side yet.</p>}
     </div>
@@ -307,6 +322,70 @@ function SectorFlowSection({ flows }: { flows: SectorFlowsArtifact }) {
       <p className="flow-note">
         {flows.note} {flows.method}
       </p>
+    </section>
+  );
+}
+
+function SectorLeaders({ activity }: { activity: InstitutionalActivity }) {
+  const sectors = useMemo(() => activity.sectors.filter((sector) => sector.stocks > 0), [activity]);
+  const [slug, setSlug] = useState(sectors[0]?.slug ?? '');
+  const [kind, setKind] = useState<Institution>('fii');
+  const current = sectors.find((sector) => sector.slug === slug) ?? sectors[0];
+  if (!current) return null;
+  const buys = topSectorStocks(activity, current.slug, kind, 'buy', 5);
+  const sells = topSectorStocks(activity, current.slug, kind, 'sell', 5);
+
+  return (
+    <section className="flow-leaders">
+      <div className="flow-where-head">
+        <div>
+          <h4>Stocks inside each sector</h4>
+          <p className="hint">
+            Largest estimated buys and sells for one sector · {activity.from ?? 'prior quarter'} →{' '}
+            {activity.asOf ?? 'latest quarter'} · quantities use the reported stake change × shares outstanding.
+          </p>
+        </div>
+        <div className="flow-leader-controls">
+          <select
+            className="flow-select"
+            aria-label="Sector"
+            value={current.slug}
+            onChange={(event) => setSlug(event.target.value)}
+          >
+            {sectors.map((sector) => (
+              <option key={sector.slug} value={sector.slug}>
+                {sector.name}
+              </option>
+            ))}
+          </select>
+          <div className="flow-tabs" role="tablist" aria-label="Institution">
+            {(['fii', 'dii'] as Institution[]).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="tab"
+                aria-selected={kind === option}
+                className={kind === option ? 'on' : ''}
+                onClick={() => setKind(option)}
+              >
+                {option.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="flow-leader-strip">
+        <b>{current.name}</b>
+        <span>{current.stocks} covered names</span>
+        <span>
+          FII <b className={signCls(current.fiiValueCr)}>{fmtCr(current.fiiValueCr)}</b> · DII{' '}
+          <b className={signCls(current.diiValueCr)}>{fmtCr(current.diiValueCr)}</b>
+        </span>
+      </div>
+      <div className="flow-move-grid">
+        <MoveColumn title="Bought" note="top 5 in this sector" stocks={buys} kind={kind} side="buy" showSector={false} />
+        <MoveColumn title="Sold" note="top 5 in this sector" stocks={sells} kind={kind} side="sell" showSector={false} />
+      </div>
     </section>
   );
 }
@@ -518,6 +597,8 @@ export default function FiiDiiPanel() {
                 {sectorSells.length === 0 && <p className="hint flow-move-empty">No sector outflows covered yet.</p>}
               </div>
             </div>
+
+            <SectorLeaders activity={activity} />
 
             <p className="flow-note">{activity.basis}</p>
           </>
