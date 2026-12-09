@@ -91,11 +91,14 @@ function FlowChart({ days }: { days: FlowDay[] }) {
   );
 }
 
-function MoveRow({ stock, kind }: { stock: InstitutionalStock; kind: Institution }) {
+const MOVE_LIMIT = 20;
+
+function MoveRow({ stock, kind, rank }: { stock: InstitutionalStock; kind: Institution; rank: number }) {
   const value = kind === 'fii' ? stock.fiiValueCr : stock.diiValueCr;
   const delta = kind === 'fii' ? stock.fiiDeltaPp : stock.diiDeltaPp;
   return (
     <Link className="flow-move" to={`/stock/${stock.symbol}`}>
+      <span className="flow-move-rank mono">{rank}</span>
       <span className="flow-move-id">
         <b>{stock.symbol}</b>
         <small>{stock.name}</small>
@@ -133,8 +136,8 @@ function MoveColumn({
         <span>{title}</span>
         <small>{note}</small>
       </div>
-      {stocks.map((stock) => (
-        <MoveRow key={stock.symbol} stock={stock} kind={kind} />
+      {stocks.map((stock, index) => (
+        <MoveRow key={stock.symbol} stock={stock} kind={kind} rank={index + 1} />
       ))}
       {stocks.length === 0 && <p className="hint flow-move-empty">No covered names on this side yet.</p>}
     </div>
@@ -336,8 +339,8 @@ export default function FiiDiiPanel() {
 
   const summary = useMemo(() => (file ? summarizeFlows(file) : null), [file]);
   const days = useMemo(() => (file ? cashDays(file.days).slice(-30) : []), [file]);
-  const buys = useMemo(() => (activity ? topStocks(activity, kind, 'buy', 5) : []), [activity, kind]);
-  const sells = useMemo(() => (activity ? topStocks(activity, kind, 'sell', 5) : []), [activity, kind]);
+  const buys = useMemo(() => (activity ? topStocks(activity, kind, 'buy', MOVE_LIMIT) : []), [activity, kind]);
+  const sells = useMemo(() => (activity ? topStocks(activity, kind, 'sell', MOVE_LIMIT) : []), [activity, kind]);
   const sectorBuys = useMemo(() => (activity ? topSectors(activity, kind, 'buy', 4) : []), [activity, kind]);
   const sectorSells = useMemo(() => (activity ? topSectors(activity, kind, 'sell', 4) : []), [activity, kind]);
 
@@ -489,8 +492,8 @@ export default function FiiDiiPanel() {
         {activity ? (
           <>
             <div className="flow-move-grid">
-              <MoveColumn title="Adding" note="largest estimated buys" stocks={buys} kind={kind} side="buy" />
-              <MoveColumn title="Reducing" note="largest estimated sells" stocks={sells} kind={kind} side="sell" />
+              <MoveColumn title="Adding" note={`top ${MOVE_LIMIT} estimated buys`} stocks={buys} kind={kind} side="buy" />
+              <MoveColumn title="Reducing" note={`top ${MOVE_LIMIT} estimated sells`} stocks={sells} kind={kind} side="sell" />
             </div>
 
             <div className="flow-sector-grid">
