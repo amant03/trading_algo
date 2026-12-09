@@ -1,0 +1,100 @@
+name: Perplexity finance sections
+
+# Daily snapshot of Perplexity Finance's Notable Price Movement and Key Issues
+# for every NSE stock. The public endpoints are unauthenticated; the collector
+# reads them with curl (their edge rejects Node's TLS fingerprint) and keeps a
+# rolling artifact on automation-data so a failed day never drops good data.
+on:
+  schedule:
+    # 16:30 UTC = 22:00 IST, after the NSE close and the evening automation.
+    - cron: '30 16 * * *'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Symbols to refresh in this run
+        required: false
+        default: '150'
+      stale_days:
+        description: Refresh entries older than this many days
+        required: false
+        default: '3'
+      concurrency:
+        description: Parallel symbols (each symbol makes two requests)
+        required: false
+        default: '1'
+      gap_ms:
+        description: Delay after each symbol, in milliseconds
+        required: false
+        default: '600'
+
+concurrency:
+  group: perplexity-finance
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage previous snapshot
+        run: |
+          mkdir -p frontend/public
+          curl --retry 5 --retry-all-errors -sfL \
+            https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json \
+            -o frontend/public/perplexity-finance.json || echo "no previous snapshot - first run"
+
+      - name: Refresh notable moves and key issues
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/perplexity-finance.ts
+        env:
+          PERPLEXITY_BATCH: ${{ github.event.inputs.batch || '150' }}
+          PERPLEXITY_STALE_DAYS: ${{ github.event.inputs.stale_days || '3' }}
+          PERPLEXITY_CONCURRENCY: ${{ github.event.inputs.concurrency || '1' }}
+          PERPLEXITY_GAP_MS: ${{ github.event.inputs.gap_ms || '600' }}
+
+      - name: Validate artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --report reports/artifact-validation.json
+
+      # Publish on top of automation-data itself (never main) so the other
+      # nightly artifacts survive.
+      - name: Publish to automation-data
+        run: |
+          cp frontend/public/perplexity-finance.json /tmp/perplexity-finance.json
+          rm -f frontend/public/perplexity-finance.json
+          rm -f reports/artifact-validation.json
+          git fetch --depth=1 origin automation-data
+          git checkout -f -B automation-data FETCH_HEAD
+          cp /tmp/perplexity-finance.json frontend/public/perplexity-finance.json
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git add frontend/public/perplexity-finance.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+            exit 0
+          fi
+          git commit -m "chore(perplexity): refresh Notable Price Movement and Key Issues"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            git fetch origin automation-data
+            git rebase FETCH_HEAD
+            sleep 5
+          done
+          echo "push failed after retries"
+          exit 1

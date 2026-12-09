@@ -802,6 +802,52 @@ function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): n
   return Object.keys(rows).length;
 }
 
+function validatePerplexityFinance(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'perplexity-finance must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = isRecord(data.data) ? data.data : null;
+  if (!rows) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, row] of Object.entries(rows)) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `data.${symbol}`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (!isStr(row.fetchedAt)) issues.push(error(file, `data.${symbol}.fetchedAt`, 'fetchedAt required'));
+    const keyIssues = Array.isArray(row.keyIssues) ? row.keyIssues : null;
+    const movements = Array.isArray(row.movements) ? row.movements : null;
+    if (!keyIssues) issues.push(error(file, `data.${symbol}.keyIssues`, 'keyIssues must be an array'));
+    if (!movements) issues.push(error(file, `data.${symbol}.movements`, 'movements must be an array'));
+    if (!keyIssues?.length && !movements?.length) {
+      issues.push(warning(file, `data.${symbol}`, 'row has neither key issues nor movements'));
+    }
+    for (const issue of keyIssues ?? []) {
+      if (!isRecord(issue) || !isStr(issue.issue)) {
+        issues.push(error(file, `data.${symbol}.keyIssues`, 'each issue needs a title'));
+        continue;
+      }
+      if (!isStr(issue.positive)) issues.push(error(file, `data.${symbol}.keyIssues`, 'positive view must be text'));
+      if (!isStr(issue.negative)) issues.push(error(file, `data.${symbol}.keyIssues`, 'negative view must be text'));
+    }
+    for (const move of movements ?? []) {
+      if (!isRecord(move) || !isStr(move.description)) {
+        issues.push(error(file, `data.${symbol}.movements`, 'each movement needs a description'));
+        continue;
+      }
+      if (!Array.isArray(move.sources)) {
+        issues.push(error(file, `data.${symbol}.movements`, 'movement sources must be an array'));
+      }
+    }
+  }
+  return Object.keys(rows).length;
+}
+
 function validateCompanyProfiles(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'company-profiles must be an object'));
@@ -901,6 +947,7 @@ const SPECS: Spec[] = [
   { file: 'shareholding.json', core: false, validate: validateShareholding },
   { file: 'institutional-activity.json', core: false, validate: validateInstitutionalActivity },
   { file: 'finology-ratios.json', core: false, validate: validateFinologyRatios },
+  { file: 'perplexity-finance.json', core: false, validate: validatePerplexityFinance },
   { file: 'company-profiles.json', core: false, validate: validateCompanyProfiles },
   { file: 'paper/latest.json', core: false, validate: validatePaperLatest },
   { file: 'paper/state.json', core: false, validate: validatePaperState },

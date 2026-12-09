@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { parseKeyIssues, parseMovements } from './perplexity-finance.ts';
+
+const issues = parseKeyIssues({
+  controversial_issues: [
+    {
+      issue: 'Valuation relative to growth',
+      positive_view: { description: 'Consensus is Buy and revenue growth is strong.', citation_ids: [0, 1] },
+      negative_view: { description: 'PEG is 3.3 and the stock is expensive.', citation_ids: [1, 2] },
+    },
+    {
+      issue: 'Leverage',
+      positive_view: { description: 'Profit growth can absorb interest costs.', citation_ids: [0] },
+      negative_view: { description: 'Debt to equity is 2.19.', citation_ids: [1] },
+    },
+  ],
+  citations: [
+    { id: 0, title: 'Economic Times', url: 'https://economictimes.indiatimes.com/a', date: '2026-12-09' },
+    { id: 1, title: 'MarketsMojo', url: 'https://marketsmojo.com/b', date: '2026-12-04' },
+    { id: 2, title: 'Screener', url: 'https://screener.in/c', date: '2026-12-01' },
+  ],
+});
+
+assert.equal(issues.length, 2);
+assert.equal(issues[0].issue, 'Valuation relative to growth');
+assert(issues[0].positive.includes('Consensus'));
+assert(issues[0].negative.includes('PEG'));
+assert.deepEqual(
+  issues[0].sources.map((source) => source.url),
+  ['https://economictimes.indiatimes.com/a', 'https://marketsmojo.com/b', 'https://screener.in/c'],
+);
+
+const movements = parseMovements([
+  {
+    last_modified: '2026-12-09T17:03:01+05:30',
+    description: 'Shares closed lower after a brokerage note and weak utilities.',
+    price: 485.35,
+    price_movement: -1.201,
+    after_hours_price_movement: null,
+    sources: [
+      { title: 'ET', url: 'https://economictimes.indiatimes.com/a' },
+      { title: 'BS', url: 'https://business-standard.com/b' },
+    ],
+  },
+  { description: '' },
+]);
+
+assert.equal(movements.length, 1);
+assert.equal(movements[0].price, 485.35);
+assert.equal(movements[0].changePct, -1.201);
+assert.equal(movements[0].sources.length, 2);
+
+assert.deepEqual(parseKeyIssues(null), []);
+assert.deepEqual(parseMovements({}), []);
+
+console.log('perplexity-finance: ok');

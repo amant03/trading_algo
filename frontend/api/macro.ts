@@ -886,6 +886,8 @@ async function getMacro(request?: Request): Promise<Response> {
     if (q.has('profile')) return finologyResponse(request);
     if (q.has('ownership')) return ownershipResponse(request);
     if (q.has('ratios')) return ratiosResponse(request);
+    if (q.has('perplexity')) return perplexityResponse(request);
+    if (q.has('ogImage')) return ogImageResponse(request);
     if (q.has('documents')) return documentsResponse(request);
     if (q.has('global')) return globalResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
@@ -3428,6 +3430,122 @@ async function artifactRatios(request: Request, symbol: string): Promise<RatiosA
   } catch {
     return null;
   }
+}
+
+interface PerplexityArtifact {
+  data?: Record<string, Record<string, unknown>>;
+}
+
+let perplexityArtifactCache: { at: number; data: Record<string, Record<string, unknown>> } | null = null;
+const perplexityCache = new Map<string, { at: number; body: Record<string, unknown> }>();
+const PERPLEXITY_TTL = 30 * 60 * 1000;
+const PERPLEXITY_ARTIFACT_TTL = 30 * 60 * 1000;
+const OG_IMAGE_TTL = 24 * 3600 * 1000;
+const ogImageCache = new Map<string, { at: number; image: string | null }>();
+
+async function artifactPerplexity(
+  request: Request,
+  symbol: string,
+): Promise<Record<string, unknown> | null> {
+  if (perplexityArtifactCache && Date.now() - perplexityArtifactCache.at < PERPLEXITY_ARTIFACT_TTL) {
+    return perplexityArtifactCache.data[symbol] ?? null;
+  }
+  try {
+    const origin = new URL(request.url).origin;
+    const res = await fetch(`${origin}/perplexity-finance.json`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as PerplexityArtifact;
+    const data = json?.data && typeof json.data === 'object' ? json.data : {};
+    perplexityArtifactCache = { at: Date.now(), data };
+    return data[symbol] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function perplexityResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('perplexity') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+  const hit = perplexityCache.get(symbol);
+  if (hit && Date.now() - hit.at < PERPLEXITY_TTL) return peersJson(hit.body);
+  const row = await artifactPerplexity(request, symbol);
+  if (!row) return peersJson({ error: 'not available yet', symbol }, 404);
+  const body = { ...row, source: 'artifact' };
+  perplexityCache.set(symbol, { at: Date.now(), body });
+  capCache(perplexityCache, PAGE_CACHE_MAX);
+  return peersJson(body);
+}
+
+/** Only public http(s) hosts: the image proxy must not become an SSRF hop. */
+function publicHttpUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (url.username || url.password) return null;
+    if (url.port && url.port !== '80' && url.port !== '443') return null;
+    const host = url.hostname.toLowerCase();
+    if (!host.includes('.')) return null;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}\./.test(host)) return null;
+    if (
+      /(?:^|\.)(?:localhost|local|internal|home\.arpa|nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me)$/.test(
+        host,
+      )
+    ) {
+      return null;
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+async function ogImageResponse(request: Request): Promise<Response> {
+  const raw = (new URL(request.url).searchParams.get('ogImage') ?? '').trim();
+  const target = publicHttpUrl(raw);
+  if (!target) return peersJson({ error: 'invalid url' }, 400);
+
+  const key = target.toString();
+  const hit = ogImageCache.get(key);
+  if (hit && Date.now() - hit.at < OG_IMAGE_TTL) return peersJson({ image: hit.image });
+
+  let image: string | null = null;
+  try {
+    const res = await fetch(key, {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/html,application/xhtml+xml' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.ok) {
+      const declared = Number(res.headers.get('content-length') ?? 0);
+      if (!Number.isFinite(declared) || declared < 1_500_000) {
+        const html = (await res.text()).slice(0, 1_500_000);
+        const patterns = [
+          /<meta[^>]+property=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i,
+          /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::url)?["']/i,
+          /<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']/i,
+          /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
+        ];
+        for (const pattern of patterns) {
+          const match = html.match(pattern);
+          const candidate = match?.[1] ? publicHttpUrl(new URL(match[1], target).toString()) : null;
+          if (candidate) {
+            image = candidate.toString();
+            break;
+          }
+        }
+      }
+    }
+  } catch {
+    image = null;
+  }
+
+  if (ogImageCache.size > 600) ogImageCache.clear();
+  ogImageCache.set(key, { at: Date.now(), image });
+  return peersJson({ image });
 }
 
 async function ratiosResponse(request: Request): Promise<Response> {

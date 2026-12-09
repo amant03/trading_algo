@@ -19,6 +19,8 @@ import StockInsights from '../components/StockInsights';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
 import CompanyNewsCard from '../components/CompanyNewsCard';
+import NotablePriceMovement from '../components/NotablePriceMovement';
+import KeyIssues from '../components/KeyIssues';
 import DocumentsPanel from '../components/DocumentsPanel';
 import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
@@ -1179,6 +1181,10 @@ export default function Stock() {
                 </div>
               )}
             </div>
+          </div>
+          <div className="perplexity-grid">
+            <NotablePriceMovement symbol={upper} rows={dayRows} />
+            <KeyIssues symbol={upper} />
           </div>
           <div className="overview-brief-grid">
             <CompanyBrief symbol={upper} />
