@@ -142,14 +142,33 @@ function readJson<T>(path: string): T | null {
 
 function decodeHtml(value: string): string {
   return value
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
     .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** Copy text outside tags without leaving a partial `<script` behind. */
+export function stripTags(html: string): string {
+  let out = '';
+  let inTag = false;
+  for (const char of html) {
+    if (char === '<') {
+      inTag = true;
+      continue;
+    }
+    if (char === '>') {
+      inTag = false;
+      out += ' ';
+      continue;
+    }
+    if (!inTag) out += char;
+  }
+  return out;
 }
 
 function isoOf(day: number, month: number, year: number): string {
@@ -216,9 +235,7 @@ interface ParsedNsdl {
 /** Parse the wide NSDL HTML table. Each row has 8 blocks of 12 cells. */
 export function parseNsdlHtml(html: string, url = '', asOf = ''): ParsedNsdl | null {
   const rows = [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((row) =>
-    [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) =>
-      decodeHtml(cell[1].replace(/<[^>]+>/g, '')),
-    ),
+    [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => decodeHtml(stripTags(cell[1]))),
   );
   if (!rows.length) return null;
 
