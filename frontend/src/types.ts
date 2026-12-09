@@ -521,6 +521,7 @@ export interface DepFile {
 export interface NewsArticle {
   title: string;
   source: string;
+  sourceUrl?: string;
   url: string;
   publishedAt: string;
   symbol: string;

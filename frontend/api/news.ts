@@ -23,6 +23,7 @@ function decode(s: string): string {
 export interface NewsHit {
   title: string;
   source: string;
+  sourceUrl?: string;
   url: string;
   publishedAt: string;
   symbol: string | null;
@@ -36,15 +37,17 @@ function parseRss(xml: string, symbol: string | null): NewsHit[] {
     const titleM = it.match(/<title>([\s\S]*?)<\/title>/);
     const linkM = it.match(/<link>([\s\S]*?)<\/link>/);
     const dateM = it.match(/<pubDate>([^<]*?)<\/pubDate>/);
-    const srcM = it.match(/<source[^>]*>([\s\S]*?)<\/source>/);
+    const srcM = it.match(/<source([^>]*)>([\s\S]*?)<\/source>/);
     if (!titleM || !linkM) continue;
     const title = decode(titleM[1].trim()).replace(/^Top Stories\s*/, '');
     const url = decode(linkM[1].trim());
     if (!title || seen.has(title)) continue;
     seen.add(title);
+    const sourceUrl = srcM?.[1] ? decode(srcM[1].match(/\burl="([^"]+)"/)?.[1] ?? '') : '';
     out.push({
       title,
-      source: srcM ? decode(srcM[1].trim()) : 'Google News',
+      source: srcM ? decode(srcM[2].trim()) : 'Google News',
+      sourceUrl: sourceUrl || undefined,
       url,
       publishedAt: dateM ? new Date(dateM[1]).toISOString() : new Date().toISOString(),
       symbol,
