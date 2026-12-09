@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { StockAnalysis } from '../types';
-import { loadRatios, type RatiosSnapshot } from '../lib/ratios';
+import type { SectorRatioCard, StockAnalysis } from '../types';
+import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } from '../lib/ratios';
 
 function num(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -21,6 +21,57 @@ function cr(value: number | null | undefined): string {
   // rupee form before printing.
   const crore = Math.abs(value) >= 1e7 ? value / 1e7 : value;
   return `${crore.toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+}
+
+// Finology swaps these generic rows for sector rows on banks and NBFCs:
+// Enterprise Value / Cash / Debt become Advances, NII, CASA, CAR and so on.
+const MONEY_LABEL =
+  /market cap|enterprise value|\bcash\b|\bdebt\b|advances|operating revenue|net profit|net interest income|no\.? of shares/i;
+const EMPTY_VALUE = /^(?:—|-|--|na|n\/a)$/i;
+
+interface Row {
+  label: string;
+  value: string;
+}
+
+function storedEssential(card: SectorRatioCard): Row {
+  const label = card.label.replace(/\s+/g, ' ').trim();
+  if (card.value == null || !Number.isFinite(card.value)) return { label, value: '—' };
+  if (MONEY_LABEL.test(label)) {
+    return {
+      label,
+      value: `${card.value.toLocaleString('en-IN', { maximumFractionDigits: 2 })} Cr.`,
+    };
+  }
+  return { label, value: formatRatio(card.value, card.unit) };
+}
+
+/** Prefer the live Company Essentials; fall back to the same block stored in
+ *  the analysis. Rows are rendered in source order, so a bank shows its own
+ *  metrics instead of three permanently empty generic cells. */
+function finologyRows(live?: RatioEssential[], stored?: SectorRatioCard[]): Row[] | null {
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, value: string): void => {
+    const cleanLabel = label.replace(/\s+/g, ' ').trim();
+    const cleanValue = value.replace(/\s+/g, ' ').trim();
+    if (!cleanLabel || !cleanValue || EMPTY_VALUE.test(cleanValue)) return;
+    const key = cleanLabel.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push({ label: cleanLabel, value: cleanValue });
+  };
+
+  if (live?.length) {
+    for (const entry of live) add(entry.label, entry.value);
+  } else if (stored?.length) {
+    for (const card of stored) {
+      const row = storedEssential(card);
+      add(row.label, row.value);
+    }
+  }
+
+  return rows.length >= 8 ? rows : null;
 }
 
 /** The compact fields on the right of a company page: market cap, price,
@@ -51,50 +102,29 @@ export default function QuickRatios({ symbol, analysis }: { symbol: string; anal
   const m = analysis?.metrics;
   const pick = (a: number | null | undefined, b: number | null | undefined = null): number | null =>
     a ?? b ?? null;
-  const essential = (...keys: string[]): string | null => {
-    for (const key of keys) {
-      const value = ratios?.essentials.find((entry) => entry.key === key)?.value;
-      if (value) return value;
-    }
-    return null;
-  };
 
-  const rows: { label: string; value: string }[] = [
-    {
-      label: 'Market Cap',
-      value: essential('market cap') ?? cr(pick(snap?.marketCap, analysis?.marketCap)),
-    },
-    { label: 'Enterprise Value', value: essential('enterprise value') ?? '—' },
-    { label: 'No. of Shares', value: essential('no of shares') ?? '—' },
-    { label: 'P/E', value: essential('p e', 'stock p e') ?? num(pick(snap?.pe, m?.pe)) },
-    { label: 'P/B', value: essential('p b') ?? num(pick(snap?.pb, m?.pb)) },
-    { label: 'Face Value', value: essential('face value') ?? num(snap?.faceValue) },
-    {
-      label: 'Div. Yield',
-      value: essential('div yield', 'dividend yield') ?? pct(pick(snap?.dividendYield, m?.dividendYield)),
-    },
-    {
-      label: 'Book Value (TTM)',
-      value: essential('book value ttm', 'book value') ?? num(pick(snap?.bookValue, m?.bookValue)),
-    },
-    { label: 'CASH', value: essential('cash') ?? '—' },
-    { label: 'DEBT', value: essential('debt') ?? '—' },
-    {
-      label: 'Promoter Holding',
-      value: essential('promoter holding') ?? pct(m?.promoterHolding),
-    },
-    { label: 'EPS (TTM)', value: essential('eps ttm', 'eps') ?? num(m?.eps) },
-    {
-      label: 'Sales Growth',
-      value: essential('sales growth') ?? pct(m?.revenueGrowth),
-    },
-    { label: 'ROE', value: essential('roe') ?? pct(pick(snap?.roe, m?.roe)) },
-    { label: 'ROCE', value: essential('roce') ?? pct(pick(snap?.roce, m?.roce)) },
-    {
-      label: 'Profit Growth',
-      value: essential('profit growth') ?? pct(m?.earningsGrowth),
-    },
+  const fallback: Row[] = [
+    { label: 'Market Cap', value: cr(pick(snap?.marketCap, analysis?.marketCap)) },
+    { label: 'Enterprise Value', value: '—' },
+    { label: 'No. of Shares', value: '—' },
+    { label: 'P/E', value: num(pick(snap?.pe, m?.pe)) },
+    { label: 'P/B', value: num(pick(snap?.pb, m?.pb)) },
+    { label: 'Face Value', value: num(snap?.faceValue) },
+    { label: 'Div. Yield', value: pct(pick(snap?.dividendYield, m?.dividendYield)) },
+    { label: 'Book Value (TTM)', value: num(pick(snap?.bookValue, m?.bookValue)) },
+    { label: 'CASH', value: '—' },
+    { label: 'DEBT', value: '—' },
+    { label: 'Promoter Holding', value: pct(m?.promoterHolding) },
+    { label: 'EPS (TTM)', value: num(m?.eps) },
+    { label: 'Sales Growth', value: pct(m?.revenueGrowth) },
+    { label: 'ROE', value: pct(pick(snap?.roe, m?.roe)) },
+    { label: 'ROCE', value: pct(pick(snap?.roce, m?.roce)) },
+    { label: 'Profit Growth', value: pct(m?.earningsGrowth) },
   ];
+
+  const rows =
+    finologyRows(ratios?.essentials, analysis?.financials?.finology?.essentials) ??
+    fallback.filter((row) => row.value !== '—');
 
   return (
     <div className="quick-ratios">

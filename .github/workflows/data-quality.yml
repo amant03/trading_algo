@@ -1,0 +1,96 @@
+name: Hourly data quality audit
+
+# Read-only audit of every published stock-page dataset. It reports empty or
+# missing fields (Finology key ratios, analyst model, ownership, profile,
+# news, documents, chart coverage) as a stable GitHub issue, refreshed hourly.
+# It never scrapes, never uses cookies and never pushes to protected main.
+on:
+  schedule:
+    # Every hour at :00 UTC. GitHub may delay scheduled runs under load.
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: data-quality-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout published data
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: automation-data
+          path: published
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit published stock data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          node node_modules/tsx/dist/cli.mjs scripts/ci/audit-data-quality.ts \
+            --root published/frontend/public
+
+      - name: Upload data-quality report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: data-quality
+          path: |
+            reports/data-quality.md
+            reports/data-quality.json
+          if-no-files-found: ignore
+
+      - name: Summarise in the workflow run
+        if: always()
+        run: |
+          if [ -f reports/data-quality.md ]; then
+            {
+              echo "## Hourly data quality audit"
+              sed -n '1,120p' reports/data-quality.md
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Durable copy for the issue link. A single-commit orphan branch keeps
+      # hourly report churn out of protected main.
+      - name: Publish report branch
+        if: always()
+        run: |
+          test -f reports/data-quality.md || exit 0
+          set -e
+          mkdir -p /tmp/data-quality
+          cp reports/data-quality.md reports/data-quality.json /tmp/data-quality/
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git checkout --orphan data-quality-reports
+          git rm -rf . >/dev/null 2>&1 || true
+          mkdir -p reports
+          cp /tmp/data-quality/data-quality.md /tmp/data-quality/data-quality.json reports/
+          git add reports
+          git commit -m "chore(audit): hourly data quality report"
+          for attempt in 1 2 3 4; do
+            if git push -f origin HEAD:data-quality-reports; then
+              exit 0
+            fi
+            echo "data-quality report push failed (attempt $attempt), retrying"
+            sleep 5
+          done
+          echo "data-quality report push failed after retries" >&2
+          exit 1
