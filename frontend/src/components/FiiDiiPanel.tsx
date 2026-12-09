@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import NamedDeals from './NamedDeals';
 import {
   cashDays,
   flowScale,
@@ -331,6 +332,13 @@ function SectorLeaders({ activity }: { activity: InstitutionalActivity }) {
   const [slug, setSlug] = useState(sectors[0]?.slug ?? '');
   const [kind, setKind] = useState<Institution>('fii');
   const current = sectors.find((sector) => sector.slug === slug) ?? sectors[0];
+  const sectorSymbols = useMemo(
+    () =>
+      current
+        ? activity.stocks.filter((stock) => stock.sector === current.slug).map((stock) => stock.symbol)
+        : [],
+    [activity, current],
+  );
   if (!current) return null;
   const buys = topSectorStocks(activity, current.slug, kind, 'buy', 5);
   const sells = topSectorStocks(activity, current.slug, kind, 'sell', 5);
@@ -386,6 +394,12 @@ function SectorLeaders({ activity }: { activity: InstitutionalActivity }) {
         <MoveColumn title="Bought" note="top 5 in this sector" stocks={buys} kind={kind} side="buy" showSector={false} />
         <MoveColumn title="Sold" note="top 5 in this sector" stocks={sells} kind={kind} side="sell" showSector={false} />
       </div>
+      <NamedDeals
+        symbols={sectorSymbols}
+        title={`Named FII/DII deals in ${current.name}`}
+        limit={8}
+        bare
+      />
     </section>
   );
 }
