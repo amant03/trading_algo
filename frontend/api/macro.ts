@@ -3484,10 +3484,19 @@ function publicHttpUrl(raw: string): URL | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (url.username || url.password) return null;
+    if (url.port && url.port !== '80' && url.port !== '443') return null;
     const host = url.hostname.toLowerCase();
     if (!host.includes('.')) return null;
     if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
-    if (/(?:^|\.)(?:localhost|local|internal|home\.arpa)$/.test(host)) return null;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}\./.test(host)) return null;
+    if (
+      /(?:^|\.)(?:localhost|local|internal|home\.arpa|nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me)$/.test(
+        host,
+      )
+    ) {
+      return null;
+    }
     return url;
   } catch {
     return null;
