@@ -403,7 +403,7 @@
 
 .flow-move {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
   padding: 7px 12px;
@@ -411,6 +411,14 @@
   text-decoration: none;
   color: inherit;
   transition: background 0.12s ease;
+}
+
+.flow-move-rank {
+  font-size: 9px;
+  color: var(--dim);
+  text-align: right;
+  align-self: start;
+  padding-top: 2px;
 }
 
 .flow-move:first-of-type {
@@ -837,7 +845,7 @@
   }
 
   .flow-move {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
   }
 
   .flow-sector-row {
