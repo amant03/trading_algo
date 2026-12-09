@@ -1569,3 +1569,18 @@ button.agent-tape-row.active { background: rgba(37, 99, 235, 0.07); }
 .watchlist-price .stock-updated { display: block; margin-top: 1px; font-size: 9.5px; }
 .agent-feed-age { font-size: 9.5px; line-height: 1.35; color: var(--dim); }
 .agent-feed-age.stale { color: var(--down); font-weight: 600; }
+
+.agent-mistake-ledger { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.agent-mistake-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 5px; }
+.agent-mistake-head span { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
+.agent-mistake-head small { font-size: 10px; color: var(--muted); }
+.agent-mistake-row {
+  display: grid;
+  grid-template-columns: 5.6rem 4.5rem 5rem minmax(7rem, 1fr) 5rem 3.2rem;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 10.5px;
+}
+.agent-mistake-row:last-child { border-bottom: 0; }

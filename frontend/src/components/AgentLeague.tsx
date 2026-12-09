@@ -127,6 +127,17 @@ interface Challenger {
   promoted: boolean;
 }
 
+interface Mistake {
+  date: string;
+  agentId: string;
+  agentNum: number;
+  symbol: string;
+  exitClass: string;
+  pnl: number;
+  time: string;
+  note: string;
+}
+
 interface AgentsFile {
   ts: string;
   config: {
@@ -156,6 +167,9 @@ interface AgentsFile {
     agents: Record<string, { strikes: number; losingRuns: number; winningRuns: number; lastPnl: number; lastWinRate: number | null; lastSeen: string; state: 'active' | 'watch' | 'cut' }>;
     champions: Record<string, Champion>;
     challengers: Challenger[];
+    mistakes: Mistake[];
+    entryCutoff: Record<string, number>;
+    symbolAvoid: Record<string, string[]>;
   };
 }
 
@@ -214,6 +228,9 @@ function istMarketOpen(now = new Date()): boolean {
   const hm = hour * 60 + minute;
   return hm >= 9 * 60 + 15 && hm <= 15 * 60 + 30;
 }
+
+const fmtCutoff = (minutes: number): string =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 const STRAT_LABEL: Record<string, string> = {
   ma_cross: 'Moving-average crossover',
@@ -827,6 +844,16 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
                 {data.evolution?.champions[selected.id]?.since ? ` · since ${data.evolution.champions[selected.id].since}` : ''}
               </span>
             )}
+            {data.evolution?.entryCutoff[selected.id] ? (
+              <span className="agent-rule stop">
+                no new entries after {fmtCutoff(data.evolution.entryCutoff[selected.id])}
+              </span>
+            ) : null}
+            {data.evolution?.symbolAvoid[selected.id]?.length ? (
+              <span className="agent-rule stop">
+                blocked next session: {data.evolution.symbolAvoid[selected.id].join(', ')}
+              </span>
+            ) : null}
             <span className="agent-rule stop">max loss {inr(selected.maxLossCap)}</span>
           </div>
 
@@ -986,6 +1013,24 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
               <li key={i}>{l}</li>
             ))}
           </ul>
+          {data.evolution?.mistakes?.length ? (
+            <div className="agent-mistake-ledger">
+              <div className="agent-mistake-head">
+                <span>Mistake ledger</span>
+                <small>{data.evolution.mistakes.length} losing exits remembered</small>
+              </div>
+              {data.evolution.mistakes.slice(0, 6).map((m, i) => (
+                <div className="agent-mistake-row" key={`${m.date}-${m.agentId}-${m.symbol}-${i}`}>
+                  <span className="mono muted">{m.date}</span>
+                  <span>Agent {m.agentNum}</span>
+                  <b className="mono">{m.symbol}</b>
+                  <span className={`agent-exit ${m.exitClass}`}>{m.exitClass === 'eod' ? '15:15 square-off' : m.exitClass}</span>
+                  <span className="down">{inr(m.pnl)}</span>
+                  <span className="muted">{m.time}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <div className="agent-brain-link">
             <span className="muted" style={{ fontSize: 12 }}>
               The ensemble agent (Agent 10) votes with these same weights. Accuracy is measured on closed round trips, after costs.

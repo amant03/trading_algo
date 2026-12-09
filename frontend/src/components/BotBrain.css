@@ -488,3 +488,22 @@
 @media (max-width: 900px) {
   .bb-evo-grid { grid-template-columns: 1fr; }
 }
+
+/* Mistake ledger */
+.bb-mistake-ledger { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.bb-mistake-ledger h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 6px; }
+.bb-mistake-ledger h4 small { font-size: 10px; font-weight: 500; color: var(--muted); }
+.bb-mistake-grid { display: grid; gap: 0; }
+.bb-mistake-row {
+  display: grid;
+  grid-template-columns: 5.6rem 4.5rem 5rem 6rem 5rem 3.2rem;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 10.5px;
+}
+.bb-mistake-row:last-child { border-bottom: 0; }
+@media (max-width: 900px) {
+  .bb-mistake-row { grid-template-columns: 5.6rem 4rem 4rem 5rem 4rem 3rem; }
+}
