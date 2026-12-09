@@ -332,13 +332,16 @@ function SectorLeaders({ activity }: { activity: InstitutionalActivity }) {
   const [slug, setSlug] = useState(sectors[0]?.slug ?? '');
   const [kind, setKind] = useState<Institution>('fii');
   const current = sectors.find((sector) => sector.slug === slug) ?? sectors[0];
+  const sectorSymbols = useMemo(
+    () =>
+      current
+        ? activity.stocks.filter((stock) => stock.sector === current.slug).map((stock) => stock.symbol)
+        : [],
+    [activity, current],
+  );
   if (!current) return null;
   const buys = topSectorStocks(activity, current.slug, kind, 'buy', 5);
   const sells = topSectorStocks(activity, current.slug, kind, 'sell', 5);
-  const sectorSymbols = useMemo(
-    () => activity.stocks.filter((stock) => stock.sector === current.slug).map((stock) => stock.symbol),
-    [activity, current.slug],
-  );
 
   return (
     <section className="flow-leaders">
