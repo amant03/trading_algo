@@ -23,7 +23,16 @@ export default function NewsImage({ url, source }: { url: string; source: string
   }, [url]);
 
   if (image && !failed) {
-    return <img className="news-thumb" src={image} alt="" loading="lazy" onError={() => setFailed(true)} />;
+    return (
+      <img
+        className="news-thumb"
+        src={image}
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    );
   }
   return (
     <span className="news-thumb fallback" aria-hidden="true">
