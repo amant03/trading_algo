@@ -743,7 +743,7 @@ function validateInstitutionalActivity(data: unknown, file: string, issues: Issu
       issues.push(error(file, `stocks.${index}`, 'stock needs symbol and name'));
       continue;
     }
-    for (const key of ['fiiDeltaPp', 'diiDeltaPp', 'fiiValueCr', 'diiValueCr']) {
+    for (const key of ['fiiDeltaPp', 'diiDeltaPp', 'fiiValueCr', 'diiValueCr', 'price', 'fiiQty', 'diiQty']) {
       const value = stock[key];
       if (value !== null && value !== undefined && !isNum(value)) {
         issues.push(error(file, `stocks.${index}.${key}`, `${key} must be a number or null`));

@@ -60,7 +60,10 @@ const sector: SectorAnalysisArtifact = {
   symbolSectors: { AAA: 'it', BBB: 'banks' },
 };
 
-const activity = buildInstitutionalActivity(rows, sector, '2026-12-06T00:00:00.000Z');
+const activity = buildInstitutionalActivity(rows, sector, '2026-12-06T00:00:00.000Z', {
+  AAA: 100,
+  BBB: 50,
+});
 
 assert.equal(activity.coverage, 2);
 assert.equal(activity.from, 'Jun 2026');
@@ -75,11 +78,16 @@ assert.equal(aaa.fiiDeltaPp, 2);
 assert.equal(aaa.diiDeltaPp, -1);
 assert.equal(aaa.fiiValueCr, 200);
 assert.equal(aaa.diiValueCr, -100);
+assert.equal(aaa.price, 100);
+assert.equal(aaa.fiiQty, 20_000_000);
+assert.equal(aaa.diiQty, -10_000_000);
 
 const bbb = activity.stocks.find((s) => s.symbol === 'BBB');
 assert(bbb);
 assert.equal(bbb.fiiValueCr, -50);
 assert.equal(bbb.diiValueCr, 100);
+assert.equal(bbb.fiiQty, -10_000_000);
+assert.equal(bbb.diiQty, 20_000_000);
 
 const it = activity.sectors.find((s) => s.slug === 'it');
 assert(it);
