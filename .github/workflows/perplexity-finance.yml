@@ -13,7 +13,7 @@ on:
       batch:
         description: Symbols to refresh in this run
         required: false
-        default: '150'
+        default: '1200'
       stale_days:
         description: Refresh entries older than this many days
         required: false
@@ -62,7 +62,7 @@ jobs:
       - name: Refresh notable moves and key issues
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/perplexity-finance.ts
         env:
-          PERPLEXITY_BATCH: ${{ github.event.inputs.batch || '150' }}
+          PERPLEXITY_BATCH: ${{ github.event.inputs.batch || '1200' }}
           PERPLEXITY_STALE_DAYS: ${{ github.event.inputs.stale_days || '3' }}
           PERPLEXITY_CONCURRENCY: ${{ github.event.inputs.concurrency || '1' }}
           PERPLEXITY_GAP_MS: ${{ github.event.inputs.gap_ms || '600' }}
