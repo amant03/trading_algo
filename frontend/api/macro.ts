@@ -3503,6 +3503,99 @@ function publicHttpUrl(raw: string): URL | null {
   }
 }
 
+/** Google News RSS links hide the publisher behind a JS redirect; decode the
+ *  article id through the page's batchexecute call so we can read the real
+ *  article's og:image instead of the Google News logo. */
+function googleNewsArticle(raw: string): { id: string; url: string } | null {
+  try {
+    const url = new URL(raw);
+    if (!/(^|\.)news\.google\.com$/i.test(url.hostname)) return null;
+    const match = url.pathname.match(/\/articles\/([^/]+)/);
+    if (!match?.[1]) return null;
+    return { id: match[1], url: url.toString() };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveGoogleNewsArticle(id: string, html: string): Promise<string | null> {
+  const ts = /data-n-a-ts="(\d+)"/.exec(html)?.[1];
+  const sig = /data-n-a-sg="([^"]+)"/.exec(html)?.[1];
+  if (!ts || !sig) return null;
+  const inner = [
+    'garturlreq',
+    [
+      ['X', 'X', ['X', 'X'], null, null, 1, 1, 'US:en', null, 1, null, null, null, null, null, 0, 1],
+      'X',
+      'X',
+      1,
+      [1, 1, 1],
+      1,
+      1,
+      null,
+      0,
+      0,
+      null,
+      0,
+    ],
+    id,
+    Number(ts),
+    sig,
+  ];
+  try {
+    const res = await fetch('https://news.google.com/_/DotsSplashUi/data/batchexecute', {
+      method: 'POST',
+      headers: {
+        'User-Agent': PEERS_UA,
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      },
+      body: `f.req=${encodeURIComponent(JSON.stringify([[['Fbv4je', JSON.stringify(inner), null, 'generic']]]))}`,
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    const json = JSON.parse(text.replace(/^\)\]\}'\n\n/, '')) as unknown;
+    const payload = Array.isArray(json) ? (json[0] as unknown[] | undefined)?.[2] : null;
+    if (typeof payload !== 'string') return null;
+    const parsed = JSON.parse(payload) as unknown;
+    const resolved = Array.isArray(parsed) ? parsed[1] : null;
+    return typeof resolved === 'string' ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchArticleHtml(raw: string): Promise<string | null> {
+  try {
+    const res = await fetch(raw, {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/html,application/xhtml+xml' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return null;
+    const declared = Number(res.headers.get('content-length') ?? 0);
+    if (Number.isFinite(declared) && declared >= 1_500_000) return null;
+    return (await res.text()).slice(0, 1_500_000);
+  } catch {
+    return null;
+  }
+}
+
+function ogImageFromHtml(html: string, base: string): string | null {
+  const patterns = [
+    /<meta[^>]+property=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::url)?["']/i,
+    /<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']/i,
+    /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    const candidate = match?.[1] ? publicHttpUrl(new URL(match[1], base).toString()) : null;
+    if (candidate) return candidate.toString();
+  }
+  return null;
+}
+
 async function ogImageResponse(request: Request): Promise<Response> {
   const raw = (new URL(request.url).searchParams.get('ogImage') ?? '').trim();
   const target = publicHttpUrl(raw);
@@ -3513,35 +3606,20 @@ async function ogImageResponse(request: Request): Promise<Response> {
   if (hit && Date.now() - hit.at < OG_IMAGE_TTL) return peersJson({ image: hit.image });
 
   let image: string | null = null;
-  try {
-    const res = await fetch(key, {
-      headers: { 'User-Agent': PEERS_UA, Accept: 'text/html,application/xhtml+xml' },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (res.ok) {
-      const declared = Number(res.headers.get('content-length') ?? 0);
-      if (!Number.isFinite(declared) || declared < 1_500_000) {
-        const html = (await res.text()).slice(0, 1_500_000);
-        const patterns = [
-          /<meta[^>]+property=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i,
-          /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::url)?["']/i,
-          /<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']/i,
-          /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
-        ];
-        for (const pattern of patterns) {
-          const match = html.match(pattern);
-          const candidate = match?.[1] ? publicHttpUrl(new URL(match[1], target).toString()) : null;
-          if (candidate) {
-            image = candidate.toString();
-            break;
-          }
-        }
-      }
+  let pageUrl = key;
+  let html: string | null = null;
+  const googleNews = googleNewsArticle(key);
+  if (googleNews) {
+    html = await fetchArticleHtml(googleNews.url);
+    const resolved = html ? await resolveGoogleNewsArticle(googleNews.id, html) : null;
+    const publisher = resolved ? publicHttpUrl(resolved) : null;
+    if (publisher) {
+      pageUrl = publisher.toString();
+      html = null;
     }
-  } catch {
-    image = null;
   }
+  if (!html) html = await fetchArticleHtml(pageUrl);
+  if (html) image = ogImageFromHtml(html, pageUrl);
 
   if (ogImageCache.size > 600) ogImageCache.clear();
   ogImageCache.set(key, { at: Date.now(), image });
