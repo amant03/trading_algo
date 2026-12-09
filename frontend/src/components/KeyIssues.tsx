@@ -1,7 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { loadPerplexity, sourceHost, type PerplexitySnapshot } from '../lib/perplexity';
+import { buildKeyIssues } from '../lib/stockStory';
+import type { NewsArticle, StockAnalysis } from '../types';
 
-export default function KeyIssues({ symbol }: { symbol: string }) {
+export default function KeyIssues({
+  symbol,
+  analysis,
+  headlines = [],
+}: {
+  symbol: string;
+  analysis?: StockAnalysis;
+  headlines?: NewsArticle[];
+}) {
   const [data, setData] = useState<PerplexitySnapshot | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'empty'>('loading');
 
@@ -23,24 +33,46 @@ export default function KeyIssues({ symbol }: { symbol: string }) {
     };
   }, [symbol]);
 
-  if (state === 'empty') return null;
+  // Perplexity has no "both sides" note for every small cap. Fall back to the
+  // model's risk screens, management scan and recent headlines so the section
+  // is present for every listed stock.
+  const fallback = useMemo(() => buildKeyIssues(analysis, null, headlines), [analysis, headlines]);
+  const usingFallback = state === 'empty' && fallback.length > 0;
+
+  if (state === 'empty' && !fallback.length) return null;
 
   return (
     <section className="panel pp-panel" aria-labelledby="key-issues-title">
       <div className="panel-title">
         <h3 id="key-issues-title">Key Issues</h3>
-        <span className="hint">both sides - Perplexity Finance</span>
+        <span className="hint">
+          {usingFallback ? 'model, management and coverage' : 'both sides - Perplexity Finance'}
+        </span>
       </div>
 
-      {state === 'loading' || !data ? (
+      {state === 'loading' || (!data && !usingFallback) ? (
         <div className="pp-skeleton-list" aria-label="Loading key issues">
           {[0, 1].map((index) => (
             <div key={index} className="pp-skeleton-row tall" />
           ))}
         </div>
+      ) : usingFallback ? (
+        <div className="issue-list">
+          {fallback.map((issue, index) => (
+            <article key={`${issue.text.slice(0, 28)}-${index}`} className="issue-card">
+              <h4 className="issue-title">{issue.text}</h4>
+              <p className="issue-side is-neg">
+                <span className="issue-label">
+                  {issue.severity === 'high' ? 'High' : issue.severity === 'medium' ? 'Watch' : 'Note'}
+                </span>
+                {issue.source}
+              </p>
+            </article>
+          ))}
+        </div>
       ) : (
         <div className="issue-list">
-          {data.keyIssues.map((issue, index) => (
+          {data?.keyIssues.map((issue, index) => (
             <article key={`${issue.issue}-${index}`} className="issue-card">
               <h4 className="issue-title">{issue.issue}</h4>
               {issue.positive ? (
