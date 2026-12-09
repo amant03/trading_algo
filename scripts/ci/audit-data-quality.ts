@@ -348,6 +348,7 @@ function pct(present: number, expected: number): string {
 function escapeCell(value: string): string {
   return value
     .replace(/\u2014/g, '-')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
     .replace(/\s+/g, ' ')
     .trim();
