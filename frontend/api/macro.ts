@@ -3605,7 +3605,12 @@ function ogImageFromHtml(html: string, base: string): string | null {
   for (const pattern of patterns) {
     const match = html.match(pattern);
     const candidate = match?.[1] ? publicHttpUrl(new URL(match[1], base).toString()) : null;
-    if (candidate) return candidate.toString();
+    if (candidate) {
+      // Google News serves its own logo when a publisher has no share image;
+      // show our neutral fallback instead of Google branding.
+      if (/(^|\.)(googleusercontent\.com|news\.google\.com)$/i.test(candidate.hostname)) continue;
+      return candidate.toString();
+    }
   }
   return null;
 }
