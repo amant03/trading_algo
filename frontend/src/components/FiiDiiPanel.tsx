@@ -23,6 +23,18 @@ import {
   type InstitutionalStock,
   type MoveSide,
 } from '../lib/institutionalActivity';
+import {
+  flowDate,
+  loadSectorFlows,
+  rankSectors,
+  sectorValue,
+  topReported,
+  windowRange,
+  type FlowWindow,
+  type FlowWindowId,
+  type ReportedPeriod,
+  type SectorFlowsArtifact,
+} from '../lib/sectorFlows';
 import './FiiDiiPanel.css';
 
 const cr = (n: number | null | undefined): string =>
@@ -145,9 +157,161 @@ function SectorRow({ sector, kind }: { sector: InstitutionalSector; kind: Instit
   );
 }
 
+function SectorRankList({
+  window,
+  kind,
+  side,
+  max,
+}: {
+  window: FlowWindow;
+  kind: Institution;
+  side: 'buy' | 'sell';
+  max: number;
+}) {
+  const { rows, label } = rankSectors(window, kind, side, 4);
+  return (
+    <div className={`flow-rank ${side}`}>
+      <div className="flow-rank-head">{label}</div>
+      {rows.map((sector) => {
+        const value = sectorValue(sector, kind);
+        return (
+          <div className="flow-rank-row" key={sector.slug}>
+            <span className="flow-rank-name" title={sector.name}>
+              {sector.name}
+              {sector.changePct != null ? (
+                <small className={signCls(sector.changePct)}>{sector.changePct > 0 ? '+' : ''}{sector.changePct.toFixed(1)}%</small>
+              ) : null}
+            </span>
+            <span className={`flow-rank-value mono ${signCls(value)}`}>{fmtCr(value)}</span>
+            <span className="flow-rank-bar" aria-hidden="true">
+              <span className={value >= 0 ? 'up' : 'down'} style={{ width: `${Math.min(100, (Math.abs(value) / max) * 100)}%` }} />
+            </span>
+          </div>
+        );
+      })}
+      {rows.length === 0 && <p className="hint flow-move-empty">No sector on this side.</p>}
+    </div>
+  );
+}
+
+function ReportedList({ period, side }: { period: ReportedPeriod; side: 'buy' | 'sell' }) {
+  const { rows, label } = topReported(period, side, 4);
+  const max = Math.max(1, ...period.sectors.map((sector) => Math.abs(sector.netCr)));
+  return (
+    <div className={`flow-rank ${side}`}>
+      <div className="flow-rank-head">{label}</div>
+      {rows.map((sector) => (
+        <div className="flow-rank-row" key={sector.name}>
+          <span className="flow-rank-name" title={sector.name}>{sector.name}</span>
+          <span className={`flow-rank-value mono ${signCls(sector.netCr)}`}>{fmtCr(sector.netCr)}</span>
+          <span className="flow-rank-bar" aria-hidden="true">
+            <span className={sector.netCr >= 0 ? 'up' : 'down'} style={{ width: `${Math.min(100, (Math.abs(sector.netCr) / max) * 100)}%` }} />
+          </span>
+        </div>
+      ))}
+      {rows.length === 0 && <p className="hint flow-move-empty">No sector on this side.</p>}
+    </div>
+  );
+}
+
+function SectorFlowSection({ flows }: { flows: SectorFlowsArtifact }) {
+  const [window, setWindow] = useState<FlowWindowId>('1d');
+  const current = flows.windows.find((item) => item.id === window) ?? flows.windows[0];
+  if (!current) return null;
+  const maxFii = Math.max(1, ...current.sectors.map((sector) => Math.abs(sector.fiiCr)));
+  const maxDii = Math.max(1, ...current.sectors.map((sector) => Math.abs(sector.diiCr)));
+  const reported = flows.reported;
+
+  return (
+    <section className="flow-sectors">
+      <div className="flow-where-head">
+        <div>
+          <h4>Which sectors they bought</h4>
+          <p className="hint">
+            Exact window below. Sector split is an estimate anchored to the reported market-wide FII/DII net.
+          </p>
+        </div>
+        <div className="flow-tabs" role="tablist" aria-label="Sector flow window">
+          {flows.windows.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={current.id === item.id}
+              className={current.id === item.id ? 'on' : ''}
+              onClick={() => setWindow(item.id)}
+            >
+              {item.id.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flow-window-strip">
+        <span className="flow-window-label">{current.label}</span>
+        <b>{windowRange(current)}</b>
+        <span className="flow-window-sessions">{current.sessions} {current.sessions === 1 ? 'session' : 'sessions'}</span>
+        <span className="flow-badge">Estimated split</span>
+      </div>
+
+      <div className="flow-inst-grid">
+        {(['fii', 'dii'] as Institution[]).map((institution) => {
+          const total = institution === 'fii' ? current.fiiTotalCr : current.diiTotalCr;
+          const max = institution === 'fii' ? maxFii : maxDii;
+          return (
+            <article className="flow-inst-card" key={institution}>
+              <header className="flow-inst-head">
+                <b>{institution.toUpperCase()}</b>
+                <span className={`mono ${signCls(total)}`}>{fmtCr(total)}</span>
+              </header>
+              <div className="flow-rank-grid">
+                <SectorRankList window={current} kind={institution} side="buy" max={max} />
+                <SectorRankList window={current} kind={institution} side="sell" max={max} />
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {reported ? (
+        <div className="flow-reported">
+          <div className="flow-reported-head">
+            <div>
+              <h5>Reported FPI by sector <span className="flow-actual">actual</span></h5>
+              <p className="hint">
+                NSDL fortnightly sector data · {reported.period.label} · {flowDate(reported.asOf)}
+              </p>
+            </div>
+            <a className="flow-report-link" href={reported.url} target="_blank" rel="noreferrer">
+              NSDL report ↗
+            </a>
+          </div>
+          <div className="flow-window-strip">
+            <span className="flow-window-label">Fortnight</span>
+            <b>{reported.period.label}</b>
+            <span className={`mono ${signCls(reported.period.totalCr)}`}>{fmtCr(reported.period.totalCr)}</span>
+            <span className="flow-window-sessions">
+              Month {reported.month.label} · <b className={signCls(reported.month.totalCr)}>{fmtCr(reported.month.totalCr)}</b>
+            </span>
+          </div>
+          <div className="flow-rank-grid">
+            <ReportedList period={reported.period} side="buy" />
+            <ReportedList period={reported.period} side="sell" />
+          </div>
+        </div>
+      ) : null}
+
+      <p className="flow-note">
+        {flows.note} {flows.method}
+      </p>
+    </section>
+  );
+}
+
 export default function FiiDiiPanel() {
   const [file, setFile] = useState<FiiDiiFile | null>(null);
   const [activity, setActivity] = useState<InstitutionalActivity | null>(null);
+  const [flows, setFlows] = useState<SectorFlowsArtifact | null>(null);
   const [failed, setFailed] = useState(false);
   const [kind, setKind] = useState<Institution>('fii');
   const [showFno, setShowFno] = useState(false);
@@ -161,6 +325,9 @@ export default function FiiDiiPanel() {
     });
     loadInstitutionalActivity().then((data) => {
       if (live && data) setActivity(data);
+    });
+    loadSectorFlows().then((data) => {
+      if (live && data) setFlows(data);
     });
     return () => {
       live = false;
@@ -291,6 +458,8 @@ export default function FiiDiiPanel() {
         </div>
       )}
 
+      {flows ? <SectorFlowSection flows={flows} /> : null}
+
       <section className="flow-where">
         <div className="flow-where-head">
           <div>
@@ -359,7 +528,8 @@ export default function FiiDiiPanel() {
 
       <div className="flow-sources">
         Sources: {file.sources.nsdl} · {file.sources.moneycontrol}
-        {activity ? ' · quarterly shareholding from Screener.in' : ''} · updated{' '}
+        {activity ? ' · quarterly shareholding from Screener.in' : ''}
+        {flows?.source.reported ? ' · NSDL sector-wise FPI (fortnightly)' : ''} · updated{' '}
         {new Date(file.generatedAt).toLocaleString('en-IN')}
       </div>
     </div>

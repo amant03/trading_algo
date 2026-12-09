@@ -760,6 +760,65 @@ function validateInstitutionalActivity(data: unknown, file: string, issues: Issu
   return stocks.length;
 }
 
+function validateSectorFlows(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'sector-flows must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  if (!isStr(data.asOf)) issues.push(error(file, 'asOf', 'asOf date is required'));
+  const windows = Array.isArray(data.windows) ? data.windows : null;
+  if (!windows || !windows.length) {
+    issues.push(error(file, 'windows', 'windows array is required'));
+    return null;
+  }
+  let rows = 0;
+  for (const [index, window] of windows.entries()) {
+    if (!isRecord(window) || !isStr(window.id) || !isStr(window.from) || !isStr(window.to)) {
+      issues.push(error(file, `windows.${index}`, 'window needs id, from and to'));
+      continue;
+    }
+    if (!isNum(window.sessions) || window.sessions < 1) {
+      issues.push(error(file, `windows.${index}.sessions`, 'sessions must be a positive number'));
+    }
+    const sectors = Array.isArray(window.sectors) ? window.sectors : null;
+    if (!sectors || !sectors.length) {
+      issues.push(error(file, `windows.${index}.sectors`, 'sector rows are required'));
+      continue;
+    }
+    let fii = 0;
+    let dii = 0;
+    for (const [rowIndex, sector] of sectors.entries()) {
+      if (!isRecord(sector) || !isStr(sector.slug) || !isStr(sector.name)) {
+        issues.push(error(file, `windows.${index}.sectors.${rowIndex}`, 'sector needs slug and name'));
+        continue;
+      }
+      if (!isNum(sector.fiiCr) || !isNum(sector.diiCr)) {
+        issues.push(error(file, `windows.${index}.sectors.${rowIndex}`, 'sector flows must be finite numbers'));
+        continue;
+      }
+      fii += sector.fiiCr;
+      dii += sector.diiCr;
+      rows += 1;
+    }
+    if (isNum(window.fiiTotalCr) && Math.abs(fii - window.fiiTotalCr) > 1) {
+      issues.push(error(file, `windows.${index}.fiiTotalCr`, 'sector FII rows do not add up to the window total'));
+    }
+    if (isNum(window.diiTotalCr) && Math.abs(dii - window.diiTotalCr) > 1) {
+      issues.push(error(file, `windows.${index}.diiTotalCr`, 'sector DII rows do not add up to the window total'));
+    }
+  }
+  if (data.reported) {
+    const reported = data.reported;
+    if (!isRecord(reported) || !isHttpUrl(reported.url)) {
+      issues.push(error(file, 'reported', 'reported FPI needs a source URL'));
+    } else if (!isRecord(reported.period) || !Array.isArray(reported.period.sectors)) {
+      issues.push(error(file, 'reported.period', 'reported period needs sector rows'));
+    }
+  }
+  return rows;
+}
+
 function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'finology-ratios must be an object'));
@@ -943,6 +1002,7 @@ const SPECS: Spec[] = [
   { file: 'tv-rank.json', core: false, validate: validateTvRank },
   { file: 'fills.json', core: false, validate: validateFills },
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
+  { file: 'sector-flows.json', core: false, validate: validateSectorFlows },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
   { file: 'institutional-activity.json', core: false, validate: validateInstitutionalActivity },
