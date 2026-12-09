@@ -3450,20 +3450,34 @@ async function artifactPerplexity(
   if (perplexityArtifactCache && Date.now() - perplexityArtifactCache.at < PERPLEXITY_ARTIFACT_TTL) {
     return perplexityArtifactCache.data[symbol] ?? null;
   }
-  try {
-    const origin = new URL(request.url).origin;
-    const res = await fetch(`${origin}/perplexity-finance.json`, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as PerplexityArtifact;
-    const data = json?.data && typeof json.data === 'object' ? json.data : {};
-    perplexityArtifactCache = { at: Date.now(), data };
-    return data[symbol] ?? null;
-  } catch {
-    return null;
+  // The daily collector publishes to `automation-data`; the Vercel bundle is
+  // only a last-resort copy. Read the fresh branch first, then fall back to the
+  // same-origin build artefact.
+  const origin = new URL(request.url).origin;
+  const urls = [
+    'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json',
+    'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/perplexity-finance.json',
+    `${origin}/perplexity-finance.json`,
+  ];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) continue;
+      const ct = res.headers.get('content-type') ?? '';
+      if (ct.includes('text/html')) continue;
+      const json = (await res.json()) as PerplexityArtifact;
+      const data = json?.data && typeof json.data === 'object' ? json.data : {};
+      if (!Object.keys(data).length) continue;
+      perplexityArtifactCache = { at: Date.now(), data };
+      return data[symbol] ?? null;
+    } catch {
+      // try the next mirror
+    }
   }
+  return null;
 }
 
 async function perplexityResponse(request: Request): Promise<Response> {

@@ -53,6 +53,9 @@ interface AgentsBrainFile {
     agents: Record<string, { strikes: number; losingRuns: number; winningRuns: number; lastPnl: number; lastWinRate: number | null; lastSeen: string; state: 'active' | 'watch' | 'cut' }>;
     champions: Record<string, { params: Record<string, number>; since: string; pnl: number; trades: number; note: string }>;
     challengers: { date: string; agentId: string; agentNum: number; variant: Record<string, number>; pnl: number; trades: number; winRate: number | null; promoted: boolean }[];
+    mistakes?: { date: string; agentId: string; agentNum: number; symbol: string; exitClass: string; pnl: number; time: string; note: string }[];
+    entryCutoff?: Record<string, number>;
+    symbolAvoid?: Record<string, string[]>;
   };
 }
 
@@ -432,6 +435,27 @@ export default function BotBrain() {
               </ol>
             </div>
           </div>
+          {agents.evolution.mistakes?.length ? (
+            <div className="bb-mistake-ledger">
+              <h4>
+                Mistake ledger <small>{agents.evolution.mistakes.length} losing exits remembered</small>
+              </h4>
+              <div className="bb-mistake-grid">
+                {agents.evolution.mistakes.slice(0, 10).map((m, i) => (
+                  <div className="bb-mistake-row" key={`${m.date}-${m.agentId}-${m.symbol}-${i}`}>
+                    <span className="mono muted">{m.date}</span>
+                    <span>Agent {m.agentNum}</span>
+                    <b className="mono">{m.symbol}</b>
+                    <span className={`bb-evo-kind ${m.exitClass === 'stop-loss' ? 'bench' : 'stop'}`}>
+                      {m.exitClass === 'eod' ? '15:15' : m.exitClass}
+                    </span>
+                    <span className="down">{inr(m.pnl)}</span>
+                    <span className="muted">{m.time}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </section>
       )}
 
