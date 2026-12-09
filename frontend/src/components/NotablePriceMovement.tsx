@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react';
-import { loadPerplexity, sourceHost, type PerplexitySnapshot } from '../lib/perplexity';
+import { useEffect, useMemo, useState } from 'react';
+import type { HistoryRow } from '../types';
+import {
+  loadPerplexity,
+  sourceHost,
+  type PerplexitySnapshot,
+  type PriceMovement,
+} from '../lib/perplexity';
 
 function money(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -13,38 +19,75 @@ function moveDate(value: string | null): string {
   return new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export default function NotablePriceMovement({ symbol }: { symbol: string }) {
+/** Perplexity has no narrative for every small cap; fall back to the daily
+ *  closes we already load for the chart so the section still appears. */
+function movesFromCandles(rows: HistoryRow[] | undefined): PriceMovement[] {
+  if (!rows || rows.length < 2) return [];
+  const byDay = new Map<string, HistoryRow>();
+  for (const row of rows) {
+    const day = new Date(row.t * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const previous = byDay.get(day);
+    if (!previous || row.t > previous.t) byDay.set(day, row);
+  }
+  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  if (days.length < 2) return [];
+  const out: PriceMovement[] = [];
+  for (let index = Math.max(1, days.length - 3); index < days.length; index += 1) {
+    const [, row] = days[index];
+    const prev = days[index - 1][1].c;
+    const pct = prev ? ((row.c - prev) / prev) * 100 : null;
+    const direction = pct == null ? 'closed' : pct >= 0 ? 'up' : 'down';
+    out.push({
+      date: new Date(row.t * 1000).toISOString(),
+      description: `Closed at ${money(row.c)}${pct == null ? '' : `, ${direction} ${Math.abs(pct).toFixed(2)}% versus the previous close`}.`,
+      price: row.c,
+      changePct: pct,
+      afterHoursChangePct: null,
+      sources: [],
+    });
+  }
+  return out.reverse();
+}
+
+export default function NotablePriceMovement({ symbol, rows }: { symbol: string; rows?: HistoryRow[] }) {
   const [data, setData] = useState<PerplexitySnapshot | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'empty'>('loading');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let live = true;
-    setState('loading');
+    setLoading(true);
     setData(null);
     loadPerplexity(symbol)
       .then((result) => {
-        if (!live) return;
-        setData(result);
-        setState(result?.movements.length ? 'ready' : 'empty');
+        if (live) setData(result);
       })
       .catch(() => {
-        if (live) setState('empty');
+        if (live) setData(null);
+      })
+      .finally(() => {
+        if (live) setLoading(false);
       });
     return () => {
       live = false;
     };
   }, [symbol]);
 
-  if (state === 'empty') return null;
+  const fallback = useMemo(() => movesFromCandles(rows), [rows]);
+  const fromSource = data?.movements.length ? data.movements : [];
+  const movements = fromSource.length ? fromSource : fallback;
+
+  if (!loading && !movements.length) return null;
 
   return (
     <section className="panel pp-panel" aria-labelledby="notable-movement-title">
       <div className="panel-title">
         <h3 id="notable-movement-title">Notable Price Movement</h3>
-        <span className="hint">source - Perplexity Finance</span>
+        <span className="hint">
+          {fromSource.length ? 'source - Perplexity Finance' : 'computed from NSE candles'}
+        </span>
       </div>
 
-      {state === 'loading' || !data ? (
+      {loading && !movements.length ? (
         <div className="pp-skeleton-list" aria-label="Loading notable price movement">
           {[0, 1, 2].map((index) => (
             <div key={index} className="pp-skeleton-row" />
@@ -52,7 +95,7 @@ export default function NotablePriceMovement({ symbol }: { symbol: string }) {
         </div>
       ) : (
         <div className="movement-list">
-          {data.movements.map((move, index) => {
+          {movements.map((move, index) => {
             const pct = move.changePct;
             const tone = pct == null ? '' : pct >= 0 ? 'is-up' : 'is-down';
             return (

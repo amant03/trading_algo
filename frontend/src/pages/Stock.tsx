@@ -1183,7 +1183,7 @@ export default function Stock() {
             </div>
           </div>
           <div className="perplexity-grid">
-            <NotablePriceMovement symbol={upper} />
+            <NotablePriceMovement symbol={upper} rows={dayRows} />
             <KeyIssues symbol={upper} />
           </div>
           <div className="overview-brief-grid">
