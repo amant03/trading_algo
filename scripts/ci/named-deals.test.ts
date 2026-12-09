@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { buildArtifact, classifyClient, parseCsv, parseDealRows } from './named-deals.ts';
+
+const csv = [
+  '"Date ","Symbol ","Security Name ","Client Name ","Buy / Sell ","Quantity Traded ","Trade Price / Wght. Avg. Price ","Remarks "',
+  '"01-DEC-2026","XYZ","XYZ Ltd","SBI MUTUAL FUND","BUY","1,00,000","100.50","-"',
+  '"02-DEC-2026","XYZ","XYZ Ltd","SOCIETE GENERALE","SELL","2,00,000","50.25","-"',
+  '"03-DEC-2026","XYZ","XYZ Ltd","QE SECURITIES LLP","BUY","3,00,000","10.00","-"',
+  '"04-DEC-2026","ABC","ABC Ltd","NORGES BANK ON ACCOUNT OF THE GOVERNMENT PENSION FUND GLOBAL","BUY","10,000","2000","-"',
+].join('\n');
+
+assert.equal(parseCsv(csv).length, 5);
+const deals = parseDealRows(csv, 'bulk');
+assert.equal(deals.length, 3);
+assert.deepEqual(
+  deals.map((deal) => [deal.symbol, deal.side, deal.category, deal.qty, deal.valueCr]),
+  [
+    ['XYZ', 'BUY', 'DII', 100_000, 1],
+    ['XYZ', 'SELL', 'FII', 200_000, 1],
+    ['ABC', 'BUY', 'FII', 10_000, 2],
+  ],
+);
+assert.equal(deals[0].date, '2026-12-01');
+
+assert.equal(classifyClient('SBI MUTUAL FUND'), 'DII');
+assert.equal(classifyClient('LIC OF INDIA'), 'DII');
+assert.equal(classifyClient('HDFC LIFE INSURANCE COMPANY LIMITED'), 'DII');
+assert.equal(classifyClient('FRANKLIN TEMPLETON MUTUAL FUND'), 'DII');
+assert.equal(classifyClient('HSBC MUTUAL FUND'), 'DII');
+assert.equal(classifyClient('SOCIETE GENERALE'), 'FII');
+assert.equal(classifyClient('GOLDMAN SACHS BANK EUROPE SE'), 'FII');
+assert.equal(classifyClient('NORGES BANK ON ACCOUNT OF THE GOVERNMENT PENSION FUND GLOBAL'), 'FII');
+assert.equal(classifyClient('CRAFT EMERGING MARKET FUND PCC-CITADEL CAPITAL FUND'), 'FII');
+assert.equal(classifyClient('QE SECURITIES LLP'), null);
+assert.equal(classifyClient('ALPHAGREP SECURITIES PRIVATE LIMITED'), null);
+assert.equal(classifyClient(''), null);
+
+const artifact = buildArtifact(deals, '2026-10-10', '2026-12-09', '2026-12-10T00:00:00.000Z');
+assert.equal(artifact.stats.deals, 3);
+assert.equal(artifact.stats.symbols, 2);
+assert.equal(artifact.stats.fii, 2);
+assert.equal(artifact.stats.dii, 1);
+assert.equal(artifact.deals.XYZ.length, 2);
+assert.equal(artifact.deals.XYZ[0].date, '2026-12-02');
+assert.equal(artifact.deals.ABC[0].client.includes('NORGES'), true);
+
+console.log('named-deals: ok');

@@ -21,6 +21,7 @@ import CompanyBrief from '../components/CompanyBrief';
 import CompanyNewsCard from '../components/CompanyNewsCard';
 import NotablePriceMovement from '../components/NotablePriceMovement';
 import KeyIssues from '../components/KeyIssues';
+import NamedDeals from '../components/NamedDeals';
 import DocumentsPanel from '../components/DocumentsPanel';
 import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
@@ -1186,6 +1187,7 @@ export default function Stock() {
             <NotablePriceMovement symbol={upper} rows={dayRows} />
             <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />
           </div>
+          <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} />
           <div className="overview-brief-grid">
             <CompanyBrief symbol={upper} />
             <CompanyNewsCard articles={stockNewsArt} openLabel="Sector news" onOpenAll={() => setTab('news')} />

@@ -156,7 +156,7 @@ jobs:
             -o frontend/public/paper/agent-brain.json || echo "no agent brain yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json institutional-activity.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json institutional-activity.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -172,6 +172,11 @@ jobs:
       - name: Sector-level FII/DII flows (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-flows.ts
+
+      # Named counterparties from the official NSE bulk/block deal feed.
+      - name: Named FII/DII deals (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/named-deals.ts
 
       # Must run AFTER the pre-stage curl above. That curl restores the previous
       # sector-news.json so a skipped run cannot wipe it, and running this
@@ -425,7 +430,7 @@ jobs:
             -o frontend/public/paper/agent-brain.json || echo "no previous agent brain — first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json institutional-activity.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json institutional-activity.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -499,6 +504,11 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-flows.ts
 
+      # Named counterparties from the official NSE bulk/block deal feed.
+      - name: Named FII/DII deals
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/named-deals.ts
+
       - name: Job summary
         if: always()
         run: |
@@ -567,6 +577,7 @@ jobs:
           git add frontend/public/chart-events.json 2>/dev/null || true
           git add frontend/public/fii-dii.json 2>/dev/null || true
           git add frontend/public/sector-flows.json 2>/dev/null || true
+          git add frontend/public/named-deals.json 2>/dev/null || true
           git add frontend/public/sector-news.json 2>/dev/null || true
           git add frontend/public/sectors.json 2>/dev/null || true
           git add frontend/public/sector-analysis.json 2>/dev/null || true

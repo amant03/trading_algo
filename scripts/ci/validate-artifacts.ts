@@ -819,6 +819,55 @@ function validateSectorFlows(data: unknown, file: string, issues: Issue[]): numb
   return rows;
 }
 
+function validateNamedDeals(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'named-deals must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const window = isRecord(data.window) ? data.window : null;
+  if (!window || !isStr(window.from) || !isStr(window.to)) {
+    issues.push(error(file, 'window', 'window.from and window.to are required'));
+  }
+  const deals = isRecord(data.deals) ? data.deals : null;
+  if (!deals) {
+    issues.push(error(file, 'deals', 'deals map is required'));
+    return null;
+  }
+  let rows = 0;
+  for (const [symbol, list] of Object.entries(deals)) {
+    if (!isStr(symbol) || !Array.isArray(list)) {
+      issues.push(error(file, `deals.${symbol}`, 'each symbol needs an array of deals'));
+      continue;
+    }
+    for (const [index, deal] of list.entries()) {
+      if (!isRecord(deal)) {
+        issues.push(error(file, `deals.${symbol}.${index}`, 'deal must be an object'));
+        continue;
+      }
+      if (deal.side !== 'BUY' && deal.side !== 'SELL') {
+        issues.push(error(file, `deals.${symbol}.${index}.side`, 'side must be BUY or SELL'));
+      }
+      if (deal.category !== 'FII' && deal.category !== 'DII') {
+        issues.push(error(file, `deals.${symbol}.${index}.category`, 'category must be FII or DII'));
+      }
+      if (deal.type !== 'bulk' && deal.type !== 'block') {
+        issues.push(error(file, `deals.${symbol}.${index}.type`, 'type must be bulk or block'));
+      }
+      if (!isStr(deal.client) || !isStr(deal.date)) {
+        issues.push(error(file, `deals.${symbol}.${index}`, 'client and date are required'));
+      }
+      for (const key of ['qty', 'price', 'valueCr']) {
+        if (!isNum(deal[key]) || (deal[key] as number) < 0) {
+          issues.push(error(file, `deals.${symbol}.${index}.${key}`, `${key} must be a non-negative number`));
+        }
+      }
+      rows += 1;
+    }
+  }
+  return rows;
+}
+
 function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'finology-ratios must be an object'));
@@ -1003,6 +1052,7 @@ const SPECS: Spec[] = [
   { file: 'fills.json', core: false, validate: validateFills },
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
   { file: 'sector-flows.json', core: false, validate: validateSectorFlows },
+  { file: 'named-deals.json', core: false, validate: validateNamedDeals },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
   { file: 'institutional-activity.json', core: false, validate: validateInstitutionalActivity },
