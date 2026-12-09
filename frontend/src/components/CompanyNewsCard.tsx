@@ -48,6 +48,25 @@ const SOURCE_HOSTS: Record<string, string> = {
   'bse india': 'bseindia.com',
 };
 
+function shortSource(source: string): string {
+  const head = source.split(/\s+-\s+/)[0]?.trim() ?? source;
+  return head.length >= 2 && head.length < source.length ? head : source.trim();
+}
+
+function storyCopy(article: NewsArticle): { title: string; source: string } {
+  const source = shortSource(article.source);
+  let title = article.title.trim();
+  for (const suffix of [article.source.trim(), source]) {
+    if (!suffix) continue;
+    const mark = ` - ${suffix}`;
+    if (title.toLowerCase().endsWith(mark.toLowerCase())) {
+      title = title.slice(0, -mark.length).trim();
+      break;
+    }
+  }
+  return { title: title || article.title, source };
+}
+
 function storyAge(ts: number): string {
   const minutes = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
   if (minutes < 1) return 'just now';
@@ -282,16 +301,17 @@ export default function CompanyNewsCard({
             {pageArticles.map((article, index) => {
               const ts = Date.parse(article.publishedAt);
               const host = publisherHost(article);
+              const copy = storyCopy(article);
               return (
                 <li key={`${article.url}-${start + index}`}>
                   <a className="company-news-story" href={article.url} target="_blank" rel="noopener noreferrer">
                     <span className="company-news-story-copy">
-                      <span className="company-news-story-title">{article.title}</span>
+                      <span className="company-news-story-title">{copy.title}</span>
                       <span className="company-news-story-meta">
                         <span className="company-news-story-mark">
-                          <PublisherMark host={host} source={article.source} />
+                          <PublisherMark host={host} source={copy.source} />
                         </span>
-                        <span className="company-news-story-source">{article.source}</span>
+                        <span className="company-news-story-source">{copy.source}</span>
                         {Number.isFinite(ts) ? (
                           <>
                             <span aria-hidden="true">·</span>
@@ -301,7 +321,7 @@ export default function CompanyNewsCard({
                       </span>
                     </span>
                     <span className="company-news-story-thumb">
-                      <PublisherMark host={host} source={article.source} large />
+                      <PublisherMark host={host} source={copy.source} large />
                     </span>
                   </a>
                 </li>
