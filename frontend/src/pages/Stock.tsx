@@ -19,6 +19,7 @@ import StockInsights from '../components/StockInsights';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
 import CompanyNewsCard from '../components/CompanyNewsCard';
+import PerplexityStock from '../components/PerplexityStock';
 import DocumentsPanel from '../components/DocumentsPanel';
 import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
@@ -1180,6 +1181,7 @@ export default function Stock() {
               )}
             </div>
           </div>
+          <PerplexityStock symbol={upper} rows={dayRows} headlines={stockNewsArt} analysis={analysis} />
           <div className="overview-brief-grid">
             <CompanyBrief symbol={upper} />
             <CompanyNewsCard articles={stockNewsArt} openLabel="Sector news" onOpenAll={() => setTab('news')} />

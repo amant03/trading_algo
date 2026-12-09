@@ -43,6 +43,7 @@ const ENTRY_CUTOFF_MIN = 14 * 60 + 15; // no new longs after 14:15
 const SESSION_END_MIN = 15 * 60 + 15; // flat by 15:15
 const DAILY_STOP_PCT = 0.02; // once -2% realised, the agent stands down for the day
 const DRIFT_FLOOR_PCT = -0.5; // no falling knives: the name cannot be down badly
+const MAX_LEAGUE_NAMESAKE = 2; // stop 3+ agents piling into the same losing name
 const RSI_CHASE_CEIL = 70; // never chase a crowded move
 const ENTRY_BUDGET = 0.98; // leave a little cash for slippage
 const NEWS_FRESH_MS = 18 * 60 * 60_000;
@@ -70,6 +71,8 @@ interface AgentCfg {
   rules: string[];
   /** Tunable parameters. The nightly sweep may promote a better set. */
   params?: Record<string, number>;
+  /** Learned no-entry cutoff (minutes since midnight IST). */
+  entryCutoffMin?: number;
 }
 
 const AGENTS: AgentCfg[] = [
@@ -313,6 +316,17 @@ interface Challenger {
   promoted: boolean;
 }
 
+interface Mistake {
+  date: string;
+  agentId: string;
+  agentNum: number;
+  symbol: string;
+  exitClass: string;
+  pnl: number;
+  time: string;
+  note: string;
+}
+
 interface BrainLog {
   version: number;
   updatedAt: string;
@@ -321,6 +335,11 @@ interface BrainLog {
   agents: Record<string, BrainLogAgent>;
   champions: Record<string, Champion>;
   challengers: Challenger[];
+  /** Losing round trips, kept so the brain can spot repeats. */
+  mistakes: Mistake[];
+  /** Learned per-agent no-entry time and symbol blocks for the next session. */
+  entryCutoff: Record<string, number>;
+  symbolAvoid: Record<string, string[]>;
 }
 
 interface Store {
@@ -372,6 +391,9 @@ interface Store {
     agents: BrainLog['agents'];
     champions: BrainLog['champions'];
     challengers: BrainLog['challengers'];
+    mistakes: BrainLog['mistakes'];
+    entryCutoff: BrainLog['entryCutoff'];
+    symbolAvoid: BrainLog['symbolAvoid'];
   };
 }
 
@@ -913,7 +935,14 @@ function driftAt(ctx: DayCtx, sym: string, i: number): number {
   return v;
 }
 
-function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime, keepOpen = false): AgentDay {
+function replayAgent(
+  agent: AgentCfg,
+  ctx: DayCtx,
+  rt: BrainRuntime,
+  keepOpen = false,
+  avoidSymbols?: Set<string>,
+  leagueUses?: Map<string, number>,
+): AgentDay {
   let cash = CAPITAL_PER_AGENT;
   let realized = 0;
   let wins = 0;
@@ -925,6 +954,7 @@ function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime, keepOpen = 
   const openAtEnd: AgentDay['open'] = [];
 
   const maxBars = Math.max(...[...ctx.today.values()].map((b) => b.length), 0);
+  const entryCutoff = agent.entryCutoffMin ?? ENTRY_CUTOFF_MIN;
 
   const log = (t: Omit<Trade, 'agent' | 'agentNum' | 'strategy' | 'price' | 'pnl' | 'retPct' | 'stopPrice' | 'targetPrice'> & { price: number; pnl: number; retPct: number | null; stopPrice: number | null; targetPrice: number | null }) => {
     trades.push({
@@ -1028,7 +1058,9 @@ function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime, keepOpen = 
     for (const [sym, bars] of ctx.today) {
       if (i >= bars.length || i === bars.length - 1) continue;
       const bar = bars[i];
-      if (minutesOf(bar.ts) >= ENTRY_CUTOFF_MIN) continue;
+      if (minutesOf(bar.ts) >= entryCutoff) continue;
+      if (avoidSymbols?.has(sym)) continue;
+      if ((leagueUses?.get(sym) ?? 0) >= MAX_LEAGUE_NAMESAKE) continue;
       if ((ctx.series.get(sym)?.length ?? 0) + i + 1 < 30) continue;
 
       const drift = driftAt(ctx, sym, i);
@@ -1124,6 +1156,7 @@ function replayAgent(agent: AgentCfg, ctx: DayCtx, rt: BrainRuntime, keepOpen = 
         cash -= cost;
         const stopPrice = price * (1 - SL_PCT);
         const targetPrice = price * (1 + TP_PCT);
+        leagueUses?.set(best.symbol, (leagueUses.get(best.symbol) ?? 0) + 1);
         position = {
           symbol: best.symbol,
           qty,
@@ -1325,7 +1358,18 @@ function buildBrain(days: DayFile[], board: Store['leaderboard']): Store['brain'
 // plain-English lessons the Bot Brain tab shows.
 
 function freshBrainLog(): BrainLog {
-  return { version: 1, updatedAt: new Date().toISOString(), runs: 0, lessons: [], agents: {}, champions: {}, challengers: [] };
+  return {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    runs: 0,
+    lessons: [],
+    agents: {},
+    champions: {},
+    challengers: [],
+    mistakes: [],
+    entryCutoff: {},
+    symbolAvoid: {},
+  };
 }
 
 function loadBrainLog(): BrainLog {
@@ -1345,6 +1389,9 @@ function loadBrainLog(): BrainLog {
       agents: raw.agents ?? {},
       champions: raw.champions ?? {},
       challengers: Array.isArray(raw.challengers) ? raw.challengers : [],
+      mistakes: Array.isArray(raw.mistakes) ? raw.mistakes : [],
+      entryCutoff: raw.entryCutoff ?? {},
+      symbolAvoid: raw.symbolAvoid ?? {},
     };
   } catch {
     return fresh;
@@ -1370,6 +1417,14 @@ function applyChampions(log: BrainLog): void {
     if (champ?.params && Object.keys(champ.params).length) {
       agent.params = { ...agent.params, ...champ.params };
     }
+  }
+}
+
+/** Learned no-entry cutoffs from repeated late EOD losses. */
+function applyBrainRules(log: BrainLog): void {
+  for (const agent of AGENTS) {
+    const cutoff = log.entryCutoff[agent.id];
+    if (cutoff && cutoff > 0) agent.entryCutoffMin = cutoff;
   }
 }
 
@@ -1486,6 +1541,67 @@ function updateBrainLog(
     }
   }
   log.challengers = log.challengers.slice(-80);
+
+  // ---- mistake ledger -----------------------------------------------------
+  // Every losing round trip is kept with its agent, symbol and exit reason.
+  // The ledger, not a vibe, drives the next session's blocks.
+  const mistakeKey = (m: Mistake): string => `${m.date}|${m.agentId}|${m.symbol}|${m.time}|${m.pnl}|${m.exitClass}`;
+  const byKey = new Map(log.mistakes.map((m) => [mistakeKey(m), m]));
+  for (const d of days) {
+    for (const a of d.agents) {
+      for (const t of a.trades) {
+        if (t.side !== 'SELL' || t.pnl >= 0) continue;
+        const m: Mistake = {
+          date: d.date,
+          agentId: a.id,
+          agentNum: a.num,
+          symbol: t.symbol,
+          exitClass: t.exitClass,
+          pnl: t.pnl,
+          time: t.time,
+          note: t.exitClass === 'eod' ? 'never reached target before 15:15' : t.exitClass,
+        };
+        byKey.set(mistakeKey(m), m);
+      }
+    }
+  }
+  log.mistakes = [...byKey.values()]
+    .sort((a, b) => (a.date === b.date ? (a.time < b.time ? 1 : -1) : a.date < b.date ? 1 : -1))
+    .slice(0, 160);
+
+  const windowDates = new Set(days.map((d) => d.date));
+  const recent = log.mistakes.filter((m) => windowDates.has(m.date));
+  const entryCutoff: Record<string, number> = {};
+  const symbolAvoid: Record<string, string[]> = {};
+  for (const a of AGENTS) {
+    const mine = recent.filter((m) => m.agentId === a.id);
+    const eod = mine.filter((m) => m.exitClass === 'eod').length;
+    if (eod >= 5) entryCutoff[a.id] = 13 * 60;
+    else if (eod >= 3) entryCutoff[a.id] = 13 * 60 + 30;
+    const bySymbol = new Map<string, number>();
+    for (const m of mine) bySymbol.set(m.symbol, (bySymbol.get(m.symbol) ?? 0) + 1);
+    const blocked = [...bySymbol.entries()].filter(([, n]) => n >= 2).map(([s]) => s).slice(0, 12);
+    if (blocked.length) symbolAvoid[a.id] = blocked;
+  }
+  for (const [id, cutoff] of Object.entries(entryCutoff)) {
+    const a = AGENTS.find((x) => x.id === id);
+    if (!a) continue;
+    const prev = log.entryCutoff[id];
+    if (prev !== cutoff) {
+      const label = cutoff === 13 * 60 ? '13:00' : '13:30';
+      pushLesson(log, date, 'bench', `Agent ${a.num} ${a.name} entry cutoff moved to ${label} after repeated 15:15 square-off losses.`);
+    }
+  }
+  for (const [id, syms] of Object.entries(symbolAvoid)) {
+    const a = AGENTS.find((x) => x.id === id);
+    if (!a) continue;
+    for (const s of syms) {
+      if ((log.symbolAvoid[id] ?? []).includes(s)) continue;
+      pushLesson(log, date, 'bench', `Agent ${a.num} ${a.name} blocked from ${s} for the next session — it lost on it at least twice in the window.`);
+    }
+  }
+  log.entryCutoff = entryCutoff;
+  log.symbolAvoid = symbolAvoid;
 }
 
 // ---- main -------------------------------------------------------------------
@@ -1499,6 +1615,7 @@ async function main(): Promise<void> {
 
   const brainLog = loadBrainLog();
   applyChampions(brainLog);
+  applyBrainRules(brainLog);
 
   const sessionLimit = LIVE_ONLY ? 1 : SESSIONS;
   const fetchRange = LIVE_ONLY ? '2d' : `${SESSIONS + 2}d`;
@@ -1548,6 +1665,19 @@ async function main(): Promise<void> {
   const now = Date.now();
   const days: DayFile[] = [];
   const contexts: DayCtx[] = [];
+  const avoidByAgent = new Map<string, Set<string>>();
+  for (const [id, syms] of Object.entries(brainLog.symbolAvoid)) {
+    if (syms.length) avoidByAgent.set(id, new Set(syms.map((s) => s.toUpperCase())));
+  }
+  const agentRank = (id: string): number => {
+    const state = brainLog.agents[id]?.state;
+    return state === 'active' ? 3 : state === 'watch' ? 2 : state === 'cut' ? 1 : 2;
+  };
+  const replayOrder = [...AGENTS].sort(
+    (a, b) =>
+      agentRank(b.id) - agentRank(a.id) ||
+      (brainLog.agents[b.id]?.lastPnl ?? 0) - (brainLog.agents[a.id]?.lastPnl ?? 0),
+  );
   for (const date of dates) {
     const today = new Map<string, Bar[]>();
     for (const [sym, bars] of series) {
@@ -1561,7 +1691,14 @@ async function main(): Promise<void> {
       minutesOf(now) >= SESSION_END_MIN;
     const ctx = makeDayCtx(date, series, today);
     contexts.push(ctx);
-    const agents = AGENTS.map((a) => replayAgent(a, ctx, rt, LIVE_ONLY && date === dayOf(now)));
+    // League-wide cap: the best-ranked agents get first pick, and no more than
+    // MAX_LEAGUE_NAMESAKE agents can pile into one name on the same day.
+    const leagueUses = new Map<string, number>();
+    const useAvoid = LIVE_ONLY || date === dates[dates.length - 1];
+    const agents = replayOrder.map((a) =>
+      replayAgent(a, ctx, rt, LIVE_ONLY && date === dayOf(now), useAvoid ? avoidByAgent.get(a.id) : undefined, leagueUses),
+    );
+    agents.sort((a, b) => a.num - b.num);
 
     // Walk-forward learning: today's league result changes tomorrow's vote.
     // No lookahead — the ensemble only sees what was already booked.
@@ -1698,6 +1835,9 @@ async function main(): Promise<void> {
       agents: brainLog.agents,
       champions: brainLog.champions,
       challengers: brainLog.challengers.slice(-20),
+      mistakes: brainLog.mistakes.slice(0, 60),
+      entryCutoff: brainLog.entryCutoff,
+      symbolAvoid: brainLog.symbolAvoid,
     },
   };
 

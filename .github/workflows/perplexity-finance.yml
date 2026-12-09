@@ -1,0 +1,103 @@
+name: Perplexity Finance data
+
+# Daily reader for the two stock-page sections the owner wants:
+#   * Notable Price Movement
+#   * Key Issues (profile + company description)
+#
+# Data lives on its own `perplexity-data` branch so the main automation's
+# force-push of `automation-data` can never drop it. The frontend reads the
+# per-symbol JSON files straight from that branch.
+#
+# 02:00 UTC = 07:30 IST, before the NSE open.
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Comma-separated sample symbols (leave blank for the daily rotating batch)'
+        required: false
+        default: ''
+      batch:
+        description: 'How many symbols to fetch in this run'
+        required: false
+        default: '120'
+
+concurrency:
+  group: perplexity-finance
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage previous index and universe
+        run: |
+          mkdir -p frontend/public/perplexity
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/perplexity-data/frontend/public/perplexity/index.json \
+            -o frontend/public/perplexity/index.json || echo "no previous Perplexity index"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json \
+            -o frontend/public/universe.json || echo "no universe snapshot"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json \
+            -o frontend/public/analysis.json || echo "no analysis snapshot"
+
+      - name: Read Perplexity Finance pages
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/perplexity-finance.ts
+        env:
+          PERPLEXITY_SYMBOLS: ${{ github.event.inputs.symbols || '' }}
+          PERPLEXITY_BATCH: ${{ github.event.inputs.batch || '120' }}
+          PERPLEXITY_POOL: '2'
+          PERPLEXITY_GAP_MS: '1200'
+          NODE_OPTIONS: '--dns-result-order=ipv4first'
+
+      - name: Publish to perplexity-data
+        run: |
+          if [ ! -f frontend/public/perplexity/index.json ]; then
+            echo "no Perplexity output produced"
+            exit 0
+          fi
+          rm -rf /tmp/perp
+          mkdir -p /tmp/perp
+          cp -a frontend/public/perplexity/. /tmp/perp/
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          if git fetch origin perplexity-data && git rev-parse --verify origin/perplexity-data >/dev/null 2>&1; then
+            git checkout -B perplexity-data origin/perplexity-data
+          else
+            git checkout --orphan perplexity-data
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          mkdir -p frontend/public/perplexity
+          cp -a /tmp/perp/. frontend/public/perplexity/
+          git add frontend/public/perplexity
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+            exit 0
+          fi
+          git commit -m "data(perplexity): finance sections $(date -u '+%Y-%m-%d')"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:perplexity-data; then
+              echo "published (attempt $attempt)"
+              exit 0
+            fi
+            echo "push raced (attempt $attempt) - rebasing and retrying"
+            git fetch origin perplexity-data
+            git rebase origin/perplexity-data || git rebase --abort
+          done
+          echo "publish failed after retries" >&2
+          exit 1
