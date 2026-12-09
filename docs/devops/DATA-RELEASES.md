@@ -41,6 +41,7 @@ and invariants, not investment semantics.
 | `concalls.json` | entries have symbols; `latest` has a summary and `http(s)` URL; calls/announcements are arrays |
 | `shareholding.json` | each row has a symbol/asOf; promoter/FII/DII/public/pledge are 0..100 or null; source links present; optional FII/DII quarterly series are 0..100 or null |
 | `finology-ratios.json` | each row has cards and Company Essentials; cards have key/label/unit/values; genuine Finology `NA` cards set `na: true` |
+| `perplexity-finance.json` | each row has `keyIssues` (issue/positive/negative/sources) and `movements` (date/description/price/changePct/sources); sources are `http(s)` URLs |
 | `institutional-activity.json` | `stocks` and `sectors` arrays; each stock has symbol/name and numeric-or-null deltas; each sector has slug/name and a stock count |
 | `paper/latest.json` | positive initial capital; finite cash/equity |
 | `paper/state.json` | positive initial capital; finite cash; trades array |
@@ -50,6 +51,14 @@ and invariants, not investment semantics.
 | `paper/learning.json` | `updatedAt` date; strategies map; lessons array |
 
 Every artifact is also scanned for `NaN`/`Infinity` and future timestamps.
+
+### Perplexity finance sections
+
+The **Perplexity finance sections** workflow (`scripts/ci/perplexity-finance.ts`)
+reads the public `bulls-vs-bears-summary` and `timeline` endpoints daily and
+stores `perplexity-finance.json` on `automation-data`. The stock page renders
+Notable Price Movement and Key Issues from that row; `?perplexity=SYMBOL`
+serves it and `?ogImage=URL` supplies news-card thumbnails.
 
 ### Finology ratio audit
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { NewsArticle } from '../types';
 import { classifySentiment, type SentLabel } from '../lib/sentiment';
+import NewsImage from './NewsImage';
 
 const PAGE_SIZE = 4;
 
@@ -294,14 +295,14 @@ export default function CompanyNewsCard({
                         <span className="company-news-story-source">{article.source}</span>
                         {Number.isFinite(ts) ? (
                           <>
-                            <span aria-hidden="true">·</span>
+                            <span aria-hidden="true">-+</span>
                             <span>{storyAge(ts)}</span>
                           </>
                         ) : null}
                       </span>
                     </span>
                     <span className="company-news-story-thumb">
-                      <PublisherMark host={host} source={article.source} large />
+                      <NewsImage url={article.url} source={article.source} />
                     </span>
                   </a>
                 </li>

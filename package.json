@@ -31,6 +31,7 @@
     "shareholding": "tsx scripts/ci/shareholding.ts",
     "institutional": "tsx scripts/ci/institutional-activity.ts",
     "audit:ratios": "tsx scripts/ci/audit-ratios.ts",
+    "perplexity": "tsx scripts/ci/perplexity-finance.ts",
     "reconcile:screener": "tsx scripts/ci/screener-reconcile.ts",
     "build": "tsc -p tsconfig.json",
     "start:all": "powershell -ExecutionPolicy Bypass -File scripts/run-all.ps1",

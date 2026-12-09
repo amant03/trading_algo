@@ -96,6 +96,10 @@ await syncArtifact(
   process.env.RATIOS_URL ?? `${artifactBase}/finology-ratios.json`,
 );
 await syncArtifact(
+  'perplexity-finance.json',
+  process.env.PERPLEXITY_URL ?? `${artifactBase}/perplexity-finance.json`,
+);
+await syncArtifact(
   'company-profiles.json',
   process.env.PROFILES_URL ?? `${artifactBase}/company-profiles.json`,
 );
