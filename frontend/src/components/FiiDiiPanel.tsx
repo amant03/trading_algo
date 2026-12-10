@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import NamedDeals from './NamedDeals';
+import SectorDealPopup from './SectorDealPopup';
 import {
   cashDays,
   flowScale,
@@ -38,6 +39,7 @@ import {
   type ReportedPeriod,
   type SectorFlowsArtifact,
 } from '../lib/sectorFlows';
+import type { SectorDealTarget } from '../lib/namedDeals';
 import './FiiDiiPanel.css';
 
 const cr = (n: number | null | undefined): string =>
@@ -160,19 +162,36 @@ function MoveColumn({
   );
 }
 
-function SectorRow({ sector, kind }: { sector: InstitutionalSector; kind: Institution }) {
+function SectorRow({
+  sector,
+  kind,
+  side,
+  context,
+  onOpen,
+}: {
+  sector: InstitutionalSector;
+  kind: Institution;
+  side: 'buy' | 'sell';
+  context: string;
+  onOpen: (target: SectorDealTarget) => void;
+}) {
   const value = kind === 'fii' ? sector.fiiValueCr : sector.diiValueCr;
   const delta = kind === 'fii' ? sector.fiiDeltaPp : sector.diiDeltaPp;
   const max = Math.max(1, Math.abs(value));
   return (
-    <Link className="flow-sector-row" to="/sectors">
+    <button
+      type="button"
+      className="flow-sector-row"
+      title={`Open named ${kind.toUpperCase()} ${side === 'buy' ? 'buy' : 'sell'} deals`}
+      onClick={() => onOpen({ sectorSlug: sector.slug, kind, side, context })}
+    >
       <span className="flow-sector-name">{sector.name}</span>
       <span className={`flow-sector-value mono ${signCls(value)}`}>{fmtCr(value)}</span>
       <span className="flow-sector-bar" aria-hidden="true">
         <span className={value >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(value) / max) * 100}%` }} />
       </span>
       <span className="flow-sector-delta mono">{fmtPp(delta)}</span>
-    </Link>
+    </button>
   );
 }
 
@@ -181,11 +200,13 @@ function SectorRankList({
   kind,
   side,
   max,
+  onOpenSector,
 }: {
   window: FlowWindow;
   kind: Institution;
   side: 'buy' | 'sell';
   max: number;
+  onOpenSector: (target: SectorDealTarget) => void;
 }) {
   const { rows, label } = rankSectors(window, kind, side, 4);
   return (
@@ -194,7 +215,20 @@ function SectorRankList({
       {rows.map((sector) => {
         const value = sectorValue(sector, kind);
         return (
-          <div className="flow-rank-row" key={sector.slug}>
+          <button
+            type="button"
+            className="flow-rank-row"
+            key={sector.slug}
+            title={`Open named ${kind.toUpperCase()} ${side === 'buy' ? 'buy' : 'sell'} deals in ${sector.name}`}
+            onClick={() =>
+              onOpenSector({
+                sectorSlug: sector.slug,
+                kind,
+                side,
+                context: `${window.label} · ${windowRange(window)}`,
+              })
+            }
+          >
             <span className="flow-rank-name" title={sector.name}>
               {sector.name}
               {sector.changePct != null ? (
@@ -205,7 +239,7 @@ function SectorRankList({
             <span className="flow-rank-bar" aria-hidden="true">
               <span className={value >= 0 ? 'up' : 'down'} style={{ width: `${Math.min(100, (Math.abs(value) / max) * 100)}%` }} />
             </span>
-          </div>
+          </button>
         );
       })}
       {rows.length === 0 && <p className="hint flow-move-empty">No sector on this side.</p>}
@@ -233,7 +267,13 @@ function ReportedList({ period, side }: { period: ReportedPeriod; side: 'buy' | 
   );
 }
 
-function SectorFlowSection({ flows }: { flows: SectorFlowsArtifact }) {
+function SectorFlowSection({
+  flows,
+  onOpenSector,
+}: {
+  flows: SectorFlowsArtifact;
+  onOpenSector: (target: SectorDealTarget) => void;
+}) {
   const [window, setWindow] = useState<FlowWindowId>('1d');
   const current = flows.windows.find((item) => item.id === window) ?? flows.windows[0];
   if (!current) return null;
@@ -284,8 +324,8 @@ function SectorFlowSection({ flows }: { flows: SectorFlowsArtifact }) {
                 <span className={`mono ${signCls(total)}`}>{fmtCr(total)}</span>
               </header>
               <div className="flow-rank-grid">
-                <SectorRankList window={current} kind={institution} side="buy" max={max} />
-                <SectorRankList window={current} kind={institution} side="sell" max={max} />
+                <SectorRankList window={current} kind={institution} side="buy" max={max} onOpenSector={onOpenSector} />
+                <SectorRankList window={current} kind={institution} side="sell" max={max} onOpenSector={onOpenSector} />
               </div>
             </article>
           );
@@ -408,6 +448,7 @@ export default function FiiDiiPanel() {
   const [file, setFile] = useState<FiiDiiFile | null>(null);
   const [activity, setActivity] = useState<InstitutionalActivity | null>(null);
   const [flows, setFlows] = useState<SectorFlowsArtifact | null>(null);
+  const [dealTarget, setDealTarget] = useState<SectorDealTarget | null>(null);
   const [failed, setFailed] = useState(false);
   const [kind, setKind] = useState<Institution>('fii');
   const [showFno, setShowFno] = useState(false);
@@ -436,6 +477,9 @@ export default function FiiDiiPanel() {
   const sells = useMemo(() => (activity ? topStocks(activity, kind, 'sell', MOVE_LIMIT) : []), [activity, kind]);
   const sectorBuys = useMemo(() => (activity ? topSectors(activity, kind, 'buy', 4) : []), [activity, kind]);
   const sectorSells = useMemo(() => (activity ? topSectors(activity, kind, 'sell', 4) : []), [activity, kind]);
+  const quarterContext = activity
+    ? `${activity.from ?? 'Prior quarter'} → ${activity.asOf ?? 'latest quarter'}`
+    : 'Latest quarterly filings';
 
   if (!file || !summary) {
     return (
@@ -554,7 +598,7 @@ export default function FiiDiiPanel() {
         </div>
       )}
 
-      {flows ? <SectorFlowSection flows={flows} /> : null}
+      {flows ? <SectorFlowSection flows={flows} onOpenSector={setDealTarget} /> : null}
 
       <section className="flow-where">
         <div className="flow-where-head">
@@ -596,7 +640,14 @@ export default function FiiDiiPanel() {
                   <small>{kind.toUpperCase()} · by estimated ₹ value</small>
                 </div>
                 {sectorBuys.map((sector) => (
-                  <SectorRow key={sector.slug} sector={sector} kind={kind} />
+                  <SectorRow
+                    key={sector.slug}
+                    sector={sector}
+                    kind={kind}
+                    side="buy"
+                    context={quarterContext}
+                    onOpen={setDealTarget}
+                  />
                 ))}
                 {sectorBuys.length === 0 && <p className="hint flow-move-empty">No sector inflows covered yet.</p>}
               </div>
@@ -606,7 +657,14 @@ export default function FiiDiiPanel() {
                   <small>{kind.toUpperCase()} · by estimated ₹ value</small>
                 </div>
                 {sectorSells.map((sector) => (
-                  <SectorRow key={sector.slug} sector={sector} kind={kind} />
+                  <SectorRow
+                    key={sector.slug}
+                    sector={sector}
+                    kind={kind}
+                    side="sell"
+                    context={quarterContext}
+                    onOpen={setDealTarget}
+                  />
                 ))}
                 {sectorSells.length === 0 && <p className="hint flow-move-empty">No sector outflows covered yet.</p>}
               </div>
@@ -627,9 +685,13 @@ export default function FiiDiiPanel() {
       <div className="flow-sources">
         Sources: {file.sources.nsdl} · {file.sources.moneycontrol}
         {activity ? ' · quarterly shareholding from Screener.in' : ''}
-        {flows?.source.reported ? ' · NSDL sector-wise FPI (fortnightly)' : ''} · updated{' '}
+        {flows?.source.reported ? ' · NSDL sector-wise FPI (fortnightly)' : ''} · NSE large deals · updated{' '}
         {new Date(file.generatedAt).toLocaleString('en-IN')}
       </div>
+
+      {activity ? (
+        <SectorDealPopup activity={activity} target={dealTarget} onClose={() => setDealTarget(null)} />
+      ) : null}
     </div>
   );
 }

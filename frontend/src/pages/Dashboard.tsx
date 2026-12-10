@@ -4,17 +4,17 @@ import { useLive } from '../ws';
 import { get } from '../api';
 import LivePrice from '../components/LivePrice';
 import { fmtPct, fmtSessionStamp, cls } from '../format';
-import type { Instrument, NewsItem, Snapshot } from '../types';
+import type { Instrument, Snapshot } from '../types';
 import { Sparkline } from '../components/Sparkline';
 import { sessionDailyCloses } from '../lib/dailySeries';
 import SignalFeed from '../components/SignalFeed';
 import NewsFeed from '../components/NewsFeed';
 import NewsSentimentSummary from '../components/NewsSentimentSummary';
 import TopPicks from '../components/TopPicks';
+import MarketToday from '../components/MarketToday';
 import { useScreenData } from '../lib/screenData';
 import FiiDiiPanel from '../components/FiiDiiPanel';
 import MacroBoard from '../components/MacroBoard';
-import { classifySentiment } from '../lib/sentiment';
 import { DASH_SECTIONS } from '../lib/dashSections';
 
 /** Drop the legal suffix so "Adani Ports and Special Economic Zone Limited" fits the row. */
@@ -28,10 +28,6 @@ function shortCoName(name: string): string {
 }
 
 /** Same rule NewsFeed uses: Google News headlines get classified, backend rows carry their own. */
-function newsTone(n: NewsItem): 'bullish' | 'bearish' | 'neutral' | string {
-  return n.url ? classifySentiment(n.headline) : n.sentiment;
-}
-
 function SparkHistory({ symbol, extra, up }: { symbol: string; extra?: number[]; up: boolean }) {
   // Prefer today's intraday path fetched for this row. The stored sparkline
   // is only a short session stub, and many movers have none at all.
@@ -204,20 +200,7 @@ export default function Dashboard() {
     return { list, gainers, losers };
   }, [snapshots]);
 
-  const total = live.list.length || overview?.market.total || 0;
-  const adv = overview?.market.advancers ?? live.list.filter((s) => s.changePct > 0).length;
-  const dec = overview?.market.decliners ?? live.list.filter((s) => s.changePct < 0).length;
-  const breadth = total ? (adv / total) * 100 : 0;
   const index = overview?.index;
-
-  const newsPosPct = useMemo(() => {
-    if (!news.length) return null;
-    const pos = news.filter((n) => {
-      const t = newsTone(n);
-      return t === 'bullish' || t === 'BULLISH';
-    }).length;
-    return Math.round((pos / news.length) * 100);
-  }, [news]);
 
   const sectors = (overview?.sectorPerformance ?? []).map((s) => ({ ...s, pct: s.changePct }));
   const sectorMin = sectors.length ? Math.min(...sectors.map((s) => s.pct)) : 0;
@@ -231,71 +214,27 @@ export default function Dashboard() {
     <div className="dash">
       <h1 style={{ marginBottom: 4 }}>Market insights</h1>
       <p className="muted" style={{ marginBottom: 16, fontSize: 13 }}>
-        Today's top ideas, the movers behind them, and the news tone — details one click away.
+        A short read of what the market is doing today. The detailed desks are below — open them only if you want the
+        working.
       </p>
 
-      <nav className="dash-jump" aria-label="Dashboard sections">
+      <MarketToday />
+
+      <nav className="dash-jump" aria-label="Dashboard sections" style={{ marginTop: 14 }}>
         {DASH_SECTIONS.map((s) => (
           <button key={s.id} type="button" onClick={() => jump(s.id)}>{s.label}</button>
         ))}
       </nav>
 
-      <div className="stat-grid">
-        <div className="stat-card reveal">
-          <div className="stat-label">NIFTY 50 Index</div>
-          <div className="stat-value mono">
-            {index ? (
-              <LivePrice quoteKey="NIFTY50" price={index.price} showMove className={index.changePct >= 0 ? 'up' : 'down'} />
-            ) : (
-              <span className="skeleton">00000</span>
-            )}
-          </div>
-          <div className="stat-sub">
-            {index ? (
-              <span className={index.changePct >= 0 ? 'up' : 'down'}>{fmtPct(index.changePct)}</span>
-            ) : null}
-          </div>
-          <div className="stock-updated" title={index?.timestamp ? `Last index quote ${new Date(index.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Waiting for the index quote'}>
-            <span className="stock-venue">NSE</span>
-            {index?.timestamp ? `: ${fmtSessionStamp(index.timestamp)}` : ': awaiting quote'}
-          </div>
-        </div>
-        <div className="stat-card reveal reveal-1">
-          <div className="stat-label">Advancers / Decliners</div>
-          <div className="stat-value mono">
-            <span className="up">{adv}</span>
-            <span className="dim"> / </span>
-            <span className="down">{dec}</span>
-          </div>
-          <div className="stat-sub">
-            <span style={{ display: 'inline-block', width: 130, height: 5, background: 'rgba(15, 23, 42, 0.06)', borderRadius: 3, overflow: 'hidden' }}>
-              <span style={{ display: 'block', width: `${breadth}%`, height: '100%', background: 'linear-gradient(90deg,var(--down),var(--amber),var(--up))' }} />
-            </span>
-            <span className="dim">{total} liquid names</span>
-          </div>
-        </div>
-        <div className="stat-card reveal reveal-2">
-          <div className="stat-label">Strong on both</div>
-          <div className="stat-value mono">{screen.loading && !screen.combined.length ? <span className="skeleton">0</span> : screen.bothCount}</div>
-          <div className="stat-sub">
-            <span className="up">technical + fundamental</span>
-            <span className="dim">agree · Buy</span>
-          </div>
-        </div>
-        <div className="stat-card reveal reveal-3">
-          <div className="stat-label">News tone</div>
-          <div className="stat-value mono">{newsPosPct != null ? `${newsPosPct}%` : '—'}</div>
-          <div className="stat-sub">
-            <span className="up">positive</span>
-            <span className="dim">in {news.length} headlines</span>
-          </div>
-        </div>
+      <div className="mt-details-head">
+        <span>Only if you want the details</span>
+        <span>stocks · sectors · big money · news · signals</span>
       </div>
 
       <section id="insights" className="dash-section">
         <header className="dash-head">
-          <h2>Top insights</h2>
-          <p>Stocks where the technical and fundamental reads agree. Click a row for the stock — open the screener for the full list and filters.</p>
+          <h2>Ideas worth a look</h2>
+          <p>Stocks our technical and fundamental checks both like. Open one to see the full page.</p>
         </header>
         <div className="panel">
           <TopPicks data={screen} limit={5} />
@@ -307,8 +246,8 @@ export default function Dashboard() {
 
       <section id="movers" className="dash-section">
         <header className="dash-head">
-          <h2>Top movers</h2>
-          <p>Six strongest and six weakest names today. Click a row to open the stock.</p>
+          <h2>Biggest movers today</h2>
+          <p>The strongest and weakest names in the live tape. Tap a row to open the stock.</p>
         </header>
         <div className="grid-2">
           <div className="panel">
@@ -360,16 +299,16 @@ export default function Dashboard() {
 
       <section id="flows" className="dash-section">
         <header className="dash-head">
-          <h2>Institutional activity</h2>
-          <p>Daily FII/DII cash flows and F&amp;O positioning, plus the stocks and sectors where their stakes moved most last quarter.</p>
+          <h2>What big investors did</h2>
+          <p>Foreign funds (FII) and Indian funds (DII): the cash they moved and where it went.</p>
         </header>
         <FiiDiiPanel />
       </section>
 
       <section id="news" className="dash-section">
         <header className="dash-head">
-          <h2>News</h2>
-          <p>India headlines and the tone of the feed.</p>
+          <h2>Today's news</h2>
+          <p>Headlines that matter for Indian stocks, and the overall mood of the feed.</p>
         </header>
         <div className="panel">
           <NewsSentimentSummary />

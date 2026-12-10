@@ -15,12 +15,14 @@ export default function NamedDeals({
   title = 'Named FII/DII deals',
   limit = 10,
   bare = false,
+  includeOther = false,
 }: {
   symbol?: string;
   symbols?: string[];
   title?: string;
   limit?: number;
   bare?: boolean;
+  includeOther?: boolean;
 }) {
   const [data, setData] = useState<NamedDealsArtifact | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,7 +42,11 @@ export default function NamedDeals({
     };
   }, []);
 
-  const rows = useMemo(() => dealsFor(data, keys, limit), [data, keys, limit]);
+  const rows = useMemo(() => {
+    const all = dealsFor(data, keys, 5000);
+    const visible = includeOther ? all : all.filter((deal) => deal.category !== 'Other');
+    return visible.slice(0, limit);
+  }, [data, keys, limit, includeOther]);
 
   if (loading) {
     return (

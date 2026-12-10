@@ -495,6 +495,14 @@
   gap: 8px;
   padding: 7px 12px;
   border-top: 1px solid var(--line);
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: transparent;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
   text-decoration: none;
   color: inherit;
   transition: background 0.12s ease;
@@ -691,6 +699,18 @@
   gap: 2px 8px;
   padding: 4px 0;
   border-top: 1px solid rgba(15, 23, 42, 0.045);
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: transparent;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flow-rank-row:hover {
+  background: rgba(37, 99, 235, 0.04);
 }
 
 .flow-rank-row:first-of-type {
