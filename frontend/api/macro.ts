@@ -889,6 +889,7 @@ async function getMacro(request?: Request): Promise<Response> {
     if (q.has('perplexity')) return perplexityResponse(request);
     if (q.has('ogImage')) return ogImageResponse(request);
     if (q.has('documents')) return documentsResponse(request);
+    if (q.has('ratings')) return ratingsResponse(request);
     if (q.has('global')) return globalResponse(request);
     if (q.has('peers') || q.has('suggest')) return peersResponse(request);
     const raw = (q.get('deps') ?? q.get('symbol') ?? '').trim().toUpperCase();
@@ -1525,6 +1526,199 @@ export function parseScreenerDocuments(html: string): ScreenerDocuments | null {
     creditRatings,
     concalls,
   };
+}
+
+// ---- credit rating rationales -------------------------------------------------------
+//
+// Screener lists the latest CRISIL/ICRA/CARE/India Ratings links. The rating
+// level and outlook are parsed from the agency page/PDF. DRHP-style "agency
+// link only" rows are dropped when no rating or action can be read.
+
+type RatingSentiment = 'positive' | 'neutral' | 'negative';
+
+interface AgencyRating {
+  agency: string;
+  rating: string | null;
+  outlook: string | null;
+  action: string | null;
+  sentiment: RatingSentiment;
+  date: string | null;
+  url: string;
+  note: string;
+}
+
+const RATING_PAIR =
+  /(AAA|AA\+|AA-|AA|A\+|A-|A|BBB\+|BBB-|BBB|BB\+|BB-|BB|B\+|B-|B|C|D)\s*(?:\/|;|,|\(|\s)\s*(Stable|Positive|Negative|Rating Watch Negative|Rating Watch Positive|Watch Negative|Watch Positive)/;
+
+function ratingAgency(url: string): string {
+  if (/crisil/i.test(url)) return 'CRISIL';
+  if (/icra/i.test(url)) return 'ICRA';
+  if (/careratings/i.test(url)) return 'CARE';
+  if (/indiaratings/i.test(url)) return 'India Ratings';
+  if (/brickwork/i.test(url)) return 'Brickwork';
+  if (/acuite/i.test(url)) return 'Acuite';
+  return 'Rating agency';
+}
+
+function ratingSentiment(action: string | null, outlook: string | null): RatingSentiment {
+  const text = `${action ?? ''} ${outlook ?? ''}`.toLowerCase();
+  if (/downgrad|watch negative|outlook negative|negative outlook|issuer not coop|default/.test(text)) return 'negative';
+  if (/upgrad|watch positive|outlook positive|positive outlook/.test(text)) return 'positive';
+  if (/positive/i.test(outlook ?? '')) return 'positive';
+  if (/negative/i.test(outlook ?? '')) return 'negative';
+  return 'neutral';
+}
+
+function ratingAction(text: string): string | null {
+  if (/\bdowngrad/i.test(text)) return 'Downgraded';
+  if (/\bupgrad/i.test(text)) return 'Upgraded';
+  if (/\bre-?affirm/i.test(text)) return 'Reaffirmed';
+  if (/\bassign/i.test(text)) return 'Assigned';
+  if (/\bwithdraw/i.test(text)) return 'Withdrawn';
+  if (/\brevis/i.test(text)) return 'Revised';
+  if (/\brating watch|watch (?:positive|negative)/i.test(text)) return 'On watch';
+  return null;
+}
+
+function cleanRatingText(value: string | undefined | null): string | null {
+  const text = (value ?? '').replace(/\s+/g, ' ').trim();
+  return text || null;
+}
+
+function pickRating(text: string): { rating: string | null; outlook: string | null } {
+  const match = RATING_PAIR.exec(text);
+  if (!match) return { rating: null, outlook: null };
+  return { rating: match[1] ?? null, outlook: cleanRatingText(match[2]) };
+}
+
+function parseRatingDocument(
+  agency: string,
+  text: string,
+  title: string,
+  url: string,
+  date: string | null = null,
+): AgencyRating {
+  const body = text.replace(/\s+/g, ' ');
+  const picked = pickRating(body);
+  const action = ratingAction(`${title} ${body.slice(0, 1200)}`);
+  const outlook = picked.outlook;
+  return {
+    agency,
+    rating: picked.rating,
+    outlook,
+    action,
+    sentiment: ratingSentiment(action, outlook),
+    date,
+    url,
+    note: title.slice(0, 180),
+  };
+}
+
+function aggregateRatingSentiment(items: AgencyRating[]): number {
+  if (!items.length) return 0;
+  const score = items.reduce(
+    (sum, item) => sum + (item.sentiment === 'positive' ? 1 : item.sentiment === 'negative' ? -1 : 0),
+    0,
+  );
+  return Math.round((score / items.length) * 100) / 100;
+}
+
+const RATINGS_TTL = 12 * 3600 * 1000;
+const ratingsCache = new Map<string, { at: number; body: unknown }>();
+
+function ratingPageText(html: string): string {
+  let out = '';
+  let inTag = false;
+  for (const char of html) {
+    if (char === '<') {
+      inTag = true;
+      continue;
+    }
+    if (char === '>') {
+      inTag = false;
+      out += ' ';
+      continue;
+    }
+    if (!inTag) out += char;
+  }
+  return decode(out).replace(/\s+/g, ' ').trim();
+}
+
+async function ratingText(url: string): Promise<string> {
+  try {
+    const icra = /icra\.in\/Rationale\/ShowRationaleReport\/?\?Id=(\d+)/i.exec(url);
+    const target = icra ? `https://www.icra.in/Rating/ShowRationalReportFilePdfViewer/${icra[1]}` : url;
+    const res = await fetch(target, {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/html,application/pdf,*/*' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return '';
+    if (/\.pdf(?:$|\?)/i.test(target) || (res.headers.get('content-type') ?? '').includes('pdf')) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 12 * 1024 * 1024) return '';
+      const mod = await import('pdf-parse/lib/pdf-parse.js');
+      const pdfParse = ((mod as { default?: unknown }).default ?? mod) as (b: Buffer) => Promise<{ text?: string }>;
+      const parsed = await pdfParse(buf);
+      return (parsed.text ?? '').replace(/\s+/g, ' ').trim();
+    }
+    return ratingPageText(await res.text());
+  } catch {
+    return '';
+  }
+}
+
+async function ratingsResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('ratings') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+
+  const hit = ratingsCache.get(symbol);
+  if (hit && Date.now() - hit.at < RATINGS_TTL) return peersJson(hit.body);
+
+  try {
+    const html = await companyHtml(symbol);
+    if (!html) return peersJson({ error: 'company page unavailable' }, 502);
+    const docs = parseScreenerDocuments(html);
+    const links: DocItem[] = [];
+    const seen = new Set<string>();
+    for (const item of docs?.creditRatings ?? []) {
+      const agency = ratingAgency(item.url);
+      if (seen.has(agency)) continue;
+      seen.add(agency);
+      links.push(item);
+      if (links.length >= 3) break;
+    }
+    if (!links.length) {
+      const body = { symbol, generatedAt: new Date().toISOString(), score: 0, items: [], note: 'No credit rating rationale found on the company page.' };
+      ratingsCache.set(symbol, { at: Date.now(), body });
+      return peersJson(body);
+    }
+
+    const items = (
+      await Promise.all(
+        links.map(async (item) => {
+          const agency = ratingAgency(item.url);
+          const text = await ratingText(item.url);
+          if (!text || text.length < 200) return null;
+          const parsed = parseRatingDocument(agency, text, item.title, item.url, item.date);
+          if (!parsed.rating && !parsed.action) return null;
+          return parsed;
+        }),
+      )
+    ).filter((item): item is AgencyRating => Boolean(item));
+
+    const body = {
+      symbol,
+      generatedAt: new Date().toISOString(),
+      score: aggregateRatingSentiment(items),
+      items,
+      note: 'Agency rating, outlook and action parsed from the latest published rationale. A stable/reaffirmed rating is neutral; an upgrade or positive outlook is positive; a downgrade, negative outlook or issuer-not-cooperating is negative.',
+    };
+    ratingsCache.set(symbol, { at: Date.now(), body });
+    capCache(ratingsCache, PAGE_CACHE_MAX);
+    return peersJson(body);
+  } catch (err) {
+    return peersJson({ error: err instanceof Error ? err.message : 'ratings lookup failed' }, 502);
+  }
 }
 
 async function documentsResponse(request: Request): Promise<Response> {
