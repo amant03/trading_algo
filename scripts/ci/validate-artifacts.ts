@@ -543,6 +543,43 @@ function validateChartEvents(data: unknown, file: string, issues: Issue[]): numb
   return Object.keys(symbols).length;
 }
 
+function validateChartPatterns(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'chart-patterns must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const patterns = Array.isArray(data.patterns) ? data.patterns : null;
+  if (!patterns || patterns.length === 0) {
+    issues.push(error(file, 'patterns', 'patterns must be a non-empty array'));
+    return null;
+  }
+  if (isNum(data.patternCount) && data.patternCount !== patterns.length) {
+    issues.push(error(file, 'patternCount', `patternCount ${data.patternCount} does not match ${patterns.length} patterns`));
+  }
+  const matches = Array.isArray(data.matches) ? data.matches : null;
+  if (!matches) {
+    issues.push(error(file, 'matches', 'matches must be an array'));
+    return null;
+  }
+  for (const [i, row] of matches.entries()) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `matches.${i}`, 'match must be an object'));
+      continue;
+    }
+    if (typeof row.symbol !== 'string' || !row.symbol) {
+      issues.push(error(file, `matches.${i}.symbol`, 'symbol is required'));
+    }
+    if (typeof row.patternId !== 'string' || !row.patternId) {
+      issues.push(error(file, `matches.${i}.patternId`, 'patternId is required'));
+    }
+    if (!isNum(row.confidence) || row.confidence < 0 || row.confidence > 100) {
+      issues.push(error(file, `matches.${i}.confidence`, 'confidence must be between 0 and 100'));
+    }
+  }
+  return matches.length;
+}
+
 function validateTvRank(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'tv-rank must be an object'));
@@ -1074,6 +1111,7 @@ const SPECS: Spec[] = [
   { file: 'sector-news.json', core: false, validate: validateSectorNews },
   { file: 'tech-screen.json', core: false, validate: validateTechScreen },
   { file: 'chart-events.json', core: false, validate: validateChartEvents },
+  { file: 'chart-patterns.json', core: false, validate: validateChartPatterns },
   { file: 'tv-rank.json', core: false, validate: validateTvRank },
   { file: 'fills.json', core: false, validate: validateFills },
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },

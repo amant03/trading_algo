@@ -1099,6 +1099,8 @@ interface Row {
   asOf: string;
   avgTurnoverCr: number;
   detail: string;
+  /** Last 30 closes, so the UI can draw the same trend spark for every pattern. */
+  spark: number[];
 }
 
 async function mapPool<T>(items: T[], limit: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
@@ -1195,6 +1197,7 @@ async function main(): Promise<void> {
             asOf,
             avgTurnoverCr: Math.round(avgTurnoverCr * 100) / 100,
             detail: hit.detail,
+            spark: bars.slice(-30).map((b) => Math.round(b.c * 100) / 100),
           });
         }
       }

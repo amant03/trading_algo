@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { INSTRUMENTS as SEED } from '../../services/shared/src/instruments-data.js';
 
-const OUT_FILE = join(process.cwd(), 'frontend', 'public', 'chart-patterns-extra.json');
+const OUT_FILE = join(process.cwd(), '.scratch', 'chart-patterns-extra.json');
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 const LIMIT = Math.max(1, Number(process.env.CHART_PATTERN_LIMIT ?? 500));
 const POOL = Math.max(1, Math.min(12, Number(process.env.CHART_PATTERN_POOL ?? 8)));
@@ -624,7 +624,7 @@ async function main(): Promise<void> {
   };
   await Promise.all(Array.from({ length: Math.min(POOL, universe.length) }, worker));
 
-  mkdirSync(join(process.cwd(), 'frontend', 'public'), { recursive: true });
+  mkdirSync(join(process.cwd(), '.scratch'), { recursive: true });
   const extraPatterns = PATTERNS.filter((p) => EXTRA_IDS.has(p.id));
   const payload = {
     generatedAt: new Date().toISOString(),
@@ -635,7 +635,7 @@ async function main(): Promise<void> {
     matches: matches.sort((a, b) => b.confidence - a.confidence),
   };
   writeFileSync(OUT_FILE, JSON.stringify(payload));
-  console.log(`chart-patterns: ${done}/${universe.length} scanned · ${matches.length} matches · wrote chart-patterns.json`);
+  console.log(`chart-patterns-extra: ${done}/${universe.length} scanned, ${matches.length} matches, wrote .scratch/chart-patterns-extra.json`);
 }
 
 main().catch((e) => {

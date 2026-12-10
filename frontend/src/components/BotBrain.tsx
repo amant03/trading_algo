@@ -425,7 +425,10 @@ export default function BotBrain() {
               <div>
                 <span>Max drawdown</span>
                 <b className="down">{inr(maxDd)}</b>
-                <small>{lateEod5} late 15:15 exits</small>
+                <small>
+                  {lateEod5} losses squared off at the bell
+                  {baseline ? ` (was ${baseline.lateEod})` : ''}
+                </small>
               </div>
             </div>
             {baseline && (
