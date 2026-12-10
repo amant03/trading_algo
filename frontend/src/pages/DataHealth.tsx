@@ -163,7 +163,7 @@ export default function DataHealthPage() {
 
       {stale.length ? (
         <div className="dh-warning">
-          <b>{stale.length} feeds are older than an hour.</b>
+          <b>{stale.length} feeds are past their expected refresh window.</b>
           <span>{stale.map((row) => `${row.label} ${ageText(row.ageSeconds)}`).join(' · ')}</span>
         </div>
       ) : null}
