@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryRow, NewsArticle } from '../../types';
 import { sma, ema } from '../../indicators';
-import { fmtCompact, fmt } from '../../format';
+import { fmtCompact, fmt, timeAgo } from '../../format';
 import { loadSymbolEvents, type ChartDiv, type ChartEarn } from '../../lib/chartEvents';
 import { applyLiveQuote } from '../../lib/liveSeries';
 import { useLive } from '../../ws';
@@ -72,6 +72,8 @@ interface ChartMark {
   beat: boolean | null;
   label: string;
   lines: string[];
+  /** Full list behind the bar's news marker, used by the pinned reader. */
+  articles?: NewsArticle[];
   xNudge: number;
 }
 
@@ -191,6 +193,8 @@ export default function AdvChart({
   const [w, setW] = useState(640);
   const [hoverI, setHoverI] = useState<number | null>(null);
   const [hoverX, setHoverX] = useState<number | null>(null);
+  const [pinned, setPinned] = useState(false);
+  const [newsOpen, setNewsOpen] = useState(false);
   const [events, setEvents] = useState<{ earnings: ChartEarn[]; dividends: ChartDiv[] } | null>(null);
   const news = useLive((s) => s.newsBySymbol[symbol]);
   const [style, chooseStyle] = useChartStyle();
@@ -218,6 +222,29 @@ export default function AdvChart({
       cancelled = true;
     };
   }, [symbol]);
+
+  // A pinned tooltip belongs to one bar/range. Clear it when either changes.
+  useEffect(() => {
+    setPinned(false);
+    setNewsOpen(false);
+    setHoverI(null);
+    setHoverX(null);
+  }, [symbol, range]);
+
+  // Clicking anywhere outside the chart closes the pinned card.
+  useEffect(() => {
+    if (!pinned) return;
+    const onOutside = (event: MouseEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) {
+        setPinned(false);
+        setNewsOpen(false);
+        setHoverI(null);
+        setHoverX(null);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [pinned]);
 
   const isDay = range === '1d';
   const asLine = style ? style === 'line' : true;
@@ -317,6 +344,7 @@ export default function AdvChart({
         beat: null,
         label: String(articles.length),
         lines: [`News - ${articles.length}`, ...titles, ...extra],
+        articles,
         xNudge: used.has(`E:${i}`) ? 16 : 0,
       });
     }
@@ -370,7 +398,15 @@ export default function AdvChart({
         </div>
       </div>
 
-      <div className="advchart-body" ref={wrapRef} onMouseLeave={() => { setHoverI(null); setHoverX(null); }}>
+      <div
+        className="advchart-body"
+        ref={wrapRef}
+        onMouseLeave={() => {
+          if (pinned) return;
+          setHoverI(null);
+          setHoverX(null);
+        }}
+      >
         <svg
           width="100%"
           height={h}
@@ -378,6 +414,7 @@ export default function AdvChart({
           preserveAspectRatio="xMidYMid meet"
           style={{ width: '100%', height: h, display: 'block' }}
           onMouseMove={(e) => {
+          if (pinned) return;
           const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
           if (rect.width <= 0 || rows.length <= 0) return;
           // Map CSS pixels into viewBox space so the crosshair matches the
@@ -387,7 +424,20 @@ export default function AdvChart({
           const i = Math.round(t * Math.max(rows.length - 1, 1));
           setHoverI(i >= 0 && i < rows.length ? i : null);
           setHoverX(e.clientX - rect.left);
-        }}>
+        }}
+        onClick={(e) => {
+          if (pinned) return;
+          const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+          if (rect.width <= 0 || rows.length <= 0) return;
+          const viewX = ((e.clientX - rect.left) / rect.width) * Math.max(w, 1);
+          const i = Math.round(((viewX - PAD_L) / plotW) * Math.max(rows.length - 1, 1));
+          if (i < 0 || i >= rows.length) return;
+          setHoverI(i);
+          setHoverX(e.clientX - rect.left);
+          setPinned(true);
+          setNewsOpen(false);
+        }}
+      >
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={upG ? 'var(--up)' : 'var(--down)'} stopOpacity="0.22" />
@@ -491,9 +541,24 @@ export default function AdvChart({
         </svg>
         {hrow && hoverX != null && (
           <div
-            className="advchart-tip"
-            style={{ left: Math.min(Math.max(hoverX, 96), Math.max(w - 96, 96)) }}
+            className={`advchart-tip${pinned ? ' pinned' : ''}${newsOpen ? ' expanded' : ''}`}
+            style={{ left: Math.min(Math.max(hoverX, 128), Math.max(w - 128, 128)) }}
           >
+            {pinned && (
+              <button
+                type="button"
+                className="advchart-tip-close"
+                aria-label="Close chart details"
+                onClick={() => {
+                  setPinned(false);
+                  setNewsOpen(false);
+                  setHoverI(null);
+                  setHoverX(null);
+                }}
+              >
+                x
+              </button>
+            )}
             <div className="advchart-tip-time">{fmtT(istDate(hrow.t), range)}</div>
             {asLine ? (
               <div className="advchart-tip-price">{fmt(hrow.c)}</div>
@@ -510,10 +575,51 @@ export default function AdvChart({
               <span className="dim">({fmtCompact(hrow.v)})</span>
             </div>
             {hoverMarks.map((m, n) => (
-              <div key={n} className="advchart-tip-event">
-                {m.lines.map((line, li) => (
-                  <div key={li} className={li === 0 ? 'advchart-tip-event-title' : ''}>{line}</div>
-                ))}
+              <div key={n} className={`advchart-tip-event${m.kind === 'N' ? ' advchart-tip-news' : ''}`}>
+                {m.kind === 'N' && m.articles?.length ? (
+                  <>
+                    <div className="advchart-tip-news-head">
+                      <span>News - {m.articles.length}</span>
+                      <button
+                        type="button"
+                        className="advchart-tip-more"
+                        onClick={() => {
+                          setPinned(true);
+                          setNewsOpen((open) => !open);
+                        }}
+                      >
+                        {newsOpen ? 'Show less' : 'Read more'}
+                      </button>
+                    </div>
+                    {newsOpen ? (
+                      <div className="advchart-tip-news-full">
+                        {m.articles.map((article, ai) => {
+                          const ts = Date.parse(article.publishedAt);
+                          return (
+                            <a
+                              key={`${article.url}-${ai}`}
+                              href={article.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {article.title}
+                              <span className="advchart-tip-news-meta">
+                                {article.source}
+                                {Number.isFinite(ts) ? ` - ${timeAgo(ts)}` : ''}
+                              </span>
+                            </a>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="advchart-tip-news-title">{m.articles[0].title}</div>
+                    )}
+                  </>
+                ) : (
+                  m.lines.map((line, li) => (
+                    <div key={li} className={li === 0 ? 'advchart-tip-event-title' : ''}>{line}</div>
+                  ))
+                )}
               </div>
             ))}
           </div>
