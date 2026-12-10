@@ -3632,8 +3632,11 @@ interface PerplexityArtifact {
 
 let perplexityArtifactCache: { at: number; data: Record<string, Record<string, unknown>> } | null = null;
 const perplexityCache = new Map<string, { at: number; body: Record<string, unknown> }>();
-const PERPLEXITY_TTL = 30 * 60 * 1000;
-const PERPLEXITY_ARTIFACT_TTL = 30 * 60 * 1000;
+// Per-ticker rows change daily, and the artifact can be replaced during the
+// day. Keep this short so a refreshed snapshot is visible without a 30-minute
+// stale window; the parsed artifact itself is still cached for 10 minutes.
+const PERPLEXITY_TTL = 5 * 60 * 1000;
+const PERPLEXITY_ARTIFACT_TTL = 10 * 60 * 1000;
 const OG_IMAGE_TTL = 24 * 3600 * 1000;
 const ogImageCache = new Map<string, { at: number; image: string | null }>();
 
