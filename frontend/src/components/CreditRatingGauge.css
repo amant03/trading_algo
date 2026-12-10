@@ -1,0 +1,188 @@
+.credit-rating-card {
+  margin-top: 14px;
+  padding: 15px 16px 12px;
+}
+
+.credit-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.credit-kicker {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.credit-head h3 {
+  margin: 3px 0 0;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.credit-head p {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.credit-overall {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+}
+
+.credit-overall.positive { color: var(--up); background: var(--up-soft); border-color: rgba(15, 157, 110, 0.3); }
+.credit-overall.neutral { color: var(--amber); background: rgba(217, 119, 6, 0.08); border-color: rgba(217, 119, 6, 0.3); }
+.credit-overall.negative { color: var(--down); background: var(--down-soft); border-color: rgba(217, 45, 63, 0.3); }
+
+.credit-gauge-wrap {
+  width: min(330px, 100%);
+  margin: 4px auto 0;
+  text-align: center;
+}
+
+.credit-gauge {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.credit-zone.negative { stroke: var(--down); opacity: 0.75; }
+.credit-zone.neutral { stroke: var(--amber); opacity: 0.75; }
+.credit-zone.positive { stroke: var(--up); opacity: 0.75; }
+
+.credit-needle { stroke: var(--text); }
+.credit-hub { fill: var(--text); }
+
+.credit-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -13px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+.credit-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.credit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel2);
+  text-decoration: none;
+  color: inherit;
+}
+
+.credit-item:hover {
+  border-color: var(--accent);
+}
+
+.credit-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.credit-item-top b {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.credit-chip {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.credit-chip.positive { color: var(--up); border-color: rgba(15, 157, 110, 0.3); background: var(--up-soft); }
+.credit-chip.negative { color: var(--down); border-color: rgba(217, 45, 63, 0.3); background: var(--down-soft); }
+.credit-chip.neutral { color: var(--amber); border-color: rgba(217, 119, 6, 0.3); background: rgba(217, 119, 6, 0.08); }
+
+.credit-rating-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.credit-rating-line strong {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.credit-rating-line span,
+.credit-rating-line em {
+  font-size: 10px;
+  color: var(--muted);
+  font-style: normal;
+}
+
+.credit-rating-line em {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 5px;
+}
+
+.credit-item small {
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: var(--dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.credit-note {
+  margin-top: 8px;
+  font-size: 9px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+
+.credit-loading {
+  padding: 10px 0;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+@media (max-width: 640px) {
+  .credit-head {
+    flex-direction: column;
+    gap: 5px;
+  }
+}
