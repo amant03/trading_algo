@@ -347,7 +347,29 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   );
 }
 
+/** NSE cash session 09:15–15:30 IST, Mon–Fri. The Perplexity timeline is often
+ *  empty while the market is open, so the saved snapshot must not be replaced. */
+function isIstMarketHours(now = Date.now()): boolean {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(now));
+  const weekday = parts.find((part) => part.type === 'weekday')?.value ?? '';
+  if (weekday === 'Sat' || weekday === 'Sun') return false;
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? 0);
+  const minutes = hour * 60 + minute;
+  return minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30;
+}
+
 async function main(): Promise<void> {
+  if (isIstMarketHours() && process.env.PERPLEXITY_FORCE !== '1') {
+    console.log('perplexity-finance: market is open - keeping the saved snapshot');
+    return;
+  }
   const artifact = readArtifact();
   const symbols = selectSymbols(artifact);
   const concurrency = Math.max(1, Number(process.env.PERPLEXITY_CONCURRENCY ?? 1));
@@ -362,14 +384,28 @@ async function main(): Promise<void> {
       failed += 1;
       console.warn(`perplexity-finance: ${symbol} failed`);
     } else {
-      artifact.data[symbol] = row;
+      const previous = artifact.data[symbol];
+      // The timeline is intentionally blank while the session is live. Keep
+      // the last saved narrative instead of replacing it with an empty list.
+      artifact.data[symbol] = {
+        ...row,
+        keyIssues: row.keyIssues.length ? row.keyIssues : previous?.keyIssues ?? [],
+        movements: row.movements.length ? row.movements : previous?.movements ?? [],
+      };
       updated += 1;
       console.log(
-        `perplexity-finance: ${symbol} issues=${row.keyIssues.length} moves=${row.movements.length}`,
+        `perplexity-finance: ${symbol} issues=${artifact.data[symbol].keyIssues.length} moves=${artifact.data[symbol].movements.length}`,
       );
     }
     if (gap) await sleep(gap);
   });
+
+  if (symbols.length >= 50 && updated < symbols.length * 0.5) {
+    console.error(
+      `perplexity-finance: only ${updated}/${symbols.length} symbols refreshed - keeping the previous snapshot`,
+    );
+    process.exit(1);
+  }
 
   artifact.generatedAt = new Date().toISOString();
   artifact.count = Object.keys(artifact.data).length;

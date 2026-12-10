@@ -905,6 +905,32 @@ function validateNamedDeals(data: unknown, file: string, issues: Issue[]): numbe
   return rows;
 }
 
+function validateGlobalContext(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'global-context must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const uncertainty = isRecord(data.uncertainty) ? data.uncertainty : null;
+  if (!uncertainty || !isNum(uncertainty.score) || uncertainty.score < 0 || uncertainty.score > 100) {
+    issues.push(error(file, 'uncertainty.score', 'score must be between 0 and 100'));
+  }
+  if (!isStr(uncertainty?.label)) issues.push(error(file, 'uncertainty.label', 'label is required'));
+  const components = Array.isArray(uncertainty?.components) ? uncertainty.components : [];
+  if (!components.length) issues.push(error(file, 'uncertainty.components', 'at least one component is required'));
+  const market = isRecord(data.market) ? data.market : null;
+  if (!market || !isStr(market.short) || !isStr(market.long)) {
+    issues.push(error(file, 'market', 'short and long reads are required'));
+  }
+  const headlines = Array.isArray(data.headlines) ? data.headlines : [];
+  for (const [index, headline] of headlines.entries()) {
+    if (!isRecord(headline) || !isStr(headline.title) || !isStr(headline.source) || !isHttpUrl(headline.url)) {
+      issues.push(error(file, `headlines.${index}`, 'headline needs title, source and URL'));
+    }
+  }
+  return headlines.length;
+}
+
 function validateFinologyRatios(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'finology-ratios must be an object'));
@@ -1091,6 +1117,7 @@ const SPECS: Spec[] = [
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
   { file: 'sector-flows.json', core: false, validate: validateSectorFlows },
   { file: 'named-deals.json', core: false, validate: validateNamedDeals },
+  { file: 'global-context.json', core: false, validate: validateGlobalContext },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
   { file: 'institutional-activity.json', core: false, validate: validateInstitutionalActivity },

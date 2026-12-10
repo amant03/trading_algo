@@ -54,10 +54,12 @@ jobs:
 
       - name: Pre-stage previous snapshot
         run: |
+          set -e
           mkdir -p frontend/public
-          curl --retry 5 --retry-all-errors -sfL \
+          curl --retry 5 --retry-all-errors -fsSL \
             https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json \
-            -o frontend/public/perplexity-finance.json || echo "no previous snapshot - first run"
+            -o frontend/public/perplexity-finance.json
+          node -e "const a=require('./frontend/public/perplexity-finance.json'); const n=Object.keys(a.data||{}).length; if (n < 100) { console.error('previous snapshot too small: '+n); process.exit(1); } console.log('previous snapshot rows='+n);"
 
       - name: Refresh notable moves and key issues
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/perplexity-finance.ts
