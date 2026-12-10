@@ -6,17 +6,20 @@ const csv = [
   '"01-DEC-2026","XYZ","XYZ Ltd","SBI MUTUAL FUND","BUY","1,00,000","100.50","-"',
   '"02-DEC-2026","XYZ","XYZ Ltd","SOCIETE GENERALE","SELL","2,00,000","50.25","-"',
   '"03-DEC-2026","XYZ","XYZ Ltd","QE SECURITIES LLP","BUY","3,00,000","10.00","-"',
+  '"03-DEC-2026","XYZ","XYZ Ltd","QE SECURITIES LLP","BUY","3,00,000","10.00","-"',
   '"04-DEC-2026","ABC","ABC Ltd","NORGES BANK ON ACCOUNT OF THE GOVERNMENT PENSION FUND GLOBAL","BUY","10,000","2000","-"',
 ].join('\n');
 
-assert.equal(parseCsv(csv).length, 5);
+assert.equal(parseCsv(csv).length, 6);
 const deals = parseDealRows(csv, 'bulk');
-assert.equal(deals.length, 3);
+assert.equal(deals.length, 5);
 assert.deepEqual(
   deals.map((deal) => [deal.symbol, deal.side, deal.category, deal.qty, deal.valueCr]),
   [
     ['XYZ', 'BUY', 'DII', 100_000, 1],
     ['XYZ', 'SELL', 'FII', 200_000, 1],
+    ['XYZ', 'BUY', 'Other', 300_000, 0.3],
+    ['XYZ', 'BUY', 'Other', 300_000, 0.3],
     ['ABC', 'BUY', 'FII', 10_000, 2],
   ],
 );
@@ -36,12 +39,13 @@ assert.equal(classifyClient('ALPHAGREP SECURITIES PRIVATE LIMITED'), null);
 assert.equal(classifyClient(''), null);
 
 const artifact = buildArtifact(deals, '2026-10-10', '2026-12-09', '2026-12-10T00:00:00.000Z');
-assert.equal(artifact.stats.deals, 3);
+assert.equal(artifact.stats.deals, 4);
 assert.equal(artifact.stats.symbols, 2);
 assert.equal(artifact.stats.fii, 2);
 assert.equal(artifact.stats.dii, 1);
-assert.equal(artifact.deals.XYZ.length, 2);
-assert.equal(artifact.deals.XYZ[0].date, '2026-12-02');
+assert.equal(artifact.stats.other, 1);
+assert.equal(artifact.deals.XYZ.length, 3);
+assert.equal(artifact.deals.XYZ[0].date, '2026-12-03');
 assert.equal(artifact.deals.ABC[0].client.includes('NORGES'), true);
 
 console.log('named-deals: ok');
