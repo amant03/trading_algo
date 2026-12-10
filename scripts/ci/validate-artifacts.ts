@@ -848,8 +848,8 @@ function validateNamedDeals(data: unknown, file: string, issues: Issue[]): numbe
       if (deal.side !== 'BUY' && deal.side !== 'SELL') {
         issues.push(error(file, `deals.${symbol}.${index}.side`, 'side must be BUY or SELL'));
       }
-      if (deal.category !== 'FII' && deal.category !== 'DII') {
-        issues.push(error(file, `deals.${symbol}.${index}.category`, 'category must be FII or DII'));
+      if (deal.category !== 'FII' && deal.category !== 'DII' && deal.category !== 'Other') {
+        issues.push(error(file, `deals.${symbol}.${index}.category`, 'category must be FII, DII or Other'));
       }
       if (deal.type !== 'bulk' && deal.type !== 'block') {
         issues.push(error(file, `deals.${symbol}.${index}.type`, 'type must be bulk or block'));

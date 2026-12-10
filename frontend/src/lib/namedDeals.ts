@@ -1,4 +1,4 @@
-export type DealCategory = 'FII' | 'DII';
+export type DealCategory = 'FII' | 'DII' | 'Other';
 export type DealSide = 'BUY' | 'SELL';
 export type DealType = 'bulk' | 'block';
 
@@ -19,9 +19,17 @@ export interface NamedDealsArtifact {
   source: string;
   sourceUrl: string;
   window: { from: string; to: string; days: number };
-  stats: { deals: number; symbols: number; fii: number; dii: number };
+  stats: { deals: number; symbols: number; fii: number; dii: number; other: number };
   note: string;
   deals: Record<string, NamedDeal[]>;
+}
+
+/** What the sector drill-down popup was opened for. */
+export interface SectorDealTarget {
+  sectorSlug: string;
+  kind: 'fii' | 'dii';
+  side: 'buy' | 'sell';
+  context: string;
 }
 
 const URLS = [
