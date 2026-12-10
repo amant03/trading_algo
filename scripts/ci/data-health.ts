@@ -111,17 +111,17 @@ function main(): void {
   }));
 
   const freshness = [
-    { key: 'snapshot', label: 'Live snapshot', asOf: snapshot?.generatedAt, ageSeconds: ageSeconds(snapshot?.generatedAt, now), source: 'snapshot.json' },
-    { key: 'quote', label: 'Latest quote stamp', asOf: snapshot?.overview?.updatedAt, ageSeconds: ageSeconds(snapshot?.overview?.updatedAt, now), source: 'NSE quote overlay' },
-    { key: 'analysis', label: 'Fundamentals', asOf: analysis?.generatedAt, ageSeconds: ageSeconds(analysis?.generatedAt, now), source: 'analysis.json' },
-    { key: 'signals', label: 'Signals', asOf: signals?.generatedAt, ageSeconds: ageSeconds(signals?.generatedAt, now), source: 'signals.json' },
-    { key: 'news', label: 'News', asOf: news?.generatedAt, ageSeconds: ageSeconds(news?.generatedAt, now), source: 'news.json' },
-    { key: 'sector', label: 'Sector rotation', asOf: readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, now), source: 'sector-analysis.json' },
-    { key: 'flows', label: 'FII/DII flows', asOf: readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, now), source: 'fii-dii.json' },
-    { key: 'institutional', label: 'Institutional activity', asOf: readJson<{ generatedAt?: string }>('institutional-activity.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('institutional-activity.json')?.generatedAt, now), source: 'institutional-activity.json' },
-    { key: 'perplexity', label: 'Perplexity sections', asOf: readJson<{ generatedAt?: string }>('perplexity-finance.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('perplexity-finance.json')?.generatedAt, now), source: 'perplexity-finance.json' },
-    { key: 'ratings', label: 'Named deals', asOf: readJson<{ generatedAt?: string }>('named-deals.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('named-deals.json')?.generatedAt, now), source: 'named-deals.json' },
-    { key: 'global', label: 'Global lens', asOf: readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, now), source: 'global-context.json' },
+    { key: 'snapshot', label: 'Live snapshot', asOf: snapshot?.generatedAt, ageSeconds: ageSeconds(snapshot?.generatedAt, now), maxAgeSeconds: 21600, source: 'snapshot.json' },
+    { key: 'quote', label: 'Latest quote stamp', asOf: snapshot?.overview?.updatedAt, ageSeconds: ageSeconds(snapshot?.overview?.updatedAt, now), maxAgeSeconds: 900, source: 'NSE quote overlay' },
+    { key: 'analysis', label: 'Fundamentals', asOf: analysis?.generatedAt, ageSeconds: ageSeconds(analysis?.generatedAt, now), maxAgeSeconds: 172800, source: 'analysis.json' },
+    { key: 'signals', label: 'Signals', asOf: signals?.generatedAt, ageSeconds: ageSeconds(signals?.generatedAt, now), maxAgeSeconds: 86400, source: 'signals.json' },
+    { key: 'news', label: 'News', asOf: news?.generatedAt, ageSeconds: ageSeconds(news?.generatedAt, now), maxAgeSeconds: 86400, source: 'news.json' },
+    { key: 'sector', label: 'Sector rotation', asOf: readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'sector-analysis.json' },
+    { key: 'flows', label: 'FII/DII flows', asOf: readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'fii-dii.json' },
+    { key: 'institutional', label: 'Institutional activity', asOf: readJson<{ generatedAt?: string }>('institutional-activity.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('institutional-activity.json')?.generatedAt, now), maxAgeSeconds: 604800, source: 'institutional-activity.json' },
+    { key: 'perplexity', label: 'Perplexity sections', asOf: readJson<{ generatedAt?: string }>('perplexity-finance.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('perplexity-finance.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'perplexity-finance.json' },
+    { key: 'ratings', label: 'Named deals', asOf: readJson<{ generatedAt?: string }>('named-deals.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('named-deals.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'named-deals.json' },
+    { key: 'global', label: 'Global lens', asOf: readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'global-context.json' },
   ];
 
   const quotes = checkQuotes(snapshot?.instruments ?? []);

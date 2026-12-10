@@ -29,6 +29,7 @@ export interface DataHealth {
     label: string;
     asOf: string | number | null;
     ageSeconds: number | null;
+    maxAgeSeconds?: number;
     source: string;
   }[];
   quotes: {

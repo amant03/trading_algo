@@ -85,7 +85,13 @@ export default function DataHealthPage() {
     };
   }, [data]);
 
-  const stale = useMemo(() => (data ? data.freshness.filter((row) => (row.ageSeconds ?? 0) > 3600) : []), [data]);
+  const stale = useMemo(
+    () =>
+      data
+        ? data.freshness.filter((row) => (row.ageSeconds ?? 0) > (row.maxAgeSeconds ?? 3600))
+        : [],
+    [data],
+  );
   const liveTs = useMemo(() => {
     const stamps = Object.values(snapshots)
       .map((snapshot) => snapshot.ts)
