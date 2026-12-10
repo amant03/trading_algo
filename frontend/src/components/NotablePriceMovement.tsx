@@ -32,7 +32,7 @@ function movesFromCandles(rows: HistoryRow[] | undefined): PriceMovement[] {
   const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   if (days.length < 2) return [];
   const out: PriceMovement[] = [];
-  for (let index = Math.max(1, days.length - 3); index < days.length; index += 1) {
+  for (let index = Math.max(1, days.length - 30); index < days.length; index += 1) {
     const [, row] = days[index];
     const prev = days[index - 1][1].c;
     const pct = prev ? ((row.c - prev) / prev) * 100 : null;
