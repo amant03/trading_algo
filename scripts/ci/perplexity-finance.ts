@@ -400,6 +400,13 @@ async function main(): Promise<void> {
     if (gap) await sleep(gap);
   });
 
+  if (symbols.length >= 50 && updated < symbols.length * 0.5) {
+    console.error(
+      `perplexity-finance: only ${updated}/${symbols.length} symbols refreshed - keeping the previous snapshot`,
+    );
+    process.exit(1);
+  }
+
   artifact.generatedAt = new Date().toISOString();
   artifact.count = Object.keys(artifact.data).length;
   const tmp = `${ARTIFACT_PATH}.tmp`;
