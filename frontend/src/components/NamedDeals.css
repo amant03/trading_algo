@@ -130,6 +130,12 @@
   background: rgba(124, 58, 237, 0.07);
 }
 
+.named-cat.other {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--panel2);
+}
+
 .named-empty,
 .named-loading {
   padding: 12px 13px;

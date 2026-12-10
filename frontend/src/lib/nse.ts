@@ -120,14 +120,50 @@ const META_NUM = (meta: Record<string, unknown> | undefined, k: string): number 
   return typeof v === 'number' && isFinite(v) ? v : null;
 };
 
+const INDEX_TICKERS: Record<string, string> = {
+  NIFTY50: '^NSEI',
+  NIFTY: '^NSEI',
+  '^NSEI': '^NSEI',
+  SENSEX: '^BSESN',
+  '^BSESN': '^BSESN',
+  BANKNIFTY: '^NSEBANK',
+  '^NSEBANK': '^NSEBANK',
+  NIFTYIT: '^CNXIT',
+  '^CNXIT': '^CNXIT',
+  NIFTYMIDCAP: '^NSEMDCP50',
+  '^NSEMDCP50': '^NSEMDCP50',
+  NIFTYAUTO: '^CNXAUTO',
+  '^CNXAUTO': '^CNXAUTO',
+  NIFTYPHARMA: '^CNXPHARMA',
+  '^CNXPHARMA': '^CNXPHARMA',
+  NIFTYFMCG: '^CNXFMCG',
+  '^CNXFMCG': '^CNXFMCG',
+  INDIAVIX: '^INDIAVIX',
+  '^INDIAVIX': '^INDIAVIX',
+};
+
+const INDEX_ALIASES: Record<string, string> = {
+  '^NSEI': 'NIFTY50',
+  '^BSESN': 'SENSEX',
+  '^NSEBANK': 'BANKNIFTY',
+  '^CNXIT': 'NIFTYIT',
+  '^NSEMDCP50': 'NIFTYMIDCAP',
+  '^CNXAUTO': 'NIFTYAUTO',
+  '^CNXPHARMA': 'NIFTYPHARMA',
+  '^CNXFMCG': 'NIFTYFMCG',
+  '^INDIAVIX': 'INDIAVIX',
+};
+
 export function yahooTicker(symbol: string): string {
-  if (symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY') return '^NSEI';
+  const key = symbol.trim().toUpperCase();
+  if (INDEX_TICKERS[key]) return INDEX_TICKERS[key];
   return `${symbol}.NS`;
 }
 
 export function stripYahooTicker(raw: string): string {
-  if (raw === '^NSEI') return 'NIFTY50';
-  return raw.replace(/\.(NS|BO)$/i, '').toUpperCase();
+  const key = raw.trim().toUpperCase();
+  if (INDEX_ALIASES[key]) return INDEX_ALIASES[key];
+  return key.replace(/\.(NS|BO)$/i, '').toUpperCase();
 }
 
 /** NSE cash session 09:15–15:30 IST, Mon–Fri. */

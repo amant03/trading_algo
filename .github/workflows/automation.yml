@@ -128,6 +128,8 @@ jobs:
             -o frontend/public/finology-ratios.json || echo "no previous ratio charts"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/company-profiles.json \
             -o frontend/public/company-profiles.json || echo "no previous company profiles"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json \
+            -o frontend/public/perplexity-finance.json || echo "no previous Perplexity sections"
 
       # ---- market-hours news only (no DB / services / fundamentals) -------
       - name: Refresh per-stock news (market hours)
@@ -600,6 +602,7 @@ jobs:
           git add frontend/public/shareholding.json 2>/dev/null || true
           git add frontend/public/finology-ratios.json 2>/dev/null || true
           git add frontend/public/company-profiles.json 2>/dev/null || true
+          git add frontend/public/perplexity-finance.json 2>/dev/null || true
           git add frontend/public/paper/ 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "Nothing new to commit"

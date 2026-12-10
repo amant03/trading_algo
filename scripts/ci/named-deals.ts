@@ -26,9 +26,10 @@ const OUT = join(PUB, 'named-deals.json');
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 const DAYS = 60;
-const MAX_PER_SYMBOL = 30;
+const MAX_PER_SYMBOL = 40;
 
-export type DealCategory = 'FII' | 'DII';
+export type DealCategory = 'FII' | 'DII' | 'Other';
+export type ClassifiedCategory = 'FII' | 'DII';
 export type DealSide = 'BUY' | 'SELL';
 export type DealType = 'bulk' | 'block';
 
@@ -49,7 +50,7 @@ export interface NamedDealsArtifact {
   source: string;
   sourceUrl: string;
   window: { from: string; to: string; days: number };
-  stats: { deals: number; symbols: number; fii: number; dii: number };
+  stats: { deals: number; symbols: number; fii: number; dii: number; other: number };
   note: string;
   deals: Record<string, NamedDeal[]>;
 }
@@ -123,8 +124,8 @@ export function parseDealRows(text: string, type: DealType): NamedDeal[] {
     const side = (row[4] ?? '').trim().toUpperCase();
     const qty = Number((row[5] ?? '').replace(/,/g, ''));
     const price = Number((row[6] ?? '').replace(/,/g, ''));
-    const category = classifyClient(client);
-    if (!date || !symbol || !category || (side !== 'BUY' && side !== 'SELL')) continue;
+    const category = classifyClient(client) ?? 'Other';
+    if (!date || !symbol || (side !== 'BUY' && side !== 'SELL')) continue;
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) continue;
     out.push({
       symbol,
@@ -271,7 +272,7 @@ const FII_NAMES = [
 ];
 
 /** Conservative name classification. Ambiguous names stay null. */
-export function classifyClient(name: string): DealCategory | null {
+export function classifyClient(name: string): ClassifiedCategory | null {
   const clean = name.trim();
   if (!clean) return null;
   if (DII_NAMES.some((pattern) => pattern.test(clean))) return 'DII';
@@ -310,7 +311,11 @@ export function buildArtifact(
   generatedAt = new Date().toISOString(),
 ): NamedDealsArtifact {
   const bySymbol = new Map<string, NamedDeal[]>();
+  const seen = new Set<string>();
   for (const deal of deals) {
+    const key = [deal.symbol, deal.date, deal.client, deal.side, deal.qty, deal.price].join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
     const list = bySymbol.get(deal.symbol ?? '') ?? [];
     list.push(deal);
     bySymbol.set(deal.symbol ?? '', list);
@@ -324,14 +329,15 @@ export function buildArtifact(
   const kept = Object.values(out).flat();
   const fii = kept.filter((deal) => deal.category === 'FII').length;
   const dii = kept.filter((deal) => deal.category === 'DII').length;
+  const other = kept.filter((deal) => deal.category === 'Other').length;
   return {
     generatedAt,
     source: 'NSE large deals (bulk and block) — official after-close disclosures',
     sourceUrl: 'https://www.nseindia.com/market-data/bulk-deals',
     window: { from, to, days: DAYS },
-    stats: { deals: kept.length, symbols: Object.keys(out).length, fii, dii },
+    stats: { deals: kept.length, symbols: Object.keys(out).length, fii, dii, other },
     note:
-      'Only bulk (>=0.5% of listed equity in a session) and block deals are published with a client name. The FII/DII label is classified from that name and is not a complete institutional holding statement.',
+      'Only bulk (>=0.5% of listed equity in a session) and block deals are published with a client name. FII/DII labels are classified from that name; Other covers brokers, prop desks, individuals and ambiguous names. NSE does not pair a buy row with a sell row, so opposite-side rows are disclosed deals in the same stock, not confirmed matches.',
     deals: out,
   };
 }
