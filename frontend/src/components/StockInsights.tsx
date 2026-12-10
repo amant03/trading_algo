@@ -5,6 +5,7 @@ import { classifySentiment } from '../lib/sentiment';
 import { technicalRating, analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
 import GlobalLens from './GlobalLens';
 import CreditRatingGauge from './CreditRatingGauge';
+import OverallScore from './OverallScore';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -226,6 +227,17 @@ export default function StockInsights({
           {target != null && <span>Street target <b>{fmt(target)}</b>{anRating.upside != null && <em className={anRating.upside >= 0 ? 'up' : 'down'}>({anRating.upside >= 0 ? '+' : ''}{anRating.upside.toFixed(1)}%)</em>}</span>}
         </div>
       </header>
+
+      <OverallScore
+        symbol={symbol}
+        technicalScore={tech ? Math.round((techRating.score + 1) * 50) : null}
+        technicalNote={techRating.label}
+        fundamentalScore={analysis?.verdict?.score ?? null}
+        fundamentalNote={analysis ? `${analysis.verdict.rating} · ${analysis.verdict.grade}` : 'No fundamental model'}
+        newsScore={positivePct}
+        guidanceScore={analysis?.management?.score ?? null}
+        guidanceNote={analysis?.management ? `Management scan ${analysis.management.grade}` : 'No management scan'}
+      />
 
       <section className="stock-insights-section" aria-labelledby="insights-metrics-title">
         <div className="stock-insights-section-head">

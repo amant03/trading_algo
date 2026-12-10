@@ -1,0 +1,234 @@
+.compare-page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px 0 40px;
+}
+
+.compare-head {
+  margin-bottom: 12px;
+}
+
+.compare-kicker {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.compare-head h1 {
+  margin: 4px 0 0;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+
+.compare-head p {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.compare-picker {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.compare-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.compare-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.compare-chip i,
+.compare-legend i,
+.compare-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+.compare-chip button {
+  border: 0;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 0 0 2px;
+}
+
+.compare-chip button:hover { color: var(--down); }
+
+.compare-add {
+  position: relative;
+}
+
+.compare-add input {
+  width: 170px;
+  border: 1px dashed var(--line2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 10px;
+  font-size: 10.5px;
+}
+
+.compare-choices {
+  position: absolute;
+  z-index: 20;
+  top: 28px;
+  left: 0;
+  width: 260px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+}
+
+.compare-choices button {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.compare-choices button:hover { background: rgba(37, 99, 235, 0.06); }
+.compare-choices b { font-family: var(--font-mono); font-size: 10px; }
+.compare-choices span { font-size: 9.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compare-choices small { display: block; padding: 6px; color: var(--dim); }
+
+.compare-hint {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--dim);
+}
+
+.compare-chart-card {
+  padding: 13px 15px 10px;
+}
+
+.compare-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.compare-chart-head h2 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.compare-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.compare-legend span { display: inline-flex; align-items: center; gap: 4px; }
+
+.compare-chart {
+  width: 100%;
+  height: 230px;
+  margin-top: 6px;
+  overflow: visible;
+}
+
+.compare-grid {
+  stroke: rgba(15, 23, 42, 0.08);
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.compare-table-wrap {
+  margin-top: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+
+.compare-table th {
+  padding: 8px 10px;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  background: rgba(248, 250, 252, 0.7);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.compare-table th small {
+  display: block;
+  margin-top: 1px;
+  font-family: inherit;
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compare-table td {
+  padding: 6px 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.045);
+  font-size: 10.5px;
+}
+
+.compare-table td:first-child {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.compare-table tbody tr:hover { background: rgba(37, 99, 235, 0.03); }
+
+.compare-dot { margin-right: 4px; }
+
+@media (max-width: 700px) {
+  .compare-head h1 { font-size: 23px; }
+  .compare-picker { flex-direction: column; }
+  .compare-chart { height: 190px; }
+}
