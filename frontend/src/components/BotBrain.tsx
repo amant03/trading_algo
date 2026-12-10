@@ -56,6 +56,9 @@ interface AgentsBrainFile {
     mistakes?: { date: string; agentId: string; agentNum: number; symbol: string; exitClass: string; pnl: number; time: string; note: string }[];
     entryCutoff?: Record<string, number>;
     symbolAvoid?: Record<string, string[]>;
+    metrics?: { date: string; pnl: number; trades: number; wins: number; losses: number; winRate: number | null; profitFactor: number | null; repeatSame: number; repeatDuplicate: number; lateEod: number; riskMode?: 'normal' | 'defensive' | 'cooloff' }[];
+    research?: { topic: string; source: string; url: string; lesson: string; appliedRule: string }[];
+    repeatBaseline?: { date: string; repeatSame: number; repeatDuplicate: number; lateEod: number } | null;
   };
 }
 
@@ -279,6 +282,40 @@ export default function BotBrain() {
   const active = Object.entries(learn.strategies).filter(([, s]) => s.status === 'active').length;
   const allWr = agg.allN > 0 ? (agg.allW / agg.allN) * 100 : 0;
 
+  const metrics = agents?.evolution?.metrics ?? [];
+  const last5 = metrics.slice(-5);
+  const pnl5 = last5.reduce((s, m) => s + m.pnl, 0);
+  const trades5 = last5.reduce((s, m) => s + m.trades, 0);
+  const wins5 = last5.reduce((s, m) => s + m.wins, 0);
+  const losses5 = last5.reduce((s, m) => s + m.losses, 0);
+  const winRate5 = trades5 ? Math.round((wins5 / trades5) * 100) : null;
+  const repeatSame5 = last5.reduce((s, m) => s + m.repeatSame, 0);
+  const repeatDup5 = last5.reduce((s, m) => s + m.repeatDuplicate, 0);
+  const lateEod5 = last5.reduce((s, m) => s + m.lateEod, 0);
+  const baseline = agents?.evolution?.repeatBaseline ?? null;
+  const todayMetric = metrics[metrics.length - 1];
+  let peak = 0;
+  let equity = 0;
+  let maxDd = 0;
+  for (const m of last5) {
+    equity += m.pnl;
+    peak = Math.max(peak, equity);
+    maxDd = Math.min(maxDd, equity - peak);
+  }
+  const repeatNow = repeatSame5 + repeatDup5;
+  const repeatBefore = baseline ? baseline.repeatSame + baseline.repeatDuplicate : null;
+  const improving = repeatBefore != null ? repeatNow < repeatBefore : null;
+  const activeAgents = agents ? Object.values(agents.evolution?.agents ?? {}).filter((a) => a.state === 'active').length : 0;
+  const totalAgents = agents ? Object.keys(agents.evolution?.agents ?? {}).length : 0;
+  const verdict = !last5.length
+    ? 'warming up'
+    : repeatNow === 0 && pnl5 >= 0
+      ? 'no repeat mistakes — positive window'
+      : repeatNow === 0
+        ? 'no repeat mistakes — P&L still recovering'
+        : 'still repeating — cuts applied';
+  void losses5;
+
   return (
     <div className="botbrain">
       <section className="panel bb-hero">
@@ -344,50 +381,134 @@ export default function BotBrain() {
       </section>
 
       {agents && (
-        <section className="panel">
-          <header className="bb-section-head">
-            <div>
-              <span className="section-kicker">10-agent league</span>
-              <h3>Which agents earned trust</h3>
-              <p>
-                The league scores each strategy in its own ₹10,000 account. These are the same weights the
-                ensemble agent (Agent 10) votes with; a sustained bleeder is benched, not quietly kept.
-              </p>
+        <>
+          <section className="panel bb-health">
+            <header className="bb-health-head">
+              <div>
+                <span className="section-kicker">Brain health · last 5 sessions</span>
+                <h3>{verdict}</h3>
+                <p>
+                  This is the answer to “is it improving?” — P&amp;L, accuracy, drawdown and repeat mistakes over the
+                  same five sessions. The repeat count is the one that matters for your rule.
+                </p>
+              </div>
+              <span className={`bb-health-mode ${todayMetric?.riskMode ?? 'normal'}`}>
+                today: {todayMetric?.riskMode ?? 'normal'}
+              </span>
+            </header>
+            <div className="bb-health-grid">
+              <div>
+                <span>Window P&amp;L</span>
+                <b className={cls(pnl5)}>{inr(pnl5)}</b>
+                <small>{trades5} trips · {winRate5 ?? '—'}% win</small>
+              </div>
+              <div>
+                <span>Active agents</span>
+                <b>{activeAgents}/{totalAgents}</b>
+                <small>cut agents still paper-trade, but vote less</small>
+              </div>
+              <div>
+                <span>Repeat mistakes</span>
+                <b className={repeatNow ? 'down' : 'up'}>{repeatNow}</b>
+                <small>{repeatBefore != null ? `before rules: ${repeatBefore}` : 'first audit'}</small>
+              </div>
+              <div>
+                <span>Same-agent re-entries</span>
+                <b className={repeatSame5 ? 'down' : 'up'}>{repeatSame5}</b>
+                <small>the exact “revenge trade” pattern</small>
+              </div>
+              <div>
+                <span>Duplicate-symbol losses</span>
+                <b className={repeatDup5 ? 'down' : 'up'}>{repeatDup5}</b>
+                <small>two agents losing on one name</small>
+              </div>
+              <div>
+                <span>Max drawdown</span>
+                <b className="down">{inr(maxDd)}</b>
+                <small>{lateEod5} late 15:15 exits</small>
+              </div>
             </div>
-            <Link className="btn slim" to="/paper">Open Paper Trades →</Link>
-          </header>
-          <div className="bb-agent-grid">
-            {agents.leaderboard.map((row) => {
-              const b = agents.brain.agents[row.id];
-              const evo = agents.evolution?.agents?.[row.id]?.state;
-              const cut = evo === 'cut' || (!evo && b?.status === 'benched');
-              return (
-                <div key={row.id} className={`bb-agent-chip${cut ? ' cut' : ''}`}>
-                  <div className="bb-agent-top">
-                    <span className="bb-agent-num">Agent {row.num}</span>
-                    <span className={`bb-status ${cut ? 'paused' : 'active'}`}>
-                      {evo === 'cut' ? 'Quarter vote' : evo === 'watch' ? 'Half vote' : b ? `${b.weight.toFixed(2)}×` : '—'}
+            {baseline && (
+              <div className={`bb-repeat-note ${improving ? 'good' : 'bad'}`}>
+                Before the cooldown/symbol rules: <b>{baseline.repeatSame}</b> same-agent re-entries and{' '}
+                <b>{baseline.repeatDuplicate}</b> duplicate-symbol losses. Now: <b>{repeatSame5}</b> and{' '}
+                <b>{repeatDup5}</b>.{' '}
+                {improving ? 'The repetition rate is down.' : 'Still not below the old rate — cuts stay on.'}
+              </div>
+            )}
+          </section>
+
+          <section className="panel">
+            <header className="bb-section-head">
+              <div>
+                <span className="section-kicker">Agent league</span>
+                <h3>Which agents earned trust</h3>
+                <p>
+                  Every strategy has its own ₹10,000 account. The table is deliberately compact: rank, P&amp;L, record,
+                  trust and the one-line reason. Pattern agents 11–13 trade the Technical Charts feed.
+                </p>
+              </div>
+              <Link className="btn slim" to="/paper">Open Paper Trades →</Link>
+            </header>
+            <div className="bb-agent-table">
+              <div className="bb-agent-line head">
+                <span>#</span><span>Agent</span><span>P&amp;L</span><span>Record</span><span>Trust</span><span>Why</span>
+              </div>
+              {agents.leaderboard.map((row) => {
+                const b = agents.brain.agents[row.id];
+                const evo = agents.evolution?.agents?.[row.id]?.state;
+                const cut = evo === 'cut' || (!evo && b?.status === 'benched');
+                return (
+                  <div key={row.id} className={`bb-agent-line${cut ? ' cut' : ''}`}>
+                    <span className="bb-agent-rank">{row.num}</span>
+                    <span className="bb-agent-who">
+                      <b>{row.name}</b>
+                      <small>{row.strategy.replace(/_/g, ' ')}</small>
                     </span>
-                  </div>
-                  <b className="bb-agent-name">{row.name}</b>
-                  <span className="bb-agent-strat">{row.strategy.replace(/_/g, ' ')}</span>
-                  <div className="bb-agent-row">
                     <span className={cls(row.totalPnl)}>{inr(row.totalPnl)}</span>
                     <span className="muted">{row.wins}W / {row.losses}L{row.winRate != null ? ` · ${row.winRate}%` : ''}</span>
+                    <span>
+                      <span className={`bb-status ${cut ? 'paused' : 'active'}`}>
+                        {evo === 'cut' ? 'Quarter' : evo === 'watch' ? 'Half' : b ? `${b.weight.toFixed(2)}×` : '—'}
+                      </span>
+                    </span>
+                    <span className="bb-agent-why">{b?.reason ?? 'No learning history yet.'}</span>
                   </div>
-                  <p className="bb-agent-why">{b?.reason ?? 'No learning history yet.'}</p>
+                );
+              })}
+            </div>
+            <ul className="bb-agent-lessons">
+              {agents.brain.lessons.slice(0, 4).map((text, i) => (
+                <li key={i}>{text}</li>
+              ))}
+            </ul>
+          </section>
+
+          {agents.evolution?.research?.length ? (
+            <section className="panel bb-research">
+              <header className="bb-section-head">
+                <div>
+                  <span className="section-kicker">Research → rule</span>
+                  <h3>What the research says — and what we changed</h3>
+                  <p>
+                    These are the online findings that map to the ledger’s repeat patterns. Each lesson has a live
+                    rule behind it, not just a note.
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-          <ul className="bb-lessons-list" style={{ marginTop: 12 }}>
-            {agents.brain.lessons.slice(0, 3).map((text, i) => (
-              <li key={i} className="bb-lesson">
-                <p>{text}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
+              </header>
+              <div className="bb-research-grid">
+                {agents.evolution.research.map((r) => (
+                  <article key={r.topic}>
+                    <h4>{r.topic}</h4>
+                    <p>{r.lesson}</p>
+                    <div className="bb-research-rule"><b>Applied:</b> {r.appliedRule}</div>
+                    <a href={r.url} target="_blank" rel="noopener noreferrer">{r.source} ↗</a>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </>
       )}
 
       {agents?.evolution && (

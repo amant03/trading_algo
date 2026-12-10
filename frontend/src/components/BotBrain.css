@@ -507,3 +507,79 @@
 @media (max-width: 900px) {
   .bb-mistake-row { grid-template-columns: 5.6rem 4rem 4rem 5rem 4rem 3rem; }
 }
+
+/* Brain health */
+.bb-health { padding: 16px 18px; }
+.bb-health-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
+.bb-health-head h3 { margin: 2px 0 5px; font-size: 17px; }
+.bb-health-head p { margin: 0; max-width: 760px; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.bb-health-mode {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 4px 9px;
+  border: 1px solid var(--line2);
+  color: var(--muted);
+}
+.bb-health-mode.defensive { color: var(--amber); border-color: rgba(255,179,71,0.3); background: rgba(255,179,71,0.08); }
+.bb-health-mode.cooloff { color: var(--down); border-color: rgba(255,92,92,0.3); background: rgba(255,92,92,0.08); }
+.bb-health-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.bb-health-grid > div { border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); padding: 9px 10px; min-width: 0; }
+.bb-health-grid span { display: block; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dim); }
+.bb-health-grid b { display: block; font-size: 18px; line-height: 1.2; margin: 2px 0; }
+.bb-health-grid small { display: block; font-size: 9.5px; line-height: 1.35; color: var(--muted); }
+.bb-repeat-note { margin-top: 9px; padding: 8px 10px; border-radius: 8px; font-size: 11px; line-height: 1.5; border: 1px solid var(--line); }
+.bb-repeat-note.good { color: var(--up); background: rgba(61,190,134,0.06); border-color: rgba(61,190,134,0.2); }
+.bb-repeat-note.bad { color: var(--down); background: rgba(255,92,92,0.06); border-color: rgba(255,92,92,0.2); }
+
+/* Compact agent table */
+.bb-agent-table { display: grid; gap: 0; margin-top: 4px; }
+.bb-agent-line {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(11rem, 1.2fr) 7rem 8.5rem 5.5rem minmax(16rem, 2fr);
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 11.5px;
+}
+.bb-agent-line.head {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  border-bottom-color: var(--line2);
+}
+.bb-agent-line:last-child { border-bottom: 0; }
+.bb-agent-line.cut { background: rgba(255,92,92,0.025); }
+.bb-agent-rank { font-family: var(--font-mono); color: var(--muted); }
+.bb-agent-who { display: grid; gap: 0; min-width: 0; }
+.bb-agent-who b { font-size: 12px; line-height: 1.25; }
+.bb-agent-who small { font-size: 9.5px; color: var(--dim); text-transform: capitalize; }
+.bb-agent-why { font-size: 10.5px; line-height: 1.4; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-agent-line.cut .bb-agent-why { color: var(--down); }
+.bb-agent-lessons { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 5px; }
+.bb-agent-lessons li { font-size: 11.5px; line-height: 1.5; color: var(--muted); padding-left: 11px; border-left: 2px solid var(--line2); }
+
+/* Research-backed rules */
+.bb-research { padding: 16px 18px; }
+.bb-research-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 9px; }
+.bb-research-grid article { border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); padding: 11px 12px; display: grid; gap: 5px; }
+.bb-research-grid h4 { margin: 0; font-size: 12.5px; }
+.bb-research-grid p { margin: 0; font-size: 10.5px; line-height: 1.45; color: var(--muted); }
+.bb-research-rule { font-size: 10px; line-height: 1.45; color: var(--accent2); border-top: 1px dashed var(--line); padding-top: 5px; }
+.bb-research-grid a { font-size: 10px; color: var(--accent); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-research-grid a:hover { text-decoration: underline; }
+
+@media (max-width: 1100px) {
+  .bb-health-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .bb-agent-line { grid-template-columns: 2rem minmax(9rem, 1fr) 5.5rem 6.5rem 4.5rem minmax(10rem, 1.5fr); overflow-x: auto; }
+  .bb-agent-table { overflow-x: auto; }
+}

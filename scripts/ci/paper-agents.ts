@@ -43,7 +43,9 @@ const ENTRY_CUTOFF_MIN = 14 * 60 + 15; // no new longs after 14:15
 const SESSION_END_MIN = 15 * 60 + 15; // flat by 15:15
 const DAILY_STOP_PCT = 0.02; // once -2% realised, the agent stands down for the day
 const DRIFT_FLOOR_PCT = -0.5; // no falling knives: the name cannot be down badly
-const MAX_LEAGUE_NAMESAKE = 2; // stop 3+ agents piling into the same losing name
+const MAX_LEAGUE_NAMESAKE = 1; // one agent per symbol per day — duplicate exposure was the repeat mistake
+const SYMBOL_LOSS_LIMIT = 1; // one losing exit on a name bans it for the rest of that day
+const LOSS_COOLDOWN_MIN = 30; // no re-entry for 30 minutes after any realised loss
 const RSI_CHASE_CEIL = 70; // never chase a crowded move
 const ENTRY_BUDGET = 0.98; // leave a little cash for slippage
 const NEWS_FRESH_MS = 18 * 60 * 60_000;
@@ -56,8 +58,9 @@ const UA =
 
 const BRAIN_LOG_FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'agent-brain.json');
 const AGENTS_FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'agents.json');
+const PATTERN_FILE = join(process.cwd(), 'frontend', 'public', 'chart-patterns.json');
 
-type Family = 'trend' | 'reversal' | 'breakout' | 'sector' | 'news' | 'ensemble';
+type Family = 'trend' | 'reversal' | 'breakout' | 'sector' | 'news' | 'ensemble' | 'pattern';
 type Dir = 'BUY' | 'SELL';
 
 interface AgentCfg {
@@ -73,6 +76,8 @@ interface AgentCfg {
   params?: Record<string, number>;
   /** Learned no-entry cutoff (minutes since midnight IST). */
   entryCutoffMin?: number;
+  /** Chart-pattern family this agent follows. */
+  patternGroup?: 'continuation' | 'reversal' | 'any';
 }
 
 const AGENTS: AgentCfg[] = [
@@ -182,6 +187,39 @@ const AGENTS: AgentCfg[] = [
     logic: 'Counts bullish signals from all seven methods. Needs at least two, weights each by the Bot Brain’s recent expectancy, and picks the strongest candidate.',
     rules: ['≥ 2 bullish methods agree', 'Brain weight > 0', 'No chase above RSI 70', '2% hard stop'],
   },
+  {
+    num: 11,
+    id: 'agent-11',
+    name: 'Pattern Breakout',
+    strategy: 'pattern_breakout',
+    family: 'pattern',
+    patternGroup: 'continuation',
+    tagline: 'Buys a confirmed continuation pattern at its trigger.',
+    logic: 'Scans the 30-pattern Technical Charts feed. Buys a bullish triangle, flag, pennant, cup-and-handle or channel only when price clears the pattern trigger in the morning.',
+    rules: ['Continuation pattern ≥ 60% confidence', 'Price clears trigger, ≤ 3% above it', 'Green on the day, RSI < 70', '2% hard stop'],
+  },
+  {
+    num: 12,
+    id: 'agent-12',
+    name: 'Pattern Reversal',
+    strategy: 'pattern_reversal',
+    family: 'pattern',
+    patternGroup: 'reversal',
+    tagline: 'Buys a completed bullish reversal at the neckline.',
+    logic: 'Trades inverse head-and-shoulders, double/triple bottoms, falling wedges, V bottoms and bullish candlestick reversals from the Technical Charts feed.',
+    rules: ['Bullish reversal pattern ≥ 60% confidence', 'Neckline reclaimed', 'Green on the day', '2% hard stop'],
+  },
+  {
+    num: 13,
+    id: 'agent-13',
+    name: 'Pattern Confluence',
+    strategy: 'pattern_confluence',
+    family: 'pattern',
+    patternGroup: 'any',
+    tagline: 'Two independent chart patterns, or one very strong match.',
+    logic: 'Needs either two bullish chart patterns on the same stock or one match at 75%+ confidence. The most selective of the three pattern agents.',
+    rules: ['2 bullish patterns OR one ≥ 75%', 'Trigger cleared', 'Morning entry only', '2% hard stop'],
+  },
 ];
 
 // ---- types ------------------------------------------------------------------
@@ -253,6 +291,7 @@ interface AgentDay {
   stopLossPct: number;
   maxLossCap: number;
   trades: Trade[];
+  riskNote?: string;
   open: {
     symbol: string;
     qty: number;
@@ -274,7 +313,9 @@ interface DayFile {
   status: 'open' | 'closed' | 'holiday';
   bars: number;
   totalPnl: number;
+  riskMode?: 'normal' | 'defensive' | 'cooloff';
   agents: AgentDay[];
+  repeats?: { date: string; agentId: string; symbol: string; kind: 'same-agent' | 'duplicate-symbol' | 'late-eod' }[];
 }
 
 interface AgentBrain {
@@ -327,6 +368,28 @@ interface Mistake {
   note: string;
 }
 
+interface BrainMetric {
+  date: string;
+  pnl: number;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+  profitFactor: number | null;
+  repeatSame: number;
+  repeatDuplicate: number;
+  lateEod: number;
+  riskMode?: 'normal' | 'defensive' | 'cooloff';
+}
+
+interface ResearchRule {
+  topic: string;
+  source: string;
+  url: string;
+  lesson: string;
+  appliedRule: string;
+}
+
 interface BrainLog {
   version: number;
   updatedAt: string;
@@ -340,6 +403,12 @@ interface BrainLog {
   /** Learned per-agent no-entry time and symbol blocks for the next session. */
   entryCutoff: Record<string, number>;
   symbolAvoid: Record<string, string[]>;
+  /** Session-level health, so "is it improving?" is answerable. */
+  metrics: BrainMetric[];
+  /** Research-backed rules and where they came from. */
+  research: ResearchRule[];
+  /** Repeat counts from the run before the new bans, so the UI can compare. */
+  repeatBaseline: { date: string; repeatSame: number; repeatDuplicate: number; lateEod: number } | null;
 }
 
 interface Store {
@@ -394,6 +463,9 @@ interface Store {
     mistakes: BrainLog['mistakes'];
     entryCutoff: BrainLog['entryCutoff'];
     symbolAvoid: BrainLog['symbolAvoid'];
+    metrics: BrainLog['metrics'];
+    research: BrainLog['research'];
+    repeatBaseline: BrainLog['repeatBaseline'];
   };
 }
 
@@ -726,6 +798,38 @@ interface BrainRuntime {
   niftyOpenByDay: Map<string, number>;
 }
 
+/** Research that maps to the mistakes this ledger actually records. */
+const RESEARCH_RULES: ResearchRule[] = [
+  {
+    topic: 'Re-entry after a loss',
+    source: 'Velotrade — Revenge Trading: Why It Happens, How to Stop',
+    url: 'https://velotrade.com/blog/revenge-trading',
+    lesson: 'Trades placed shortly after a loss are usually faster, larger and weaker than the plan. A session loss limit and a pause break the loop.',
+    appliedRule: '30-minute cooldown after any realised loss; the same agent cannot re-enter the same symbol that day.',
+  },
+  {
+    topic: 'Concentration / duplicate exposure',
+    source: 'FINRA — Concentrate on Concentration Risk',
+    url: 'https://www.finra.org/investors/insights/concentration-risk',
+    lesson: 'Several positions in the same name or the same driver create one concentrated bet, not diversification.',
+    appliedRule: 'One league agent per symbol per day; after one losing exit the symbol is banned for the rest of the day.',
+  },
+  {
+    topic: 'Late entries',
+    source: 'Charles Schwab — Trading Near the Bells',
+    url: 'https://www.schwab.com/learn/story/trading-near-bells',
+    lesson: 'The last hour is dominated by institutional flow; a late entry has little time to reach target and often exits at the close.',
+    appliedRule: 'Repeated 15:15 square-off losses move that agent’s entry cutoff to 13:00 or 13:30.',
+  },
+  {
+    topic: 'Process vs outcome',
+    source: 'Hoc-Trade — What 500,000 Accounts Reveal About Trading After a Loss',
+    url: 'https://hoc-trade.com/blogs/behavioral-risks/revenge-trading-emotional-recovery',
+    lesson: 'A loss on a valid setup is a cost of trading; a trade that cannot be explained is a mistake even if it wins.',
+    appliedRule: 'Every losing exit is stored with agent, symbol, exit class and time, and repeats are counted before the next session.',
+  },
+];
+
 /** Known parameter variants the nightly sweep is allowed to try. */
 const SWEEP_VARIANTS: Record<string, Record<string, number>[]> = {
   'agent-01': [
@@ -935,6 +1039,53 @@ function driftAt(ctx: DayCtx, sym: string, i: number): number {
   return v;
 }
 
+interface LeagueRuntime {
+  symbolLosses: Map<string, number>;
+  agentSymbolLoss: Set<string>;
+  cooldownUntil: Map<string, number>;
+  repeats: { date: string; agentId: string; symbol: string; kind: 'same-agent' | 'duplicate-symbol' | 'late-eod' }[];
+}
+
+function makeLeagueRuntime(): LeagueRuntime {
+  return {
+    symbolLosses: new Map(),
+    agentSymbolLoss: new Set(),
+    cooldownUntil: new Map(),
+    repeats: [],
+  };
+}
+
+function flatAgentDay(agent: AgentCfg, note: string): AgentDay {
+  return {
+    id: agent.id,
+    num: agent.num,
+    name: agent.name,
+    strategy: agent.strategy,
+    family: agent.family,
+    tagline: agent.tagline,
+    logic: agent.logic,
+    rules: agent.rules,
+    ...(agent.params ? { params: agent.params } : {}),
+    startCapital: CAPITAL_PER_AGENT,
+    cash: CAPITAL_PER_AGENT,
+    equity: CAPITAL_PER_AGENT,
+    realizedPnl: 0,
+    dayPnl: 0,
+    dayPnlPct: 0,
+    wins: 0,
+    losses: 0,
+    roundTrips: 0,
+    winRate: null,
+    biggestWin: 0,
+    biggestLoss: 0,
+    stopLossPct: SL_PCT,
+    maxLossCap: r2(CAPITAL_PER_AGENT * SL_PCT),
+    trades: [],
+    riskNote: note,
+    open: [],
+  };
+}
+
 function replayAgent(
   agent: AgentCfg,
   ctx: DayCtx,
@@ -942,6 +1093,8 @@ function replayAgent(
   keepOpen = false,
   avoidSymbols?: Set<string>,
   leagueUses?: Map<string, number>,
+  league?: LeagueRuntime,
+  patterns?: Map<string, PatternMatch[]>,
 ): AgentDay {
   let cash = CAPITAL_PER_AGENT;
   let realized = 0;
@@ -968,7 +1121,16 @@ function replayAgent(
     });
   };
 
-  const closePosition = (pos: Pos, exitPrice: number, exitClass: ExitClass, reason: string, time: string, tech: string, newsDriven = false) => {
+  const closePosition = (
+    pos: Pos,
+    exitPrice: number,
+    exitClass: ExitClass,
+    reason: string,
+    time: string,
+    tech: string,
+    newsDriven = false,
+    barTs?: number,
+  ) => {
     const proceeds = pos.qty * exitPrice * (1 - SLIPPAGE);
     const pnl = proceeds - pos.qty * pos.entryPrice;
     cash += proceeds;
@@ -979,6 +1141,21 @@ function replayAgent(
     } else {
       losses += 1;
       biggestLoss = Math.min(biggestLoss, pnl);
+      if (league) {
+        const key = `${agent.id}|${pos.symbol}`;
+        if (league.agentSymbolLoss.has(key)) {
+          league.repeats.push({ date: ctx.date, agentId: agent.id, symbol: pos.symbol, kind: 'same-agent' });
+        }
+        if ((league.symbolLosses.get(pos.symbol) ?? 0) > 0) {
+          league.repeats.push({ date: ctx.date, agentId: agent.id, symbol: pos.symbol, kind: 'duplicate-symbol' });
+        }
+        if (exitClass === 'eod' && barTs != null && minutesOf(barTs) >= 14 * 60) {
+          league.repeats.push({ date: ctx.date, agentId: agent.id, symbol: pos.symbol, kind: 'late-eod' });
+        }
+        league.agentSymbolLoss.add(key);
+        league.symbolLosses.set(pos.symbol, (league.symbolLosses.get(pos.symbol) ?? 0) + 1);
+        league.cooldownUntil.set(agent.id, (barTs ?? Date.now()) + LOSS_COOLDOWN_MIN * 60_000);
+      }
     }
     log({
       time,
@@ -1008,7 +1185,7 @@ function replayAgent(
       const tech = techAt(ctx, pos.symbol, i);
 
       if (minutesOf(bar.ts) >= SESSION_END_MIN) {
-        closePosition(pos, bar.o > 0 ? bar.o : bar.c, 'eod', '15:15 square-off — intraday only, book flat', timeOf(bar.ts), tech);
+        closePosition(pos, bar.o > 0 ? bar.o : bar.c, 'eod', '15:15 square-off - intraday only, book flat', timeOf(bar.ts), tech, false, bar.ts);
         continue;
       }
 
@@ -1026,23 +1203,25 @@ function replayAgent(
           `2% hard stop: ${gap} (entry ${inr(pos.entryPrice)}, stop ${inr(pos.stopPrice)}) — loss capped by design`,
           timeOf(bar.ts),
           tech,
+          false,
+          bar.ts,
         );
         continue;
       }
       if (bar.h >= pos.targetPrice) {
         const exitPrice = bar.o > pos.targetPrice ? bar.o : pos.targetPrice;
-        closePosition(pos, exitPrice, 'take-profit', `+${(TP_PCT * 100).toFixed(1)}% take-profit at ${inr(pos.targetPrice)} — banking the gain`, timeOf(bar.ts), tech);
+        closePosition(pos, exitPrice, 'take-profit', `+${(TP_PCT * 100).toFixed(1)}% take-profit at ${inr(pos.targetPrice)} - banking the gain`, timeOf(bar.ts), tech, false, bar.ts);
         continue;
       }
       if (pos.trailing && bar.l <= trailStop) {
         const exitPrice = bar.o < trailStop ? bar.o : Math.max(pos.stopPrice, trailStop);
-        closePosition(pos, exitPrice, 'trail-stop', `Profit ratchet: gave back ${(TRAIL_GIVEBACK_PCT * 100).toFixed(2)}% from the high ${inr(pos.highSince)} — keeping the rest`, timeOf(bar.ts), tech);
+        closePosition(pos, exitPrice, 'trail-stop', `Profit ratchet: gave back ${(TRAIL_GIVEBACK_PCT * 100).toFixed(2)}% from the high ${inr(pos.highSince)} - keeping the rest`, timeOf(bar.ts), tech, false, bar.ts);
         continue;
       }
       if (agent.family === 'news') {
         const newsNow = freshNews(rt.news.get(pos.symbol), bar.ts);
         if (newsNow.bearish.length > 0) {
-          closePosition(pos, bar.c, 'news-exit', `Bearish headline forced the exit — "${newsNow.bearish[0].title.slice(0, 90)}"`, timeOf(bar.ts), tech, true);
+          closePosition(pos, bar.c, 'news-exit', `Bearish headline forced the exit - "${newsNow.bearish[0].title.slice(0, 90)}"`, timeOf(bar.ts), tech, true, bar.ts);
           continue;
         }
       }
@@ -1061,6 +1240,9 @@ function replayAgent(
       if (minutesOf(bar.ts) >= entryCutoff) continue;
       if (avoidSymbols?.has(sym)) continue;
       if ((leagueUses?.get(sym) ?? 0) >= MAX_LEAGUE_NAMESAKE) continue;
+      if ((league?.symbolLosses.get(sym) ?? 0) >= SYMBOL_LOSS_LIMIT) continue;
+      if (league?.agentSymbolLoss.has(`${agent.id}|${sym}`)) continue;
+      if (bar.ts < (league?.cooldownUntil.get(agent.id) ?? 0)) continue;
       if ((ctx.series.get(sym)?.length ?? 0) + i + 1 < 30) continue;
 
       const drift = driftAt(ctx, sym, i);
@@ -1122,6 +1304,21 @@ function replayAgent(
           newsDriven = newsNow.bullish.length > 0;
           if (!smaAt(ctx, sym, i)) continue;
         }
+      } else if (agent.family === 'pattern') {
+        const rows = patternMatchesFor(patterns ?? new Map(), sym, agent.patternGroup);
+        if (!rows.length) continue;
+        const best = rows[0];
+        if (agent.patternGroup === 'any' && rows.length < 2 && best.confidence < 75) continue;
+        // Pattern follow-through belongs in the morning, not the last hour.
+        if (minutesOf(bar.ts) >= 13 * 60) continue;
+        if (bar.c < best.trigger || bar.c > best.trigger * 1.03) continue;
+        if (agent.patternGroup !== 'reversal' && !smaAt(ctx, sym, i)) continue;
+        sig = {
+          dir: 'BUY',
+          why: `${best.pattern} ${best.confidence}% — ${best.note} · trigger ${inr(best.trigger)}`,
+          strength: best.confidence / 100,
+        };
+        score = sig.strength + (agent.patternGroup === 'any' ? 0.2 : 0);
       } else if (agent.strategy === 'vwap_reclaim') {
         const s = vwapSignal(bars, i);
         if (s?.dir === 'BUY') {
@@ -1215,7 +1412,7 @@ function replayAgent(
       const last = bars[bars.length - 1];
       const exitPrice = last ? last.c : pos.entryPrice;
       const lastIdx = Math.max(0, (ctx.today.get(pos.symbol)?.length ?? 1) - 1);
-      closePosition(pos, exitPrice, 'eod', '15:15 square-off (finalise) — no overnight risk', last ? timeOf(last.ts) : '15:15', techAt(ctx, pos.symbol, lastIdx));
+      closePosition(pos, exitPrice, 'eod', '15:15 square-off (finalise) - no overnight risk', last ? timeOf(last.ts) : '15:15', techAt(ctx, pos.symbol, lastIdx), false, last?.ts);
     }
   }
 
@@ -1369,6 +1566,9 @@ function freshBrainLog(): BrainLog {
     mistakes: [],
     entryCutoff: {},
     symbolAvoid: {},
+    metrics: [],
+    research: [],
+    repeatBaseline: null,
   };
 }
 
@@ -1392,6 +1592,9 @@ function loadBrainLog(): BrainLog {
       mistakes: Array.isArray(raw.mistakes) ? raw.mistakes : [],
       entryCutoff: raw.entryCutoff ?? {},
       symbolAvoid: raw.symbolAvoid ?? {},
+      metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
+      research: Array.isArray(raw.research) ? raw.research : [],
+      repeatBaseline: raw.repeatBaseline ?? null,
     };
   } catch {
     return fresh;
@@ -1447,6 +1650,50 @@ function applyPersistentBrain(rt: BrainRuntime, log: BrainLog): void {
   }
 }
 
+interface PatternMatch {
+  symbol: string;
+  patternId: string;
+  pattern: string;
+  family: string;
+  direction: string;
+  confidence: number;
+  asOf: string;
+  price: number;
+  trigger: number;
+  stop: number;
+  target: number;
+  note: string;
+}
+
+function loadPatternMatches(): Map<string, PatternMatch[]> {
+  const out = new Map<string, PatternMatch[]>();
+  try {
+    if (!existsSync(PATTERN_FILE)) return out;
+    const raw = JSON.parse(readFileSync(PATTERN_FILE, 'utf8')) as { matches?: PatternMatch[] };
+    for (const m of raw.matches ?? []) {
+      if (!m?.symbol || m.direction !== 'bullish' || !(m.confidence >= 60)) continue;
+      const arr = out.get(m.symbol) ?? [];
+      arr.push(m);
+      out.set(m.symbol, arr);
+    }
+    for (const arr of out.values()) arr.sort((a, b) => b.confidence - a.confidence);
+  } catch {
+    // no pattern feed = pattern agents sit out
+  }
+  return out;
+}
+
+function patternMatchesFor(
+  all: Map<string, PatternMatch[]>,
+  symbol: string,
+  group: 'continuation' | 'reversal' | 'any' | undefined,
+): PatternMatch[] {
+  const rows = all.get(symbol) ?? [];
+  if (group === 'continuation') return rows.filter((m) => m.family === 'continuation');
+  if (group === 'reversal') return rows.filter((m) => m.family === 'reversal' || m.family === 'candlestick');
+  return rows;
+}
+
 function loadPreviousStore(): Store | null {
   try {
     if (!existsSync(AGENTS_FILE)) return null;
@@ -1463,6 +1710,28 @@ function loadPreviousStore(): Store | null {
  * window, not one trade). Two strikes = watch, three = cut from the ensemble's
  * vote. The agent still paper-trades, because that is how it can earn parole.
  */
+function metricForDay(d: DayFile): BrainMetric {
+  const sells = d.agents.flatMap((a) => a.trades.filter((t) => t.side === 'SELL'));
+  const wins = sells.filter((t) => t.pnl >= 0);
+  const losses = sells.filter((t) => t.pnl < 0);
+  const grossWin = wins.reduce((s, t) => s + t.pnl, 0);
+  const grossLoss = Math.abs(losses.reduce((s, t) => s + t.pnl, 0));
+  const repeats = d.repeats ?? [];
+  return {
+    date: d.date,
+    pnl: d.totalPnl,
+    trades: sells.length,
+    wins: wins.length,
+    losses: losses.length,
+    winRate: sells.length ? Math.round((wins.length / sells.length) * 100) : null,
+    profitFactor: grossLoss > 0 ? Math.round((grossWin / grossLoss) * 100) / 100 : grossWin > 0 ? 99 : null,
+    repeatSame: repeats.filter((r) => r.kind === 'same-agent').length,
+    repeatDuplicate: repeats.filter((r) => r.kind === 'duplicate-symbol').length,
+    lateEod: repeats.filter((r) => r.kind === 'late-eod').length,
+    riskMode: d.riskMode,
+  };
+}
+
 function updateBrainLog(
   log: BrainLog,
   days: DayFile[],
@@ -1544,7 +1813,29 @@ function updateBrainLog(
 
   // ---- mistake ledger -----------------------------------------------------
   // Every losing round trip is kept with its agent, symbol and exit reason.
-  // The ledger, not a vibe, drives the next session's blocks.
+  // The ledger, not a vibe, drives the next session's blocks. Before replacing
+  // it, keep the repeat counts from the previous run so the UI can show
+  // "0 re-entries now vs 5 before the rules".
+  const previousMistakes = [...log.mistakes];
+  const baselineSame = new Map<string, number>();
+  const baselineSymbol = new Map<string, Set<string>>();
+  for (const m of previousMistakes) {
+    const key = `${m.date}|${m.agentId}|${m.symbol}`;
+    baselineSame.set(key, (baselineSame.get(key) ?? 0) + 1);
+    const symKey = `${m.date}|${m.symbol}`;
+    const set = baselineSymbol.get(symKey) ?? new Set<string>();
+    set.add(m.agentId);
+    baselineSymbol.set(symKey, set);
+  }
+  log.repeatBaseline = previousMistakes.length
+    ? {
+        date: previousMistakes[0]?.date ?? '',
+        repeatSame: [...baselineSame.values()].reduce((s, n) => s + Math.max(0, n - 1), 0),
+        repeatDuplicate: [...baselineSymbol.values()].reduce((s, set) => s + Math.max(0, set.size - 1), 0),
+        lateEod: previousMistakes.filter((m) => m.exitClass === 'eod').length,
+      }
+    : null;
+
   const mistakeKey = (m: Mistake): string => `${m.date}|${m.agentId}|${m.symbol}|${m.time}|${m.pnl}|${m.exitClass}`;
   const byKey = new Map(log.mistakes.map((m) => [mistakeKey(m), m]));
   for (const d of days) {
@@ -1602,6 +1893,22 @@ function updateBrainLog(
   }
   log.entryCutoff = entryCutoff;
   log.symbolAvoid = symbolAvoid;
+
+  // ---- health metrics -----------------------------------------------------
+  const metricByDate = new Map(log.metrics.map((m) => [m.date, m]));
+  for (const d of days) metricByDate.set(d.date, metricForDay(d));
+  log.metrics = [...metricByDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-30);
+  log.research = RESEARCH_RULES;
+
+  const latest = log.metrics[log.metrics.length - 1];
+  if (latest && latest.repeatSame + latest.repeatDuplicate + latest.lateEod > 0) {
+    pushLesson(
+      log,
+      date,
+      'note',
+      `Repeat audit ${latest.date}: ${latest.repeatSame} same-agent re-entries, ${latest.repeatDuplicate} duplicate-symbol losses, ${latest.lateEod} late EOD losses — the new cooldown/symbol rules block these next session.`,
+    );
+  }
 }
 
 // ---- main -------------------------------------------------------------------
@@ -1616,6 +1923,7 @@ async function main(): Promise<void> {
   const brainLog = loadBrainLog();
   applyChampions(brainLog);
   applyBrainRules(brainLog);
+  const patternMap = loadPatternMatches();
 
   const sessionLimit = LIVE_ONLY ? 1 : SESSIONS;
   const fetchRange = LIVE_ONLY ? '2d' : `${SESSIONS + 2}d`;
@@ -1670,6 +1978,9 @@ async function main(): Promise<void> {
     if (syms.length) avoidByAgent.set(id, new Set(syms.map((s) => s.toUpperCase())));
   }
   const agentRank = (id: string): number => {
+    // Pattern agents get first refusal on the live chart-pattern matches;
+    // otherwise the older agents consume the name under the one-per-symbol cap.
+    if (id === 'agent-11' || id === 'agent-12' || id === 'agent-13') return 4;
     const state = brainLog.agents[id]?.state;
     return state === 'active' ? 3 : state === 'watch' ? 2 : state === 'cut' ? 1 : 2;
   };
@@ -1694,9 +2005,38 @@ async function main(): Promise<void> {
     // League-wide cap: the best-ranked agents get first pick, and no more than
     // MAX_LEAGUE_NAMESAKE agents can pile into one name on the same day.
     const leagueUses = new Map<string, number>();
+    const league = makeLeagueRuntime();
     const useAvoid = LIVE_ONLY || date === dates[dates.length - 1];
+
+    // Portfolio risk overlay: after a bad session the book does not repeat the
+    // same full-size bet. Two consecutive red sessions cut to the two most
+    // trusted agents; one bad session cuts to the top three.
+    const history = brainLog.metrics.filter((m) => m.date < date).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const priorPnl = days.length ? days[days.length - 1].totalPnl : history.at(-1)?.pnl ?? 0;
+    const prior2Pnl = days.length > 1 ? days[days.length - 2].totalPnl : history.at(-2)?.pnl ?? 0;
+    const consecutive = priorPnl < 0 && prior2Pnl < 0;
+    const riskMode: 'normal' | 'defensive' | 'cooloff' =
+      consecutive ? 'cooloff' : priorPnl < 0 ? 'defensive' : 'normal';
+    const allowedCount = riskMode === 'cooloff' ? 2 : riskMode === 'defensive' ? 3 : AGENTS.length;
+    const regularAgents = replayOrder.filter((a) => a.family !== 'pattern');
+    const patternAgents = replayOrder.filter((a) => a.family === 'pattern');
+    // Pattern agents are a separate research book: the defensive cut reduces
+    // the regular strategies, but does not switch off the chart-pattern test.
+    const allowed = new Set([
+      ...regularAgents.slice(0, allowedCount).map((a) => a.id),
+      ...(LIVE_ONLY ? patternAgents.map((a) => a.id) : []),
+    ]);
+    const riskNote =
+      riskMode === 'normal'
+        ? ''
+        : `Benched by ${riskMode} risk mode — prior session ${inr(priorPnl)}${consecutive ? ` and ${inr(prior2Pnl)}` : ''}.`;
+    const patternLive = LIVE_ONLY && date === dayOf(now);
     const agents = replayOrder.map((a) =>
-      replayAgent(a, ctx, rt, LIVE_ONLY && date === dayOf(now), useAvoid ? avoidByAgent.get(a.id) : undefined, leagueUses),
+      !allowed.has(a.id)
+        ? flatAgentDay(a, riskNote)
+        : a.family === 'pattern' && !patternLive
+          ? flatAgentDay(a, 'Pattern agent — trades only the live Technical Charts feed.')
+          : replayAgent(a, ctx, rt, patternLive, useAvoid ? avoidByAgent.get(a.id) : undefined, leagueUses, league, patternMap),
     );
     agents.sort((a, b) => a.num - b.num);
 
@@ -1719,7 +2059,9 @@ async function main(): Promise<void> {
       status: date === dayOf(now) && !dayComplete ? 'open' : 'closed',
       bars: [...today.values()].reduce((s, b) => s + b.length, 0),
       totalPnl,
+      riskMode,
       agents,
+      repeats: league.repeats,
     });
     console.log(
       `  ${date}: total ${totalPnl >= 0 ? '+' : ''}${inr(totalPnl)} · ` +
@@ -1809,6 +2151,14 @@ async function main(): Promise<void> {
   if (!LIVE_ONLY) {
     updateBrainLog(brainLog, chrono, board, promotions);
     saveBrainLog(brainLog);
+  } else if (newest[0]) {
+    // Live runs do not change strikes or cutoffs, but the health panel must
+    // reflect the live pattern-agent P&L too.
+    const liveMetric = metricForDay(newest[0]);
+    brainLog.metrics = [...brainLog.metrics.filter((m) => m.date !== liveMetric.date), liveMetric]
+      .sort((a, b) => (a.date < b.date ? -1 : 1))
+      .slice(-30);
+    saveBrainLog(brainLog);
   }
 
   const store: Store = {
@@ -1838,6 +2188,9 @@ async function main(): Promise<void> {
       mistakes: brainLog.mistakes.slice(0, 60),
       entryCutoff: brainLog.entryCutoff,
       symbolAvoid: brainLog.symbolAvoid,
+      metrics: brainLog.metrics,
+      research: brainLog.research,
+      repeatBaseline: brainLog.repeatBaseline,
     },
   };
 

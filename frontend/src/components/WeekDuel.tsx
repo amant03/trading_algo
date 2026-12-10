@@ -191,7 +191,7 @@ export default function WeekDuel() {
               <b>This is a test, not a second trading account.</b> The same rule book is re-run over the last 5 NSE
               sessions so you can see whether it survives different days. Each session starts with a fresh{' '}
               <b>{inr(store.config.inCapital)}</b>, every buy is sold the same day, and the stop is 1% here (the
-              10-agent league uses the 2% cap you asked for). For the live scoreboard, open <b>Paper Trades</b>.
+              agent league uses the 2% cap you asked for). For the live scoreboard, open <b>Paper Trades</b>.
             </div>
           </div>
           <WeekSpark cards={store.in} />
