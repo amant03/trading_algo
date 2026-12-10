@@ -191,18 +191,35 @@ export function buildUncertainty(
   return { score, label: labelFor(score), asOf, components };
 }
 
+function stripTags(text: string): string {
+  let out = '';
+  let inTag = false;
+  for (const char of text) {
+    if (char === '<') {
+      inTag = true;
+      continue;
+    }
+    if (char === '>') {
+      inTag = false;
+      out += ' ';
+      continue;
+    }
+    if (!inTag) out += char;
+  }
+  return out;
+}
+
 function decodeEntities(value: string): string {
-  return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  const cdata = value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  return stripTags(cdata)
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, num) => String.fromCodePoint(Number(num)))
-    .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&nbsp;/g, ' ')
-    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();
 }
