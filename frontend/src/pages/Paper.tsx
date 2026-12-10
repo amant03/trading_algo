@@ -598,7 +598,7 @@ export default function Paper() {
     <div className="paper-page">
       <div className="stock-header paper-hero">
         <div className="stock-title">
-          <span className="paper-eyebrow">SIMULATED · INDIA · 10 AGENTS</span>
+          <span className="paper-eyebrow">SIMULATED · INDIA · 13 AGENTS</span>
           <h1 className="sym">Paper Trades</h1>
           <div className="nm">{TAB_PURPOSE[tab] ?? 'Simulated trading — nothing here touches an exchange'}</div>
         </div>
@@ -643,7 +643,7 @@ export default function Paper() {
             <button type="button" className="linklike" onClick={() => setTab('legacy')}>
               Open daily + swing books
             </button>
-            . They still update, but the 10-agent league is the main scoreboard now.
+            . They still update, but the agent league is the main scoreboard now.
           </div>
         </>
       )}
@@ -663,7 +663,7 @@ export default function Paper() {
         <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
           <b>Legacy books.</b> These are the older single-account simulations. The multi-day swing book still uses its
           original wider stop (8% hard / 12% trailing), so it does <b>not</b> follow your 2%-maximum rule. The
-          10-agent league on <b>Paper Trades</b> is the book that does.
+          agent league on <b>Paper Trades</b> is the book that does.
         </div>
       </div>
 

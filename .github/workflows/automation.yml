@@ -158,7 +158,7 @@ jobs:
             -o frontend/public/paper/agent-brain.json || echo "no agent brain yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json institutional-activity.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json institutional-activity.json coverage.json fills.json chart-patterns.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -359,6 +359,18 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/signals.ts
 
+      # 30 classic chart patterns across the covered universe. The Technical
+      # Charts page and the three pattern paper agents read this artifact.
+      - name: Generate 30-pattern chart scan
+        if: env.MODE == 'full'
+        run: |
+          node node_modules/tsx/dist/cli.mjs scripts/ci/chart-patterns.ts --limit=600
+          node node_modules/tsx/dist/cli.mjs scripts/ci/chart-patterns-extra.ts
+          node node_modules/tsx/dist/cli.mjs scripts/ci/chart-patterns-feed.ts
+        env:
+          CHART_PATTERN_LIMIT: '600'
+          CHART_PATTERN_POOL: '8'
+
       # Supply-chain dependencies: disclosed supplier/customer extraction
       # from annual reports, rating rationales and concalls, plus a reverse
       # graph (if A names B as a customer, B gains A as a supplier). Oldest
@@ -432,7 +444,7 @@ jobs:
             -o frontend/public/paper/agent-brain.json || echo "no previous agent brain — first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json institutional-activity.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json institutional-activity.json coverage.json fills.json chart-patterns.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -571,6 +583,7 @@ jobs:
           git add frontend/public/analysis.json 2>/dev/null || true
           git add frontend/public/news.json 2>/dev/null || true
           git add frontend/public/signals.json 2>/dev/null || true
+          git add frontend/public/chart-patterns.json 2>/dev/null || true
           git add frontend/public/dependencies.json 2>/dev/null || true
           git add frontend/public/concalls.json 2>/dev/null || true
           git add frontend/public/cc/ 2>/dev/null || true
