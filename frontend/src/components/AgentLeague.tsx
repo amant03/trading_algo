@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
@@ -554,6 +554,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   const [err, setErr] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
+  const userPickedDate = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -608,7 +609,9 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
             .map((d) => d.date)
             .filter((d) => (scope === 'today' ? d === today : d !== today))
             .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
-          if (prev && dates.includes(prev)) return prev;
+          // Default to the newest session. Only keep an older day when the
+          // person explicitly chose it from the session picker.
+          if (userPickedDate.current && prev && dates.includes(prev)) return prev;
           return dates[0] ?? null;
         });
       } else {
@@ -735,6 +738,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
                 id="agent-day"
                 value={day.date}
                 onChange={(e) => {
+                  userPickedDate.current = true;
                   setSelectedDate(e.target.value);
                   setSelectedAgent(null);
                 }}
