@@ -74,7 +74,11 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
 
   const fallback = useMemo(() => movesFromCandles(rows), [rows]);
   const fromSource = data?.movements.length ? data.movements : [];
-  const movements = fromSource.length ? fromSource : fallback;
+  // A saved row written before the parser kept the full timeline may contain
+  // only three entries. Prefer it once it has a real timeline; otherwise use
+  // the NSE-derived month so the card never shows three when more exist.
+  const usingSource = fromSource.length >= 5 || !fallback.length;
+  const movements = usingSource ? fromSource : fallback;
 
   if (!loading && !movements.length) return null;
 
@@ -83,7 +87,7 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
       <div className="panel-title">
         <h3 id="notable-movement-title">Notable Price Movement</h3>
         <span className="hint">
-          {fromSource.length ? 'source - Perplexity Finance' : 'computed from NSE candles'}
+          {usingSource ? 'source - Perplexity Finance' : 'computed from NSE candles'}
         </span>
       </div>
 
