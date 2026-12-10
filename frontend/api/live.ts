@@ -241,14 +241,75 @@ const META_NUM = (meta: Record<string, unknown> | undefined, k: string): number 
   return typeof v === 'number' && isFinite(v) ? v : null;
 };
 
+/** Friendly aliases for the major Indian indices on Yahoo Finance. */
+const INDEX_TICKERS: Record<string, string> = {
+  NIFTY50: '^NSEI',
+  NIFTY: '^NSEI',
+  '^NSEI': '^NSEI',
+  SENSEX: '^BSESN',
+  '^BSESN': '^BSESN',
+  BANKNIFTY: '^NSEBANK',
+  '^NSEBANK': '^NSEBANK',
+  NIFTYIT: '^CNXIT',
+  '^CNXIT': '^CNXIT',
+  NIFTYMIDCAP: '^NSEMDCP50',
+  '^NSEMDCP50': '^NSEMDCP50',
+  NIFTYAUTO: '^CNXAUTO',
+  '^CNXAUTO': '^CNXAUTO',
+  NIFTYPHARMA: '^CNXPHARMA',
+  '^CNXPHARMA': '^CNXPHARMA',
+  NIFTYFMCG: '^CNXFMCG',
+  '^CNXFMCG': '^CNXFMCG',
+  NIFTYMETAL: '^CNXMETAL',
+  '^CNXMETAL': '^CNXMETAL',
+  NIFTYENERGY: '^CNXENERGY',
+  '^CNXENERGY': '^CNXENERGY',
+  NIFTYFIN: '^CNXFIN',
+  '^CNXFIN': '^CNXFIN',
+  INDIAVIX: '^INDIAVIX',
+  '^INDIAVIX': '^INDIAVIX',
+};
+
+const INDEX_ALIASES: Record<string, string> = {
+  '^NSEI': 'NIFTY50',
+  '^BSESN': 'SENSEX',
+  '^NSEBANK': 'BANKNIFTY',
+  '^CNXIT': 'NIFTYIT',
+  '^NSEMDCP50': 'NIFTYMIDCAP',
+  '^CNXAUTO': 'NIFTYAUTO',
+  '^CNXPHARMA': 'NIFTYPHARMA',
+  '^CNXFMCG': 'NIFTYFMCG',
+  '^CNXMETAL': 'NIFTYMETAL',
+  '^CNXENERGY': 'NIFTYENERGY',
+  '^CNXFIN': 'NIFTYFIN',
+  '^INDIAVIX': 'INDIAVIX',
+};
+
+const INDEX_NAMES: Record<string, string> = {
+  NIFTY50: 'NIFTY 50',
+  SENSEX: 'SENSEX',
+  BANKNIFTY: 'BANK NIFTY',
+  NIFTYIT: 'NIFTY IT',
+  NIFTYMIDCAP: 'NIFTY MIDCAP 50',
+  NIFTYAUTO: 'NIFTY AUTO',
+  NIFTYPHARMA: 'NIFTY PHARMA',
+  NIFTYFMCG: 'NIFTY FMCG',
+  NIFTYMETAL: 'NIFTY METAL',
+  NIFTYENERGY: 'NIFTY ENERGY',
+  NIFTYFIN: 'NIFTY FIN SERVICES',
+  INDIAVIX: 'INDIA VIX',
+};
+
 export function yahooTicker(symbol: string): string {
-  if (symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY') return '^NSEI';
+  const key = symbol.trim().toUpperCase();
+  if (INDEX_TICKERS[key]) return INDEX_TICKERS[key];
   return `${symbol}.NS`;
 }
 
 export function stripYahooTicker(raw: string): string {
-  if (raw === '^NSEI') return 'NIFTY50';
-  return raw.replace(/\.(NS|BO)$/i, '').toUpperCase();
+  const key = raw.trim().toUpperCase();
+  if (INDEX_ALIASES[key]) return INDEX_ALIASES[key];
+  return key.replace(/\.(NS|BO)$/i, '').toUpperCase();
 }
 
 /** NSE cash session 09:15–15:30 IST, Mon–Fri. */
@@ -377,13 +438,14 @@ function quoteFromMeta(
   const prevClose = META_NUM(meta, 'chartPreviousClose') ?? META_NUM(meta, 'previousClose') ?? META_NUM(meta, 'regularMarketPreviousClose');
   if (price == null || prevClose == null || prevClose <= 0) return null;
   const info = NSE_UNIVERSE.find((s) => s.symbol === symbol);
+  const indexName = INDEX_NAMES[symbol];
   const change = price - prevClose;
   const ts = META_NUM(meta, 'regularMarketTime');
   const yahooName = typeof meta.shortName === 'string' ? meta.shortName : typeof meta.longName === 'string' ? meta.longName : '';
   return {
     symbol,
-    name: info?.name ?? (yahooName || symbol),
-    sector: info?.sector ?? '',
+    name: indexName ?? info?.name ?? (yahooName || symbol),
+    sector: indexName ? 'Index' : (info?.sector ?? ''),
     price,
     prevClose,
     changePct: (change / prevClose) * 100,
