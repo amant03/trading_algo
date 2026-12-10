@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import StockSearch from '../components/StockSearch';
+import MarketIndices from '../components/MarketIndices';
 import { useLive } from '../ws';
-import { fmt, fmtPct } from '../format';
 import { latestCashDay, loadFiiDii, type FiiDiiFile } from '../lib/fiiDii';
 import type { Snapshot } from '../types';
 
@@ -54,7 +54,6 @@ export default function Home() {
     };
   }, []);
 
-  const index = overview?.index;
   const list = useMemo(() => Object.values(snapshots).filter(Boolean) as Snapshot[], [snapshots]);
   const adv = overview?.market.advancers ?? list.filter((s) => s.changePct > 0).length;
   const dec = overview?.market.decliners ?? list.filter((s) => s.changePct < 0).length;
@@ -62,6 +61,7 @@ export default function Home() {
 
   return (
     <div className="home-page">
+      <MarketIndices />
       <section className="home-hero">
         <span className="home-eyebrow">NSE · BSE · 5,000+ listed companies</span>
         <h1>
@@ -85,11 +85,6 @@ export default function Home() {
         </div>
 
         <div className="home-live" aria-label="Market now">
-          <Link to="/insights" className="home-live-item">
-            <span>NIFTY 50</span>
-            <b className="mono">{index ? fmt(index.price) : '—'}</b>
-            {index && <em className={index.changePct >= 0 ? 'up' : 'down'}>{fmtPct(index.changePct)}</em>}
-          </Link>
           <Link to="/insights" className="home-live-item">
             <span>Advancers / decliners</span>
             <b className="mono">
