@@ -1,4 +1,4 @@
-/* Insights-first additions: top-pick rows and progressive disclosure.
+﻿/* Insights-first additions: top-pick rows and progressive disclosure.
    Kept separate from index.css so the base theme stays untouched. */
 
 /* ---------- Top-pick rows (insights preview) ---------- */
@@ -111,7 +111,7 @@
 }
 
 .dash-quiet > summary::after {
-  content: '▾';
+  content: 'â–¾';
   position: absolute;
   right: 16px;
   top: 50%;
@@ -208,12 +208,12 @@
 }
 
 .disclosure > summary::before {
-  content: '▸ ';
+  content: 'â–¸ ';
   color: var(--dim);
 }
 
 .disclosure[open] > summary::before {
-  content: '▾ ';
+  content: 'â–¾ ';
 }
 
 .disclosure > summary:hover {
@@ -1243,7 +1243,7 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* ---------- Paper Trades: 10-agent league ---------- */
+/* ---------- Paper Trades: agent league ---------- */
 .agent-league { display: grid; gap: 14px; }
 .agent-league .panel { margin-bottom: 0; }
 
@@ -1584,3 +1584,4 @@ button.agent-tape-row.active { background: rgba(37, 99, 235, 0.07); }
   font-size: 10.5px;
 }
 .agent-mistake-row:last-child { border-bottom: 0; }
+

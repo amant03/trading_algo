@@ -170,6 +170,9 @@ interface AgentsFile {
     mistakes: Mistake[];
     entryCutoff: Record<string, number>;
     symbolAvoid: Record<string, string[]>;
+    metrics?: { date: string; pnl: number; trades: number; wins: number; losses: number; winRate: number | null; riskMode?: string }[];
+    research?: { topic: string; source: string; url: string; lesson: string; appliedRule: string }[];
+    repeatBaseline?: { date: string; repeatSame: number; repeatDuplicate: number; lateEod: number } | null;
   };
 }
 
@@ -244,6 +247,9 @@ const STRAT_LABEL: Record<string, string> = {
   sector_rotation: 'Sector rotation',
   news_fusion: 'News + technicals',
   ensemble: 'Bot Brain ensemble',
+  pattern_breakout: 'Chart pattern breakout',
+  pattern_reversal: 'Chart pattern reversal',
+  pattern_confluence: 'Chart pattern confluence',
 };
 
 const EXIT_LABEL: Record<Trade['exitClass'], string> = {
@@ -654,7 +660,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   }, [data]);
 
   if (err) return <div className="empty">{err}</div>;
-  if (!data) return <div className="empty">Loading the 10-agent league…</div>;
+  if (!data) return <div className="empty">Loading the agent league…</div>;
   if (!day) {
     return (
       <div className="empty">
@@ -710,7 +716,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
       <div className="agent-explainer panel reveal">
         <div>
           <span className="section-kicker">What this is</span>
-          <h3>Ten agents. ₹10,000 each. One clean scoreboard.</h3>
+          <h3>{day.agents.length} agents. ₹10,000 each. One clean scoreboard.</h3>
           <p>
             Every agent runs a different strategy on real NSE 5-minute bars. Each starts the session with a fresh
             <b> ₹{data.config.capitalPerAgent.toLocaleString('en-IN')}</b>, can lose at most

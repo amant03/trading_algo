@@ -2,7 +2,7 @@ name: Paper live league
 
 # Fresh paper prices during the NSE session. The heavy learning/sweep run stays
 # in automation.yml; this job only replays today's bars and republishes
-# paper/agents.json so the 10-agent league moves while the market is open.
+# paper/agents.json so the agent league moves while the market is open.
 #
 # 03:00-09:45 UTC = 08:30-15:15 IST, Monday-Friday.
 
@@ -42,7 +42,7 @@ jobs:
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/$f" \
               -o "frontend/public/paper/$f" || echo "no previous paper/$f"
           done
-          for f in news.json sector-analysis.json; do
+          for f in news.json sector-analysis.json chart-patterns.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f"
           done
