@@ -30,7 +30,7 @@
 
 .home-hero {
   position: relative;
-  padding: 84px 0 36px;
+  padding: 44px 0 36px;
   text-align: center;
 }
 
@@ -197,9 +197,9 @@
 
 .home-live {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: 860px;
-  margin: 44px auto 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 680px;
+  margin: 38px auto 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   text-align: left;
@@ -391,5 +391,142 @@
 
   .home-desk:last-child {
     border-bottom: 0;
+  }
+}
+
+/* Live index strip: NSE, BSE and the five headline indices, above the fold. */
+.home-indices {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  margin: 18px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+}
+
+.home-index {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 11px 14px 12px;
+  border-right: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  transition: background 0.14s ease;
+}
+
+.home-index:last-of-type {
+  border-right: 0;
+}
+
+.home-index:hover {
+  background: rgba(37, 99, 235, 0.045);
+}
+
+.home-index-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.home-index-market {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.home-index-market.is-nse {
+  color: var(--accent);
+  border-color: rgba(37, 99, 235, 0.28);
+  background: var(--accent-soft);
+}
+
+.home-index-market.is-bse {
+  color: var(--amber);
+  border-color: rgba(217, 119, 6, 0.28);
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.home-index-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-index b {
+  font-family: var(--font-mono);
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.home-index em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.home-index em.dim {
+  color: var(--dim);
+}
+
+.home-indices-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-left: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.home-indices-status span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.home-indices-status.is-open {
+  color: var(--up);
+}
+
+.home-indices-status.is-open span {
+  background: var(--up);
+  box-shadow: 0 0 0 3px var(--up-soft);
+}
+
+@media (max-width: 900px) {
+  .home-indices {
+    display: flex;
+    overflow-x: auto;
+  }
+
+  .home-index {
+    flex: 0 0 auto;
+    min-width: 152px;
+  }
+
+  .home-index:last-of-type {
+    border-right: 1px solid var(--line);
+  }
+
+  .home-indices-status {
+    flex: 0 0 auto;
+    min-width: 78px;
   }
 }
