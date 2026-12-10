@@ -16,7 +16,7 @@ const INDICES: IndexTile[] = [
   { symbol: 'SENSEX', label: 'SENSEX', market: 'BSE', apiSymbol: 'SENSEX' },
   { symbol: 'BANKNIFTY', label: 'BANK NIFTY', market: 'NSE', apiSymbol: 'BANKNIFTY' },
   { symbol: 'NIFTYIT', label: 'NIFTY IT', market: 'NSE', apiSymbol: 'NIFTYIT' },
-  { symbol: 'NIFTYMIDCAP', label: 'NIFTY MIDCAP 50', market: 'NSE', apiSymbol: 'NIFTYMIDCAP' },
+  { symbol: 'NIFTYMIDCAP', label: 'MIDCAP 50', market: 'NSE', apiSymbol: 'NIFTYMIDCAP' },
 ];
 
 interface Quote {
