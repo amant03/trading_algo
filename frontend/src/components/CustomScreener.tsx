@@ -430,7 +430,7 @@ export default function CustomScreener() {
     setSortDir('desc');
   };
 
-  const usePreset = (preset: (typeof PRESETS)[number]) => {
+  const applyPreset = (preset: (typeof PRESETS)[number]) => {
     const conditions = preset.conditions.map((condition) =>
       draftCondition(condition.metric, condition.op, condition.min),
     );
@@ -549,7 +549,7 @@ export default function CustomScreener() {
             type="button"
             className="cs-preset"
             title={preset.note}
-            onClick={() => usePreset(preset)}
+            onClick={() => applyPreset(preset)}
           >
             {preset.label}
           </button>
