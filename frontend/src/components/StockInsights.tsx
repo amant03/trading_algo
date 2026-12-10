@@ -3,6 +3,7 @@ import { fetchWithTimeout } from '../api';
 import { fmt, fmtPct } from '../format';
 import { classifySentiment } from '../lib/sentiment';
 import { technicalRating, analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
+import GlobalLens from './GlobalLens';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -317,6 +318,26 @@ export default function StockInsights({
           <button type="button" onClick={() => onOpenTab('ai')}>Ask the analyst</button>
         </div>
       </section>
+
+      <GlobalLens
+        compact
+        shortTerm={`${techRating.label} technicals. Trend: ${
+          tech?.verdict.trend ? tech.verdict.trend.toLowerCase() : 'pending'
+        }. ${headlines.length ? `${positive} positive / ${negative} negative headlines.` : 'No recent headlines.'}`}
+        longTerm={
+          analysis
+            ? `${analysis.verdict.rating} · ${analysis.verdict.score}/100. ${
+                bestScreen ? `${bestScreen.title}: ${bestScreen.result.grade}.` : ''
+              } ${
+                analysis.verdict.fairValueMid != null
+                  ? `Fair value ${fmt(analysis.verdict.fairValueMid)}; price is ${Math.abs(
+                      analysis.verdict.marginOfSafety,
+                    )}% ${analysis.verdict.marginOfSafety >= 0 ? 'below' : 'above'} it.`
+                  : ''
+              }`.trim()
+            : 'Fundamental read is still loading.'
+        }
+      />
 
       <p className="stock-insights-disclaimer">
         This is a data summary, not investment advice. Technical, fundamental and news signals can be wrong or stale.
