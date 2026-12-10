@@ -4,6 +4,7 @@ import { fmt, fmtPct } from '../format';
 import { classifySentiment } from '../lib/sentiment';
 import { technicalRating, analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
 import GlobalLens from './GlobalLens';
+import CreditRatingGauge from './CreditRatingGauge';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -273,6 +274,8 @@ export default function StockInsights({
           </article>
         </div>
       </section>
+
+      <CreditRatingGauge symbol={symbol} />
 
       <div className="stock-insights-watch-grid">
         <article className="stock-insight-card up">
