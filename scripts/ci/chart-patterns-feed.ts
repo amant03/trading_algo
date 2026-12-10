@@ -12,7 +12,7 @@ import { join } from 'path';
 
 const ROOT = process.cwd();
 const BASE_FILE = join(ROOT, '.scratch', 'chart-pattern-scan.json');
-const EXTRA_FILE = join(ROOT, 'frontend', 'public', 'chart-patterns-extra.json');
+const EXTRA_FILE = join(ROOT, '.scratch', 'chart-patterns-extra.json');
 const OUT_FILE = join(ROOT, 'frontend', 'public', 'chart-patterns.json');
 
 interface PatternDef {
@@ -140,7 +140,7 @@ function fromBase(base: BaseArtifact | null): { patterns: PatternDef[]; matches:
         stop,
         target: targetFor(direction, trigger, stop),
         note: String(raw.detail ?? ''),
-        spark: [],
+        spark: Array.isArray(raw.spark) ? (raw.spark as number[]).filter((v) => Number.isFinite(v)) : [],
       });
     }
   }
