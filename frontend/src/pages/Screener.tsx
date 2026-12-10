@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import LensBoard from '../components/LensBoard';
 import AttractiveScan from '../components/AttractiveScan';
+import CustomScreener from '../components/CustomScreener';
 
 /**
  * The product's front door: one filterable table over technical, fundamental
@@ -10,7 +11,7 @@ import AttractiveScan from '../components/AttractiveScan';
  * modal, the full stock analysis two clicks away.
  */
 export default function Screener() {
-  const [view, setView] = useState<'scores' | 'live'>('scores');
+  const [view, setView] = useState<'scores' | 'live' | 'custom'>('scores');
   const navigate = useNavigate();
 
   return (
@@ -36,10 +37,19 @@ export default function Screener() {
         >
           Live scan
         </button>
+        <button
+          type="button"
+          className={view === 'custom' ? 'active' : ''}
+          onClick={() => setView('custom')}
+        >
+          Custom screener
+        </button>
       </div>
 
       {view === 'scores' ? (
         <LensBoard />
+      ) : view === 'custom' ? (
+        <CustomScreener />
       ) : (
         <AttractiveScan
           onPick={(sym, market) => {
