@@ -26,6 +26,8 @@ const Algorithms = lazy(() => import('./pages/Algorithms'));
 const Watchlist = lazy(() => import('./pages/Watchlist'));
 const Paper = lazy(() => import('./pages/Paper'));
 const TechnicalCharts = lazy(() => import('./pages/TechnicalCharts'));
+const DataHealthPage = lazy(() => import('./pages/DataHealth'));
+const Compare = lazy(() => import('./pages/Compare'));
 const Test = lazy(() => import('./pages/Test'));
 const Login = lazy(() => import('./pages/Login'));
 const Signup = lazy(() => import('./pages/Signup'));
@@ -97,6 +99,8 @@ export default function App() {
               <Route path="/test" element={<Test />} />
               <Route path="/paper" element={<Paper />} />
               <Route path="/technical-charts" element={<TechnicalCharts />} />
+              <Route path="/data-health" element={<DataHealthPage />} />
+              <Route path="/compare" element={<Compare />} />
               <Route path="/vibe" element={<VibeTrading />} />
               <Route path="/us" element={<US />} />
               <Route path="/login" element={<Login />} />

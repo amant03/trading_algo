@@ -15,6 +15,8 @@ const NAV: { to: string; label: string; search?: string }[] = [
   { to: '/paper', search: '?tab=paper', label: 'Paper Trades' },
   { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
   { to: '/technical-charts', label: 'Technical Charts' },
+  { to: '/compare', label: 'Compare' },
+  { to: '/data-health', label: 'Data' },
   { to: '/watchlist', label: 'Watchlist' },
 ];
 

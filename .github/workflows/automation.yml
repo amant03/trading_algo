@@ -184,6 +184,10 @@ jobs:
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/global-context.ts
 
+      - name: Data health report (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/data-health.ts
+
       # Must run AFTER the pre-stage curl above. That curl restores the previous
       # sector-news.json so a skipped run cannot wipe it, and running this
       # earlier lets the curl replace the fresh file with the stale snapshot
@@ -531,6 +535,10 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/global-context.ts
 
+      - name: Data health report
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/data-health.ts
+
       - name: Job summary
         if: always()
         run: |
@@ -602,6 +610,7 @@ jobs:
           git add frontend/public/sector-flows.json 2>/dev/null || true
           git add frontend/public/named-deals.json 2>/dev/null || true
           git add frontend/public/global-context.json 2>/dev/null || true
+          git add frontend/public/data-health.json 2>/dev/null || true
           git add frontend/public/sector-news.json 2>/dev/null || true
           git add frontend/public/sectors.json 2>/dev/null || true
           git add frontend/public/sector-analysis.json 2>/dev/null || true
