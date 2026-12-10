@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useLive, type FeedMode } from '../ws';
 import { useAuth } from '../auth';
-import { fmtTime, timeAgo } from '../format';
+import { fmtTime } from '../format';
 import StockSearch from './StockSearch';
 
 /** Keep the primary analysis path up front; the two signature paper features
@@ -17,30 +16,6 @@ const NAV: { to: string; label: string; search?: string }[] = [
   { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
   { to: '/watchlist', label: 'Watchlist' },
 ];
-
-const MODE_LABEL: Record<FeedMode, string> = {
-  live: 'LIVE',
-  relay: 'LIVE (DELAYED)',
-  polling: 'UPDATING',
-  snapshot: 'DELAYED DATA',
-  offline: 'OFFLINE',
-};
-
-const MODE_COLOR: Record<FeedMode, { fg: string; bg: string; dot: string }> = {
-  live: { fg: 'var(--up)', bg: 'rgba(0,184,119,0.08)', dot: 'var(--up)' },
-  relay: { fg: 'var(--up)', bg: 'rgba(0,184,119,0.08)', dot: 'var(--up)' },
-  polling: { fg: 'var(--amber)', bg: 'rgba(255,179,71,0.08)', dot: 'var(--amber)' },
-  snapshot: { fg: 'var(--accent2)', bg: 'color-mix(in srgb, var(--accent2) 8%, transparent)', dot: 'var(--accent2)' },
-  offline: { fg: 'var(--down)', bg: 'rgba(255,92,92,0.08)', dot: 'var(--down)' },
-};
-
-const MODE_HINT: Record<FeedMode, string> = {
-  live: 'WebSocket stream connected to the backend',
-  relay: 'Live NSE quotes with a short delay — strategy data from the last published snapshot',
-  polling: 'Backend reachable over REST — refreshing every 4s',
-  snapshot: 'No live backend — showing the last published data snapshot',
-  offline: 'No backend and no snapshot available',
-};
 
 /** Isolated so the 1s tick never re-renders the nav. Always IST — this is an NSE product. */
 function Clock() {
@@ -174,16 +149,8 @@ function ProfileMenu() {
 }
 
 export default function Topbar() {
-  const mode = useLive((s) => s.mode);
-  const snapshotAt = useLive((s) => s.snapshotAt);
   const location = useLocation();
   const home = location.pathname === '/';
-
-  const color = MODE_COLOR[mode];
-  const hint =
-    mode === 'snapshot' && snapshotAt
-      ? `${MODE_HINT.snapshot} — updated ${timeAgo(snapshotAt)}`
-      : MODE_HINT[mode];
 
   return (
     <header className={`topbar${home ? ' topbar-home' : ''}`}>
@@ -223,14 +190,6 @@ export default function Topbar() {
       <div className="topbar-right">
         <ProfileMenu />
         <Clock />
-        <span
-          className="live-pill"
-          title={hint}
-          style={{ color: color.fg, borderColor: color.fg + '4d', background: color.bg }}
-        >
-          <span className="dot" style={{ background: color.dot }} />
-          {MODE_LABEL[mode]}
-        </span>
       </div>
     </header>
   );
