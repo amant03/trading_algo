@@ -110,6 +110,36 @@ function divLines(d: ChartDiv): string[] {
   ];
 }
 
+/** Average volume of the `count` bars ending just before `end`. */
+function averageVolume(rows: HistoryRow[], end: number, count: number): number | null {
+  const from = Math.max(0, end - count);
+  const values = rows
+    .slice(from, end)
+    .map((row) => row.v)
+    .filter((value) => value > 0);
+  if (!values.length) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** Daily charts say "daily / weekly"; longer-range charts adjust the word. */
+function barUnit(rows: HistoryRow[]): 'day' | 'week' | 'month' {
+  const gaps: number[] = [];
+  for (let i = Math.max(1, rows.length - 20); i < rows.length; i += 1) {
+    const gap = rows[i].t - rows[i - 1].t;
+    if (gap > 0) gaps.push(gap);
+  }
+  gaps.sort((a, b) => a - b);
+  const median = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 86_400;
+  if (median >= 20 * 86_400) return 'month';
+  if (median >= 4 * 86_400) return 'week';
+  return 'day';
+}
+
+function volumeRatioText(value: number): string {
+  if (!Number.isFinite(value)) return '-';
+  return `${value.toFixed(value >= 10 ? 0 : 1)}x`;
+}
+
 function nearestBar(rows: HistoryRow[], t: number): number | null {
   if (!rows.length) return null;
   if (t < rows[0].t - SNAP_SEC || t > rows[rows.length - 1].t + SNAP_SEC) return null;
@@ -353,6 +383,20 @@ export default function AdvChart({
 
   const hrow = hoverI != null ? rows[hoverI] : null;
   const hoverMarks = hoverI == null ? [] : marks.filter((m) => m.i === hoverI);
+  const volumeCompare = (() => {
+    if (!hrow || hoverI == null || isDay || range === '5d') return null;
+    const unit = barUnit(rows);
+    const near = averageVolume(rows, hoverI, 5);
+    const far = averageVolume(rows, hoverI, 20);
+    if (near == null && far == null) return null;
+    const farLabel = unit === 'day' ? 'daily avg' : `20-${unit} avg`;
+    const nearLabel = unit === 'day' ? 'weekly avg' : `5-${unit} avg`;
+    const title =
+      unit === 'day'
+        ? 'Volume versus the previous 20 sessions (daily avg) and 5 sessions (weekly avg)'
+        : `Volume versus the previous 20 ${unit}s and 5 ${unit}s`;
+    return { near, far, farLabel, nearLabel, title };
+  })();
   const lastSma20 = sma20[sma20.length - 1];
   const lastSma50 = sma50[sma50.length - 1];
   const lastSma200 = sma200[sma200.length - 1];
@@ -573,6 +617,20 @@ export default function AdvChart({
             <div className="advchart-tip-vol">
               Vol <b>{hrow.v.toLocaleString('en-IN')}</b>
               <span className="dim">({fmtCompact(hrow.v)})</span>
+              {volumeCompare && (
+                <div className="advchart-tip-vol-avg" title={volumeCompare.title}>
+                  {volumeCompare.far != null && (
+                    <span>
+                      <b>{volumeRatioText(hrow.v / volumeCompare.far)}</b> {volumeCompare.farLabel}
+                    </span>
+                  )}
+                  {volumeCompare.near != null && (
+                    <span>
+                      <b>{volumeRatioText(hrow.v / volumeCompare.near)}</b> {volumeCompare.nearLabel}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
             {hoverMarks.map((m, n) => (
               <div key={n} className={`advchart-tip-event${m.kind === 'N' ? ' advchart-tip-news' : ''}`}>

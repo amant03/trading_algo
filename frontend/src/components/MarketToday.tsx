@@ -106,7 +106,7 @@ export default function MarketToday() {
     };
   }, []);
 
-  const nifty = indices.NIFTY50 ?? (overview?.index
+  const nifty = indices.NIFTY50 ?? indices.NIFTY ?? (overview?.index
     ? {
         symbol: 'NIFTY50',
         name: 'NIFTY 50',
@@ -190,7 +190,7 @@ export default function MarketToday() {
   }
   if (fii != null || dii != null) {
     const parts: string[] = [];
-    if (fii != null) parts.push(`foreign investors ${flowWord(fii)} ${moneyCr(fii)}`);
+    if (fii != null) parts.push(`Foreign investors ${flowWord(fii)} ${moneyCr(fii)}`);
     if (dii != null) parts.push(`Indian funds ${flowWord(dii)} ${moneyCr(dii)}`);
     lede.push(`${parts.join(', ')}.`);
   }
