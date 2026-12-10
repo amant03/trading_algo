@@ -78,7 +78,7 @@ export default function MarketIndices() {
   const rows = useMemo(
     () =>
       INDICES.map((index) => {
-        const quote = quotes[index.apiSymbol];
+        const quote = quotes[index.apiSymbol] ?? (index.symbol === 'NIFTY' ? quotes.NIFTY : undefined);
         const seeded = index.symbol === 'NIFTY' && overview?.index ? overview.index : null;
         return {
           ...index,
