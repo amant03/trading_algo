@@ -50,6 +50,14 @@ assert.equal(movements[0].price, 485.35);
 assert.equal(movements[0].changePct, -1.201);
 assert.equal(movements[0].sources.length, 2);
 
+const many = Array.from({ length: 6 }, (_, index) => ({
+  last_modified: `2026-12-0${index + 1}T10:00:00+05:30`,
+  description: `Movement ${index + 1}`,
+  price: 100 + index,
+  price_movement: index % 2 ? -1 : 1,
+}));
+assert.equal(parseMovements(many).length, 6, 'all timeline movements are kept, not only three');
+
 assert.deepEqual(parseKeyIssues(null), []);
 assert.deepEqual(parseMovements({}), []);
 

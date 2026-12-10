@@ -195,7 +195,6 @@ export function parseMovements(data: unknown): PriceMovement[] {
       afterHoursChangePct: num(row.after_hours_price_movement),
       sources,
     });
-    if (out.length >= 3) break;
   }
   return out;
 }
@@ -271,7 +270,9 @@ export async function fetchSymbol(symbol: string): Promise<PerplexityRow | null>
   const encoded = encodeURIComponent(ticker);
   const [keyIssues, movements] = await Promise.all([
     curlJson(`/rest/finance/bulls-vs-bears-summary/${encoded}`, referer),
-    curlJson(`/rest/finance/timeline/${encoded}/entries?limit=20`, referer),
+    // Ask for the full timeline. The endpoint currently returns up to ~14
+    // entries for large caps; never cap the parser at three again.
+    curlJson(`/rest/finance/timeline/${encoded}/entries?limit=100`, referer),
   ]);
   const parsed: Omit<PerplexityRow, 'symbol' | 'ticker' | 'fetchedAt' | 'version'> = {
     keyIssues: parseKeyIssues(keyIssues),
