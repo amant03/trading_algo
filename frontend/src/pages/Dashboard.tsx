@@ -15,6 +15,7 @@ import MarketToday from '../components/MarketToday';
 import { useScreenData } from '../lib/screenData';
 import FiiDiiPanel from '../components/FiiDiiPanel';
 import MacroBoard from '../components/MacroBoard';
+import GlobalLens from '../components/GlobalLens';
 import { DASH_SECTIONS } from '../lib/dashSections';
 
 /** Drop the legal suffix so "Adani Ports and Special Economic Zone Limited" fits the row. */
@@ -243,6 +244,8 @@ export default function Dashboard() {
           </div>
         </div>
       </section>
+
+      <GlobalLens />
 
       <section id="movers" className="dash-section">
         <header className="dash-head">
