@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { loadSectorAnalysis } from '../lib/sectorAnalysis';
 import { fetchWithTimeout } from '../api';
+import {
+  agencyCreditNote,
+  agencyCreditScore,
+  balanceSheetCredit,
+  readRatingsCache,
+  writeRatingsCache,
+  type AgencyCreditItem,
+} from '../lib/insightScore';
 import './OverallScore.css';
 
 interface Part {
@@ -43,6 +51,8 @@ export default function OverallScore({
   newsScore,
   guidanceScore,
   guidanceNote,
+  debtToEquity,
+  currentRatio,
 }: {
   symbol: string;
   technicalScore: number | null;
@@ -52,33 +62,48 @@ export default function OverallScore({
   newsScore: number | null;
   guidanceScore: number | null;
   guidanceNote: string;
+  debtToEquity: number | null;
+  currentRatio: number | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [credit, setCredit] = useState<{ score: number | null; note: string }>({ score: null, note: 'Loading ratings…' });
+  const [credit, setCredit] = useState<{ score: number | null; note: string }>(() => {
+    const cached = readRatingsCache(symbol);
+    if (cached) return { score: agencyCreditScore(cached.score), note: agencyCreditNote(cached.items) };
+    return balanceSheetCredit(debtToEquity, currentRatio) ?? { score: null, note: 'Loading ratings…' };
+  });
   const [sector, setSector] = useState<{ score: number | null; note: string }>({ score: null, note: 'Loading sector…' });
 
   useEffect(() => {
     let live = true;
+    const cached = readRatingsCache(symbol);
+    const sheet = balanceSheetCredit(debtToEquity, currentRatio);
+    setCredit(
+      cached
+        ? { score: agencyCreditScore(cached.score), note: agencyCreditNote(cached.items) }
+        : (sheet ?? { score: null, note: 'Loading ratings…' }),
+    );
     fetchWithTimeout(`/api/macro?ratings=${encodeURIComponent(symbol)}`, { cache: 'no-store' }, 20_000)
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (!live) return;
-        if (typeof body?.score === 'number' && body.items?.length) {
-          setCredit({
-            score: Math.round(50 + body.score * 50),
-            note: `${body.items.length} ${body.items.length === 1 ? 'agency' : 'agencies'} · ${body.items.map((item: { agency: string }) => item.agency).join(', ')}`,
-          });
-        } else {
-          setCredit({ score: null, note: 'No rating rationale found' });
+        const items = (body?.items ?? []) as AgencyCreditItem[];
+        if (typeof body?.score === 'number' && items.length) {
+          writeRatingsCache(symbol, { at: Date.now(), score: body.score, items });
+          setCredit({ score: agencyCreditScore(body.score), note: agencyCreditNote(items) });
+          return;
         }
+        // A failed scrape must not wipe a rating we already showed.
+        if (cached?.items.length) return;
+        setCredit(sheet ?? { score: null, note: 'No credit rating published' });
       })
       .catch(() => {
-        if (live) setCredit({ score: null, note: 'Ratings unavailable' });
+        if (!live || cached?.items.length) return;
+        setCredit(sheet ?? { score: null, note: 'Ratings unavailable' });
       });
     return () => {
       live = false;
     };
-  }, [symbol]);
+  }, [symbol, debtToEquity, currentRatio]);
 
   useEffect(() => {
     let live = true;

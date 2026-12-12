@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import {
+  agencyCreditNote,
+  balanceSheetCredit,
+  guidanceFromAnalysis,
+  mergeAnalysisEntry,
+  newsTonePercent,
+  stableNewsTone,
+  type KeyValueStore,
+} from './insightScore.ts';
+import type { StockAnalysis } from '../types.ts';
+
+function memoryStore(): KeyValueStore {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+const bull = { title: 'Reliance profit jumps on record refining' };
+const bear = { title: 'Reliance shares plunge after guidance warning' };
+
+assert.equal(newsTonePercent([bull, bear, bull]), newsTonePercent([bear, bull]));
+assert.equal(newsTonePercent([]), null);
+
+const store = memoryStore();
+const first = stableNewsTone('ETERNAL', [bull, bull, bear], store, 1_000);
+const second = stableNewsTone('ETERNAL', [bear, bear, bear, bear], store, 2_000);
+assert.equal(second, first, 'a reload with a different headline set must not move the tone');
+assert.equal(stableNewsTone('ETERNAL', [bull], store, 1_000 + 13 * 60 * 60 * 1000), newsTonePercent([bull]));
+
+assert.equal(balanceSheetCredit(0.01, null)?.score, 70);
+assert.match(balanceSheetCredit(0.01, null)?.note ?? '', /No published credit outlook/);
+assert.equal(balanceSheetCredit(null, null), null);
+assert.match(agencyCreditNote([{ agency: 'ICRA', rating: 'AAA', outlook: 'Stable' }]), /ICRA AAA · Stable/);
+assert.match(agencyCreditNote([{ agency: 'CARE', rating: 'AA+', outlook: null }]), /outlook not in the filing/);
+
+const scanned = guidanceFromAnalysis({
+  management: {
+    score: 41,
+    grade: 'B-',
+    thesis: '',
+    founders: [],
+    checks: [],
+    cases: [],
+    updatedAt: '',
+  },
+  metrics: { promoterHolding: 0 } as StockAnalysis['metrics'],
+});
+assert.equal(scanned.score, 41);
+assert.match(scanned.note, /Management scan B-/);
+
+const promoterOnly = guidanceFromAnalysis({
+  management: null,
+  metrics: { promoterHolding: 62 } as StockAnalysis['metrics'],
+});
+assert.equal(promoterOnly.score, 62);
+assert.match(promoterOnly.note, /litigation scan not on file/);
+assert.equal(
+  guidanceFromAnalysis({ management: null, metrics: { promoterHolding: 0 } as StockAnalysis['metrics'] }).score,
+  null,
+);
+
+const published = {
+  management: { score: 41, grade: 'B-' },
+  verdict: { score: 50, grade: 'B', rating: 'Hold' as const },
+};
+const rebuilt = mergeAnalysisEntry(published, {
+  management: null,
+  verdict: { score: 52, grade: 'B', rating: 'Hold' as const },
+});
+assert.equal(rebuilt.management?.score, 41, 'a live rebuild must not wipe the management scan');
+assert.equal(rebuilt.verdict.score, 50, 'a one or two point model wobble must not change the published score');
+
+const rerated = mergeAnalysisEntry(published, {
+  management: { score: 41, grade: 'B-' },
+  verdict: { score: 76, grade: 'A', rating: 'Strong Buy' as const },
+});
+assert.equal(rerated.verdict.score, 76);
+
+console.log('insightScore: ok');

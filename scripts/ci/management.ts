@@ -14,7 +14,8 @@
 //
 // Env knobs:
 //   MANAGEMENT_MAX  cap on how many symbols are scanned this run (defaults to
-//                   the whole covered set, up to 400)
+//                   every symbol already in analysis.json — a hard 400 left
+//                   most of the book with no management score)
 
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -261,7 +262,8 @@ async function main(): Promise<void> {
     if (!sym || wanted.has(sym)) continue;
     wanted.set(sym, typeof e?.name === 'string' ? e.name : sym);
   }
-  const max = Number(process.env.MANAGEMENT_MAX ?? (wanted.size > 400 ? 400 : wanted.size));
+  const requested = Number(process.env.MANAGEMENT_MAX ?? wanted.size);
+  const max = Number.isFinite(requested) && requested > 0 ? requested : wanted.size;
 
   const tasks: { sym: string; entry: any }[] = [];
   for (const sym of [...wanted.keys()].slice(0, max)) {
