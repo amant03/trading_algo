@@ -50,6 +50,16 @@ const RSI_CHASE_CEIL = 70; // never chase a crowded move
 const ENTRY_BUDGET = 0.98; // leave a little cash for slippage
 const NEWS_FRESH_MS = 18 * 60 * 60_000;
 const SESSIONS = Number(process.env.PAPER_AGENT_SESSIONS ?? 5);
+/** Published history kept after each run. The replay window stays SESSIONS; older days are not thrown away. */
+const HISTORY_KEEP = Number(process.env.PAPER_AGENT_HISTORY ?? 120);
+
+/** Newest first. A fresh replay replaces the same date; older published days stay, capped at `keep`. */
+export function retainHistory<T extends { date: string }>(previous: T[] | undefined, fresh: T[], keep: number): T[] {
+  const byDate = new Map<string, T>();
+  for (const day of previous ?? []) byDate.set(day.date, day);
+  for (const day of fresh) byDate.set(day.date, day);
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, Math.max(0, keep));
+}
 const LIVE_ONLY = process.env.PAPER_AGENT_LIVE_ONLY === '1';
 const SWEEP = !LIVE_ONLY && process.env.PAPER_AGENT_SWEEP === '1';
 const POOL_SIZE = 8;
@@ -2487,22 +2497,12 @@ async function main(): Promise<void> {
     );
   }
 
-  // Live runs replace only today's card in the published history; full runs
-  // rebuild the five-session window. Either way the leaderboard always reads
-  // chronological sessions.
-  let newest: DayFile[];
-  let chrono: DayFile[];
-  if (LIVE_ONLY) {
-    const previous = loadPreviousStore();
-    const byDate = new Map<string, DayFile>();
-    for (const d of previous?.days ?? []) byDate.set(d.date, d);
-    for (const d of days) byDate.set(d.date, d);
-    newest = [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, SESSIONS);
-    chrono = [...newest].reverse();
-  } else {
-    chrono = days;
-    newest = [...days].reverse();
-  }
+  // Live runs replace only today's card. Full runs replay the short window.
+  // Both fold into the published history so older sessions stay on the page.
+  // The leaderboard and brain still score only that short window.
+  const previous = loadPreviousStore();
+  const archived = retainHistory(previous?.days, days, HISTORY_KEEP);
+  const chrono = LIVE_ONLY ? [...archived].slice(0, SESSIONS).reverse() : days;
 
   const board = leaderboard(chrono);
   const brain = buildBrain(chrono, board);
@@ -2569,10 +2569,10 @@ async function main(): Promise<void> {
   if (!LIVE_ONLY) {
     updateBrainLog(brainLog, chrono, board, promotions);
     saveBrainLog(brainLog);
-  } else if (newest[0]) {
+  } else if (archived[0]) {
     // Live runs do not change strikes or cutoffs, but the health panel must
     // reflect the live pattern-agent P&L too.
-    const liveMetric = metricForDay(newest[0]);
+    const liveMetric = metricForDay(archived[0]);
     brainLog.metrics = [...brainLog.metrics.filter((m) => m.date !== liveMetric.date), liveMetric]
       .sort((a, b) => (a.date < b.date ? -1 : 1))
       .slice(-30);
@@ -2588,13 +2588,13 @@ async function main(): Promise<void> {
       takeProfitPct: TP_PCT,
       trailArmPct: TRAIL_ARM_PCT,
       trailGivebackPct: TRAIL_GIVEBACK_PCT,
-      sessions: chrono.length,
+      sessions: archived.length,
       agents: AGENTS,
       note: `Ten independent agents. Each starts every session with ₹${CAPITAL_PER_AGENT.toLocaleString('en-IN')}; each trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
       costNote: 'Simulated fills: 0.05% slippage per side. Brokerage, STT, stamp duty, market impact and circuit limits are not modelled.',
     },
-    today: newest[0] ?? null,
-    days: newest,
+    today: archived[0] ?? null,
+    days: archived,
     leaderboard: board,
     brain,
     evolution: {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
+import { rollupBook } from '../lib/paperBook';
 import Modal from './Modal';
 
 interface SetupFeatures {
@@ -834,6 +835,101 @@ function BotRow({
   );
 }
 
+function OverallBook({ days, onOpenDay }: { days: DayFile[]; onOpenDay: (date: string) => void }) {
+  const book = useMemo(() => rollupBook(days), [days]);
+  if (!book.sessions) return <div className="empty">No sessions are stored yet.</div>;
+  return (
+    <>
+      <div className="pt-summary panel">
+        <div className="pt-summary-main">
+          <span className="section-kicker">Overall P&amp;L</span>
+          <div className="pt-summary-date">
+            {book.sessions} session{book.sessions === 1 ? '' : 's'} · {shortDate(book.from)} – {shortDate(book.to)}
+          </div>
+          <div className={`pt-summary-pnl ${cls(book.totalPnl)}`}>
+            {book.totalPnl >= 0 ? '+' : ''}{inr(book.totalPnl)}
+          </div>
+          <div className="pt-summary-sub muted">
+            Every bot combined, every stored session. Weeks run Monday to Sunday.
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-periods">
+        <section className="panel pt-period-card">
+          <span className="section-kicker">Monthly</span>
+          <h3>By month</h3>
+          {book.months.map((period) => (
+            <div className="pt-period" key={period.key}>
+              <span>{period.label}</span>
+              <span className="muted">{period.sessions} session{period.sessions === 1 ? '' : 's'}</span>
+              <b className={cls(period.pnl)}>{period.pnl >= 0 ? '+' : ''}{inr(period.pnl)}</b>
+            </div>
+          ))}
+        </section>
+        <section className="panel pt-period-card">
+          <span className="section-kicker">Weekly</span>
+          <h3>By week</h3>
+          {book.weeks.map((period) => (
+            <div className="pt-period" key={period.key}>
+              <span>{period.label}</span>
+              <span className="muted">{period.sessions} session{period.sessions === 1 ? '' : 's'}</span>
+              <b className={cls(period.pnl)}>{period.pnl >= 0 ? '+' : ''}{inr(period.pnl)}</b>
+            </div>
+          ))}
+        </section>
+      </div>
+
+      <section className="panel pt-bots">
+        <div className="pt-bots-head">
+          <div>
+            <span className="section-kicker">Bots</span>
+            <h3>Highest profit first</h3>
+            <span className="hint">Each row is that bot’s P&amp;L across every stored session. A date opens that day.</span>
+          </div>
+        </div>
+        <div className="pt-overall-list">
+          {book.bots.map((bot, i) => (
+            <article className="pt-overall-bot" key={bot.id}>
+              <div className="pt-overall-bot-main">
+                <span className="pt-rank">{i + 1}</span>
+                <div className="pt-overall-bot-name">
+                  <b>{bot.name}</b>
+                  <small>{strategyLabel(bot.strategy)}</small>
+                </div>
+                <div className="pt-overall-bot-pnl">
+                  <b className={cls(bot.totalPnl)}>{bot.totalPnl >= 0 ? '+' : ''}{inr(bot.totalPnl)}</b>
+                  <small>
+                    {bot.tradedDays.length} day{bot.tradedDays.length === 1 ? '' : 's'} · {bot.wins}W / {bot.losses}L
+                  </small>
+                </div>
+              </div>
+              <div className="pt-daychips">
+                {bot.tradedDays.length === 0 ? (
+                  <span className="muted">No trades in these sessions</span>
+                ) : (
+                  bot.tradedDays.map((traded) => (
+                    <button
+                      type="button"
+                      key={traded.date}
+                      className="pt-daychip"
+                      title={prettyDate(traded.date)}
+                      onClick={() => onOpenDay(traded.date)}
+                    >
+                      <span>{shortDate(traded.date)}</span>
+                      <span className={cls(traded.pnl)}>{traded.pnl >= 0 ? '+' : ''}{inr(traded.pnl)}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
 export default function AgentLeague({ scope = 'history' }: { scope?: 'history' | 'today' }) {
   const [data, setData] = useState<AgentsFile | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -841,6 +937,11 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   const userPickedDate = useRef(false);
   const [allOpen, setAllOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState<string | null>(null);
+  const [dateSpan, setDateSpan] = useState<'recent' | 'all'>('recent');
+  const [bookView, setBookView] = useState<'session' | 'overall'>('session');
+  const sessionListRef = useRef<HTMLDivElement>(null);
+  const [canNewer, setCanNewer] = useState(false);
+  const [canOlder, setCanOlder] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -918,17 +1019,37 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     return data.days.find((d) => d.date === calendarToday)
       ?? (data.today?.date === calendarToday ? data.today : null);
   }, [data, calendarToday]);
-  const previousDays = useMemo(() => {
+  const sessionDays = useMemo(() => {
     if (!data) return [];
-    return data.days
-      .filter((d) => d.date !== calendarToday)
-      .slice()
-      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  }, [data, calendarToday]);
+    return data.days.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }, [data]);
+  const visibleSessions = useMemo(() => {
+    if (dateSpan === 'all') return sessionDays;
+    return sessionDays.filter((d) => d.date !== calendarToday).slice(0, 5);
+  }, [sessionDays, dateSpan, calendarToday]);
   const day = useMemo(() => {
     if (scope === 'today') return todayDay;
-    return previousDays.find((d) => d.date === selectedDate) ?? previousDays[0] ?? null;
-  }, [scope, todayDay, previousDays, selectedDate]);
+    return visibleSessions.find((d) => d.date === selectedDate) ?? visibleSessions[0] ?? null;
+  }, [scope, todayDay, visibleSessions, selectedDate]);
+
+  useEffect(() => {
+    const el = sessionListRef.current;
+    if (!el) return;
+    const sync = () => {
+      setCanNewer(el.scrollLeft > 4);
+      setCanOlder(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    };
+    sync();
+    el.addEventListener('scroll', sync, { passive: true });
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    for (const child of el.children) observer.observe(child);
+    el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    return () => {
+      el.removeEventListener('scroll', sync);
+      observer.disconnect();
+    };
+  }, [dateSpan, bookView, visibleSessions, day?.date]);
 
   const leaders = useMemo(() => {
     const map = new Map<string, LeaderRow>();
@@ -1018,33 +1139,85 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   return (
     <div className="pt-page">
       {scope === 'history' && (
-        <div className="pt-sessions" role="tablist" aria-label="Choose a session date">
-          <span className="pt-sessions-label">Session</span>
-          <div className="pt-session-list">
-            {previousDays.slice(0, 10).map((d) => (
+        <div className="pt-sessions">
+          <div className="pt-sessions-tools">
+            <span className="pt-sessions-label">Session</span>
+            <div className="pt-choice" role="group" aria-label="How many dates to show">
+              <button type="button" aria-pressed={dateSpan === 'recent'} onClick={() => setDateSpan('recent')}>
+                Recent
+              </button>
+              <button type="button" aria-pressed={dateSpan === 'all'} onClick={() => setDateSpan('all')}>
+                All dates
+              </button>
+            </div>
+            <div className="pt-choice" role="group" aria-label="Paper trades view">
+              <button type="button" aria-pressed={bookView === 'session'} onClick={() => setBookView('session')}>
+                This day
+              </button>
+              <button type="button" aria-pressed={bookView === 'overall'} onClick={() => setBookView('overall')}>
+                Overall P&amp;L
+              </button>
+            </div>
+          </div>
+          {bookView === 'session' && (
+            <div className="pt-session-scroller">
               <button
                 type="button"
-                role="tab"
-                key={d.date}
-                aria-selected={d.date === day.date}
-                className={`pt-session${d.date === day.date ? ' active' : ''}`}
-                onClick={() => {
-                  userPickedDate.current = true;
-                  setSelectedDate(d.date);
-                }}
-                title={prettyDate(d.date)}
+                className="pt-scroll"
+                aria-label="Show newer sessions"
+                disabled={!canNewer}
+                onClick={() => sessionListRef.current?.scrollBy({ left: -280, behavior: 'smooth' })}
               >
-                <span className="pt-session-day">{d.weekday.slice(0, 3)}</span>
-                <span className="pt-session-date">{shortDate(d.date)}</span>
-                <span className={`pt-session-pnl ${cls(d.totalPnl)}`}>
-                  {d.totalPnl >= 0 ? '+' : ''}{inr(d.totalPnl)}
-                </span>
+                ‹
               </button>
-            ))}
-          </div>
+              <div className="pt-session-list" ref={sessionListRef} role="tablist" aria-label="Choose a session date">
+                {visibleSessions.map((d) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={d.date}
+                    aria-selected={d.date === day.date}
+                    className={`pt-session${d.date === day.date ? ' active' : ''}`}
+                    onClick={() => {
+                      userPickedDate.current = true;
+                      setSelectedDate(d.date);
+                    }}
+                    title={prettyDate(d.date)}
+                  >
+                    <span className="pt-session-day">{d.weekday.slice(0, 3)}</span>
+                    <span className="pt-session-date">{shortDate(d.date)}</span>
+                    <span className={`pt-session-pnl ${cls(d.totalPnl)}`}>
+                      {d.totalPnl >= 0 ? '+' : ''}{inr(d.totalPnl)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="pt-scroll"
+                aria-label="Show older sessions"
+                disabled={!canOlder}
+                onClick={() => sessionListRef.current?.scrollBy({ left: 280, behavior: 'smooth' })}
+              >
+                ›
+              </button>
+            </div>
+          )}
         </div>
       )}
 
+      {scope === 'history' && bookView === 'overall' ? (
+        <OverallBook
+          days={data.days}
+          onOpenDay={(date) => {
+            setDateSpan('all');
+            setBookView('session');
+            userPickedDate.current = true;
+            setSelectedDate(date);
+          }}
+        />
+      ) : (
+      <>
       <div className="pt-summary panel">
         <div className="pt-summary-main">
           <span className="section-kicker">
@@ -1071,7 +1244,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
 
         {leagueSpark.length > 1 && (
           <div className="pt-summary-chart">
-            <span>League path · last {data.days.length} sessions</span>
+            <span>League path · last {leagueSpark.length} sessions</span>
             <EquityPath values={leagueSpark} width={260} height={54} labelled="Combined cumulative P&L across sessions" />
             <b className={cls(leagueSpark.reduce((s, v) => s + v, 0))}>
               {inr(leagueSpark.reduce((s, v) => s + v, 0))}
@@ -1192,6 +1365,8 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         {Math.round(data.config.stopLossPct * 100)}% hard stop. {data.config.costNote} Updated{' '}
         {new Date(data.ts).toLocaleString('en-IN')}.
       </div>
+      </>
+      )}
 
       <AllTradesModal
         open={allOpen}
