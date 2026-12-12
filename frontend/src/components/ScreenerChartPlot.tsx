@@ -2,7 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import {
   axisDates,
   axisTitle,
+  CHART_BAR,
   CHART_BAR_ACTIVE,
+  CHART_LINE,
+  CHART_MEDIAN,
+  CHART_NPM,
+  CHART_OPM,
   collapseClosePoints,
   formatAxisDate,
   formatAxisNumber,
@@ -28,6 +33,15 @@ function barSlot(points: ChartPoint[], t0: number, t1: number, inner: number): n
     .sort((a, b) => a - b);
   const median = gaps[Math.floor(gaps.length / 2)] || 1;
   return Math.max(5, Math.min(inner * 0.09, (median / (t1 - t0)) * inner * 0.82));
+}
+
+function seriesColor(item: ChartSeries): string {
+  if (item.color) return item.color;
+  if (item.metric.startsWith('Median')) return CHART_MEDIAN;
+  if (item.metric === 'OPM') return CHART_OPM;
+  if (item.metric === 'NPM') return CHART_NPM;
+  if (item.kind === 'bar') return CHART_BAR;
+  return CHART_LINE;
 }
 
 function roundedBar(x: number, y: number, w: number, h: number): string {
@@ -188,7 +202,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                     <path
                       key={`${item.metric}-${point.t}`}
                       d={roundedBar(xOf(point.t) - slot / 2, top, slot, height)}
-                      fill={active ? CHART_BAR_ACTIVE : item.color}
+                      fill={active ? CHART_BAR_ACTIVE : seriesColor(item)}
                     />
                   );
                 }),
@@ -210,7 +224,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                       key={item.metric}
                       d={d}
                       fill="none"
-                      stroke={item.color}
+                      stroke={seriesColor(item)}
                       strokeWidth={item.kind === 'median' ? 1.5 : 2}
                       strokeDasharray={item.kind === 'median' ? '5 4' : undefined}
                       strokeLinejoin="round"
@@ -230,7 +244,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                       cx={xOf(point.t)}
                       cy={yOf(point.v, scale)}
                       r={4}
-                      fill={item.color}
+                      fill={seriesColor(item)}
                       stroke="#fff"
                       strokeWidth={1.5}
                     />
@@ -260,7 +274,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                 });
               }}
             >
-              <i style={{ background: item.color }} />
+              <i style={{ background: seriesColor(item) }} />
               {item.label}
             </button>
           );

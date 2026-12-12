@@ -722,8 +722,17 @@ function parseScreenerDatasets(raw: ScreenerDataset[]): ChartSeries[] {
     if (!points.length) continue;
     const kind = metric.startsWith('Median') ? 'median' : BAR_METRICS.has(metric) ? 'bar' : 'line';
     const axis = kind === 'bar' ? 'left' : 'right';
+    const color = metric.startsWith('Median')
+      ? 'hsl(0, 0%, 70%)'
+      : metric === 'OPM'
+        ? '#f08c00'
+        : metric === 'NPM'
+          ? '#0ea5a0'
+          : kind === 'bar'
+            ? 'hsl(225, 90%, 88%)'
+            : 'hsl(243, 93%, 67%)';
     const plotted = kind === 'bar' ? collapseClosePoints(points, 14 * 86_400_000) : points;
-    out.push({ metric, label, points: plotted, axis, kind });
+    out.push({ metric, label, points: plotted, axis, kind, color });
   }
   return out;
 }
