@@ -588,7 +588,7 @@ export default function Paper() {
   // Each tab is a different job — say which one you're on in plain English.
   const TAB_PURPOSE: Record<string, string> = {
     trades: 'Earlier sessions — pick a date, read every bot’s P&L, open its trades',
-    week: 'Last 5 sessions re-run — a test, not a second account',
+    week: 'A historical backtest: the last 5 sessions re-run, not a live account',
     today: 'Today’s book — every bot’s P&L, with the fills one click away',
     brain: 'What the agents learned, and which ones earned more trust',
     legacy: 'Older single-account books (daily intraday + multi-day swing)',
@@ -622,8 +622,8 @@ export default function Paper() {
           <span className="paper-tab-help">Earlier sessions · bots and P&amp;L</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
-          <span className="paper-tab-title">Weekly Replay</span>
-          <span className="paper-tab-help">Last 5 sessions re-run</span>
+          <span className="paper-tab-title">Backtesting</span>
+          <span className="paper-tab-help">Last 5 sessions re-run · a historical test, not a live account</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}>
           <span className="paper-tab-title">Today’s trades</span>

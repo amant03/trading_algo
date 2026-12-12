@@ -147,9 +147,7 @@ jobs:
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/daily.json \
             -o frontend/public/paper/daily.json || echo "no daily paper state yet"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/week.json \
-            -o frontend/public/paper/week.json || echo "no weekly duel state yet"
-          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/live.json \
-            -o frontend/public/paper/live.json || echo "no live paper state yet"
+            -o frontend/public/paper/week.json || echo "no backtest state yet"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json \
             -o frontend/public/paper/learning.json || echo "no bot brain yet"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
@@ -222,21 +220,13 @@ jobs:
         env:
           PAPER_AGENT_LIVE_ONLY: '1'
 
-      # Weekly Duel (market hours): fresh ₹10,000 NSE every day, 5 sessions
-      # replayed, 1% stop, no take-profit (see paper-week.ts). India focus.
-      - name: Weekly Duel paper trade (market hours)
+      # Backtest (market hours): a separate five-strategy rule book re-run over
+      # the last 5 NSE sessions, fresh ₹10,00,000 per day, 1% stop, no
+      # take-profit (see paper-week.ts). Historical only — no orders are sent.
+      - name: Five-strategy backtest (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-week.ts
         env:
-          PAPER_WEEK_MARKETS: 'in'
-
-      # Live paper trading (market hours): today's session only, positions
-      # held open and marked to the latest bar → paper/live.json.
-      - name: Live paper trade (market hours)
-        if: env.MODE == 'news'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-week.ts
-        env:
-          PAPER_WEEK_LIVE: '1'
           PAPER_WEEK_MARKETS: 'in'
 
       # TradingView buyability ranking (market hours): full-market scan of
@@ -441,9 +431,7 @@ jobs:
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/daily.json \
             -o frontend/public/paper/daily.json || echo "no previous daily paper state — first seed run"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/week.json \
-            -o frontend/public/paper/week.json || echo "no previous weekly duel state — first seed run"
-          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/live.json \
-            -o frontend/public/paper/live.json || echo "no previous live paper state — first seed run"
+            -o frontend/public/paper/week.json || echo "no previous backtest state — first seed run"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json \
             -o frontend/public/paper/learning.json || echo "no previous bot brain — first seed run"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json \
@@ -497,21 +485,13 @@ jobs:
         env:
           PAPER_AGENT_SWEEP: '1'
 
-      # Weekly Duel: fresh ₹10,000 NSE per day over the last 5 sessions,
-      # 1% stop-loss, unlimited upside, EOD square-off. India focus.
-      - name: Weekly Duel paper trade
+      # Backtest: a separate five-strategy rule book re-run over the last 5
+      # NSE sessions, fresh ₹10,00,000 per day, 1% stop, unlimited upside,
+      # EOD square-off. Historical only — no orders are sent.
+      - name: Five-strategy backtest
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-week.ts
         env:
-          PAPER_WEEK_MARKETS: 'in'
-
-      # Live paper trading: today's session only, open positions kept and
-      # marked to the latest bar → paper/live.json.
-      - name: Live paper trade
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-week.ts
-        env:
-          PAPER_WEEK_LIVE: '1'
           PAPER_WEEK_MARKETS: 'in'
 
       # FII/DII flows (full): NSDL official FPI + Moneycontrol FII/DII cash

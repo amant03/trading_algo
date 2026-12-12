@@ -1,11 +1,8 @@
-// Weekly Duel — paper trading for BOTH markets, one fresh account per day.
+// Backtesting — paper backtest for BOTH markets, one fresh account per day.
 //
-// Two modes in one script (Yahoo Finance 5-min bars, free, no DB):
-//   * BACKTEST (default): replays the last 5 sessions per market and writes
-//     frontend/public/paper/week.json — historical replay, NOT live trading.
-//   * LIVE (PAPER_WEEK_LIVE=1): replays only the most recent session keeping
-//     positions open past the last fetched bar, and writes
-//     frontend/public/paper/live.json — today's live paper account.
+// Replays the last 5 sessions per market on Yahoo Finance 5-min bars (free, no
+// DB) and writes frontend/public/paper/week.json — historical only, NOT live
+// trading. No orders are ever placed.
 //
 // Every trading day starts with FRESH virtual money:
 //   * India (NSE): ₹10,00,000
@@ -124,8 +121,6 @@ const STRATEGIES = [
 const STRAT_META = new Map(STRATEGIES.map((s) => [s.id, s]));
 
 const FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'week.json');
-const LIVE_FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'live.json');
-const LIVE_MODE = process.env.PAPER_WEEK_LIVE === '1';
 
 // ---- types ------------------------------------------------------------------
 
@@ -166,8 +161,8 @@ interface DayCard {
   trades: Trade[];
   status: 'open' | 'closed' | 'holiday';
   bars: number;
-  // Live-only fields (populated when keepOpen is set): positions still held,
-  // marked to the latest fetched bar, plus the unrealised slice of dayPnl.
+  // Always zero/empty once the session is squared off; kept in the published
+  // schema so existing consumers do not need a migration.
   unrealizedPnl: number;
   openPositions: OpenPos[];
 }
@@ -184,14 +179,6 @@ interface WeekStore {
   };
   in: DayCard[];
   us: DayCard[];
-}
-
-// Live account snapshot: today's card per market with open positions exposed
-// as `open` for the UI contract.
-interface LiveStore {
-  ts: string;
-  in: (Omit<DayCard, 'openPositions'> & { open: OpenPos[] }) | null;
-  us: (Omit<DayCard, 'openPositions'> & { open: OpenPos[] }) | null;
 }
 
 // ---- tz helpers --------------------------------------------------------------
@@ -395,7 +382,6 @@ function replayDay(
   m: MarketCfg,
   date: string,
   series: Map<string, Bar[]>, // symbol -> full 5d series (for warmup)
-  keepOpen = false, // live mode: hold positions past the last fetched bar
 ): DayCard {
   const alloc = m.capital / STRATEGIES.length;
   const buckets: Record<string, { cash: number; realized: number; wins: number; losses: number }> = Object.fromEntries(
@@ -419,11 +405,6 @@ function replayDay(
 
   const maxBars = Math.max(...[...today.values()].map((b) => b.length), 0);
   const withWarm = (sym: string, i: number): Bar[] => [...(warm.get(sym) ?? []), ...today.get(sym)!.slice(0, i + 1)];
-
-  // Live session? Only then may positions survive past the last fetched bar.
-  // A finished session (or any backtest day) always squares off at the close.
-  const sessionLive =
-    keepOpen && dayOf(Date.now(), m.tz) === date && minutesOf(Date.now(), m.tz) < m.session[1];
 
   const r2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -470,7 +451,7 @@ function replayDay(
             bar.o < entryStop
               ? `STOP-LOSS 1%: gapped through the stop — open ${bar.o.toFixed(2)} already below stop ${entryStop.toFixed(2)} (entry ${pos.entryPrice.toFixed(2)})`
               : `STOP-LOSS 1%: bar low ${bar.l.toFixed(2)} pierced stop ${entryStop.toFixed(2)} (entry ${pos.entryPrice.toFixed(2)})`;
-        } else if (!sessionLive && i === symBars!.length - 1) {
+        } else if (i === symBars!.length - 1) {
           exitPrice = bar.c;
           exitClass = 'eod';
           reason = 'EOD square-off: intraday only, no overnight holding';
@@ -483,7 +464,7 @@ function replayDay(
         let best: { symbol: string; price: number; why: string; tech: string; barTs: number } | null = null;
         for (const [sym, bars] of today) {
           if (i >= bars.length) continue;
-          if (!sessionLive && i === bars.length - 1) continue;
+          if (i === bars.length - 1) continue;
           const bar = bars[i];
           if (minutesOf(bar.ts, m.tz) >= m.session[1] - ENTRY_CUTOFF_BEFORE_CLOSE) continue;
           if ([...positions.values()].filter((p) => p.symbol === sym).length >= MAX_NAMESAKE) continue;
@@ -527,8 +508,7 @@ function replayDay(
     }
   }
 
-  // Force-close leftovers at the last bar (EOD discipline) — skipped while a
-  // live session is still trading so positions stay open.
+  // Force-close leftovers at the last bar (EOD discipline).
   for (const strat of STRATEGIES) {
     const pos = positions.get(strat.id);
     if (!pos) continue;
@@ -536,11 +516,6 @@ function replayDay(
     const lastBar = symBars?.[symBars.length - 1];
     const full = symBars ? [...(warm.get(pos.symbol) ?? []), ...symBars] : [];
     const exitPrice = lastBar ? lastBar.c : pos.entryPrice;
-    // In live mode a still-trading session keeps the position; a finished
-    // session (or backtest) always squares off.
-    if (sessionLive) {
-      continue;
-    }
     closePosition(
       strat.id, pos, exitPrice, 'eod',
       lastBar ? 'EOD square-off (post-replay finalise)' : 'EOD square-off (no further bar data)',
@@ -552,7 +527,7 @@ function replayDay(
   const wins = Object.values(buckets).reduce((a, b) => a + b.wins, 0);
   const losses = Object.values(buckets).reduce((a, b) => a + b.losses, 0);
 
-  // Live mark-to-market on whatever is still held.
+  // Backtests are flat after the finalise loop; kept for schema completeness.
   const openPositions: OpenPos[] = [];
   for (const [strat, pos] of positions) {
     const symBars = today.get(pos.symbol);
@@ -621,7 +596,6 @@ async function main(): Promise<void> {
     in: [],
     us: [],
   };
-  const liveStore: LiveStore = { ts: '', in: null, us: null };
 
   for (const m of MARKETS) {
     let cursor = 0;
@@ -667,30 +641,11 @@ async function main(): Promise<void> {
         `${cards.reduce((a, c) => a + c.trades.filter((t) => t.side === 'SELL').length, 0)} round trips`,
     );
 
-    // Live mode: also replay the most recent session keeping positions open,
-    // so the UI can show the current/live paper account for this market.
-    if (LIVE_MODE && dates.length) {
-      const liveDate = dates[dates.length - 1];
-      const live = replayDay(m, liveDate, series, true);
-      const { openPositions, ...rest } = live;
-      liveStore[m.key] = { ...rest, open: openPositions };
-      console.log(
-        `paper-live [${m.key}]: ${liveDate} ${live.status} · dayPnl ${live.dayPnl >= 0 ? '+' : ''}${sym}${live.dayPnl.toFixed(2)} ` +
-          `(${live.realizedPnl >= 0 ? '+' : ''}${sym}${live.realizedPnl.toFixed(2)} realised, ` +
-          `${live.unrealizedPnl >= 0 ? '+' : ''}${sym}${live.unrealizedPnl.toFixed(2)} open) · ` +
-          `${live.openPositions.length} open · ${live.trades.length} trades`,
-      );
-    }
   }
 
   mkdirSync(join(process.cwd(), 'frontend', 'public', 'paper'), { recursive: true });
   writeFileSync(FILE, JSON.stringify(store));
   console.log(`paper-week: wrote ${FILE}`);
-  if (LIVE_MODE) {
-    liveStore.ts = new Date().toISOString();
-    writeFileSync(LIVE_FILE, JSON.stringify(liveStore));
-    console.log(`paper-live: wrote ${LIVE_FILE}`);
-  }
 }
 
 main().catch((e) => {

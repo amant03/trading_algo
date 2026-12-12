@@ -44,6 +44,6 @@ _Avoid_: Live trading account, India Paper Lab
 Ten side-by-side paper accounts, one per strategy family (MA cross, RSI reversal, MACD, Bollinger, VWAP, Donchian, Stochastic, sector rotation, news fusion, Bot Brain ensemble). Each agent has its own P&L, trade ledger and lesson so strategies are comparable.
 _Avoid_: Portfolio (they are independent accounts)
 
-**Weekly Replay**:
-A five-session re-run of the same rule book. It is a test/backtest of the rules, not a second live account; the live scoreboard is Paper Trades.
-_Avoid_: Live session, second book
+**Backtesting**:
+A five-session re-run of a separate, fixed five-strategy rule book, shown under `/paper` on the Backtesting tab. It is a historical test, not a second account and not live trading; the live scoreboard is Paper Trades.
+_Avoid_: Weekly Replay, live session, second book
