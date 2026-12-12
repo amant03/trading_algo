@@ -667,7 +667,12 @@ export default function Paper() {
         </div>
       </div>
 
-      <MethodGuide />
+      <details style={{ marginBottom: 12 }}>
+        <summary className="hint" style={{ cursor: 'pointer', fontWeight: 700, padding: '8px 0' }}>
+          Method guide — how the paper book works
+        </summary>
+        <MethodGuide />
+      </details>
 
       {/* ================= Daily Paper trade ================= */}
       {d && (

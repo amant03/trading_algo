@@ -93,7 +93,7 @@ export default function App() {
               <Route path="/asset/:symbol" element={<AssetDetail />} />
               <Route path="/trading" element={<RequireAuth><Trading /></RequireAuth>} />
               <Route path="/algorithms" element={<RequireAuth><Algorithms /></RequireAuth>} />
-              <Route path="/watchlist" element={<RequireAuth><Watchlist /></RequireAuth>} />
+              <Route path="/watchlist" element={<Watchlist />} />
               <Route path="/test" element={<Test />} />
               <Route path="/paper" element={<Paper />} />
               <Route path="/technical-charts" element={<TechnicalCharts />} />
