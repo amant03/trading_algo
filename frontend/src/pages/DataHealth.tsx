@@ -85,7 +85,13 @@ export default function DataHealthPage() {
     };
   }, [data]);
 
-  const stale = useMemo(() => (data ? data.freshness.filter((row) => (row.ageSeconds ?? 0) > 3600) : []), [data]);
+  const stale = useMemo(
+    () =>
+      data
+        ? data.freshness.filter((row) => (row.ageSeconds ?? 0) > (row.maxAgeSeconds ?? 3600))
+        : [],
+    [data],
+  );
   const liveTs = useMemo(() => {
     const stamps = Object.values(snapshots)
       .map((snapshot) => snapshot.ts)
@@ -157,7 +163,7 @@ export default function DataHealthPage() {
 
       {stale.length ? (
         <div className="dh-warning">
-          <b>{stale.length} feeds are older than an hour.</b>
+          <b>{stale.length} feeds are past their expected refresh window.</b>
           <span>{stale.map((row) => `${row.label} ${ageText(row.ageSeconds)}`).join(' · ')}</span>
         </div>
       ) : null}
