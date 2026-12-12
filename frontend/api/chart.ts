@@ -1,3 +1,16 @@
+import {
+  isScreenerChartId,
+  isScreenerDays,
+  matchScreenerCompany,
+  orderSeries,
+  parseScreenerDatasets,
+  SCREENER_CHARTS,
+  SCREENER_RANGES,
+  type ScreenerChartId,
+  type ScreenerDataset,
+  type ScreenerSearchHit,
+} from '../src/lib/screenerChart';
+
 // Top names by BSE/NSE market cap — used for the dashboard live tape.
 export const LIVE_SYMBOLS: string[] = [
   "RELIANCE",
@@ -242,61 +255,14 @@ const META_NUM = (meta: Record<string, unknown> | undefined, k: string): number 
   return typeof v === 'number' && isFinite(v) ? v : null;
 };
 
-/** Same Yahoo aliases the live quote route uses. Chart history has to resolve
- *  them too, or Sensex and the sector indices come back as missing candles. */
-const INDEX_TICKERS: Record<string, string> = {
-  NIFTY50: '^NSEI',
-  NIFTY: '^NSEI',
-  '^NSEI': '^NSEI',
-  SENSEX: '^BSESN',
-  '^BSESN': '^BSESN',
-  BANKNIFTY: '^NSEBANK',
-  '^NSEBANK': '^NSEBANK',
-  NIFTYIT: '^CNXIT',
-  '^CNXIT': '^CNXIT',
-  NIFTYMIDCAP: '^NSEMDCP50',
-  '^NSEMDCP50': '^NSEMDCP50',
-  NIFTYAUTO: '^CNXAUTO',
-  '^CNXAUTO': '^CNXAUTO',
-  NIFTYPHARMA: '^CNXPHARMA',
-  '^CNXPHARMA': '^CNXPHARMA',
-  NIFTYFMCG: '^CNXFMCG',
-  '^CNXFMCG': '^CNXFMCG',
-  NIFTYMETAL: '^CNXMETAL',
-  '^CNXMETAL': '^CNXMETAL',
-  NIFTYENERGY: '^CNXENERGY',
-  '^CNXENERGY': '^CNXENERGY',
-  NIFTYFIN: '^CNXFIN',
-  '^CNXFIN': '^CNXFIN',
-  INDIAVIX: '^INDIAVIX',
-  '^INDIAVIX': '^INDIAVIX',
-};
-
-const INDEX_ALIASES: Record<string, string> = {
-  '^NSEI': 'NIFTY50',
-  '^BSESN': 'SENSEX',
-  '^NSEBANK': 'BANKNIFTY',
-  '^CNXIT': 'NIFTYIT',
-  '^NSEMDCP50': 'NIFTYMIDCAP',
-  '^CNXAUTO': 'NIFTYAUTO',
-  '^CNXPHARMA': 'NIFTYPHARMA',
-  '^CNXFMCG': 'NIFTYFMCG',
-  '^CNXMETAL': 'NIFTYMETAL',
-  '^CNXENERGY': 'NIFTYENERGY',
-  '^CNXFIN': 'NIFTYFIN',
-  '^INDIAVIX': 'INDIAVIX',
-};
-
 export function yahooTicker(symbol: string): string {
-  const key = symbol.trim().toUpperCase();
-  if (INDEX_TICKERS[key]) return INDEX_TICKERS[key];
+  if (symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY') return '^NSEI';
   return `${symbol}.NS`;
 }
 
 export function stripYahooTicker(raw: string): string {
-  const key = raw.trim().toUpperCase();
-  if (INDEX_ALIASES[key]) return INDEX_ALIASES[key];
-  return key.replace(/\.(NS|BO)$/, '');
+  if (raw === '^NSEI') return 'NIFTY50';
+  return raw.replace(/\.(NS|BO)$/i, '').toUpperCase();
 }
 
 /** NSE cash session 09:15–15:30 IST, Mon–Fri. */
@@ -406,11 +372,10 @@ export async function fetchChart(
   interval: string,
   global = false,
 ): Promise<OHLCV[] | null> {
-  const indexTicker = INDEX_TICKERS[symbol.trim().toUpperCase()];
   const tickers = global
     ? [symbol]
-    : indexTicker
-      ? [indexTicker]
+    : symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY'
+      ? ['^NSEI']
       : [yahooTicker(symbol), `${symbol}.BO`];
   for (const ticker of tickers) {
     const qs =
@@ -626,8 +591,139 @@ async function fetchChartWithFallback(
   return null;
 }
 
+const SCREENER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
+const FUNDAMENTAL_TTL_MS = 30 * 60 * 1000;
+const COMPANY_TTL_MS = 6 * 60 * 60 * 1000;
+const COMPANY_MISS_TTL_MS = 5 * 60 * 1000;
+
+const companyCache = new Map<string, { at: number; company: { id: number; consolidated: boolean } | null }>();
+const fundamentalCache = new Map<string, { at: number; body: string }>();
+
+async function screenerText(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': SCREENER_UA, Accept: 'application/json, text/html;q=0.9' },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
+async function resolveScreenerCompany(symbol: string): Promise<{ id: number; consolidated: boolean } | null> {
+  const cached = companyCache.get(symbol);
+  if (cached && Date.now() - cached.at < (cached.company ? COMPANY_TTL_MS : COMPANY_MISS_TTL_MS)) return cached.company;
+
+  let company: { id: number; consolidated: boolean } | null = null;
+  const search = await screenerText(`https://www.screener.in/api/company/search/?q=${encodeURIComponent(symbol)}&v=5`);
+  if (search) {
+    try {
+      const hits = JSON.parse(search) as ScreenerSearchHit[];
+      if (Array.isArray(hits)) company = matchScreenerCompany(symbol, hits);
+    } catch {
+      company = null;
+    }
+  }
+  if (!company) {
+    for (const consolidated of [true, false]) {
+      const path = consolidated
+        ? `https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`
+        : `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
+      const html = await screenerText(path);
+      const id = html?.match(/data-company-id="(\d+)"/);
+      if (!html || !id) continue;
+      if (!html.toLowerCase().includes(`/company/${symbol.toLowerCase()}/`)) continue;
+      company = { id: Number(id[1]), consolidated: html.includes('data-consolidated="true"') };
+      break;
+    }
+  }
+  companyCache.set(symbol, { at: Date.now(), company });
+  return company;
+}
+
+/**
+ * Screener's own chart feed (the same one the company page plots). Lives on
+ * /api/chart so it does not add another serverless function.
+ * GET /api/chart?symbol=TCS&fundamental=pe&days=1825
+ */
+async function fundamentalChart(url: URL): Promise<Response> {
+  const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
+  const chart = (url.searchParams.get('fundamental') ?? '').trim();
+  const days = Number(url.searchParams.get('days') ?? 1825);
+  if (!/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol)) {
+    return new Response(JSON.stringify({ error: 'missing or invalid symbol' }), {
+      status: 400,
+      headers: jsonHeaders(),
+    });
+  }
+  if (!isScreenerChartId(chart)) {
+    return new Response(JSON.stringify({ error: 'unsupported chart', charts: Object.keys(SCREENER_CHARTS) }), {
+      status: 400,
+      headers: jsonHeaders(),
+    });
+  }
+  if (!isScreenerDays(days)) {
+    return new Response(
+      JSON.stringify({ error: 'unsupported range', ranges: SCREENER_RANGES.map((range) => range.days) }),
+      { status: 400, headers: jsonHeaders() },
+    );
+  }
+
+  const cacheKey = `${symbol}:${chart}:${days}`;
+  const hit = fundamentalCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < FUNDAMENTAL_TTL_MS) {
+    return new Response(hit.body, { status: 200, headers: jsonHeaders() });
+  }
+
+  const company = await resolveScreenerCompany(symbol);
+  if (!company) {
+    return new Response(JSON.stringify({ error: 'company not on screener', symbol }), {
+      status: 404,
+      headers: jsonHeaders(),
+    });
+  }
+
+  const params = new URLSearchParams({ q: SCREENER_CHARTS[chart as ScreenerChartId].query, days: String(days) });
+  if (company.consolidated) params.set('consolidated', 'true');
+  const raw = await screenerText(`https://www.screener.in/api/company/${company.id}/chart/?${params.toString()}`);
+  if (!raw) {
+    return new Response(JSON.stringify({ error: 'screener chart unavailable', symbol }), {
+      status: 502,
+      headers: jsonHeaders(),
+    });
+  }
+  let datasets: ScreenerDataset[] = [];
+  try {
+    const parsed = JSON.parse(raw) as { datasets?: ScreenerDataset[] };
+    datasets = Array.isArray(parsed.datasets) ? parsed.datasets : [];
+  } catch {
+    return new Response(JSON.stringify({ error: 'screener chart unavailable', symbol }), {
+      status: 502,
+      headers: jsonHeaders(),
+    });
+  }
+
+  const body = JSON.stringify({
+    symbol,
+    chart,
+    days,
+    source: 'screener.in',
+    fetchedAt: new Date().toISOString(),
+    confidence: 'high',
+    companyId: company.id,
+    consolidated: company.consolidated,
+    series: orderSeries(parseScreenerDatasets(datasets), SCREENER_CHARTS[chart as ScreenerChartId].query),
+  });
+  fundamentalCache.set(cacheKey, { at: Date.now(), body });
+  return new Response(body, { status: 200, headers: jsonHeaders() });
+}
+
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  if (url.searchParams.has('fundamental')) return fundamentalChart(url);
   const global = url.searchParams.get('global') === '1';
   const rawSymbol = (url.searchParams.get('symbol') ?? url.searchParams.get('Symbol') ?? '').trim();
   const symbol = global ? rawSymbol : rawSymbol.toUpperCase();
@@ -635,7 +731,7 @@ export async function GET(request: Request): Promise<Response> {
 
   const valid = global
     ? /^[A-Za-z0-9^.=_/-]{1,24}$/.test(symbol)
-    : /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol) || Boolean(INDEX_TICKERS[symbol]);
+    : /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol) || symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY';
   if (!valid) {
     return new Response(JSON.stringify({ error: 'missing or invalid symbol' }), {
       status: 400,
