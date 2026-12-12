@@ -1,51 +1,51 @@
 {
-  "timestamp": "2026-12-06T02:38:04.373Z",
+  "timestamp": "2026-12-12T08:31:54.002Z",
   "instruments": 52,
-  "candles": 44381,
-  "signals": 1018,
-  "orders": 253,
-  "trades": 253,
-  "openPositions": 15,
+  "candles": 44486,
+  "signals": 215,
+  "orders": 103,
+  "trades": 103,
+  "openPositions": 5,
   "news": 25,
   "account": {
-    "cash_balance": "64990.03",
-    "equity": "108613.42"
+    "cash_balance": "91859.66",
+    "equity": "103634.61"
   },
   "latestSignals": [
     {
-      "symbol": "BAJFINANCE",
+      "symbol": "ITC",
       "direction": "BUY",
       "strategy": "stoch_cross",
-      "reason": "Stochastic %K crossed above %D from oversold (3.3)",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "reason": "Stochastic %K crossed above %D from oversold (1.1)",
+      "ts": "2026-12-12T08:31:53.000Z"
     },
     {
-      "symbol": "M&M",
+      "symbol": "ITC",
       "direction": "SELL",
       "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 3391.20",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "reason": "Donchian breakdown: close below 20-bar low 300.25",
+      "ts": "2026-12-12T08:31:53.000Z"
     },
     {
-      "symbol": "TATACONSUM",
+      "symbol": "AXISBANK",
+      "direction": "SELL",
+      "strategy": "ma_cross",
+      "reason": "Death cross: SMA20 crossed below SMA50",
+      "ts": "2026-12-12T08:31:53.000Z"
+    },
+    {
+      "symbol": "BHARTIARTL",
       "direction": "SELL",
       "strategy": "rsi_reversal",
-      "reason": "RSI(14) 68.3 fell out of overbought",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "reason": "RSI(14) 69.4 fell out of overbought",
+      "ts": "2026-12-12T08:31:53.000Z"
     },
     {
-      "symbol": "ONGC",
+      "symbol": "SBIN",
       "direction": "BUY",
-      "strategy": "rsi_reversal",
-      "reason": "RSI(14) 35.3 rebounded out of oversold",
-      "ts": "2026-12-06T02:38:03.212Z"
-    },
-    {
-      "symbol": "TATAMOTORS",
-      "direction": "SELL",
-      "strategy": "macd_cross",
-      "reason": "MACD histogram turned negative (bearish cross)",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "strategy": "stoch_cross",
+      "reason": "Stochastic %K crossed above %D from oversold (16.5)",
+      "ts": "2026-12-12T08:31:53.000Z"
     }
   ]
 }

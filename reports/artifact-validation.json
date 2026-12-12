@@ -1,0 +1,218 @@
+{
+  "generatedAt": "2026-12-12T08:59:58.779Z",
+  "root": "/home/runner/work/trading_algo/trading_algo/frontend/public",
+  "files": [
+    {
+      "file": "snapshot.json",
+      "present": true,
+      "bytes": 50930,
+      "records": 42,
+      "issues": []
+    },
+    {
+      "file": "analysis.json",
+      "present": true,
+      "bytes": 10214403,
+      "records": 1160,
+      "issues": []
+    },
+    {
+      "file": "news.json",
+      "present": true,
+      "bytes": 989765,
+      "records": 1800,
+      "issues": []
+    },
+    {
+      "file": "signals.json",
+      "present": true,
+      "bytes": 29953921,
+      "records": 66583,
+      "issues": []
+    },
+    {
+      "file": "universe.json",
+      "present": true,
+      "bytes": 716502,
+      "records": 5138,
+      "issues": []
+    },
+    {
+      "file": "coverage.json",
+      "present": true,
+      "bytes": 140890,
+      "records": 5138,
+      "issues": []
+    },
+    {
+      "file": "dependencies.json",
+      "present": true,
+      "bytes": 807579,
+      "records": 469,
+      "issues": []
+    },
+    {
+      "file": "sectors.json",
+      "present": true,
+      "bytes": 438997,
+      "records": 5075,
+      "issues": []
+    },
+    {
+      "file": "sector-analysis.json",
+      "present": true,
+      "bytes": 650981,
+      "records": 38,
+      "issues": []
+    },
+    {
+      "file": "sector-news.json",
+      "present": true,
+      "bytes": 308719,
+      "records": 926,
+      "issues": []
+    },
+    {
+      "file": "tech-screen.json",
+      "present": true,
+      "bytes": 515580,
+      "records": 220,
+      "issues": []
+    },
+    {
+      "file": "chart-events.json",
+      "present": true,
+      "bytes": 1524940,
+      "records": 1814,
+      "issues": []
+    },
+    {
+      "file": "chart-patterns.json",
+      "present": true,
+      "bytes": 118410,
+      "records": 162,
+      "issues": []
+    },
+    {
+      "file": "tv-rank.json",
+      "present": true,
+      "bytes": 877010,
+      "records": 5050,
+      "issues": []
+    },
+    {
+      "file": "fills.json",
+      "present": true,
+      "bytes": 1612013,
+      "records": 4391,
+      "issues": []
+    },
+    {
+      "file": "fii-dii.json",
+      "present": true,
+      "bytes": 7826,
+      "records": 30,
+      "issues": []
+    },
+    {
+      "file": "sector-flows.json",
+      "present": true,
+      "bytes": 16491,
+      "records": 114,
+      "issues": []
+    },
+    {
+      "file": "named-deals.json",
+      "present": true,
+      "bytes": 795436,
+      "records": 4593,
+      "issues": []
+    },
+    {
+      "file": "global-context.json",
+      "present": true,
+      "bytes": 8650,
+      "records": 10,
+      "issues": []
+    },
+    {
+      "file": "concalls.json",
+      "present": true,
+      "bytes": 4228157,
+      "records": 206,
+      "issues": []
+    },
+    {
+      "file": "shareholding.json",
+      "present": true,
+      "bytes": 447284,
+      "records": 290,
+      "issues": []
+    },
+    {
+      "file": "institutional-activity.json",
+      "present": true,
+      "bytes": 92837,
+      "records": 281,
+      "issues": []
+    },
+    {
+      "file": "finology-ratios.json",
+      "present": true,
+      "bytes": 5051853,
+      "records": 1205,
+      "issues": []
+    },
+    {
+      "file": "perplexity-finance.json",
+      "present": true,
+      "bytes": 8993599,
+      "records": 1136,
+      "issues": []
+    },
+    {
+      "file": "company-profiles.json",
+      "present": true,
+      "bytes": 12196128,
+      "records": 843,
+      "issues": []
+    },
+    {
+      "file": "paper/latest.json",
+      "present": true,
+      "bytes": 352111,
+      "records": null,
+      "issues": []
+    },
+    {
+      "file": "paper/state.json",
+      "present": true,
+      "bytes": 332140,
+      "records": 918,
+      "issues": []
+    },
+    {
+      "file": "paper/daily.json",
+      "present": true,
+      "bytes": 11415,
+      "records": 15,
+      "issues": []
+    },
+    {
+      "file": "paper/week.json",
+      "present": true,
+      "bytes": 9633,
+      "records": 5,
+      "issues": []
+    },
+    {
+      "file": "paper/learning.json",
+      "present": true,
+      "bytes": 11345,
+      "records": 7,
+      "issues": []
+    }
+  ],
+  "errors": 0,
+  "warnings": 0
+}
