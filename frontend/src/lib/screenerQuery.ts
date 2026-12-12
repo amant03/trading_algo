@@ -442,12 +442,12 @@ function parseClause(text: string, metrics: MetricDef[], join: Join): Clause | n
 export function parseQuery(text: string, metrics: MetricDef[]): EditorState | null {
   const source = normalizeOps(text).trim();
   if (!source) return emptyEditor();
-  const shielded = source.replace(new RegExp(String.raw`(\bbetween\s+(?:${NUMBER}))\s+and\b`, 'gi'), '$1 \u0000');
+  const shielded = source.replace(new RegExp(String.raw`(\bbetween\s+(?:${NUMBER}))\s+and\b`, 'gi'), '$1 §');
   const parts = shielded.split(/\b(AND|OR)\b/i);
   const clauses: Clause[] = [];
   let join: Join = 'AND';
   for (const part of parts) {
-    const piece = part.replace(/\u0000/g, 'and').trim();
+    const piece = part.replace(/§/g, 'and').trim();
     if (!piece) continue;
     if (/^(and|or)$/i.test(piece)) {
       join = piece.toUpperCase() as Join;
