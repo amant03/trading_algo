@@ -11,7 +11,7 @@ import CustomScreener from '../components/CustomScreener';
  * modal, the full stock analysis two clicks away.
  */
 export default function Screener() {
-  const [view, setView] = useState<'scores' | 'live' | 'custom'>('scores');
+  const [view, setView] = useState<'scores' | 'live' | 'custom'>('custom');
   const navigate = useNavigate();
 
   return (
@@ -25,6 +25,13 @@ export default function Screener() {
       <div className="seg" role="tablist" aria-label="Screener view" style={{ marginBottom: 16 }}>
         <button
           type="button"
+          className={view === 'custom' ? 'active' : ''}
+          onClick={() => setView('custom')}
+        >
+          Stock table
+        </button>
+        <button
+          type="button"
           className={view === 'scores' ? 'active' : ''}
           onClick={() => setView('scores')}
         >
@@ -36,13 +43,6 @@ export default function Screener() {
           onClick={() => setView('live')}
         >
           Live scan
-        </button>
-        <button
-          type="button"
-          className={view === 'custom' ? 'active' : ''}
-          onClick={() => setView('custom')}
-        >
-          Custom screener
         </button>
       </div>
 
