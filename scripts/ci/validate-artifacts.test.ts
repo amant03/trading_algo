@@ -159,8 +159,6 @@ const paperDaily = { today: { date: '2026-12-05', capital: 100000, equity: 10050
 assert.equal(errors(validateDocument('paper/daily.json', paperDaily)).length, 0, 'valid paper daily passes');
 const paperWeek = { ts: now, in: [], us: [] };
 assert.equal(errors(validateDocument('paper/week.json', paperWeek)).length, 0, 'valid paper week passes');
-const paperLive = { ts: now, in: null, us: null };
-assert.equal(errors(validateDocument('paper/live.json', paperLive)).length, 0, 'valid paper live passes');
 const paperLearning = { updatedAt: now, strategies: { ma_cross: {} }, lessons: [] };
 assert.equal(errors(validateDocument('paper/learning.json', paperLearning)).length, 0, 'valid paper learning passes');
 

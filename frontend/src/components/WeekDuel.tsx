@@ -179,7 +179,7 @@ export default function WeekDuel() {
         <div style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 320px', minWidth: 260 }}>
             <div className="panel-title" style={{ marginBottom: 6 }}>
-              <h3>Weekly Replay — last 5 NSE sessions, re-run</h3>
+              <h3>Backtesting — last 5 NSE sessions, re-run</h3>
             </div>
             <div style={{ display: 'flex', gap: 28, marginBottom: 8 }}>
               <div>
@@ -188,10 +188,11 @@ export default function WeekDuel() {
               </div>
             </div>
             <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
-              <b>This is a test, not a second trading account.</b> The same rule book is re-run over the last 5 NSE
-              sessions so you can see whether it survives different days. Each session starts with a fresh{' '}
+              <b>This is a backtest, not a trading account.</b> A separate five-strategy rule book is re-run over the
+              last 5 NSE sessions so you can see whether it survives different days. Each session starts with a fresh{' '}
               <b>{inr(store.config.inCapital)}</b>, every buy is sold the same day, and the stop is 1% here (the
-              agent league uses the 2% cap you asked for). For the live scoreboard, open <b>Paper Trades</b>.
+              agent league uses the 2% cap you asked for). No orders are ever sent. For the live paper scoreboard,
+              open <b>Paper Trades</b>.
             </div>
           </div>
           <WeekSpark cards={store.in} />

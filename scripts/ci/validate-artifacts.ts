@@ -686,21 +686,6 @@ function validatePaperWeek(data: unknown, file: string, issues: Issue[]): number
   return Array.isArray(data.in) ? data.in.length : null;
 }
 
-function validatePaperLive(data: unknown, file: string, issues: Issue[]): number | null {
-  if (!isRecord(data)) {
-    issues.push(error(file, 'root', 'paper live must be an object'));
-    return null;
-  }
-  checkTimestamp(file, data.ts, 'ts', issues);
-  if (data.in !== null && data.in !== undefined && !isRecord(data.in)) {
-    issues.push(error(file, 'in', 'in must be an object or null'));
-  }
-  if (data.us !== null && data.us !== undefined && !isRecord(data.us)) {
-    issues.push(error(file, 'us', 'us must be an object or null'));
-  }
-  return null;
-}
-
 function validatePaperLearning(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper learning must be an object'));
@@ -1128,7 +1113,6 @@ const SPECS: Spec[] = [
   { file: 'paper/state.json', core: false, validate: validatePaperState },
   { file: 'paper/daily.json', core: false, validate: validatePaperDaily },
   { file: 'paper/week.json', core: false, validate: validatePaperWeek },
-  { file: 'paper/live.json', core: false, validate: validatePaperLive },
   { file: 'paper/learning.json', core: false, validate: validatePaperLearning },
 ];
 
