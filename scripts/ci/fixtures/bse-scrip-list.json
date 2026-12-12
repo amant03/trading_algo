@@ -1,0 +1,44 @@
+[
+  {
+    "SCRIP_CD": "500209",
+    "Scrip_Name": "Infosys Ltd",
+    "Status": "Active",
+    "GROUP": "A",
+    "FACE_VALUE": "5.00",
+    "ISIN_NUMBER": "INE009A01021",
+    "INDUSTRY": null,
+    "scrip_id": "INFY",
+    "Segment": "Equity",
+    "NSURL": "https://www.bseindia.com/stock-share-price/infosys-ltd/infy/500209/",
+    "Issuer_Name": "Infosys Ltd",
+    "Mktcap": "489058.36"
+  },
+  {
+    "SCRIP_CD": "532540",
+    "Scrip_Name": "Tata Consultancy Services Ltd",
+    "Status": "Active",
+    "GROUP": "A",
+    "FACE_VALUE": "1.00",
+    "ISIN_NUMBER": "INE467B01029",
+    "INDUSTRY": null,
+    "scrip_id": "TCS",
+    "Segment": "Equity",
+    "NSURL": "https://www.bseindia.com/stock-share-price/tata-consultancy-services-ltd/tcs/532540/",
+    "Issuer_Name": "Tata Consultancy Services Ltd",
+    "Mktcap": "1100000.00"
+  },
+  {
+    "SCRIP_CD": "500520",
+    "Scrip_Name": "Mahindra & Mahindra Ltd",
+    "Status": "Active",
+    "GROUP": "A",
+    "FACE_VALUE": "5.00",
+    "ISIN_NUMBER": "INE101A01026",
+    "INDUSTRY": null,
+    "scrip_id": "M&M",
+    "Segment": "Equity",
+    "NSURL": "https://www.bseindia.com/stock-share-price/mahindra-mahindra-ltd/m&m/500520/",
+    "Issuer_Name": "Mahindra & Mahindra Ltd",
+    "Mktcap": "350000.00"
+  }
+]

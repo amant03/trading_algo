@@ -322,17 +322,21 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-fundamentals.ts
 
-      # Ownership + pledge. Screener.in is the authority for promoter/FII/DII
-      # and shareholding; Finology supplies promoter pledge %. Incremental,
-      # market-cap ordered, 80 symbols per nightly run.
-      - name: Refresh shareholding + pledge
+      # Official NSE/BSE shareholding + Screener cross-check + Finology pledge.
+      # NSE XBRL is primary; BSE SHPQNewFormat is the fallback for BSE-only
+      # scrips. Screener is a cross-check (403 on datacenter IPs, so it is
+      # skipped after three blocks). Finology supplies promoter pledge only.
+      - name: Refresh shareholding + pledge (official)
         if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding.ts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding-nse.ts
         env:
           SHAREHOLDING_BATCH: '60'
-          SHAREHOLDING_CONCURRENCY: '3'
-          SHAREHOLDING_STALE_DAYS: '30'
+          SHAREHOLDING_CONCURRENCY: '2'
+          SHAREHOLDING_STALE_DAYS: '14'
           SHAREHOLDING_GAP_MS: '300'
+          SHAREHOLDING_SCREENER: '1'
+          SHAREHOLDING_PLEDGE: '1'
+          SHAREHOLDING_BSE: '1'
 
       # Apply the Screener top-strip ratios from the same pages: Screener wins
       # ROE/ROCE/PE/PB/book value conflicts over Yahoo/Finology.
