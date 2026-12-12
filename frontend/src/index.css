@@ -2458,6 +2458,22 @@ tr.lens-active td { background: color-mix(in srgb, var(--accent2) 7%, transparen
   cursor: pointer;
 }
 .profile-menu-item:hover { background: rgba(15, 23, 42, 0.05); }
+.profile-menu-item.active {
+  color: var(--accent);
+  background: rgba(37, 99, 235, 0.08);
+}
+.profile-menu-links {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-button.section-on {
+  color: var(--accent);
+  border-color: rgba(37, 99, 235, 0.45);
+  background: rgba(37, 99, 235, 0.1);
+}
 .profile-menu-item.danger { color: var(--down); }
 .footer {
   display: flex;
