@@ -1,138 +1,125 @@
-import {
-  isScreenerChartId,
-  isScreenerDays,
-  matchScreenerCompany,
-  orderSeries,
-  parseScreenerDatasets,
-  SCREENER_CHARTS,
-  SCREENER_RANGES,
-  type ScreenerChartId,
-  type ScreenerDataset,
-  type ScreenerSearchHit,
-} from '../src/lib/screenerChart';
-
 // Top names by BSE/NSE market cap — used for the dashboard live tape.
 export const LIVE_SYMBOLS: string[] = [
-  "RELIANCE",
-  "BHARTIARTL",
-  "HDFCBANK",
-  "ICICIBANK",
-  "SBIN",
-  "TCS",
-  "BAJFINANCE",
-  "LT",
-  "LICI",
-  "HINDUNILVR",
-  "SUNPHARMA",
-  "TITAN",
-  "INFY",
-  "KOTAKBANK",
-  "ADANIPOWER",
-  "ADANIENT",
-  "MARUTI",
-  "ADANIPORTS",
-  "M&M",
-  "AXISBANK",
-  "HCLTECH",
-  "HAL",
-  "ITC",
-  "BAJAJ-AUTO",
-  "ULTRACEMCO",
-  "NTPC",
-  "JSWSTEEL",
-  "BAJAJFINSV",
-  "ETERNAL",
-  "BEL",
-  "ONGC",
-  "NESTLEIND",
-  "COALINDIA",
-  "DIVISLAB",
-  "HINDZINC",
-  "POWERGRID",
-  "SHRIRAMFIN",
-  "DMART",
-  "ASIANPAINT",
-  "TATASTEEL",
-  "HINDALCO",
-  "GRASIM",
-  "EICHERMOT",
-  "ADANIGREEN",
-  "SOLARINDS",
-  "TVSMOTOR",
-  "INDIGO",
-  "IOC",
-  "TORNTPHARM",
-  "HYUNDAI",
-  "MOTHERSON",
-  "ADANIENSOL",
-  "VAML",
-  "SBILIFE",
-  "WIPRO",
-  "TMCV",
-  "DLF",
-  "IDEA",
-  "PIDILITIND",
-  "ABB",
-  "TATACAP",
-  "CHOLAFIN",
-  "JIOFIN",
-  "TECHM",
-  "ICICIAMC",
-  "TRENT",
-  "BHEL",
-  "BOSCHLTD",
-  "CGPOWER",
-  "SIEMENS",
-  "CUMMINSIND",
-  "UNIONBANK",
-  "POWERINDIA",
-  "VBL",
-  "PNB",
-  "BPCL",
-  "LTM",
-  "APOLLOHOSP",
-  "POLYCAB",
-  "BAJAJHLDNG",
-  "GROWW",
-  "BANKBARODA",
-  "GVT&D",
-  "BRITANNIA",
-  "LENSKART",
-  "LODHA",
-  "PFC",
-  "TATAPOWER",
-  "MUTHOOTFIN",
-  "JINDALSTEL",
-  "HDFCLIFE",
-  "INDIANB",
-  "GAIL",
-  "ZYDUSLIFE",
-  "ENRIN",
-  "LGEINDIA",
-  "SBIFUNDS",
-  "CANBK",
-  "TMPV",
-  "CIPLA",
-  "ABCAPITAL",
-  "IRFC",
-  "PAYTM",
-  "HEROMOTOCO",
-  "MARICO",
-  "VEDL",
-  "HDFCAMC",
-  "LAURUSLABS",
-  "UNITDSPR",
-  "OFSS",
-  "INDHOTEL",
-  "GMRAIRPORT",
-  "LLOYDSME",
-  "TATACONSUM",
-  "ASHOKLEY",
-  "AMBUJACEM",
-  "MAZDOCK",
-  "INDUSTOWER",
-  "NYKAA",
-  "MEESHO"
+  'RELIANCE',
+  'BHARTIARTL',
+  'HDFCBANK',
+  'ICICIBANK',
+  'SBIN',
+  'TCS',
+  'BAJFINANCE',
+  'LT',
+  'LICI',
+  'HINDUNILVR',
+  'SUNPHARMA',
+  'TITAN',
+  'INFY',
+  'KOTAKBANK',
+  'ADANIPOWER',
+  'ADANIENT',
+  'MARUTI',
+  'ADANIPORTS',
+  'M&M',
+  'AXISBANK',
+  'HCLTECH',
+  'HAL',
+  'ITC',
+  'BAJAJ-AUTO',
+  'ULTRACEMCO',
+  'NTPC',
+  'JSWSTEEL',
+  'BAJAJFINSV',
+  'ETERNAL',
+  'BEL',
+  'ONGC',
+  'NESTLEIND',
+  'COALINDIA',
+  'DIVISLAB',
+  'HINDZINC',
+  'POWERGRID',
+  'SHRIRAMFIN',
+  'DMART',
+  'ASIANPAINT',
+  'TATASTEEL',
+  'HINDALCO',
+  'GRASIM',
+  'EICHERMOT',
+  'ADANIGREEN',
+  'SOLARINDS',
+  'TVSMOTOR',
+  'INDIGO',
+  'IOC',
+  'TORNTPHARM',
+  'HYUNDAI',
+  'MOTHERSON',
+  'ADANIENSOL',
+  'VAML',
+  'SBILIFE',
+  'WIPRO',
+  'TMCV',
+  'DLF',
+  'IDEA',
+  'PIDILITIND',
+  'ABB',
+  'TATACAP',
+  'CHOLAFIN',
+  'JIOFIN',
+  'TECHM',
+  'ICICIAMC',
+  'TRENT',
+  'BHEL',
+  'BOSCHLTD',
+  'CGPOWER',
+  'SIEMENS',
+  'CUMMINSIND',
+  'UNIONBANK',
+  'POWERINDIA',
+  'VBL',
+  'PNB',
+  'BPCL',
+  'LTM',
+  'APOLLOHOSP',
+  'POLYCAB',
+  'BAJAJHLDNG',
+  'GROWW',
+  'BANKBARODA',
+  'GVT&D',
+  'BRITANNIA',
+  'LENSKART',
+  'LODHA',
+  'PFC',
+  'TATAPOWER',
+  'MUTHOOTFIN',
+  'JINDALSTEL',
+  'HDFCLIFE',
+  'INDIANB',
+  'GAIL',
+  'ZYDUSLIFE',
+  'ENRIN',
+  'LGEINDIA',
+  'SBIFUNDS',
+  'CANBK',
+  'TMPV',
+  'CIPLA',
+  'ABCAPITAL',
+  'IRFC',
+  'PAYTM',
+  'HEROMOTOCO',
+  'MARICO',
+  'VEDL',
+  'HDFCAMC',
+  'LAURUSLABS',
+  'UNITDSPR',
+  'OFSS',
+  'INDHOTEL',
+  'GMRAIRPORT',
+  'LLOYDSME',
+  'TATACONSUM',
+  'ASHOKLEY',
+  'AMBUJACEM',
+  'MAZDOCK',
+  'INDUSTOWER',
+  'NYKAA',
+  'MEESHO',
 ];
 
 // Shared NSE quote/chart helpers used by Vercel serverless functions
@@ -195,10 +182,7 @@ export const NSE_UNIVERSE: { symbol: string; name: string; sector: string }[] = 
 
 export const NSE_SYMBOLS = LIVE_SYMBOLS;
 
-export const YAHOO_HOSTS = [
-  'https://query1.finance.yahoo.com',
-  'https://query2.finance.yahoo.com',
-];
+export const YAHOO_HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
 
 export const YAHOO_HEADERS: Record<string, string> = {
   'User-Agent':
@@ -420,11 +404,7 @@ export async function fetchChart(
   global = false,
 ): Promise<OHLCV[] | null> {
   const indexTicker = INDEX_TICKERS[symbol.trim().toUpperCase()];
-  const tickers = global
-    ? [symbol]
-    : indexTicker
-      ? [indexTicker]
-      : [yahooTicker(symbol), `${symbol}.BO`];
+  const tickers = global ? [symbol] : indexTicker ? [indexTicker] : [yahooTicker(symbol), `${symbol}.BO`];
   for (const ticker of tickers) {
     const qs =
       `/v8/finance/chart/${encodeURIComponent(ticker)}` +
@@ -439,12 +419,16 @@ export async function fetchChart(
 
 function quoteFromMeta(symbol: string, meta: Record<string, unknown>): LiveQuote | null {
   const price = META_NUM(meta, 'regularMarketPrice');
-  const prevClose = META_NUM(meta, 'chartPreviousClose') ?? META_NUM(meta, 'previousClose') ?? META_NUM(meta, 'regularMarketPreviousClose');
+  const prevClose =
+    META_NUM(meta, 'chartPreviousClose') ??
+    META_NUM(meta, 'previousClose') ??
+    META_NUM(meta, 'regularMarketPreviousClose');
   if (price == null || prevClose == null || prevClose <= 0) return null;
   const info = NSE_UNIVERSE.find((s) => s.symbol === symbol);
   const change = price - prevClose;
   const ts = META_NUM(meta, 'regularMarketTime');
-  const yahooName = typeof meta.shortName === 'string' ? meta.shortName : typeof meta.longName === 'string' ? meta.longName : '';
+  const yahooName =
+    typeof meta.shortName === 'string' ? meta.shortName : typeof meta.longName === 'string' ? meta.longName : '';
   return {
     symbol,
     name: info?.name ?? (yahooName || symbol),
@@ -456,7 +440,7 @@ function quoteFromMeta(symbol: string, meta: Record<string, unknown>): LiveQuote
     dayHigh: META_NUM(meta, 'regularMarketDayHigh') ?? price,
     dayLow: META_NUM(meta, 'regularMarketDayLow') ?? price,
     volume: Math.round(META_NUM(meta, 'regularMarketVolume') ?? 0),
-    ts: ts != null && ts < 1e12 ? ts * 1000 : ts ?? Date.now(),
+    ts: ts != null && ts < 1e12 ? ts * 1000 : (ts ?? Date.now()),
   };
 }
 
@@ -477,7 +461,9 @@ async function fetchQuotesSpark(symbols: string[]): Promise<LiveQuote[]> {
   if (!body) return [];
   const out: LiveQuote[] = [];
 
-  const legacy = (body as { spark?: { result?: Array<{ symbol?: string; response?: Array<{ meta?: Record<string, unknown> }> }> } }).spark?.result;
+  const legacy = (
+    body as { spark?: { result?: Array<{ symbol?: string; response?: Array<{ meta?: Record<string, unknown> }> }> } }
+  ).spark?.result;
   if (Array.isArray(legacy)) {
     for (const item of legacy) {
       const raw = item.symbol ?? '';
@@ -544,7 +530,9 @@ async function fetchQuotesChart(symbols: string[]): Promise<LiveQuote[]> {
 }
 
 export async function fetchQuotesFor(symbols: string[]): Promise<LiveQuote[]> {
-  const unique = [...new Set(symbols.map((s) => s.trim().toUpperCase()).filter((s) => s && s !== 'NIFTY50' && s !== '^NSEI'))];
+  const unique = [
+    ...new Set(symbols.map((s) => s.trim().toUpperCase()).filter((s) => s && s !== 'NIFTY50' && s !== '^NSEI')),
+  ];
   const quotes: LiveQuote[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < unique.length; i += 20) {
@@ -637,6 +625,146 @@ async function fetchChartWithFallback(
     if (r?.length) return { rows: r, interval: fb.interval, range: fb.range };
   }
   return null;
+}
+
+// Vercel compiles each api/*.ts as its own function and does not bundle
+// relative imports, so pulling in src/lib/screenerChart.ts crashed every
+// /api/chart call (FUNCTION_INVOCATION_FAILED). These helpers are copied
+// from that module. Keep the query strings and the series parser in sync.
+type ScreenerChartId = 'pe' | 'pb' | 'salesMargin' | 'evEbitda' | 'mcapSales';
+
+const SCREENER_CHARTS: Record<ScreenerChartId, { label: string; query: string }> = {
+  pe: { label: 'P/E', query: 'Price to Earning-Median PE-EPS' },
+  pb: { label: 'P/B', query: 'Price to book value-Median PBV-Book value' },
+  salesMargin: { label: 'Sales & Margin', query: 'GPM-OPM-NPM-Quarter Sales' },
+  evEbitda: { label: 'EV/EBITDA', query: 'EV Multiple-Median EV Multiple-EBITDA' },
+  mcapSales: { label: 'Mkt Cap / Sales', query: 'Market Cap to Sales-Median Market Cap to Sales-Sales' },
+};
+
+const SCREENER_RANGES = [
+  { id: '1m', label: '1M', days: 30 },
+  { id: '6m', label: '6M', days: 180 },
+  { id: '1y', label: '1Yr', days: 365 },
+  { id: '3y', label: '3Yr', days: 1095 },
+  { id: '5y', label: '5Yr', days: 1825 },
+  { id: '10y', label: '10Yr', days: 3652 },
+  { id: 'max', label: 'Max', days: 10000 },
+] as const;
+
+const SCREENER_DAY_SET = new Set<number>(SCREENER_RANGES.map((range) => range.days));
+
+function isScreenerChartId(value: string): value is ScreenerChartId {
+  return Object.prototype.hasOwnProperty.call(SCREENER_CHARTS, value);
+}
+
+function isScreenerDays(value: number): boolean {
+  return SCREENER_DAY_SET.has(value);
+}
+
+const CHART_LINE = 'hsl(243, 93%, 67%)';
+const CHART_BAR = 'hsl(225, 90%, 88%)';
+const CHART_OPM = '#f08c00';
+const CHART_NPM = '#0ea5a0';
+const CHART_MEDIAN = 'hsl(0, 0%, 70%)';
+const BAR_METRICS = new Set(['EPS', 'Quarter Sales', 'Sales', 'Book value', 'EBITDA', 'Quarter EBITDA']);
+
+interface ChartPoint {
+  t: number;
+  v: number;
+}
+
+interface ChartSeries {
+  metric: string;
+  label: string;
+  points: ChartPoint[];
+  axis: 'left' | 'right';
+  kind: 'bar' | 'line' | 'median';
+  color: string;
+}
+
+interface ScreenerSearchHit {
+  id: number;
+  url: string;
+}
+
+interface ScreenerDataset {
+  metric?: string;
+  label?: string;
+  values?: unknown;
+}
+
+function matchScreenerCompany(symbol: string, hits: ScreenerSearchHit[]): { id: number; consolidated: boolean } | null {
+  const sym = symbol.trim().toLowerCase();
+  if (!sym) return null;
+  const standalone = `/company/${sym}/`;
+  const consolidated = `/company/${sym}/consolidated/`;
+  const hit = hits.find((row) => {
+    const url = row.url.trim().toLowerCase();
+    return url === standalone || url === consolidated;
+  });
+  if (!hit || !Number.isFinite(hit.id)) return null;
+  return { id: hit.id, consolidated: hit.url.trim().toLowerCase() === consolidated };
+}
+
+function styleFor(metric: string): Pick<ChartSeries, 'axis' | 'kind' | 'color'> {
+  if (metric.startsWith('Median')) return { axis: 'right', kind: 'median', color: CHART_MEDIAN };
+  if (metric === 'OPM') return { axis: 'right', kind: 'line', color: CHART_OPM };
+  if (metric === 'NPM') return { axis: 'right', kind: 'line', color: CHART_NPM };
+  if (BAR_METRICS.has(metric)) return { axis: 'left', kind: 'bar', color: CHART_BAR };
+  return { axis: 'right', kind: 'line', color: CHART_LINE };
+}
+
+function collapseClosePoints(points: ChartPoint[], gapMs: number): ChartPoint[] {
+  const out: ChartPoint[] = [];
+  for (const point of points) {
+    const prev = out[out.length - 1];
+    if (prev && point.t - prev.t < gapMs) out[out.length - 1] = point;
+    else out.push(point);
+  }
+  return out;
+}
+
+function parseTime(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
+  const t = Date.parse(`${value.slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(t) ? t : null;
+}
+
+function parseValue(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+function orderSeries(series: ChartSeries[], query: string): ChartSeries[] {
+  const order = query.split('-');
+  return [...series].sort((a, b) => {
+    const ai = order.indexOf(a.metric);
+    const bi = order.indexOf(b.metric);
+    return (ai < 0 ? order.length : ai) - (bi < 0 ? order.length : bi);
+  });
+}
+
+function parseScreenerDatasets(raw: ScreenerDataset[]): ChartSeries[] {
+  const out: ChartSeries[] = [];
+  for (const row of raw) {
+    const metric = typeof row.metric === 'string' ? row.metric : '';
+    const label = typeof row.label === 'string' && row.label ? row.label : metric;
+    if (!metric || !Array.isArray(row.values)) continue;
+    const points: ChartPoint[] = [];
+    for (const pair of row.values) {
+      if (!Array.isArray(pair)) continue;
+      const t = parseTime(pair[0]);
+      const v = parseValue(pair[1]);
+      if (t == null || v == null) continue;
+      points.push({ t, v });
+    }
+    points.sort((a, b) => a.t - b.t);
+    if (!points.length) continue;
+    const style = styleFor(metric);
+    const plotted = style.kind === 'bar' ? collapseClosePoints(points, 14 * 86_400_000) : points;
+    out.push({ metric, label, points: plotted, ...style });
+  }
+  return out;
 }
 
 const SCREENER_UA =

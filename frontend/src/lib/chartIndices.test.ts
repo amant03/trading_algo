@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { stripYahooTicker, yahooTicker } from '../../api/chart.ts';
+
+const chartSource = readFileSync(new URL('../../api/chart.ts', import.meta.url), 'utf8');
+assert.equal(/^\s*import\s/m.test(chartSource), false, 'api/chart.ts must stay import-free or the Vercel lambda 500s');
 
 assert.equal(yahooTicker('NIFTY'), '^NSEI');
 assert.equal(yahooTicker('NIFTY50'), '^NSEI');
