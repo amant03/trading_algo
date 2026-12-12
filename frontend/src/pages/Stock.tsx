@@ -100,6 +100,17 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'explore', label: 'Explore research' },
 ];
 
+/** Home-page indices open the stock chart route. They have a price history
+ *  and no company statements, so the page is the chart plus technicals. */
+const INDEX_PAGE: Record<string, { name: string; exchange: 'NSE' | 'BSE' }> = {
+  NIFTY: { name: 'NIFTY 50', exchange: 'NSE' },
+  NIFTY50: { name: 'NIFTY 50', exchange: 'NSE' },
+  SENSEX: { name: 'SENSEX', exchange: 'BSE' },
+  BANKNIFTY: { name: 'BANK NIFTY', exchange: 'NSE' },
+  NIFTYIT: { name: 'NIFTY IT', exchange: 'NSE' },
+  NIFTYMIDCAP: { name: 'NIFTY MIDCAP 50', exchange: 'NSE' },
+};
+
 const signalsCache = new Map<string, Signal[]>();
 const signalsInflight = new Map<string, Promise<Signal[]>>();
 
@@ -313,7 +324,7 @@ const GROUP_OF: Record<string, (typeof IND_GROUPS)[number]> = {
   'Volume': 'Volume',
 };
 
-function TechnicalTab({ upper, livePrice, liveTs }: { upper: string; livePrice?: number | null; liveTs?: number | null }) {
+function TechnicalTab({ upper, livePrice, liveTs, marketLabel = 'NSE' }: { upper: string; livePrice?: number | null; liveTs?: number | null; marketLabel?: string }) {
   // Daily bars by default: the indicator deck (SMA50/200, ATR, trend) is
   // calibrated for daily data, not 1-minute noise.
   const [range, setRange] = useState<AdvRangeId>('1y');
@@ -518,7 +529,7 @@ function TechnicalTab({ upper, livePrice, liveTs }: { upper: string; livePrice?:
 
   return (
     <div>
-      <AdvChart symbol={upper} rows={rows} livePrice={livePrice} liveTs={liveTs} range={range} onRangeChange={setRange} />
+      <AdvChart symbol={upper} rows={rows} livePrice={livePrice} liveTs={liveTs} range={range} onRangeChange={setRange} marketLabel={marketLabel} />
       {loading && <div className="dim" style={{ fontSize: 12, marginTop: 8, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>loading {range} candles...</div>}
       {!loading && err && <div className="empty">{err}</div>}
 
@@ -629,6 +640,7 @@ function SignalFeed({ signals, empty }: { signals: Signal[]; empty: string }) {
 export default function Stock() {
   const { symbol = '' } = useParams();
   const upper = symbol.toUpperCase();
+  const indexPage = INDEX_PAGE[upper];
   const toast = useToast();
 
   const snapshots = useLive((s) => s.snapshots);
@@ -727,11 +739,24 @@ export default function Stock() {
 
   useEffect(() => {
     setInstrument((prev) => {
+      const listed = INDEX_PAGE[upper];
+      const s = snapshots[upper];
+      if (listed) {
+        return {
+          id: 0,
+          symbol: upper,
+          name: listed.name,
+          sector: 'Index',
+          isin: '',
+          exchange: listed.exchange,
+          marketCap: 0,
+          basePrice: s?.price ?? 0,
+        };
+      }
       const fromStore = storeInstruments.find((i) => i.symbol === upper);
       if (fromStore) return fromStore;
       const a = fundamentals[upper];
       if (a) return { id: 0, symbol: upper, name: a.name ?? upper, sector: a.sector ?? '', isin: '', exchange: 'NSE', marketCap: a.marketCap ?? 0, basePrice: a.price };
-      const s = snapshots[upper];
       const fromUni = universe.find((u) => u.symbol === upper);
       if (fromUni) {
         // No industry on the universe row itself; the store carries one, and
@@ -762,26 +787,29 @@ export default function Stock() {
     setModelBusy(false);
     setModelRetryFailed(false);
     void refreshSymbols([upper]);
-    // any symbol - inside or outside the nightly universe - gets full
-    // fundamentals/AI/competition data on demand via the free relay
-    void ensureFundamentals([upper]).finally(() => setModelAttempted(true));
-    void fetchRelayNews(upper).then((arts) => {
-      if (arts.length) setStockNewsArt(arts);
-    });
-
-    get<Signal[]>(`/api/instruments/${upper}/signals?limit=30`)
-      .then((apiSignals) => {
-        if (apiSignals.length) {
-          setSignals(apiSignals);
-        } else {
-          // API returned empty - one symbol file, never the full history dump
-          loadSignalsFromJson(upper).then(setSignals).catch(() => {});
-        }
-      })
-      .catch(() => {
-        // API 404 on the static host - one symbol file, never the full history dump
-        loadSignalsFromJson(upper).then(setSignals).catch(() => {});
+    // Indices are a price series. Company fundamentals, filings and news
+    // relays do not apply, and a failed model fetch would sit beside the chart.
+    if (INDEX_PAGE[upper]) {
+      setModelAttempted(true);
+    } else {
+      void ensureFundamentals([upper]).finally(() => setModelAttempted(true));
+      void fetchRelayNews(upper).then((arts) => {
+        if (arts.length) setStockNewsArt(arts);
       });
+      get<Signal[]>(`/api/instruments/${upper}/signals?limit=30`)
+        .then((apiSignals) => {
+          if (apiSignals.length) {
+            setSignals(apiSignals);
+          } else {
+            // API returned empty - one symbol file, never the full history dump
+            loadSignalsFromJson(upper).then(setSignals).catch(() => {});
+          }
+        })
+        .catch(() => {
+          // API 404 on the static host - one symbol file, never the full history dump
+          loadSignalsFromJson(upper).then(setSignals).catch(() => {});
+        });
+    }
 
     // Keep this stock's own quote warm while the page is open: the bulk relay
     // only carries the top names, so a mid-cap would otherwise stay frozen at
@@ -898,10 +926,14 @@ export default function Stock() {
       ? analysis.name
       : upper;
   usePageMeta({
-    title: `${upper} Share Price, Chart & Peers | TradeAlgo`,
-    description: seoName === upper
-      ? `${upper} share price, candlestick chart, peer comparison, fundamentals, news sentiment, and paper trading on TradeAlgo.`
-      : `${seoName} (${upper}) share price, chart, peer comparison, fundamentals, news, and paper trading on TradeAlgo.`,
+    title: indexPage
+      ? `${indexPage.name} chart | TradeAlgo`
+      : `${upper} Share Price, Chart & Peers | TradeAlgo`,
+    description: indexPage
+      ? `${indexPage.name} price chart, ranges and technical read on TradeAlgo.`
+      : seoName === upper
+        ? `${upper} share price, candlestick chart, peer comparison, fundamentals, news sentiment, and paper trading on TradeAlgo.`
+        : `${seoName} (${upper}) share price, chart, peer comparison, fundamentals, news, and paper trading on TradeAlgo.`,
     path: pathname,
     noindex: !listedShape,
   });
@@ -1012,8 +1044,14 @@ export default function Stock() {
       )}
 
       <div className="tabs">
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
+        {(indexPage
+          ? [
+              { id: 'overview' as Tab, label: 'Chart' },
+              { id: 'technical' as Tab, label: 'Technical' },
+            ]
+          : TABS
+        ).map((t) => (
+          <button key={t.id} className={(indexPage ? view : tab) === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
             {t.label}
           </button>
         ))}
@@ -1061,14 +1099,16 @@ export default function Stock() {
                 <h3>Price history</h3>
                 <span className="hint">
                   {dayRows.length > 1
-                    ? `${ovRange.toUpperCase()} - real NSE - IST`
+                    ? indexPage
+                      ? `${ovRange.toUpperCase()} · ${indexPage.exchange} index · IST`
+                      : `${ovRange.toUpperCase()} - real NSE - IST`
                     : dayLoading
                       ? 'loading candles...'
                       : 'chart feed unavailable - retry in a moment'}
                 </span>
               </div>
               {dayRows.length > 1 ? (
-                <AdvChart symbol={upper} rows={dayRows} livePrice={quotePrice} liveTs={snap?.ts ?? null} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} />
+                <AdvChart symbol={upper} rows={dayRows} livePrice={quotePrice} liveTs={snap?.ts ?? null} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} marketLabel={indexPage?.exchange ?? 'NSE'} />
               ) : dayLoading ? (
                 <div className="empty" style={{ minHeight: 330, display: 'grid', placeItems: 'center' }}>
                   <div>
@@ -1091,13 +1131,13 @@ export default function Stock() {
                   </div>
                 </div>
               )}
-              <QuickRatios symbol={upper} analysis={analysis} />
+              {!indexPage && <QuickRatios symbol={upper} analysis={analysis} />}
             </div>
 
             <div className="panel reveal reveal-1">
               <div className="panel-title">
-                <h3>Ratings &amp; verdict</h3>
-                <span className="hint">technical - analyst - model</span>
+                <h3>{indexPage ? 'Technicals' : 'Ratings & verdict'}</h3>
+                <span className="hint">{indexPage ? 'from the price series' : 'technical - analyst - model'}</span>
               </div>
               <div className="rating-gauges">
                 <RatingGauge
@@ -1108,25 +1148,39 @@ export default function Stock() {
                   onMore={() => setTab('technical')}
                   moreLabel="More technicals"
                 />
-                <RatingGauge
-                  title="Analyst rating"
-                  label={anRating.label}
-                  score={anRating.score}
-                  caption={anRating.covered ? `${anRating.rating} - ${anRating.scoreOutOf100}/100${anRating.analysts ? ` - ${anRating.analysts} analysts` : ''}` : 'no analyst coverage yet'}
-                  targetLabel={anRating.targetLabel}
-                  targetValue={anRating.target != null ? fmt(anRating.target) : undefined}
-                  upside={anRating.upside}
-                  onMore={analysis ? () => setTab('fundamentals') : undefined}
-                  moreLabel="See forecast"
-                />
+                {!indexPage && (
+                  <RatingGauge
+                    title="Analyst rating"
+                    label={anRating.label}
+                    score={anRating.score}
+                    caption={anRating.covered ? `${anRating.rating} - ${anRating.scoreOutOf100}/100${anRating.analysts ? ` - ${anRating.analysts} analysts` : ''}` : 'no analyst coverage yet'}
+                    targetLabel={anRating.targetLabel}
+                    targetValue={anRating.target != null ? fmt(anRating.target) : undefined}
+                    upside={anRating.upside}
+                    onMore={analysis ? () => setTab('fundamentals') : undefined}
+                    moreLabel="See forecast"
+                  />
+                )}
               </div>
               <div className="rating-counts">
                 <span><b className="buy">{techRating.buy}</b> buy</span>
                 <span><b>{techRating.neutral}</b> neutral</span>
                 <span><b className="sell">{techRating.sell}</b> sell</span>
-                <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>
+                {!indexPage && <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>}
               </div>
-              {analysis && analysis.verdict?.rating ? (
+              {indexPage ? (
+                tech ? (
+                  <div className="dual-verdict">
+                    <div className="dv-card">
+                      <div className="dv-k">Technical read - days to weeks</div>
+                      <div className="dv-v" style={{ color: tech.verdict.stance === 'BUY' ? 'var(--up)' : tech.verdict.stance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
+                        {tech.verdict.stance} - {tech.verdict.trend}
+                      </div>
+                      <div className="dv-why">{plain(tech.verdict.why[0]) || 'Waiting on daily candles for the trend read.'}</div>
+                    </div>
+                  </div>
+                ) : null
+              ) : analysis && analysis.verdict?.rating ? (
                 <div>
                   <div className="rating-model-line">
                     <span>Our model</span>
@@ -1183,6 +1237,8 @@ export default function Stock() {
               )}
             </div>
           </div>
+          {!indexPage && (
+            <>
           <div className="perplexity-grid">
             <NotablePriceMovement symbol={upper} rows={dayRows} />
             <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />
@@ -1220,10 +1276,12 @@ export default function Stock() {
           )}
           <OwnershipPanel symbol={upper} compact />
           <DocumentsPanel symbol={upper} onOpenConcalls={() => setTab('concalls')} />
+            </>
+          )}
         </div>
       )}
 
-      {tab === 'explore' && (
+      {tab === 'explore' && !indexPage && (
         <nav className="explore-tabs" aria-label="Research sections">
           {DETAIL_TABS.map((item) => (
             <button
@@ -1240,8 +1298,8 @@ export default function Stock() {
 
       {view === 'technical' && (
         <div>
-          <TechnicalTab upper={upper} livePrice={quotePrice} liveTs={snap?.ts ?? null} />
-          <div className="panel" style={{ marginTop: 16 }}>
+          <TechnicalTab upper={upper} livePrice={quotePrice} liveTs={snap?.ts ?? null} marketLabel={indexPage?.exchange ?? 'NSE'} />
+          {!indexPage && <div className="panel" style={{ marginTop: 16 }}>
             <div className="panel-title">
               <h3>Recent signals - {upper}</h3>
               <span className="hint">eight strategies - latest first</span>
@@ -1249,7 +1307,7 @@ export default function Stock() {
             <div className="sig-scroll">
               <SignalFeed signals={signals} empty={`No signals yet for ${upper}.`} />
             </div>
-          </div>
+          </div>}
         </div>
       )}
 
