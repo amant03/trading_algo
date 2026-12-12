@@ -1,31 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import { fmt, fmtPct, cls } from '../format';
 import { loadTech } from '../lib/screenData';
 import type { TechRow } from '../lib/lenses';
 import type { StockAnalysis } from '../types';
+import { METRIC_BY_ID, METRIC_DEFS, METRIC_GROUPS, METRICS, formatMetric, unitText } from '../lib/screenerMetrics';
+import {
+  SAMPLE_SCREENS,
+  backspace,
+  commitValue,
+  completeClauses,
+  describeClauses,
+  editorFromClauses,
+  editorIsBlank,
+  emptyEditor,
+  matchesClauses,
+  parseQuery,
+  queryTokens,
+  selectSuggestion,
+  setFragment,
+  suggestions,
+  type Clause,
+  type EditorState,
+  type Join,
+  type Op,
+  type SampleScreen,
+  type Suggestion,
+} from '../lib/screenerQuery';
 import './custom-screener.css';
-
-type Unit = 'pct' | 'x' | 'cr' | 'rs' | 'score';
-type Group = 'Size' | 'Valuation' | 'Profitability' | 'Growth' | 'Balance sheet' | 'Ownership' | 'Scores';
-type Op = 'gte' | 'lte' | 'gt' | 'lt' | 'eq' | 'between';
-
-interface Metric {
-  id: string;
-  label: string;
-  unit: Unit;
-  group: Group;
-  get: (a: StockAnalysis, tech?: TechRow) => number | null;
-}
-
-interface Condition {
-  id: string;
-  metric: string;
-  op: Op;
-  min: string;
-  max: string;
-}
 
 interface Row {
   a: StockAnalysis;
@@ -35,270 +38,57 @@ interface Row {
 
 interface SavedScreen {
   name: string;
-  conditions: Condition[];
-  match: 'all' | 'any';
+  clauses: Clause[];
   sortMetric: string;
   sortDir: 'asc' | 'desc';
 }
 
-const METRICS: Metric[] = [
-  { id: 'price', label: 'Price', unit: 'rs', group: 'Size', get: (a) => a.price },
-  {
-    id: 'marketCap',
-    label: 'Market cap',
-    unit: 'cr',
-    group: 'Size',
-    get: (a) => (a.marketCap == null ? null : a.marketCap / 1e7),
-  },
-  { id: 'pe', label: 'P/E', unit: 'x', group: 'Valuation', get: (a) => a.metrics?.pe ?? null },
-  { id: 'pb', label: 'P/B', unit: 'x', group: 'Valuation', get: (a) => a.metrics?.pb ?? null },
-  { id: 'ps', label: 'P/S', unit: 'x', group: 'Valuation', get: (a) => a.metrics?.ps ?? null },
-  { id: 'peg', label: 'PEG', unit: 'x', group: 'Valuation', get: (a) => a.metrics?.peg ?? null },
-  {
-    id: 'highDistance',
-    label: 'Below 52W high',
-    unit: 'pct',
-    group: 'Valuation',
-    get: (a) => {
-      const high = a.metrics?.fiftyTwoWeekHigh;
-      return high && high > 0 ? ((a.price - high) / high) * 100 : null;
-    },
-  },
-  {
-    id: 'upside',
-    label: 'Upside to target',
-    unit: 'pct',
-    group: 'Valuation',
-    get: (a) => {
-      const target = a.metrics?.targetMean;
-      return target && a.price > 0 ? ((target - a.price) / a.price) * 100 : null;
-    },
-  },
-  { id: 'roe', label: 'ROE', unit: 'pct', group: 'Profitability', get: (a) => a.metrics?.roe ?? null },
-  { id: 'roce', label: 'ROCE', unit: 'pct', group: 'Profitability', get: (a) => a.metrics?.roce ?? null },
-  { id: 'roa', label: 'ROA', unit: 'pct', group: 'Profitability', get: (a) => a.metrics?.roa ?? null },
-  {
-    id: 'netMargin',
-    label: 'Net margin',
-    unit: 'pct',
-    group: 'Profitability',
-    get: (a) => a.metrics?.netMargin ?? null,
-  },
-  {
-    id: 'operatingMargin',
-    label: 'Operating margin',
-    unit: 'pct',
-    group: 'Profitability',
-    get: (a) => a.metrics?.operatingMargin ?? null,
-  },
-  {
-    id: 'revenueGrowth',
-    label: 'Revenue growth',
-    unit: 'pct',
-    group: 'Growth',
-    get: (a) => a.metrics?.revenueGrowth ?? null,
-  },
-  {
-    id: 'profitGrowth',
-    label: 'Profit growth',
-    unit: 'pct',
-    group: 'Growth',
-    get: (a) => a.metrics?.earningsGrowth ?? a.metrics?.growth ?? null,
-  },
-  {
-    id: 'debtToEquity',
-    label: 'Debt / equity',
-    unit: 'x',
-    group: 'Balance sheet',
-    get: (a) => a.metrics?.debtToEquity ?? null,
-  },
-  {
-    id: 'currentRatio',
-    label: 'Current ratio',
-    unit: 'x',
-    group: 'Balance sheet',
-    get: (a) => a.metrics?.currentRatio ?? null,
-  },
-  {
-    id: 'promoter',
-    label: 'Promoter holding',
-    unit: 'pct',
-    group: 'Ownership',
-    get: (a) => a.metrics?.promoterHolding ?? null,
-  },
-  {
-    id: 'fii',
-    label: 'FII holding',
-    unit: 'pct',
-    group: 'Ownership',
-    get: (a) => a.metrics?.fiiHolding ?? null,
-  },
-  {
-    id: 'dividendYield',
-    label: 'Dividend yield',
-    unit: 'pct',
-    group: 'Ownership',
-    get: (a) => a.metrics?.dividendYield ?? null,
-  },
-  { id: 'beta', label: 'Beta', unit: 'x', group: 'Balance sheet', get: (a) => a.metrics?.beta ?? null },
-  {
-    id: 'verdict',
-    label: 'Our score',
-    unit: 'score',
-    group: 'Scores',
-    get: (a) => (a.verdict ? a.verdict.score : null),
-  },
-  {
-    id: 'buffett',
-    label: 'Buffett score',
-    unit: 'score',
-    group: 'Scores',
-    get: (a) => a.screens?.buffett?.score ?? null,
-  },
-  {
-    id: 'lynch',
-    label: 'Lynch score',
-    unit: 'score',
-    group: 'Scores',
-    get: (a) => a.screens?.lynch?.score ?? null,
-  },
-  {
-    id: 'graham',
-    label: 'Graham score',
-    unit: 'score',
-    group: 'Scores',
-    get: (a) => a.screens?.graham?.score ?? null,
-  },
-  {
-    id: 'tech',
-    label: 'Technical score',
-    unit: 'score',
-    group: 'Scores',
-    get: (_a, tech) => tech?.techScore ?? null,
-  },
-];
-
-const METRIC_BY_ID = new Map(METRICS.map((metric) => [metric.id, metric]));
-const GROUPS: Group[] = ['Size', 'Valuation', 'Profitability', 'Growth', 'Balance sheet', 'Ownership', 'Scores'];
-
-const PRESETS: {
-  id: string;
-  label: string;
-  note: string;
-  sort: string;
-  conditions: { metric: string; op: Op; min: string; max?: string }[];
-}[] = [
-  {
-    id: 'quality',
-    label: 'Quality compounders',
-    note: 'ROE and ROCE above 15%, low debt, growing sales',
-    sort: 'roce',
-    conditions: [
-      { metric: 'roe', op: 'gte', min: '15' },
-      { metric: 'roce', op: 'gte', min: '15' },
-      { metric: 'debtToEquity', op: 'lte', min: '0.5' },
-      { metric: 'revenueGrowth', op: 'gte', min: '10' },
-    ],
-  },
-  {
-    id: 'profit',
-    label: 'Profit givers',
-    note: 'Large caps with more than 15% profit growth',
-    sort: 'profitGrowth',
-    conditions: [
-      { metric: 'marketCap', op: 'gte', min: '5000' },
-      { metric: 'profitGrowth', op: 'gte', min: '15' },
-    ],
-  },
-  {
-    id: 'value',
-    label: 'Value stocks',
-    note: 'P/E below 20 and PEG below 1.5',
-    sort: 'pe',
-    conditions: [
-      { metric: 'pe', op: 'lte', min: '20' },
-      { metric: 'peg', op: 'lte', min: '1.5' },
-    ],
-  },
-  {
-    id: 'promoter',
-    label: 'Promoter rich',
-    note: 'Promoters hold more than half the company',
-    sort: 'promoter',
-    conditions: [{ metric: 'promoter', op: 'gte', min: '50' }],
-  },
-  {
-    id: 'dividend',
-    label: 'Dividend yielders',
-    note: 'Dividend yield at least 2%',
-    sort: 'dividendYield',
-    conditions: [{ metric: 'dividendYield', op: 'gte', min: '2' }],
-  },
-  {
-    id: 'momentum',
-    label: 'Momentum leaders',
-    note: 'TradingView daily technical score 60 or better',
-    sort: 'tech',
-    conditions: [{ metric: 'tech', op: 'gte', min: '60' }],
-  },
-];
-
 const STORAGE_KEY = 'tradealgo.custom-screens.v1';
-let conditionSeq = 0;
+const OPS = new Set<Op>(['gt', 'gte', 'lt', 'lte', 'eq', 'between']);
 
-function draftCondition(metric = 'marketCap', op: Op = 'gte', min = '1000'): Condition {
-  conditionSeq += 1;
-  return { id: `c${conditionSeq}`, metric, op, min, max: '' };
+function wantsList(phase: EditorState['phase']) {
+  return phase !== 'value' && phase !== 'value2';
 }
 
-function numeric(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed.replace(/,/g, ''));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function unitText(unit: Unit): string {
-  if (unit === 'pct') return '%';
-  if (unit === 'x') return 'x';
-  if (unit === 'cr') return '₹ cr';
-  return '';
-}
-
-function formatMetric(metric: Metric | undefined, value: number | null): string {
-  if (!metric || value == null || !Number.isFinite(value)) return '—';
-  if (metric.unit === 'pct') return `${value.toFixed(2)}%`;
-  if (metric.unit === 'x') return `${value.toFixed(2)}x`;
-  if (metric.unit === 'score') return value.toFixed(0);
-  if (metric.unit === 'cr') {
-    return `₹${Math.round(value).toLocaleString('en-IN')} cr`;
-  }
-  return fmt(value);
-}
-
-function opMatches(value: number, condition: Condition): boolean {
-  const min = numeric(condition.min);
-  const max = numeric(condition.max);
-  if (condition.op === 'between') {
-    if (min == null || max == null) return true;
-    const low = Math.min(min, max);
-    const high = Math.max(min, max);
-    return value >= low && value <= high;
-  }
-  if (min == null) return true;
-  if (condition.op === 'gte') return value >= min;
-  if (condition.op === 'lte') return value <= min;
-  if (condition.op === 'gt') return value > min;
-  if (condition.op === 'lt') return value < min;
-  return Math.abs(value - min) < 1e-9;
+function isClause(value: unknown, index: number, join: Join): Clause | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  const metric = typeof row.metric === 'string' ? row.metric : '';
+  const op = typeof row.op === 'string' ? row.op : '';
+  if (!METRIC_BY_ID.has(metric) || !OPS.has(op as Op)) return null;
+  const ownJoin: Join = row.join === 'OR' ? 'OR' : row.join === 'AND' ? 'AND' : index === 0 ? 'AND' : join;
+  return {
+    metric,
+    op: op as Op,
+    min: typeof row.min === 'string' ? row.min : '',
+    max: typeof row.max === 'string' ? row.max : '',
+    join: index === 0 ? 'AND' : ownJoin,
+  };
 }
 
 function readSaved(): SavedScreen[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as SavedScreen[];
-    return Array.isArray(parsed) ? parsed.filter((screen) => screen?.name && Array.isArray(screen.conditions)) : [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const screens: SavedScreen[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const row = item as Record<string, unknown>;
+      const name = typeof row.name === 'string' ? row.name.trim() : '';
+      if (!name) continue;
+      const sortMetric = typeof row.sortMetric === 'string' && METRIC_BY_ID.has(row.sortMetric) ? row.sortMetric : 'marketCap';
+      const sortDir = row.sortDir === 'asc' ? 'asc' : 'desc';
+      const legacyJoin: Join = row.match === 'any' ? 'OR' : 'AND';
+      const source = Array.isArray(row.clauses) ? row.clauses : Array.isArray(row.conditions) ? row.conditions : null;
+      if (!source) continue;
+      const clauses = source
+        .map((condition, index) => isClause(condition, index, legacyJoin))
+        .filter((clause): clause is Clause => clause != null);
+      screens.push({ name, clauses, sortMetric, sortDir });
+    }
+    return screens;
   } catch {
     return [];
   }
@@ -312,15 +102,267 @@ function persistSaved(screens: SavedScreen[]) {
   }
 }
 
+function Highlight({ text, query }: { text: string; query: string }) {
+  const needle = query.trim();
+  const at = needle ? text.toLowerCase().indexOf(needle.toLowerCase()) : -1;
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{text.slice(at, at + needle.length)}</mark>
+      {text.slice(at + needle.length)}
+    </>
+  );
+}
+
+function QueryField({
+  editor,
+  onChange,
+  onError,
+}: {
+  editor: EditorState;
+  onChange: (next: EditorState) => void;
+  onError: (message: string) => void;
+}) {
+  const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const blurTimer = useRef(0);
+  const phaseRef = useRef(editor.phase);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const tokens = queryTokens(editor, METRIC_DEFS);
+  const rows = useMemo(() => suggestions(editor, METRIC_DEFS), [editor]);
+  const options = useMemo(() => rows.flatMap((row) => (row.kind === 'option' ? [row.suggestion] : [])), [rows]);
+  const activeIndex = options.length ? Math.min(active, options.length - 1) : 0;
+  const showList = open && wantsList(editor.phase);
+  const metric = editor.metricId ? METRIC_BY_ID.get(editor.metricId) : undefined;
+  const unit = metric ? unitText(metric.unit) : '';
+  const blank = tokens.length === 0 && !editor.fragment;
+  const placeholder = blank
+    ? 'Eg: Market cap > 1000 AND ROE > 15'
+    : editor.phase === 'op'
+      ? 'Type >  <  >=  or between'
+      : editor.phase === 'value'
+        ? unit
+          ? `Number (${unit})`
+          : 'Number'
+        : editor.phase === 'value2'
+          ? 'Max'
+          : editor.phase === 'join'
+            ? 'AND or OR'
+            : 'Next ratio';
+
+  useEffect(() => {
+    setActive(0);
+  }, [editor.fragment, editor.phase, editor.metricId]);
+
+  useEffect(() => {
+    if (phaseRef.current === editor.phase) return;
+    phaseRef.current = editor.phase;
+    if (document.activeElement !== inputRef.current) return;
+    setOpen(wantsList(editor.phase));
+  }, [editor.phase]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!list || !item) return;
+    const top = item.offsetTop;
+    const bottom = top + item.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }, [activeIndex, showList, editor.fragment]);
+
+  const pick = (suggestion: Suggestion) => {
+    onError('');
+    window.clearTimeout(blurTimer.current);
+    const next = selectSuggestion(editor, suggestion, METRIC_DEFS);
+    onChange(next);
+    setOpen(wantsList(next.phase));
+    inputRef.current?.focus();
+  };
+
+  let optionIndex = -1;
+
+  return (
+    <div className="cs-query-wrap">
+      <div
+        className="cs-query"
+        onMouseDown={(event) => {
+          const target = event.target as HTMLElement;
+          if (target.closest('input, button')) return;
+          event.preventDefault();
+          inputRef.current?.focus();
+        }}
+      >
+        {tokens.map((token, index) => (
+          <span key={`${token.kind}-${index}`} className={`cs-token cs-token-${token.kind}`}>
+            {token.text}
+          </span>
+        ))}
+        <input
+          ref={inputRef}
+          className="cs-q-input"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showList}
+          aria-controls={listId}
+          aria-activedescendant={showList && options[activeIndex] ? `${listId}-${activeIndex}` : undefined}
+          aria-label="Screener query"
+          value={editor.fragment}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          inputMode={editor.phase === 'value' || editor.phase === 'value2' ? 'decimal' : 'text'}
+          onMouseDown={() => {
+            window.clearTimeout(blurTimer.current);
+            setOpen(wantsList(editor.phase));
+          }}
+          onFocus={() => {
+            window.clearTimeout(blurTimer.current);
+            setOpen(wantsList(editor.phase));
+          }}
+          onBlur={() => {
+            window.clearTimeout(blurTimer.current);
+            blurTimer.current = window.setTimeout(() => {
+              if (document.activeElement !== inputRef.current) setOpen(false);
+            }, 140);
+          }}
+          onChange={(event) => {
+            onError('');
+            const next = setFragment(editor, event.target.value, METRIC_DEFS);
+            onChange(next);
+            setOpen(wantsList(next.phase));
+          }}
+          onPaste={(event) => {
+            const text = event.clipboardData.getData('text');
+            if (!/(>=|<=|>|<|=|\b(?:and|or)\b)/i.test(text)) return;
+            const parsed = parseQuery(text, METRIC_DEFS);
+            event.preventDefault();
+            if (!parsed?.clauses.length) {
+              onError('Could not read that query. Type a ratio and pick it from the list.');
+              return;
+            }
+            onError('');
+            onChange(parsed);
+            setOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' && showList && options.length) {
+              event.preventDefault();
+              setActive((index) => (Math.min(index, options.length - 1) + 1) % options.length);
+              return;
+            }
+            if (event.key === 'ArrowUp' && showList && options.length) {
+              event.preventDefault();
+              setActive((index) => (Math.min(index, options.length - 1) - 1 + options.length) % options.length);
+              return;
+            }
+            if ((event.key === 'Enter' || event.key === 'Tab') && showList && options[activeIndex]) {
+              event.preventDefault();
+              pick(options[activeIndex]);
+              return;
+            }
+            if (event.key === 'Enter' && (editor.phase === 'value' || editor.phase === 'value2')) {
+              event.preventDefault();
+              const next = commitValue(editor);
+              if (next !== editor) {
+                onChange(next);
+                setOpen(next.phase === 'join');
+              }
+              return;
+            }
+            if (event.key === 'Backspace' && editor.fragment === '') {
+              event.preventDefault();
+              onChange(backspace(editor, METRIC_DEFS));
+              setOpen(true);
+              return;
+            }
+            if (event.key === 'Escape') setOpen(false);
+          }}
+        />
+        {editorIsBlank(editor) ? null : (
+          <button
+            type="button"
+            className="cs-query-clear"
+            aria-label="Clear query"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              onError('');
+              onChange(emptyEditor());
+              inputRef.current?.focus();
+            }}
+          >
+            ×
+          </button>
+        )}
+        {showList ? (
+          <div
+            id={listId}
+            ref={listRef}
+            className="cs-suggest"
+            role="listbox"
+            aria-label="Matching ratios"
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            {editor.phase === 'metric' && editor.fragment.trim() && options.length > 0 ? (
+              <div className="cs-suggest-head">{options.length} matching</div>
+            ) : null}
+            {rows.map((row) => {
+              if (row.kind === 'header') {
+                return (
+                  <div key={row.label} className="cs-suggest-head">
+                    {row.label}
+                  </div>
+                );
+              }
+              optionIndex += 1;
+              const index = optionIndex;
+              const suggestion = row.suggestion;
+              return (
+                <button
+                  id={`${listId}-${index}`}
+                  key={`${suggestion.kind}-${suggestion.value}`}
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  data-active={index === activeIndex ? 'true' : 'false'}
+                  className="cs-suggest-item"
+                  onMouseEnter={() => setActive(index)}
+                  onClick={() => pick(suggestion)}
+                >
+                  <span className={suggestion.kind === 'metric' ? 'cs-suggest-label' : 'cs-suggest-symbol'}>
+                    {suggestion.kind === 'metric' ? <Highlight text={suggestion.label} query={editor.fragment} /> : suggestion.label}
+                  </span>
+                  <span className="cs-suggest-meta">
+                    {suggestion.detail}
+                    {suggestion.group ? <em>{suggestion.group}</em> : null}
+                  </span>
+                </button>
+              );
+            })}
+            {options.length === 0 ? <div className="cs-suggest-empty">No matching ratio</div> : null}
+          </div>
+        ) : null}
+      </div>
+      <p className="cs-query-hint">
+        Type a ratio. <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Tab</kbd> or <kbd>Enter</kbd> selects. Keep picking from the
+        list that pops in.
+      </p>
+    </div>
+  );
+}
+
 export default function CustomScreener() {
   const navigate = useNavigate();
   const fundamentals = useLive((state) => state.fundamentals);
   const snapshots = useLive((state) => state.snapshots);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
-  const [draft, setDraft] = useState<Condition[]>(() => [draftCondition()]);
-  const [applied, setApplied] = useState<Condition[]>(() => [draftCondition()]);
-  const [match, setMatch] = useState<'all' | 'any'>('all');
-  const [appliedMatch, setAppliedMatch] = useState<'all' | 'any'>('all');
+  const [editor, setEditor] = useState<EditorState>(emptyEditor);
+  const [applied, setApplied] = useState<Clause[]>([]);
   const [sortMetric, setSortMetric] = useState('marketCap');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [sector, setSector] = useState('all');
@@ -328,6 +370,7 @@ export default function CustomScreener() {
   const [limit, setLimit] = useState(25);
   const [saved, setSaved] = useState<SavedScreen[]>(readSaved);
   const [saveName, setSaveName] = useState('');
+  const [queryError, setQueryError] = useState('');
 
   useEffect(() => {
     let live = true;
@@ -343,18 +386,15 @@ export default function CustomScreener() {
     };
   }, []);
 
-  const techBySymbol = useMemo(
-    () => new Map(techRows.map((row) => [row.symbol.toUpperCase(), row])),
-    [techRows],
-  );
+  const techBySymbol = useMemo(() => new Map(techRows.map((row) => [row.symbol.toUpperCase(), row])), [techRows]);
 
   const rows = useMemo<Row[]>(() => {
     const list = Object.values(fundamentals).filter(Boolean) as StockAnalysis[];
-    return list.map((a) => {
-      const tech = techBySymbol.get(a.symbol.toUpperCase());
+    return list.map((stock) => {
+      const tech = techBySymbol.get(stock.symbol.toUpperCase());
       const values: Record<string, number | null> = {};
-      for (const metric of METRICS) values[metric.id] = metric.get(a, tech);
-      return { a, tech, values };
+      for (const metric of METRICS) values[metric.id] = metric.get(stock, tech);
+      return { a: stock, tech, values };
     });
   }, [fundamentals, techBySymbol]);
 
@@ -365,27 +405,12 @@ export default function CustomScreener() {
   }, [rows]);
 
   const needle = query.trim().toLowerCase();
-  const appliedConditions = useMemo(() => applied.filter((condition) => {
-    const metric = METRIC_BY_ID.get(condition.metric);
-    if (!metric) return false;
-    if (condition.op === 'between') return numeric(condition.min) != null && numeric(condition.max) != null;
-    return numeric(condition.min) != null;
-  }), [applied]);
-
   const results = useMemo(() => {
     const filtered = rows.filter((row) => {
       if (sector !== 'all' && row.a.sector !== sector) return false;
-      if (needle && !`${row.a.symbol} ${row.a.name ?? ''} ${row.a.sector ?? ''}`.toLowerCase().includes(needle)) {
-        return false;
-      }
-      if (!appliedConditions.length) return true;
-      const checks = appliedConditions.map((condition) => {
-        const value = row.values[condition.metric];
-        return value != null && opMatches(value, condition);
-      });
-      return appliedMatch === 'all' ? checks.every(Boolean) : checks.some(Boolean);
+      if (needle && !`${row.a.symbol} ${row.a.name ?? ''} ${row.a.sector ?? ''}`.toLowerCase().includes(needle)) return false;
+      return matchesClauses(row.values, applied);
     });
-
     const direction = sortDir === 'asc' ? 1 : -1;
     filtered.sort((x, y) => {
       const a = x.values[sortMetric];
@@ -396,79 +421,59 @@ export default function CustomScreener() {
       return (a - b) * direction;
     });
     return filtered;
-  }, [rows, sector, needle, appliedConditions, appliedMatch, sortMetric, sortDir]);
+  }, [rows, sector, needle, applied, sortMetric, sortDir]);
 
   useEffect(() => {
     setLimit(25);
-  }, [applied, appliedMatch, sortMetric, sortDir, sector, needle]);
+  }, [applied, sortMetric, sortDir, sector, needle]);
 
   const displayMetrics = useMemo(() => {
-    const ids = ['marketCap', ...appliedConditions.map((condition) => condition.metric)];
-    return [...new Set(ids)]
-      .map((id) => METRIC_BY_ID.get(id))
-      .filter((metric): metric is Metric => Boolean(metric));
-  }, [appliedConditions]);
-
-  const update = (id: string, patch: Partial<Condition>) => {
-    setDraft((list) => list.map((condition) => (condition.id === id ? { ...condition, ...patch } : condition)));
-  };
+    const ids = ['marketCap', ...applied.map((clause) => clause.metric)];
+    return [...new Set(ids)].map((id) => METRIC_BY_ID.get(id)).filter((metric) => metric != null);
+  }, [applied]);
 
   const run = () => {
-    setApplied(draft.map((condition) => ({ ...condition })));
-    setAppliedMatch(match);
+    const clauses = completeClauses(editor);
+    setApplied(clauses);
+    setEditor(editorFromClauses(clauses));
+    setQueryError('');
   };
 
   const reset = () => {
-    const fresh = [draftCondition()];
-    setDraft(fresh);
-    setApplied(fresh.map((condition) => ({ ...condition })));
-    setMatch('all');
-    setAppliedMatch('all');
+    setEditor(emptyEditor());
+    setApplied([]);
     setSector('all');
     setQuery('');
     setSortMetric('marketCap');
     setSortDir('desc');
+    setQueryError('');
   };
 
-  const applyPreset = (preset: (typeof PRESETS)[number]) => {
-    const conditions = preset.conditions.map((condition) =>
-      draftCondition(condition.metric, condition.op, condition.min),
-    );
-    if (preset.conditions.some((condition) => condition.max != null)) {
-      conditions.forEach((condition, index) => {
-        const max = preset.conditions[index].max;
-        if (max != null) condition.max = max;
-      });
-    }
-    setDraft(conditions);
-    setApplied(conditions.map((condition) => ({ ...condition })));
-    setMatch('all');
-    setAppliedMatch('all');
+  const applyPreset = (preset: SampleScreen) => {
+    const parsed = parseQuery(preset.query, METRIC_DEFS);
+    if (!parsed) return;
+    setEditor(parsed);
+    setApplied(parsed.clauses);
     setSortMetric(preset.sort);
-    setSortDir(preset.sort === 'pe' || preset.sort === 'debtToEquity' ? 'asc' : 'desc');
+    setSortDir(preset.sortDir);
+    setQueryError('');
   };
 
   const applySaved = (screen: SavedScreen) => {
-    const conditions = screen.conditions.map((condition) => ({ ...condition, id: `c${(conditionSeq += 1)}` }));
-    setDraft(conditions);
-    setApplied(conditions.map((condition) => ({ ...condition })));
-    setMatch(screen.match);
-    setAppliedMatch(screen.match);
+    setEditor(editorFromClauses(screen.clauses));
+    setApplied(screen.clauses);
     setSortMetric(screen.sortMetric);
     setSortDir(screen.sortDir);
+    setQueryError('');
   };
 
   const save = () => {
     const name = saveName.trim();
     if (!name) return;
-    const screen: SavedScreen = {
-      name,
-      conditions: applied.map((condition) => ({ ...condition })),
-      match: appliedMatch,
-      sortMetric,
-      sortDir,
-    };
-    const next = [...saved.filter((item) => item.name !== name), screen];
+    const next = [
+      ...saved.filter((item) => item.name !== name),
+      { name, clauses: applied.map((clause) => ({ ...clause })), sortMetric, sortDir },
+    ];
     setSaved(next);
     persistSaved(next);
     setSaveName('');
@@ -487,31 +492,6 @@ export default function CustomScreener() {
       setSortDir('desc');
     }
   };
-
-  const summary =
-    appliedConditions.length === 0
-      ? 'No conditions'
-      : appliedConditions
-          .map((condition) => {
-            const metric = METRIC_BY_ID.get(condition.metric);
-            const label = metric?.label ?? condition.metric;
-            const unit = metric ? unitText(metric.unit) : '';
-            const op =
-              condition.op === 'gte'
-                ? '≥'
-                : condition.op === 'lte'
-                  ? '≤'
-                  : condition.op === 'gt'
-                    ? '>'
-                    : condition.op === 'lt'
-                      ? '<'
-                      : condition.op === 'eq'
-                        ? '='
-                        : 'between';
-            const value = condition.op === 'between' ? `${condition.min}–${condition.max}` : condition.min;
-            return `${label} ${op} ${value}${unit ? ` ${unit}` : ''}`;
-          })
-          .join(appliedMatch === 'all' ? '  AND  ' : '  OR  ');
 
   const visible = results.slice(0, limit);
 
@@ -543,138 +523,30 @@ export default function CustomScreener() {
     <section className="custom-screener">
       <div className="cs-presets" aria-label="Sample screens">
         <span className="cs-presets-label">Sample screens</span>
-        {PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className="cs-preset"
-            title={preset.note}
-            onClick={() => applyPreset(preset)}
-          >
+        {SAMPLE_SCREENS.map((preset) => (
+          <button key={preset.id} type="button" className="cs-preset" title={preset.note} onClick={() => applyPreset(preset)}>
             {preset.label}
           </button>
         ))}
       </div>
 
-      <details className="panel cs-guide">
-        <summary>How this screener works</summary>
-        <div className="cs-guide-body">
-          <p>
-            Add a condition, choose the metric, operator and value, then press <b>Run screener</b>. Units are
-            automatic: <b>₹ crore</b> for market cap, <b>%</b> for returns, margins, growth and holdings, <b>x</b> for
-            P/E, P/B, PEG, debt and beta.
-          </p>
-          <p>
-            Use <b>All conditions</b> to narrow the list (AND) or <b>Any condition</b> to widen it (OR). A blank value
-            is ignored. Example from the Finology guide: market cap ≥ 1,000 cr, ROE ≥ 15, debt/equity ≤ 0.5, sales
-            growth ≥ 10.
-          </p>
-          <p>
-            Sort by any column, filter by sector or symbol, and save a screen under <b>My screens</b>. The results are
-            from our nightly fundamental file (about 1,100 NSE names); technical scores cover the largest names.
-          </p>
-        </div>
-      </details>
-
       <div className="panel cs-builder">
         <div className="panel-title">
-          <h3>Build your screen</h3>
-          <span className="hint">AND / OR · automatic units</span>
-        </div>
-
-        <div className="cs-conditions">
-          {draft.map((condition) => {
-            const metric = METRIC_BY_ID.get(condition.metric);
-            return (
-              <div className="cs-condition" key={condition.id}>
-                <select
-                  value={condition.metric}
-                  onChange={(event) => update(condition.id, { metric: event.target.value })}
-                  aria-label="Metric"
-                >
-                  {GROUPS.map((group) => (
-                    <optgroup key={group} label={group}>
-                      {METRICS.filter((item) => item.group === group).map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-                <select
-                  value={condition.op}
-                  onChange={(event) => update(condition.id, { op: event.target.value as Op })}
-                  aria-label="Operator"
-                >
-                  <option value="gte">≥</option>
-                  <option value="lte">≤</option>
-                  <option value="gt">&gt;</option>
-                  <option value="lt">&lt;</option>
-                  <option value="eq">=</option>
-                  <option value="between">between</option>
-                </select>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  value={condition.min}
-                  placeholder={condition.op === 'between' ? 'Min' : 'Value'}
-                  onChange={(event) => update(condition.id, { min: event.target.value })}
-                  aria-label="Value"
-                />
-                {condition.op === 'between' ? (
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    value={condition.max}
-                    placeholder="Max"
-                    onChange={(event) => update(condition.id, { max: event.target.value })}
-                    aria-label="Maximum"
-                  />
-                ) : null}
-                <span className="cs-unit">{metric ? unitText(metric.unit) : ''}</span>
-                <button
-                  type="button"
-                  className="cs-remove"
-                  aria-label="Remove condition"
-                  disabled={draft.length === 1}
-                  onClick={() => setDraft((list) => list.filter((item) => item.id !== condition.id))}
-                >
-                  ×
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="cs-actions">
-          <button type="button" className="cs-add" onClick={() => setDraft((list) => [...list, draftCondition()])}>
-            + Add condition
-          </button>
-          <div className="seg" role="group" aria-label="Match mode">
-            <button type="button" className={match === 'all' ? 'active' : ''} onClick={() => setMatch('all')}>
-              All conditions
+          <h3>Query</h3>
+          <div className="cs-title-actions">
+            <button type="button" className="cs-reset" onClick={reset}>
+              Reset
             </button>
-            <button type="button" className={match === 'any' ? 'active' : ''} onClick={() => setMatch('any')}>
-              Any condition
+            <button type="button" className="cs-run" onClick={run}>
+              Run screener
             </button>
           </div>
-          <button type="button" className="cs-run" onClick={run}>
-            Run screener
-          </button>
-          <button type="button" className="cs-reset" onClick={reset}>
-            Reset
-          </button>
         </div>
-
+        <QueryField editor={editor} onChange={setEditor} onError={setQueryError} />
+        {queryError ? <p className="cs-query-error">{queryError}</p> : null}
         <div className="cs-save">
-          <input
-            value={saveName}
-            onChange={(event) => setSaveName(event.target.value)}
-            placeholder="Name this screen"
-            aria-label="Screen name"
-          />
-          <button type="button" className="cs-save-btn" onClick={save} disabled={!saveName.trim()}>
+          <input value={saveName} onChange={(event) => setSaveName(event.target.value)} placeholder="Name this screen" aria-label="Screen name" />
+          <button type="button" className="cs-save-btn" onClick={save} disabled={!saveName.trim() || !applied.length}>
             Save screen
           </button>
           {saved.length ? (
@@ -701,20 +573,12 @@ export default function CustomScreener() {
             <h3>
               {results.length} {results.length === 1 ? 'match' : 'matches'}
             </h3>
-            <div className="cs-summary">{summary}</div>
+            <div className="cs-summary">{describeClauses(applied, METRIC_DEFS)}</div>
           </div>
-          <span className="hint">
-            {rows.length} stocks · {appliedMatch === 'all' ? 'AND' : 'OR'}
-          </span>
+          <span className="hint">{rows.length} stocks</span>
         </div>
-
         <div className="cs-toolbar">
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Filter symbol, name or sector…"
-            aria-label="Filter results"
-          />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter symbol, name or sector…" aria-label="Filter results" />
           <select value={sector} onChange={(event) => setSector(event.target.value)} aria-label="Sector">
             <option value="all">All sectors</option>
             {sectors.map((item) => (
@@ -726,7 +590,7 @@ export default function CustomScreener() {
           <label className="cs-sort">
             <span>Sort</span>
             <select value={sortMetric} onChange={(event) => setSortMetric(event.target.value)}>
-              {GROUPS.map((group) => (
+              {METRIC_GROUPS.map((group) => (
                 <optgroup key={group} label={group}>
                   {METRICS.filter((metric) => metric.group === group).map((metric) => (
                     <option key={metric.id} value={metric.id}>
@@ -744,7 +608,6 @@ export default function CustomScreener() {
             Download CSV
           </button>
         </div>
-
         {visible.length ? (
           <div className="table-wrap">
             <table className="cs-table">
@@ -775,9 +638,7 @@ export default function CustomScreener() {
                       </td>
                       <td className="dim">{row.a.sector ?? '—'}</td>
                       <td className="mono">{row.a.price != null ? fmt(row.a.price) : '—'}</td>
-                      <td className={cls('mono', (day ?? 0) >= 0 ? 'up' : 'down')}>
-                        {day == null ? '—' : fmtPct(day)}
-                      </td>
+                      <td className={cls('mono', (day ?? 0) >= 0 ? 'up' : 'down')}>{day == null ? '—' : fmtPct(day)}</td>
                       {displayMetrics.map((metric) => (
                         <td key={metric.id} className="mono">
                           {formatMetric(metric, row.values[metric.id])}
@@ -793,10 +654,9 @@ export default function CustomScreener() {
           <div className="empty">
             {rows.length === 0
               ? 'Loading the fundamental file…'
-              : 'No stocks match these conditions. Loosen a filter or switch to “Any condition”.'}
+              : 'No stocks match this query. Loosen a number, or join the next ratio with OR.'}
           </div>
         )}
-
         {limit < results.length ? (
           <button type="button" className="ts-more" onClick={() => setLimit((value) => value + 25)}>
             Show {Math.min(25, results.length - limit)} more
