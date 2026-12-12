@@ -47,7 +47,6 @@ and invariants, not investment semantics.
 | `paper/state.json` | positive initial capital; finite cash; trades array |
 | `paper/daily.json` | today has date/capital/equity; days array |
 | `paper/week.json` | `ts` date; `in`/`us` arrays |
-| `paper/live.json` | `ts` date; `in`/`us` objects or null |
 | `paper/learning.json` | `updatedAt` date; strategies map; lessons array |
 
 Every artifact is also scanned for `NaN`/`Infinity` and future timestamps.

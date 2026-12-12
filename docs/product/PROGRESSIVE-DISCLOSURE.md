@@ -18,7 +18,7 @@ The product already contains most of the right primitives. The problem is **orde
 5. **Trust is fragmented rather than absent.** The footer disclaimer, `StatusBanner`, `Ticker` snapshot stamp, `CompanyBrief` source line, `FiiDiiPanel` sources and `ConcallPanel` provenance are all good. But feed status is repeated in four places, per-field provenance is missing, and `Stock.tsx:1085` still says "real Yahoo data" after `issues.md` B3.
 6. **One product can serve beginners and professionals with a disclosure layer, not two code paths.** A persisted `Simple` / `Pro` density mode, implemented with a store, `data-mode` attributes and `<details>` defaults, changes how much is open — never the numbers, routes or sources.
 
-**What to protect:** `StockInsights`, the `LensBoard` formula modal, `TripleScreener`, `AttractiveScan`, `ConcallPanel` (read + SWOT), `DependenciesPanel` evidence quotes, `MacroBoard`, `FiiDiiPanel`, `AIAnalyst`, `BotBrain`, `LivePaper`, `WeekDuel`, `CompanyBrief` modal, `CoveragePanel`, the Learn curriculum, the local-first watchlist, `?tab=` deep links, and the honest empty states.
+**What to protect:** `StockInsights`, the `LensBoard` formula modal, `TripleScreener`, `AttractiveScan`, `ConcallPanel` (read + SWOT), `DependenciesPanel` evidence quotes, `MacroBoard`, `FiiDiiPanel`, `AIAnalyst`, `BotBrain`, `WeekDuel`, `CompanyBrief` modal, `CoveragePanel`, the Learn curriculum, the local-first watchlist, `?tab=` deep links, and the honest empty states.
 
 ---
 
@@ -446,7 +446,7 @@ TIER 2:
 - `DependenciesPanel` evidence quotes and "Show more".
 - Honest empty states and import/coverage actions.
 
-### 3.4 Paper Lab (`/paper`, `pages/Paper.tsx`, `LivePaper`, `WeekDuel`, `BotBrain`)
+### 3.4 Paper Lab (`/paper`, `pages/Paper.tsx`, `WeekDuel`, `BotBrain`)
 
 **Target first screen**
 
@@ -757,7 +757,7 @@ Effort: **S** ≤ 0.5 day, **M** 1–2 days, **L** 3–5 days (rough, for one fr
 | ID | Change | Files / components | Effort | Impact | Success signal |
 |---|---|---|---|---|---|
 | P1-1 | Dashboard reorder: top picks before stat cards; 3-up market strip; collapse `MacroBoard`; one-line pick reasons; one sentiment source. | `Dashboard.tsx`, `TopPicks.tsx`, `MacroBoard.tsx` | S–M | Medium–High | TTFI; pick-row CTR |
-| P1-2 | Paper Lab: merged `BookSummary`, headline metric in each tab, move `MethodGuide` behind "How methods work", collapse all-days/full transactions, one books explainer. | `Paper.tsx`, `LivePaper`, `WeekDuel`, `BotBrain` | M | Medium | Tab switch rate; "why?" open rate; bounce |
+| P1-2 | Paper Lab: merged `BookSummary`, headline metric in each tab, move `MethodGuide` behind "How methods work", collapse all-days/full transactions, one books explainer. | `Paper.tsx`, `WeekDuel`, `BotBrain` | M | Medium | Tab switch rate; "why?" open rate; bounce |
 | P1-3 | Stock fundamentals: collapse `OverviewFinance` / full statements / screen breakdown; show 6+6 ratios first; dedupe verdict/WhyScreen/ScreenBox. | `Stock.tsx`, `KeyRatios.tsx`, `OverviewFinance.tsx`, `FundamentalsFinancials.tsx` | M | Medium | Disclosure rate; scroll depth |
 | P1-4 | Watchlist insight column: add Overall/verdict/"Read" when available; "Add from Screener". | `Watchlist.tsx`, `useScreenData` | S–M | Medium | Watchlist → stock CTR |
 | P1-5 | Learn: mobile chapter rail `<details>`, "Start here" path, extend "See it live" links, glossary links. | `LearnHome`, `LearnChapter`, `learn.css`, `learn/modules/*` | S–M | Medium | Learn chapter completion; Learn → stock CTR |
@@ -844,7 +844,6 @@ Line numbers are from the working tree at audit time; they will drift.
 - `frontend/src/components/OverviewFinance.tsx:257-377` — five finance panels.
 - `frontend/src/components/FundamentalsFinancials.tsx:115-251` — statements + `<details>`.
 - `frontend/src/pages/Paper.tsx:585-928` — header, tabs, MethodGuide, daily/swing/ledgers.
-- `frontend/src/components/LivePaper.tsx:96-150` — 4 stat cards + positions.
 - `frontend/src/components/BotBrain.tsx:103-120` — learning file and chart.
 - `frontend/src/pages/LearnHome.tsx:23-126` — hero, progress, module list.
 - `frontend/src/pages/LearnChapter.tsx:32-149` — rail, article, quiz, pager.
