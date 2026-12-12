@@ -1,0 +1,20 @@
+# Terraform working files. Nothing here should ever be committed.
+.terraform/
+.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+plan.txt
+
+# Local variable files can contain the DB password.
+terraform.tfvars
+*.auto.tfvars
+backend.hcl
+
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
