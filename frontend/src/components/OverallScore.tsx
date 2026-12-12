@@ -5,6 +5,7 @@ import {
   agencyCreditNote,
   agencyCreditScore,
   balanceSheetCredit,
+  overallScoreLabel,
   readRatingsCache,
   writeRatingsCache,
   type AgencyCreditItem,
@@ -34,12 +35,10 @@ function arc(cx: number, cy: number, radius: number, from: number, to: number): 
   return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
 }
 
-function labelFor(score: number): string {
-  if (score >= 70) return 'Strong Buy';
-  if (score >= 58) return 'Buy';
-  if (score >= 45) return 'Hold';
-  if (score >= 32) return 'Sell';
-  return 'Strong Sell';
+function readout(score: number | null): { value: string; label: string } {
+  if (score == null || !Number.isFinite(score)) return { value: '—', label: 'No read' };
+  const rounded = Math.round(score);
+  return { value: String(rounded), label: overallScoreLabel(rounded) };
 }
 
 export default function OverallScore({
@@ -142,7 +141,9 @@ export default function OverallScore({
   const overall = weight
     ? Math.round(available.reduce((sum, part) => sum + (part.score as number) * part.weight, 0) / weight)
     : 0;
-  const label = labelFor(overall);
+  const label = overallScoreLabel(overall);
+  const shortTerm = readout(technicalScore);
+  const longTerm = readout(fundamentalScore);
   const tone = overall >= 58 ? 'positive' : overall >= 45 ? 'neutral' : 'negative';
   const needle = angleFor(overall);
   const [nx, ny] = polar(100, 98, 68, needle);
@@ -150,34 +151,58 @@ export default function OverallScore({
   return (
     <section className={`overall-score panel ${tone}`} aria-label="Overall stock score">
       <div className="overall-top">
-        <div className="overall-gauge-wrap">
-          <svg viewBox="0 0 200 112" className="overall-gauge" role="img" aria-label={`Overall score ${overall} out of 100, ${label}`}>
-            <path d={arc(100, 98, 74, 180, 120)} className="overall-zone negative" strokeWidth="12" fill="none" />
-            <path d={arc(100, 98, 74, 120, 60)} className="overall-zone neutral" strokeWidth="12" fill="none" />
-            <path d={arc(100, 98, 74, 60, 0)} className="overall-zone positive" strokeWidth="12" fill="none" />
-            <line x1="100" y1="98" x2={nx} y2={ny} className="overall-needle" strokeWidth="3.5" strokeLinecap="round" />
-            <circle cx="100" cy="98" r="5.5" className="overall-hub" />
-          </svg>
-          <div className="overall-scale"><span>Sell</span><span>Hold</span><span>Buy</span></div>
+        <div className="overall-lead">
+          <div className="overall-copy">
+            <span className="overall-kicker">Overall score</span>
+            <div className="overall-score-line">
+              <b>{overall}</b>
+              <span>/ 100</span>
+            </div>
+            <h2>{label}</h2>
+          </div>
+          <div className="overall-gauge-wrap">
+            <svg viewBox="0 0 200 112" className="overall-gauge" role="img" aria-label={`Overall score ${overall} out of 100, ${label}`}>
+              <path d={arc(100, 98, 74, 180, 120)} className="overall-zone negative" strokeWidth="12" fill="none" />
+              <path d={arc(100, 98, 74, 120, 60)} className="overall-zone neutral" strokeWidth="12" fill="none" />
+              <path d={arc(100, 98, 74, 60, 0)} className="overall-zone positive" strokeWidth="12" fill="none" />
+              <line x1="100" y1="98" x2={nx} y2={ny} className="overall-needle" strokeWidth="3.5" strokeLinecap="round" />
+              <circle cx="100" cy="98" r="5.5" className="overall-hub" />
+            </svg>
+            <div className="overall-scale"><span>Sell</span><span>Hold</span><span>Buy</span></div>
+          </div>
         </div>
 
-        <div className="overall-copy">
-          <span className="overall-kicker">Overall score</span>
-          <div className="overall-score-line">
-            <b>{overall}</b>
-            <span>/ 100</span>
-          </div>
-          <h2>{label}</h2>
-          <p>
-            One read across technicals, fundamentals, credit ratings, news tone, management guidance and sector trend.
-            {available.length < parts.length ? ' Missing inputs are reweighted.' : ''}
-          </p>
-          <button type="button" className="overall-toggle" onClick={() => setOpen((value) => !value)}>
-            {open ? 'Hide the component scores' : 'See what makes this score'}
-            <span aria-hidden="true">{open ? '▴' : '▾'}</span>
-          </button>
+        <div className="overall-horizons">
+          <article className="overall-horizon">
+            <span className="overall-kicker">Short term</span>
+            <div className="overall-score-line">
+              <b>{shortTerm.value}</b>
+              <span>/ 100</span>
+            </div>
+            <h3>{shortTerm.label}</h3>
+            <p>{technicalNote}</p>
+          </article>
+          <article className="overall-horizon">
+            <span className="overall-kicker">Long term</span>
+            <div className="overall-score-line">
+              <b>{longTerm.value}</b>
+              <span>/ 100</span>
+            </div>
+            <h3>{longTerm.label}</h3>
+            <p>{fundamentalNote}</p>
+          </article>
         </div>
       </div>
+
+      <p className="overall-blurb">
+        One read across technicals, fundamentals, credit ratings, news tone, management guidance and sector trend.
+        Short term is the chart. Long term is the business and valuation.
+        {available.length < parts.length ? ' Missing inputs are reweighted.' : ''}
+      </p>
+      <button type="button" className="overall-toggle" onClick={() => setOpen((value) => !value)}>
+        {open ? 'Hide the component scores' : 'See what makes this score'}
+        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
 
       {open ? (
         <div className="overall-parts">

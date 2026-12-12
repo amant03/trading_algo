@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cls } from '../format';
+import { overallScoreLabel } from '../lib/insightScore';
 import type { ScreenData } from '../lib/screenData';
 
 type Pick = ScreenData['combined'][number];
@@ -11,13 +11,6 @@ function tone(score: number, rating?: string): 'up' | 'down' | 'amber' {
   if (score >= 58) return 'up';
   if (score >= 44) return 'amber';
   return 'down';
-}
-
-function verdictWord(combined: number): string {
-  if (combined >= 72) return 'Strong';
-  if (combined >= 58) return 'Good';
-  if (combined >= 44) return 'Mixed';
-  return 'Weak';
 }
 
 /** A plain sentence a new investor can use without knowing the score maths. */
@@ -31,14 +24,11 @@ function plainReason(p: Pick): string {
 }
 
 /**
- * Progressive-disclosure preview: the top blended ideas, one line each.
- * The default row answers "what is it and why" in plain words. Component
- * scores and the exact blend are one toggle away; the full working is on the
- * stock page or the screener.
+ * Top blended ideas on the insights page. Overall score sits on the left of
+ * each row; short-term (chart) and long-term (business) scores sit on the right.
  */
 export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?: number }) {
   const navigate = useNavigate();
-  const [showScores, setShowScores] = useState(false);
   const { loading, err, combined, bothCount } = data;
 
   if (loading && !combined.length) {
@@ -58,42 +48,41 @@ export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?
   return (
     <div className="pick-list">
       <div className="pick-toolbar">
-        <span className="hint">Top {Math.min(limit, combined.length)} by overall score</span>
-        <button
-          type="button"
-          className="pick-detail-toggle"
-          aria-pressed={showScores}
-          onClick={() => setShowScores((value) => !value)}
-        >
-          {showScores ? 'Hide score details' : 'Show score details'}
-        </button>
+        <span className="hint">Top {Math.min(limit, combined.length)} by overall score. Short term is the chart, long term is the business.</span>
       </div>
 
       {combined.slice(0, limit).map((p, i) => (
         <button key={p.symbol} type="button" className="pick-row" onClick={() => navigate(`/stock/${p.symbol}`)}>
           <span className="pick-rank mono dim">{i + 1}</span>
+          <span className="pick-overall">
+            <span className="dim">Overall score</span>
+            <b className={tone(p.combined)}>
+              {p.combined}
+              <span>/ 100</span>
+            </b>
+            <span className={cls('pick-verdict', tone(p.combined))}>{overallScoreLabel(p.combined)}</span>
+          </span>
           <span className="pick-id">
             <span className="sym">{p.symbol}</span>
             <span className="name-cell" title={p.name}>{p.name}</span>
             <span className="pick-why">{plainReason(p)}</span>
           </span>
-          {showScores ? (
-            <span className="pick-scores">
-              <span className="pick-score">
-                <span className="dim">Chart</span>
-                <b className={tone(p.techScore)}>{p.techScore}</b>
-              </span>
-              <span className="pick-score">
-                <span className="dim">Business</span>
-                <b className={tone(p.fundaScore, p.rating)}>{p.fundaScore}</b>
-              </span>
+          <span className="pick-scores">
+            <span className="pick-score">
+              <span className="dim">Short term</span>
+              <b className={tone(p.techScore)}>
+                {p.techScore}
+                <span>/ 100</span>
+              </b>
             </span>
-          ) : null}
-          <span className="pick-overall">
-            <span className="dim">Overall</span>
-            <b className={tone(p.combined)}>{p.combined}</b>
+            <span className="pick-score">
+              <span className="dim">Long term</span>
+              <b className={tone(p.fundaScore, p.rating)}>
+                {p.fundaScore}
+                <span>/ 100</span>
+              </b>
+            </span>
           </span>
-          <span className={cls('pick-verdict', tone(p.combined))}>{verdictWord(p.combined)}</span>
         </button>
       ))}
 
