@@ -92,7 +92,7 @@ export default function MarketIndices() {
   return (
     <section className="home-indices" aria-label="Live NSE and BSE indices">
       {rows.map((row) => (
-        <Link key={row.symbol} className="home-index" to="/insights">
+        <Link key={row.symbol} className="home-index" to={`/stock/${row.apiSymbol}`}>
           <span className="home-index-head">
             <span className={`home-index-market is-${row.market.toLowerCase()}`}>{row.market}</span>
             <span className="home-index-name">{row.label}</span>
