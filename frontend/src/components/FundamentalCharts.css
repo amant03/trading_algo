@@ -101,7 +101,7 @@
   display: flex;
   align-items: stretch;
   gap: 4px;
-  min-height: 360px;
+  min-height: 0;
 }
 
 .sc-side {
@@ -124,7 +124,7 @@
 
 .sc-svg {
   width: 100%;
-  height: auto;
+  height: 220px;
   display: block;
   cursor: crosshair;
   touch-action: pan-y;
@@ -228,7 +228,7 @@
 }
 
 .sc-skeleton {
-  height: 420px;
+  height: 220px;
   margin: 8px 28px 0;
   border-radius: 8px;
   background: linear-gradient(90deg, #f4f6fb 25%, #eef1f8 37%, #f4f6fb 63%);

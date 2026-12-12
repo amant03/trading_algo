@@ -11,10 +11,11 @@ import Modal from './Modal';
 type AnnTab = 'recent' | 'important' | 'search';
 type DocModal = 'announcements' | 'annual' | 'credit' | 'concalls';
 
-const DOC_PREVIEW = 3;
+const ANN_PREVIEW = 2;
+const DOC_PREVIEW = 5;
 
-function ReadMore({ count, onClick }: { count: number; onClick: () => void }) {
-  if (count <= DOC_PREVIEW) return null;
+function ReadMore({ count, shown, onClick }: { count: number; shown: number; onClick: () => void }) {
+  if (count <= shown) return null;
   return (
     <button type="button" className="doc-more" onClick={onClick}>
       Read more
@@ -146,7 +147,7 @@ export default function DocumentsPanel({ symbol, onOpenConcalls }: { symbol: str
   const annual = data.annualReports.slice(0, DOC_PREVIEW);
   const credit = data.creditRatings.slice(0, DOC_PREVIEW);
   const concalls = data.concalls.slice(0, DOC_PREVIEW);
-  const annItems = announcements.slice(0, DOC_PREVIEW);
+  const annItems = announcements.slice(0, ANN_PREVIEW);
   const modalTitle =
     modal === 'announcements'
       ? `Announcements · ${tab === 'recent' ? 'Recent' : tab === 'important' ? 'Important' : 'Search'}`
@@ -219,7 +220,6 @@ export default function DocumentsPanel({ symbol, onOpenConcalls }: { symbol: str
                       {item.title}
                     </a>
                     <span className="doc-meta">{docDate(item.date) ?? ''}</span>
-                    {item.summary ? <span className="doc-summary">{item.summary}</span> : null}
                   </li>
                 ))}
               </ul>
@@ -230,7 +230,7 @@ export default function DocumentsPanel({ symbol, onOpenConcalls }: { symbol: str
               ) : null}
             </div>
           </div>
-          <ReadMore count={announcements.length} onClick={() => setModal('announcements')} />
+          <ReadMore count={announcements.length} shown={ANN_PREVIEW} onClick={() => setModal('announcements')} />
         </article>
 
         <article className="doc-card">
@@ -240,7 +240,7 @@ export default function DocumentsPanel({ symbol, onOpenConcalls }: { symbol: str
           <div className="doc-body">
             <ItemList items={annual} empty="No annual reports linked." />
           </div>
-          <ReadMore count={data.annualReports.length} onClick={() => setModal('annual')} />
+          <ReadMore count={data.annualReports.length} shown={DOC_PREVIEW} onClick={() => setModal('annual')} />
         </article>
 
         <article className="doc-card">
@@ -250,7 +250,7 @@ export default function DocumentsPanel({ symbol, onOpenConcalls }: { symbol: str
           <div className="doc-body">
             <ItemList items={credit} empty="No credit-rating actions." />
           </div>
-          <ReadMore count={data.creditRatings.length} onClick={() => setModal('credit')} />
+          <ReadMore count={data.creditRatings.length} shown={DOC_PREVIEW} onClick={() => setModal('credit')} />
         </article>
 
         <article className="doc-card doc-card-concalls">
@@ -260,7 +260,7 @@ export default function DocumentsPanel({ symbol, onOpenConcalls }: { symbol: str
           <div className="doc-body">
             <ConcallList calls={concalls} onOpenConcalls={onOpenConcalls} />
           </div>
-          <ReadMore count={data.concalls.length} onClick={() => setModal('concalls')} />
+          <ReadMore count={data.concalls.length} shown={DOC_PREVIEW} onClick={() => setModal('concalls')} />
         </article>
       </div>
 

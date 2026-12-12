@@ -1094,6 +1094,7 @@ export default function Stock() {
       {tab === 'overview' && (
         <div className="stock-overview">
           <div className="grid-2-1 stock-overview-top">
+            <div className="overview-col">
             <div className="chart-box reveal">
               <div className="panel-title">
                 <h3>Price history</h3>
@@ -1133,7 +1134,16 @@ export default function Stock() {
               )}
               {!indexPage && <QuickRatios symbol={upper} analysis={analysis} />}
             </div>
+            {!indexPage && (
+              <div className="overview-story-main">
+                <NotablePriceMovement symbol={upper} rows={dayRows} />
+                <CompanyBrief symbol={upper} />
+                <CompanyNewsCard articles={stockNewsArt} openLabel="Sector news" onOpenAll={() => setTab('news')} />
+              </div>
+            )}
+            </div>
 
+            <div className="overview-col">
             <div className="panel reveal reveal-1">
               <div className="panel-title">
                 <h3>{indexPage ? 'Technicals' : 'Ratings & verdict'}</h3>
@@ -1236,18 +1246,16 @@ export default function Stock() {
                 </div>
               )}
             </div>
+            {!indexPage && (
+              <div className="overview-story-side">
+                <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />
+              </div>
+            )}
+            </div>
           </div>
           {!indexPage && (
             <>
-          <div className="perplexity-grid">
-            <NotablePriceMovement symbol={upper} rows={dayRows} />
-            <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />
-          </div>
-          <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} />
-          <div className="overview-brief-grid">
-            <CompanyBrief symbol={upper} />
-            <CompanyNewsCard articles={stockNewsArt} openLabel="Sector news" onOpenAll={() => setTab('news')} />
-          </div>
+          <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
           <RatioCharts symbol={upper} />
           <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
           {peerDetailed ? (

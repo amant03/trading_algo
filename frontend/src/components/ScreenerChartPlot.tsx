@@ -147,6 +147,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
               ref={svgRef}
               className="sc-svg"
               viewBox={`0 0 ${W} ${H}`}
+              preserveAspectRatio="none"
               role="img"
               aria-label={series.map((item) => item.label).join(', ')}
               onPointerMove={onPointerMove}
