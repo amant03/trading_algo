@@ -1,0 +1,203 @@
+// Stable inputs for the insights overall score.
+//
+// The gauge used to move by a point on every reload: live headlines came back
+// in a different set, a credit scrape failed on one lambda and succeeded on
+// the next (so that 10% weight appeared and disappeared), and the on-demand
+// fundamentals rebuild replaced the published verdict and wiped management.
+// These helpers freeze the flaky inputs and fill a missing management or
+// credit slot from numbers already on the stock, without inventing an agency
+// outlook.
+
+import type { StockAnalysis } from '../types';
+import { classifySentiment } from './sentiment';
+
+const DAY = 12 * 60 * 60 * 1000;
+
+export interface KeyValueStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function browserStore(): KeyValueStore | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function newsTonePercent(articles: { title: string }[]): number | null {
+  const seen = new Set<string>();
+  let positive = 0;
+  let total = 0;
+  for (const article of articles) {
+    const key = article.title.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    total += 1;
+    if (classifySentiment(article.title) === 'bullish') positive += 1;
+  }
+  if (!total) return null;
+  return Math.round((positive / total) * 100);
+}
+
+/** Same tone for every reload until the 12h window ends. Order of headlines
+ *  does not matter, and a later fetch cannot replace the number mid-session. */
+export function stableNewsTone(
+  symbol: string,
+  articles: { title: string }[],
+  store: KeyValueStore | null = browserStore(),
+  now = Date.now(),
+): number | null {
+  const key = `ka-news-tone:${symbol}`;
+  if (store) {
+    try {
+      const raw = store.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { at?: number; tone?: number };
+        if (typeof parsed.tone === 'number' && typeof parsed.at === 'number' && now - parsed.at < DAY) {
+          return parsed.tone;
+        }
+      }
+    } catch {
+      // corrupt cache — recompute below
+    }
+  }
+  const tone = newsTonePercent(articles);
+  if (tone == null || !store) return tone;
+  try {
+    store.setItem(key, JSON.stringify({ at: now, tone }));
+  } catch {
+    // private mode / quota
+  }
+  return tone;
+}
+
+export interface AgencyCreditItem {
+  agency: string;
+  rating: string | null;
+  outlook: string | null;
+}
+
+export function agencyCreditScore(sentiment: number): number {
+  return Math.round(50 + sentiment * 50);
+}
+
+export function agencyCreditNote(items: AgencyCreditItem[]): string {
+  return items
+    .map((item) => {
+      const head = [item.agency, item.rating].filter(Boolean).join(' ');
+      return item.outlook ? `${head} · ${item.outlook}` : `${head} · outlook not in the filing`;
+    })
+    .join(', ');
+}
+
+/** Used only when no agency has published a rating. Not an outlook. */
+export function balanceSheetCredit(
+  debtToEquity: number | null | undefined,
+  currentRatio: number | null | undefined,
+): { score: number; note: string } | null {
+  if (typeof debtToEquity === 'number' && Number.isFinite(debtToEquity)) {
+    const score = debtToEquity <= 0.3 ? 70 : debtToEquity <= 1 ? 55 : 35;
+    const band = debtToEquity <= 0.3 ? 'low debt' : debtToEquity <= 1 ? 'moderate debt' : 'high debt';
+    return { score, note: `No published credit outlook · ${band} (D/E ${debtToEquity})` };
+  }
+  if (typeof currentRatio === 'number' && Number.isFinite(currentRatio)) {
+    const score = currentRatio >= 1.5 ? 65 : currentRatio >= 1 ? 50 : 35;
+    return { score, note: `No published credit outlook · current ratio ${currentRatio}` };
+  }
+  return null;
+}
+
+export interface CachedRatingItem extends AgencyCreditItem {
+  action?: string | null;
+  sentiment?: 'positive' | 'neutral' | 'negative';
+  date?: string | null;
+  url?: string;
+  note?: string;
+}
+
+export interface CachedRatings {
+  at: number;
+  score: number;
+  items: CachedRatingItem[];
+}
+
+export function readRatingsCache(
+  symbol: string,
+  store: KeyValueStore | null = browserStore(),
+  now = Date.now(),
+): CachedRatings | null {
+  if (!store) return null;
+  try {
+    const raw = store.getItem(`ka-ratings:${symbol}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedRatings;
+    if (!parsed?.items?.length || typeof parsed.at !== 'number' || now - parsed.at >= DAY) return null;
+    if (typeof parsed.score !== 'number') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function writeRatingsCache(
+  symbol: string,
+  body: CachedRatings,
+  store: KeyValueStore | null = browserStore(),
+): void {
+  if (!store || !body.items.length) return;
+  try {
+    store.setItem(`ka-ratings:${symbol}`, JSON.stringify(body));
+  } catch {
+    // private mode / quota
+  }
+}
+
+/** Published management scan when we have one. Otherwise promoter alignment
+ *  only — never a fabricated "no litigation" verdict. */
+export function guidanceFromAnalysis(
+  analysis: Pick<StockAnalysis, 'management' | 'metrics'> | null | undefined,
+): { score: number | null; note: string } {
+  if (analysis?.management && typeof analysis.management.score === 'number') {
+    return { score: analysis.management.score, note: `Management scan ${analysis.management.grade}` };
+  }
+  const ph = analysis?.metrics?.promoterHolding;
+  if (ph == null || ph <= 0) return { score: null, note: 'No management scan' };
+  const score = ph >= 50 ? 62 : ph < 25 ? 38 : 50;
+  return { score, note: `Promoter holding ${Math.round(ph)}% · litigation scan not on file` };
+}
+
+/** A live fundamentals rebuild must not blank management or nudge the
+ *  published model score by a point. Larger moves (a real rerate) still apply. */
+export function mergeAnalysisEntry<T extends Pick<StockAnalysis, 'management' | 'verdict'>>(
+  prev: T | undefined,
+  incoming: T,
+): T {
+  if (!prev) return incoming;
+  let next = incoming;
+  if (prev.management && !incoming.management) {
+    next = { ...next, management: prev.management };
+  }
+  const prevScore = prev.verdict?.score;
+  const nextScore = incoming.verdict?.score;
+  if (
+    typeof prevScore === 'number' &&
+    typeof nextScore === 'number' &&
+    Math.abs(prevScore - nextScore) <= 4 &&
+    prev.verdict &&
+    incoming.verdict
+  ) {
+    next = {
+      ...next,
+      verdict: {
+        ...incoming.verdict,
+        score: prevScore,
+        grade: prev.verdict.grade,
+        rating: prev.verdict.rating,
+      },
+    };
+  }
+  return next;
+}

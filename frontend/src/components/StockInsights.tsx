@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { fmt, fmtPct } from '../format';
 import { classifySentiment } from '../lib/sentiment';
+import { guidanceFromAnalysis, stableNewsTone } from '../lib/insightScore';
 import { technicalRating, analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
 import GlobalLens from './GlobalLens';
 import CreditRatingGauge from './CreditRatingGauge';
@@ -149,6 +150,7 @@ export default function StockInsights({
   const positive = newsTones.filter((tone) => tone === 'bullish').length;
   const negative = newsTones.filter((tone) => tone === 'bearish').length;
   const positivePct = headlines.length ? Math.round((positive / headlines.length) * 100) : null;
+  const newsScore = stableNewsTone(symbol, headlines);
   const keyword = analysis?.sector || analysis?.industry || 'Sector';
   const supply = depsState === 'ready' && deps
     ? (deps.suppliers.length + deps.customers.length > 0
@@ -192,6 +194,7 @@ export default function StockInsights({
       : null,
   ].filter((item): item is string => Boolean(item)).filter((item, index, list) => list.indexOf(item) === index).slice(0, 3);
 
+  const guidance = guidanceFromAnalysis(analysis);
   const modelFair = analysis?.verdict?.fairValueMid;
   const target = anRating.target;
   const movement = snapshot?.changePct;
@@ -229,14 +232,17 @@ export default function StockInsights({
       </header>
 
       <OverallScore
+        key={symbol}
         symbol={symbol}
         technicalScore={tech ? Math.round((techRating.score + 1) * 50) : null}
         technicalNote={techRating.label}
         fundamentalScore={analysis?.verdict?.score ?? null}
         fundamentalNote={analysis ? `${analysis.verdict.rating} · ${analysis.verdict.grade}` : 'No fundamental model'}
-        newsScore={positivePct}
-        guidanceScore={analysis?.management?.score ?? null}
-        guidanceNote={analysis?.management ? `Management scan ${analysis.management.grade}` : 'No management scan'}
+        newsScore={newsScore}
+        guidanceScore={guidance.score}
+        guidanceNote={guidance.note}
+        debtToEquity={analysis?.metrics?.debtToEquity ?? null}
+        currentRatio={analysis?.metrics?.currentRatio ?? null}
       />
 
       <section className="stock-insights-section" aria-labelledby="insights-metrics-title">
