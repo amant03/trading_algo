@@ -55,8 +55,7 @@
 
 .home-hero h1 {
   margin: 18px auto 0;
-  max-width: 16ch;
-  font-size: clamp(32px, 4.4vw, 48px);
+  font-size: clamp(28px, 3.6vw, 42px);
   line-height: 1.08;
   letter-spacing: -0.035em;
   font-weight: 800;
@@ -182,7 +181,7 @@
 /* Live index strip: NSE, BSE and the five headline indices, above the fold. */
 .home-indices {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(92px, auto);
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(108px, auto);
   margin: 18px 0 0;
   border: 1px solid var(--line);
   border-radius: 12px;
