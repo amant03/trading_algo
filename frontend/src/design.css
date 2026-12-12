@@ -438,7 +438,7 @@ input:focus, select:focus, textarea:focus {
   padding: 2px;
 }
 .range-tabs button { border-radius: 5px; font-size: 11px; }
-.range-tabs button.active { background: var(--panel3); color: var(--text); }
+.range-tabs button.active { background: var(--accent); color: var(--ink); }
 
 /* ---------- overview rhythm ---------- */
 .stock-overview {
