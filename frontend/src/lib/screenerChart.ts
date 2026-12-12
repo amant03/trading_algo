@@ -387,7 +387,7 @@ export function chartFromFundamentalSeries(
   if (!Number.isFinite(last)) return [];
   const money = (crore: number): number => (data.currency === 'USD' ? crore * 1e7 : crore);
 
-  const line = (key: 'pe' | 'pb' | 'evEbitda' | 'mcapSales', metric: string, label: string): ChartPoint[] =>
+  const line = (key: 'pe' | 'pb' | 'evEbitda' | 'mcapSales'): ChartPoint[] =>
     data.ratios[key].points.filter((point) => within(point.t, last, days)).map((point) => ({ t: point.t, v: point.v }));
 
   const years = data.years
@@ -396,7 +396,7 @@ export function chartFromFundamentalSeries(
 
   const out: ChartSeries[] = [];
   if (chart === 'pe') {
-    const points = line('pe', 'Price to Earning', 'P/E');
+    const points = line('pe');
     pushSeries(out, 'Price to Earning', 'P/E', points);
     const avg = data.ratios.pe.avg5y;
     if (avg != null && points.length >= 2) {
@@ -414,7 +414,7 @@ export function chartFromFundamentalSeries(
         .map((row) => ({ t: row.t, v: row.year.eps as number })),
     );
   } else if (chart === 'pb') {
-    const points = line('pb', 'Price to book value', 'P/B');
+    const points = line('pb');
     pushSeries(out, 'Price to book value', 'P/B', points);
     const avg = data.ratios.pb.avg5y;
     if (avg != null && points.length >= 2) {
@@ -454,7 +454,7 @@ export function chartFromFundamentalSeries(
       years.flatMap((row) => (row.year.sales == null ? [] : [{ t: row.t, v: money(row.year.sales) }])),
     );
   } else if (chart === 'evEbitda') {
-    const points = line('evEbitda', 'EV Multiple', 'EV/EBITDA');
+    const points = line('evEbitda');
     pushSeries(out, 'EV Multiple', 'EV/EBITDA', points);
     const avg = data.ratios.evEbitda.avg5y;
     if (avg != null && points.length >= 2) {
@@ -472,7 +472,7 @@ export function chartFromFundamentalSeries(
       ),
     );
   } else {
-    const points = line('mcapSales', 'Market Cap to Sales', 'Mkt Cap / Sales');
+    const points = line('mcapSales');
     pushSeries(out, 'Market Cap to Sales', 'Mkt Cap / Sales', points);
     const avg = data.ratios.mcapSales.avg5y;
     if (avg != null && points.length >= 2) {

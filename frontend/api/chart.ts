@@ -255,14 +255,61 @@ const META_NUM = (meta: Record<string, unknown> | undefined, k: string): number 
   return typeof v === 'number' && isFinite(v) ? v : null;
 };
 
+/** Same Yahoo aliases the live quote route uses. Chart history has to resolve
+ *  them too, or Sensex and the sector indices come back as missing candles. */
+const INDEX_TICKERS: Record<string, string> = {
+  NIFTY50: '^NSEI',
+  NIFTY: '^NSEI',
+  '^NSEI': '^NSEI',
+  SENSEX: '^BSESN',
+  '^BSESN': '^BSESN',
+  BANKNIFTY: '^NSEBANK',
+  '^NSEBANK': '^NSEBANK',
+  NIFTYIT: '^CNXIT',
+  '^CNXIT': '^CNXIT',
+  NIFTYMIDCAP: '^NSEMDCP50',
+  '^NSEMDCP50': '^NSEMDCP50',
+  NIFTYAUTO: '^CNXAUTO',
+  '^CNXAUTO': '^CNXAUTO',
+  NIFTYPHARMA: '^CNXPHARMA',
+  '^CNXPHARMA': '^CNXPHARMA',
+  NIFTYFMCG: '^CNXFMCG',
+  '^CNXFMCG': '^CNXFMCG',
+  NIFTYMETAL: '^CNXMETAL',
+  '^CNXMETAL': '^CNXMETAL',
+  NIFTYENERGY: '^CNXENERGY',
+  '^CNXENERGY': '^CNXENERGY',
+  NIFTYFIN: '^CNXFIN',
+  '^CNXFIN': '^CNXFIN',
+  INDIAVIX: '^INDIAVIX',
+  '^INDIAVIX': '^INDIAVIX',
+};
+
+const INDEX_ALIASES: Record<string, string> = {
+  '^NSEI': 'NIFTY50',
+  '^BSESN': 'SENSEX',
+  '^NSEBANK': 'BANKNIFTY',
+  '^CNXIT': 'NIFTYIT',
+  '^NSEMDCP50': 'NIFTYMIDCAP',
+  '^CNXAUTO': 'NIFTYAUTO',
+  '^CNXPHARMA': 'NIFTYPHARMA',
+  '^CNXFMCG': 'NIFTYFMCG',
+  '^CNXMETAL': 'NIFTYMETAL',
+  '^CNXENERGY': 'NIFTYENERGY',
+  '^CNXFIN': 'NIFTYFIN',
+  '^INDIAVIX': 'INDIAVIX',
+};
+
 export function yahooTicker(symbol: string): string {
-  if (symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY') return '^NSEI';
+  const key = symbol.trim().toUpperCase();
+  if (INDEX_TICKERS[key]) return INDEX_TICKERS[key];
   return `${symbol}.NS`;
 }
 
 export function stripYahooTicker(raw: string): string {
-  if (raw === '^NSEI') return 'NIFTY50';
-  return raw.replace(/\.(NS|BO)$/i, '').toUpperCase();
+  const key = raw.trim().toUpperCase();
+  if (INDEX_ALIASES[key]) return INDEX_ALIASES[key];
+  return key.replace(/\.(NS|BO)$/, '');
 }
 
 /** NSE cash session 09:15–15:30 IST, Mon–Fri. */
@@ -372,10 +419,11 @@ export async function fetchChart(
   interval: string,
   global = false,
 ): Promise<OHLCV[] | null> {
+  const indexTicker = INDEX_TICKERS[symbol.trim().toUpperCase()];
   const tickers = global
     ? [symbol]
-    : symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY'
-      ? ['^NSEI']
+    : indexTicker
+      ? [indexTicker]
       : [yahooTicker(symbol), `${symbol}.BO`];
   for (const ticker of tickers) {
     const qs =
@@ -731,7 +779,7 @@ export async function GET(request: Request): Promise<Response> {
 
   const valid = global
     ? /^[A-Za-z0-9^.=_/-]{1,24}$/.test(symbol)
-    : /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol) || symbol === '^NSEI' || symbol === 'NIFTY50' || symbol === 'NIFTY';
+    : /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol) || Boolean(INDEX_TICKERS[symbol]);
   if (!valid) {
     return new Response(JSON.stringify({ error: 'missing or invalid symbol' }), {
       status: 400,
