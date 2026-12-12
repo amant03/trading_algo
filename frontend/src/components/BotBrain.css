@@ -508,6 +508,69 @@
   .bb-mistake-row { grid-template-columns: 5.6rem 4rem 4rem 5rem 4rem 3rem; }
 }
 
+/* Setup memory: what winners used, and which tapes keep losing */
+.bb-setup { padding: 16px 18px; }
+.bb-edge-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.bb-edge-col { min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); padding: 10px 11px; }
+.bb-edge-col.bad { border-color: rgba(255, 92, 92, 0.18); background: rgba(255, 92, 92, 0.025); }
+.bb-edge-col h4 { margin: 0 0 7px; font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dim); }
+.bb-edge-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 0.8fr) minmax(8rem, 1.4fr) 4.6rem minmax(8rem, 1fr);
+  gap: 5px 8px;
+  align-items: center;
+  padding: 5px 0;
+  border-top: 1px dashed var(--line);
+  font-size: 11px;
+}
+.bb-edge-row:first-of-type { border-top: 0; }
+.bb-edge-feature { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dim); }
+.bb-edge-row b { font-size: 11.5px; font-weight: 650; }
+.bb-edge-row small { font-size: 9.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.bb-setup .bb-empty { padding: 8px 0; }
+.bb-agent-tapes { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 9px; }
+.bb-agent-tapes h4 { margin: 0 0 6px; font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dim); }
+.bb-agent-tape {
+  display: grid;
+  grid-template-columns: 4.8rem minmax(8rem, 0.8fr) minmax(12rem, 1.2fr) minmax(12rem, 1.2fr);
+  gap: 6px 9px;
+  align-items: center;
+  padding: 5px 0;
+  border-top: 1px dashed var(--line);
+  font-size: 10.5px;
+}
+.bb-agent-tape:first-of-type { border-top: 0; }
+.bb-agent-tape > b { font-size: 11.5px; }
+.bb-agent-tape > span { line-height: 1.35; }
+.bb-remembered-wins { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 9px; }
+.bb-remembered-wins h4 { margin: 0 0 6px; font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dim); }
+.bb-win-row {
+  display: grid;
+  grid-template-columns: 5.3rem minmax(8rem, 0.9fr) 5rem minmax(12rem, 1.4fr) minmax(11rem, 1.2fr);
+  gap: 6px 9px;
+  align-items: center;
+  padding: 5px 0;
+  border-top: 1px dashed var(--line);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.bb-win-row:first-of-type { border-top: 0; }
+.bb-win-who { display: grid; gap: 0; min-width: 0; }
+.bb-win-who b { font-size: 11.5px; }
+.bb-win-who small { font-size: 9.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-win-setup { color: var(--muted); line-height: 1.35; }
+.bb-win-more { font-size: 9.5px; color: var(--dim); line-height: 1.35; }
+@media (max-width: 900px) {
+  .bb-edge-grid { grid-template-columns: 1fr; }
+  .bb-edge-row { grid-template-columns: minmax(4.5rem, 0.7fr) minmax(7rem, 1.3fr) 4.2rem; }
+  .bb-edge-row small { grid-column: 2 / 4; text-align: left; }
+  .bb-win-row { grid-template-columns: 5rem minmax(7rem, 1fr) 4.5rem; }
+  .bb-win-setup { grid-column: 2 / 4; }
+  .bb-win-more { grid-column: 2 / 4; }
+  .bb-agent-tape { grid-template-columns: 4.2rem minmax(0, 1fr); }
+  .bb-agent-tape > span { grid-column: 2; }
+}
+
 /* Brain health */
 .bb-health { padding: 16px 18px; }
 .bb-health-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
