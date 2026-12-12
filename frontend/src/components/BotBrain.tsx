@@ -38,6 +38,46 @@ interface AgentRow {
   stoppedOut: number;
 }
 
+interface SetupFeatures {
+  rsi: string;
+  trend: string;
+  macd: string;
+  vwap: string;
+  volume: string;
+  time: string;
+  regime: string;
+  news: string;
+  strength: string;
+}
+
+interface FeatureStat {
+  feature: string;
+  value: string;
+  n: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+  totalPnl: number;
+  avgPnl: number;
+  lastDate: string;
+}
+
+interface LessonTrip {
+  date: string;
+  agentId: string;
+  agentNum: number;
+  name: string;
+  strategy: string;
+  symbol: string;
+  entryTime: string;
+  exitTime: string;
+  exitClass: string;
+  pnl: number;
+  retPct: number;
+  heldMin: number | null;
+  setup: SetupFeatures;
+}
+
 interface AgentsBrainFile {
   ts: string;
   leaderboard: AgentRow[];
@@ -53,7 +93,10 @@ interface AgentsBrainFile {
     agents: Record<string, { strikes: number; losingRuns: number; winningRuns: number; lastPnl: number; lastWinRate: number | null; lastSeen: string; state: 'active' | 'watch' | 'cut' }>;
     champions: Record<string, { params: Record<string, number>; since: string; pnl: number; trades: number; note: string }>;
     challengers: { date: string; agentId: string; agentNum: number; variant: Record<string, number>; pnl: number; trades: number; winRate: number | null; promoted: boolean }[];
-    mistakes?: { date: string; agentId: string; agentNum: number; symbol: string; exitClass: string; pnl: number; time: string; note: string }[];
+    mistakes?: { date: string; agentId: string; agentNum: number; symbol: string; exitClass: string; pnl: number; time: string; note: string; setup?: SetupFeatures }[];
+    trips?: LessonTrip[];
+    featureEdges?: FeatureStat[];
+    agentEdges?: Record<string, FeatureStat[]>;
     entryCutoff?: Record<string, number>;
     symbolAvoid?: Record<string, string[]>;
     metrics?: { date: string; pnl: number; trades: number; wins: number; losses: number; winRate: number | null; profitFactor: number | null; repeatSame: number; repeatDuplicate: number; lateEod: number; riskMode?: 'normal' | 'defensive' | 'cooloff' }[];
@@ -307,6 +350,39 @@ export default function BotBrain() {
   const improving = repeatBefore != null ? repeatNow < repeatBefore : null;
   const activeAgents = agents ? Object.values(agents.evolution?.agents ?? {}).filter((a) => a.state === 'active').length : 0;
   const totalAgents = agents ? Object.keys(agents.evolution?.agents ?? {}).length : 0;
+  const featureEdges = agents?.evolution?.featureEdges ?? [];
+  const edgeTotals = new Map<string, number>();
+  for (const e of featureEdges) edgeTotals.set(e.feature, (edgeTotals.get(e.feature) ?? 0) + e.n);
+  const informative = (e: FeatureStat): boolean =>
+    e.n / Math.max(1, edgeTotals.get(e.feature) ?? e.n) <= 0.85;
+  const goodEdges = [...featureEdges]
+    .filter(informative)
+    .filter((e) => e.n >= 5 && (e.winRate ?? 0) >= 55 && e.avgPnl > 0)
+    .sort((a, b) => (b.winRate ?? 0) - (a.winRate ?? 0) || b.avgPnl - a.avgPnl);
+  const badEdges = [...featureEdges]
+    .filter(informative)
+    .filter((e) => e.n >= 5 && (e.winRate ?? 100) <= 40 && e.avgPnl < 0)
+    .sort((a, b) => (a.winRate ?? 0) - (b.winRate ?? 0) || a.avgPnl - b.avgPnl);
+  const rememberedWins = (agents?.evolution?.trips ?? []).filter((t) => t.pnl > 0 && t.setup).slice(0, 6);
+  const rememberedTrips = agents?.evolution?.trips?.length ?? 0;
+  const agentTapes = agents
+    ? Object.entries(agents.evolution?.agentEdges ?? {})
+        .flatMap(([id, rows]) => {
+          const a = agents.leaderboard.find((r) => r.id === id);
+          if (!a) return [];
+          const totals = new Map<string, number>();
+          for (const e of rows) totals.set(e.feature, (totals.get(e.feature) ?? 0) + e.n);
+          const info = rows.filter((e) => e.n / Math.max(1, totals.get(e.feature) ?? e.n) <= 0.85);
+          const best = [...info]
+            .filter((e) => e.n >= 4 && (e.winRate ?? 0) >= 55 && e.avgPnl > 0)
+            .sort((x, y) => (y.winRate ?? 0) - (x.winRate ?? 0) || y.avgPnl - x.avgPnl)[0];
+          const worst = [...info]
+            .filter((e) => e.n >= 4 && (e.winRate ?? 100) <= 40 && e.avgPnl < 0)
+            .sort((x, y) => (x.winRate ?? 0) - (y.winRate ?? 0) || x.avgPnl - y.avgPnl)[0];
+          return best || worst ? [{ a, best, worst }] : [];
+        })
+        .slice(0, 8)
+    : [];
   const verdict = !last5.length
     ? 'warming up'
     : repeatNow === 0 && pnl5 >= 0
@@ -441,6 +517,97 @@ export default function BotBrain() {
             )}
           </section>
 
+          <section className="panel bb-setup">
+            <header className="bb-section-head">
+              <div>
+                <span className="section-kicker">Setup memory</span>
+                <h3>What winners had in common</h3>
+                <p>
+                  Every closed trip now carries the tape it was entered on — RSI zone, trend, MACD, VWAP, volume,
+                  time of day, index regime, news and signal strength. The brain compares winners and losers on
+                  those dimensions, so a repeat-loss tape is down-weighted and a proven edge is ranked higher.
+                </p>
+              </div>
+              <span className="hint">{rememberedTrips} remembered trips</span>
+            </header>
+
+            <div className="bb-edge-grid">
+              <div className="bb-edge-col">
+                <h4>Edges the brain trusts</h4>
+                {goodEdges.length ? (
+                  goodEdges.slice(0, 8).map((e) => (
+                    <div className="bb-edge-row" key={`${e.feature}|${e.value}`}>
+                      <span className="bb-edge-feature">{e.feature}</span>
+                      <b>{e.value}</b>
+                      <span className="up">{e.winRate}% win</span>
+                      <small>{e.n} trips · {inr(e.avgPnl)}/trip</small>
+                    </div>
+                  ))
+                ) : (
+                  <div className="bb-empty">
+                    Not enough repeat setups yet. The brain needs about five trips on the same tape before it
+                    trusts an edge.
+                  </div>
+                )}
+              </div>
+
+              <div className="bb-edge-col bad">
+                <h4>Tapes that keep losing</h4>
+                {badEdges.length ? (
+                  badEdges.slice(0, 8).map((e) => (
+                    <div className="bb-edge-row" key={`${e.feature}|${e.value}`}>
+                      <span className="bb-edge-feature">{e.feature}</span>
+                      <b>{e.value}</b>
+                      <span className="down">{e.winRate}% win</span>
+                      <small>{e.n} trips · {inr(e.avgPnl)}/trip</small>
+                    </div>
+                  ))
+                ) : (
+                  <div className="bb-empty">No well-sampled losing tape yet.</div>
+                )}
+              </div>
+            </div>
+
+            {agentTapes.length > 0 && (
+              <div className="bb-agent-tapes">
+                <h4>Per-bot memory</h4>
+                {agentTapes.map(({ a, best, worst }) => (
+                  <div className="bb-agent-tape" key={a.id}>
+                    <span className="bb-agent-num">Agent {a.num}</span>
+                    <b>{a.name}</b>
+                    {best && <span className="up">edge: {best.value} · {best.winRate}% / {best.n}</span>}
+                    {worst && <span className="down">avoid: {worst.value} · {worst.winRate}% / {worst.n}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {rememberedWins.length > 0 && (
+              <div className="bb-remembered-wins">
+                <h4>Winning setups remembered</h4>
+                {rememberedWins.map((t) => (
+                  <div
+                    className="bb-win-row"
+                    key={`${t.date}-${t.agentId}-${t.symbol}-${t.entryTime}-${t.exitTime}`}
+                  >
+                    <span className="mono muted">{t.date}</span>
+                    <span className="bb-win-who">
+                      <b>{t.symbol}</b>
+                      <small>Agent {t.agentNum} · {t.name}</small>
+                    </span>
+                    <b className="up">{inr(t.pnl)}</b>
+                    <span className="bb-win-setup">
+                      {t.setup.rsi} · {t.setup.trend} · {t.setup.time}
+                    </span>
+                    <small className="bb-win-more">
+                      {t.setup.volume} · {t.setup.macd} · {t.setup.vwap} · {t.setup.regime}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="panel">
             <header className="bb-section-head">
               <div>
@@ -566,7 +733,7 @@ export default function BotBrain() {
               </h4>
               <div className="bb-mistake-grid">
                 {agents.evolution.mistakes.slice(0, 10).map((m, i) => (
-                  <div className="bb-mistake-row" key={`${m.date}-${m.agentId}-${m.symbol}-${i}`}>
+                  <div className="bb-mistake-row" key={`${m.date}-${m.agentId}-${m.symbol}-${i}`} title={m.setup ? `Entered on: ${m.setup.rsi} · ${m.setup.trend} · ${m.setup.volume} · ${m.setup.time} · ${m.setup.regime}` : m.note}>
                     <span className="mono muted">{m.date}</span>
                     <span>Agent {m.agentNum}</span>
                     <b className="mono">{m.symbol}</b>

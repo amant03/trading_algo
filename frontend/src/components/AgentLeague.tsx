@@ -4,6 +4,46 @@ import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
 import Modal from './Modal';
 
+interface SetupFeatures {
+  rsi: string;
+  trend: string;
+  macd: string;
+  vwap: string;
+  volume: string;
+  time: string;
+  regime: string;
+  news: string;
+  strength: string;
+}
+
+interface FeatureStat {
+  feature: string;
+  value: string;
+  n: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+  totalPnl: number;
+  avgPnl: number;
+  lastDate: string;
+}
+
+interface LessonTrip {
+  date: string;
+  agentId: string;
+  agentNum: number;
+  name: string;
+  strategy: string;
+  symbol: string;
+  entryTime: string;
+  exitTime: string;
+  exitClass: string;
+  pnl: number;
+  retPct: number;
+  heldMin: number | null;
+  setup: SetupFeatures;
+}
+
 interface Trade {
   time: string;
   agent: string;
@@ -21,6 +61,7 @@ interface Trade {
   stopPrice: number | null;
   targetPrice: number | null;
   newsDriven?: boolean;
+  setup?: SetupFeatures;
 }
 
 interface AgentDay {
@@ -172,6 +213,9 @@ interface AgentsFile {
     champions: Record<string, Champion>;
     challengers: ChallengeNote[];
     mistakes: Mistake[];
+    trips?: LessonTrip[];
+    featureEdges?: FeatureStat[];
+    agentEdges?: Record<string, FeatureStat[]>;
     entryCutoff: Record<string, number>;
     symbolAvoid: Record<string, string[]>;
   };
@@ -191,6 +235,13 @@ const inr = (n: number | null | undefined, digits = 0): string =>
     : `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: digits })}`;
 
 const cls = (n: number | null | undefined): string => (n == null ? '' : n > 0.004 ? 'up' : n < -0.004 ? 'down' : '');
+
+/** One value that covers almost every trip cannot discriminate — drop it. */
+function informativeEdges(edges: FeatureStat[]): FeatureStat[] {
+  const totals = new Map<string, number>();
+  for (const e of edges) totals.set(e.feature, (totals.get(e.feature) ?? 0) + e.n);
+  return edges.filter((e) => e.n / Math.max(1, totals.get(e.feature) ?? e.n) <= 0.85);
+}
 
 const signedPct = (n: number | null | undefined, digits = 2): string =>
   n == null || !isFinite(n) ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(digits)}%`;
@@ -418,6 +469,11 @@ function TradesTable({
             </span>
             <span className="pt-why">
               <span>{t.reason}</span>
+              {t.setup && (
+                <span className="muted pt-setup">
+                  {t.setup.rsi} · {t.setup.trend} · {t.setup.volume} · {t.setup.time}
+                </span>
+              )}
               {t.tech && <span className="mono muted pt-tech">{t.tech}</span>}
               {t.stopPrice != null && (
                 <span className="muted pt-levels">stop {inr(t.stopPrice, 2)} · target {inr(t.targetPrice, 2)}</span>
@@ -539,6 +595,7 @@ function AgentModal({
   days,
   leader,
   brain,
+  edges,
 }: {
   open: boolean;
   onClose: () => void;
@@ -547,6 +604,7 @@ function AgentModal({
   days: DayFile[];
   leader: LeaderRow | undefined;
   brain: AgentBrain | undefined;
+  edges: FeatureStat[] | undefined;
 }) {
   const [allSessions, setAllSessions] = useState(false);
 
@@ -587,6 +645,13 @@ function AgentModal({
   }));
   const rows = allSessions ? history : thisSession;
   const sessionsWithTrades = new Set(history.map((t) => t.sessionDate)).size;
+  const mine = informativeEdges(edges ?? []);
+  const myBest = [...mine]
+    .filter((e) => e.n >= 4 && (e.winRate ?? 0) >= 55 && e.avgPnl > 0)
+    .sort((a, b) => (b.winRate ?? 0) - (a.winRate ?? 0) || b.avgPnl - a.avgPnl)[0];
+  const myWorst = [...mine]
+    .filter((e) => e.n >= 4 && (e.winRate ?? 100) <= 40 && e.avgPnl < 0)
+    .sort((a, b) => (a.winRate ?? 0) - (b.winRate ?? 0) || a.avgPnl - b.avgPnl)[0];
 
   return (
     <Modal
@@ -647,6 +712,21 @@ function AgentModal({
         ))}
         <span className="agent-rule stop">max loss {inr(agent.maxLossCap)}</span>
       </div>
+
+      {(myBest || myWorst) && (
+        <div className="pt-edge-note">
+          {myBest && (
+            <span>
+              <b>Its edge:</b> {myBest.value} — {myBest.winRate}% win over {myBest.n} of its trips ({inr(myBest.avgPnl)} avg)
+            </span>
+          )}
+          {myWorst && (
+            <span>
+              <b>Its repeat-loss tape:</b> {myWorst.value} — {myWorst.winRate}% win over {myWorst.n} of its trips ({inr(myWorst.avgPnl)} avg)
+            </span>
+          )}
+        </div>
+      )}
 
       <OpenPositions agent={agent} sessionDate={day.date} />
 
@@ -869,6 +949,20 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     return out.slice(0, 4);
   }, [data]);
 
+  const bestEdge = useMemo(() => {
+    const edges = informativeEdges(data?.evolution?.featureEdges ?? []);
+    return [...edges]
+      .filter((e) => e.n >= 6 && (e.winRate ?? 0) >= 55 && e.avgPnl > 0)
+      .sort((a, b) => (b.winRate ?? 0) - (a.winRate ?? 0) || b.avgPnl - a.avgPnl)[0] ?? null;
+  }, [data]);
+
+  const worstEdge = useMemo(() => {
+    const edges = informativeEdges(data?.evolution?.featureEdges ?? []);
+    return [...edges]
+      .filter((e) => e.n >= 6 && (e.winRate ?? 100) <= 40 && e.avgPnl < 0)
+      .sort((a, b) => (a.winRate ?? 0) - (b.winRate ?? 0) || a.avgPnl - b.avgPnl)[0] ?? null;
+  }, [data]);
+
   const leagueSpark = useMemo(() => {
     if (!data) return [];
     const len = Math.max(...data.leaderboard.map((r) => r.spark.length), 0);
@@ -1069,6 +1163,22 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
             session, not used to trade it
           </small>
         </div>
+        {(bestEdge || worstEdge) && (
+          <div className="pt-edges">
+            {bestEdge && (
+              <span>
+                <b>Best remembered tape:</b> {bestEdge.value} — {bestEdge.winRate}% win over {bestEdge.n} trips
+                ({inr(bestEdge.avgPnl)} avg)
+              </span>
+            )}
+            {worstEdge && (
+              <span>
+                <b>Repeat-loss tape:</b> {worstEdge.value} — {worstEdge.winRate}% win over {worstEdge.n} trips
+                ({inr(worstEdge.avgPnl)} avg)
+              </span>
+            )}
+          </div>
+        )}
         <ul className="pt-lessons">
           {lessons.map((l, i) => (
             <li key={i}>{l}</li>
@@ -1100,6 +1210,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         days={data.days}
         leader={selectedAgent ? leaders.get(selectedAgent.id) : undefined}
         brain={selectedAgent ? data.brain.agents[selectedAgent.id] : undefined}
+        edges={selectedAgent ? data.evolution?.agentEdges?.[selectedAgent.id] : undefined}
       />
     </div>
   );

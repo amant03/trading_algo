@@ -243,11 +243,12 @@ interface Pos {
   trailing: boolean;
   stopPrice: number;
   targetPrice: number;
+  setup?: SetupFeatures;
 }
 
 type ExitClass = 'entry' | 'eod' | 'stop-loss' | 'take-profit' | 'trail-stop' | 'signal-exit' | 'news-exit';
 
-interface Trade {
+export interface Trade {
   time: string;
   agent: string;
   agentNum: number;
@@ -264,6 +265,8 @@ interface Trade {
   stopPrice: number | null;
   targetPrice: number | null;
   newsDriven?: boolean;
+  /** What the market looked like on entry — the same object rides on the exit. */
+  setup?: SetupFeatures;
 }
 
 interface AgentDay {
@@ -307,7 +310,7 @@ interface AgentDay {
   }[];
 }
 
-interface DayFile {
+export interface DayFile {
   date: string;
   weekday: string;
   status: 'open' | 'closed' | 'holiday';
@@ -366,6 +369,77 @@ interface Mistake {
   pnl: number;
   time: string;
   note: string;
+  setup?: SetupFeatures;
+}
+
+/**
+ * A compact snapshot of the tape at the moment of entry. These are the
+ * dimensions the brain can actually compare across winning and losing trades.
+ */
+export interface SetupFeatures {
+  rsi: string;
+  trend: string;
+  macd: string;
+  vwap: string;
+  volume: string;
+  time: string;
+  regime: string;
+  news: string;
+  strength: string;
+}
+
+/** Raw tape values at one bar; cached once, then labelled per candidate. */
+interface SetupBase {
+  rsi: number;
+  macdHist: number;
+  aboveSma: boolean;
+  vwap: number;
+  close: number;
+  volRatio: number;
+  regime: number | null;
+  minutes: number;
+}
+
+const FEATURE_LABEL: Record<keyof SetupFeatures, string> = {
+  rsi: 'RSI band',
+  trend: 'Trend',
+  macd: 'MACD',
+  vwap: 'VWAP',
+  volume: 'Volume',
+  time: 'Entry time',
+  regime: 'NIFTY regime',
+  news: 'News',
+  strength: 'Signal strength',
+};
+
+/** One feature value, with its live record. */
+export interface FeatureStat {
+  feature: string;
+  value: string;
+  n: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+  totalPnl: number;
+  avgPnl: number;
+  lastDate: string;
+}
+
+/** A closed pair: what the tape looked like, and what it paid. */
+export interface LessonTrip {
+  date: string;
+  agentId: string;
+  agentNum: number;
+  name: string;
+  strategy: string;
+  symbol: string;
+  entryTime: string;
+  exitTime: string;
+  exitClass: string;
+  pnl: number;
+  retPct: number;
+  heldMin: number | null;
+  setup: SetupFeatures;
 }
 
 interface BrainMetric {
@@ -400,6 +474,12 @@ interface BrainLog {
   challengers: Challenger[];
   /** Losing round trips, kept so the brain can spot repeats. */
   mistakes: Mistake[];
+  /** Every remembered round trip with its entry tape — winners and losers. */
+  trips: LessonTrip[];
+  /** The feature leaderboard derived from `trips`. */
+  featureEdges: FeatureStat[];
+  /** The same leaderboard, split per agent, so one bot's mistake stays its own. */
+  agentEdges: Record<string, FeatureStat[]>;
   /** Learned per-agent no-entry time and symbol blocks for the next session. */
   entryCutoff: Record<string, number>;
   symbolAvoid: Record<string, string[]>;
@@ -461,6 +541,9 @@ interface Store {
     champions: BrainLog['champions'];
     challengers: BrainLog['challengers'];
     mistakes: BrainLog['mistakes'];
+    trips: BrainLog['trips'];
+    featureEdges: BrainLog['featureEdges'];
+    agentEdges: BrainLog['agentEdges'];
     entryCutoff: BrainLog['entryCutoff'];
     symbolAvoid: BrainLog['symbolAvoid'];
     metrics: BrainLog['metrics'];
@@ -789,13 +872,17 @@ interface LearnState {
   strategies?: Record<string, { weight?: number; status?: string; reason?: string }>;
 }
 
-interface BrainRuntime {
+export interface BrainRuntime {
   weights: Record<string, number>;
   paused: Set<string>;
   news: Map<string, NewsItem[]>;
   sector: SectorRegime;
   nifty: Map<number, number>;
   niftyOpenByDay: Map<string, number>;
+  /** Learned feature edges from previous runs: feature|value -> record. */
+  edges: Map<string, FeatureStat>;
+  /** Per-agent version of `edges`, used before the league-wide record. */
+  agentEdges: Map<string, Map<string, FeatureStat>>;
 }
 
 /** Research that maps to the mistakes this ledger actually records. */
@@ -876,7 +963,7 @@ function loadBrain(): BrainRuntime {
     paused: new Set<string>(),
   };
   try {
-    if (!existsSync(file)) return { ...fallback, news: new Map(), sector: loadSectorRegime(), nifty: new Map(), niftyOpenByDay: new Map() };
+    if (!existsSync(file)) return { ...fallback, news: new Map(), sector: loadSectorRegime(), nifty: new Map(), niftyOpenByDay: new Map(), edges: new Map(), agentEdges: new Map() };
     const raw = JSON.parse(readFileSync(file, 'utf8')) as LearnState;
     const weights: Record<string, number> = { ...fallback.weights };
     const paused = new Set<string>();
@@ -884,9 +971,9 @@ function loadBrain(): BrainRuntime {
       if (typeof s?.weight === 'number') weights[id] = s.weight;
       if (s?.status === 'paused' || s?.weight === 0) paused.add(id);
     }
-    return { weights, paused, news: new Map(), sector: loadSectorRegime(), nifty: new Map(), niftyOpenByDay: new Map() };
+    return { weights, paused, news: new Map(), sector: loadSectorRegime(), nifty: new Map(), niftyOpenByDay: new Map(), edges: new Map(), agentEdges: new Map() };
   } catch {
-    return { ...fallback, news: new Map(), sector: loadSectorRegime(), nifty: new Map(), niftyOpenByDay: new Map() };
+    return { ...fallback, news: new Map(), sector: loadSectorRegime(), nifty: new Map(), niftyOpenByDay: new Map(), edges: new Map(), agentEdges: new Map() };
   }
 }
 
@@ -951,6 +1038,7 @@ interface DayCtx {
   smaCache: Map<string, boolean>;
   volCache: Map<string, boolean>;
   driftCache: Map<string, number>;
+  setupCache: Map<string, SetupBase>;
 }
 
 function makeDayCtx(date: string, series: Map<string, Bar[]>, today: Map<string, Bar[]>): DayCtx {
@@ -970,6 +1058,7 @@ function makeDayCtx(date: string, series: Map<string, Bar[]>, today: Map<string,
     smaCache: new Map(),
     volCache: new Map(),
     driftCache: new Map(),
+    setupCache: new Map(),
   };
 }
 
@@ -1037,6 +1126,138 @@ function driftAt(ctx: DayCtx, sym: string, i: number): number {
   const v = dayDrift(bars, bars[i]?.c ?? 0);
   ctx.driftCache.set(key, v);
   return v;
+}
+
+// ---- setup fingerprint -------------------------------------------------------
+// Every entry gets a small fingerprint of the tape: RSI zone, trend, MACD,
+// VWAP, volume, time of day, index regime, news and signal strength. The brain
+// compares these across winners and losers instead of only remembering "lost".
+
+function setupBaseAt(ctx: DayCtx, rt: BrainRuntime, sym: string, i: number): SetupBase {
+  const key = `${sym}|${i}`;
+  const hit = ctx.setupCache.get(key);
+  if (hit) return hit;
+  const today = ctx.today.get(sym) ?? [];
+  const bars = warmFor(ctx, sym, i);
+  const bar = today[i];
+  const c = bars.map((b) => b.c);
+  const rsiSeries = rsi(c, 14);
+  const hist = macd(c, 12, 26, 9).map((m) => m.histogram);
+  const vols = bars.slice(-11, -1).map((b) => b.v);
+  const avgVol = vols.length ? vols.reduce((a, v) => a + v, 0) / vols.length : 0;
+  const base: SetupBase = {
+    rsi: rsiSeries[rsiSeries.length - 1],
+    macdHist: hist[hist.length - 1],
+    aboveSma: aboveSma20(bars),
+    vwap: vwapAt(today, i),
+    close: bar?.c ?? 0,
+    volRatio: avgVol > 0 && bar ? bar.v / avgVol : 1,
+    regime: bar ? niftyDriftAt(rt, bar.ts) : null,
+    minutes: bar ? minutesOf(bar.ts) : 0,
+  };
+  ctx.setupCache.set(key, base);
+  return base;
+}
+
+export function rsiBand(v: number): string {
+  if (!isFinite(v)) return 'RSI n/a';
+  if (v <= 30) return 'RSI ≤ 30 (oversold)';
+  if (v <= 45) return 'RSI 30–45';
+  if (v <= 55) return 'RSI 45–55';
+  return 'RSI 55–70';
+}
+
+export function timeBand(minutes: number): string {
+  if (minutes < 10 * 60) return 'opening drive 9:15–10:00';
+  if (minutes < 11 * 60 + 30) return 'morning 10:00–11:30';
+  if (minutes < 13 * 60 + 30) return 'midday 11:30–13:30';
+  return 'afternoon 13:30–14:15';
+}
+
+export function regimeBand(v: number | null): string {
+  if (v == null) return 'NIFTY n/a';
+  if (v > 0.15) return 'NIFTY up';
+  if (v < -0.15) return 'NIFTY down';
+  return 'NIFTY flat';
+}
+
+export function volumeBand(ratio: number): string {
+  if (ratio >= 1.5) return 'volume ≥ 1.5× average';
+  if (ratio >= 0.9) return 'volume 0.9–1.5× average';
+  return 'thin volume < 0.9×';
+}
+
+export function strengthBand(score: number): string {
+  if (score >= 0.6) return 'strong signal';
+  if (score >= 0.35) return 'medium signal';
+  return 'weak signal';
+}
+
+export function setupFeatures(base: SetupBase, score: number, newsDriven: boolean): SetupFeatures {
+  return {
+    rsi: rsiBand(base.rsi),
+    trend: base.aboveSma ? 'above SMA20' : 'below SMA20',
+    macd: base.macdHist > 0 ? 'MACD positive' : 'MACD negative',
+    vwap: base.close > base.vwap * 1.0003 ? 'above VWAP' : 'below VWAP',
+    volume: volumeBand(base.volRatio),
+    time: timeBand(base.minutes),
+    regime: regimeBand(base.regime),
+    news: newsDriven ? 'fresh bullish news' : 'no fresh news',
+    strength: strengthBand(score),
+  };
+}
+
+/**
+ * How much should a live feature edge move a candidate's score? Small on
+ * purpose: the record is a tie-breaker, not a replacement for the setup. Only a
+ * candidate that matches two well-sampled losing buckets and no winning bucket
+ * is skipped outright.
+ */
+export function learnedEdge(
+  rt: BrainRuntime,
+  feats: SetupFeatures,
+  agentId?: string,
+): { multiplier: number; skip: boolean } {
+  let sum = 0;
+  let weight = 0;
+  let bad = 0;
+  let good = 0;
+  const mine = agentId ? rt.agentEdges.get(agentId) : undefined;
+  for (const [feature, value] of Object.entries(feats)) {
+    const label = FEATURE_LABEL[feature as keyof SetupFeatures];
+    const key = `${label}|${value}`;
+    const own = mine?.get(key);
+    const s = own && own.n >= 5 ? own : rt.edges.get(key);
+    if (!s || s.n < 6) continue;
+    const wr = s.winRate ?? 50;
+    const w = Math.min(1, s.n / 12);
+    const wrEdge = (wr - 50) / 50;
+    const pnlEdge = Math.max(-1, Math.min(1, s.avgPnl / 60));
+    sum += (wrEdge * 0.6 + pnlEdge * 0.4) * w;
+    weight += w;
+    if (s.n >= 10 && wr <= 30 && s.avgPnl < 0) bad += 1;
+    if (s.n >= 10 && wr >= 60 && s.avgPnl > 0) good += 1;
+  }
+  const avg = weight > 0 ? sum / weight : 0;
+  return {
+    multiplier: Math.max(0.88, Math.min(1.12, 1 + avg * 0.1)),
+    skip: bad >= 2 && good === 0,
+  };
+}
+
+function applyLearnedEdges(rt: BrainRuntime, log: BrainLog): void {
+  for (const s of log.featureEdges ?? []) {
+    if (!s?.feature || !s.value) continue;
+    rt.edges.set(`${s.feature}|${s.value}`, s);
+  }
+  for (const [agentId, rows] of Object.entries(log.agentEdges ?? {})) {
+    const map = new Map<string, FeatureStat>();
+    for (const s of rows ?? []) {
+      if (!s?.feature || !s.value) continue;
+      map.set(`${s.feature}|${s.value}`, s);
+    }
+    rt.agentEdges.set(agentId, map);
+  }
 }
 
 interface LeagueRuntime {
@@ -1170,6 +1391,7 @@ function replayAgent(
       tech,
       stopPrice: pos.stopPrice,
       targetPrice: pos.targetPrice,
+      ...(pos.setup ? { setup: pos.setup } : {}),
       ...(newsDriven ? { newsDriven: true as const } : {}),
     });
     position = null;
@@ -1232,7 +1454,7 @@ function replayAgent(
     const dayRealized = realized;
     if (dayRealized <= -CAPITAL_PER_AGENT * DAILY_STOP_PCT) continue; // daily circuit breaker
 
-    let best: { symbol: string; bar: Bar; why: string; tech: string; score: number; newsDriven: boolean } | null = null;
+    let best: { symbol: string; bar: Bar; why: string; tech: string; score: number; newsDriven: boolean; setup: SetupFeatures } | null = null;
 
     for (const [sym, bars] of ctx.today) {
       if (i >= bars.length || i === bars.length - 1) continue;
@@ -1340,8 +1562,18 @@ function replayAgent(
       if (!sig) continue;
       const price = bar.c * (1 + SLIPPAGE);
       if (price * 1 > cash * ENTRY_BUDGET) continue;
+
+      // The tape fingerprint is compared with the brain's live feature record.
+      // A mediocre-looking edge is a nudge to the score; a proven loser is a
+      // skip. This is where winners teach the next session, not just mistakes.
+      const base = setupBaseAt(ctx, rt, sym, i);
+      const feats = setupFeatures(base, score, newsDriven);
+      const edge = learnedEdge(rt, feats, agent.id);
+      if (edge.skip) continue;
+      score *= edge.multiplier;
+
       if (!best || score > best.score) {
-        best = { symbol: sym, bar, why: sig.why, tech: techAt(ctx, sym, i), score, newsDriven };
+        best = { symbol: sym, bar, why: sig.why, tech: techAt(ctx, sym, i), score, newsDriven, setup: feats };
       }
     }
 
@@ -1364,6 +1596,7 @@ function replayAgent(
           trailing: false,
           stopPrice,
           targetPrice,
+          setup: best.setup,
         };
         log({
           time: timeOf(best.bar.ts),
@@ -1378,6 +1611,7 @@ function replayAgent(
           tech: best.tech,
           stopPrice,
           targetPrice,
+          setup: best.setup,
           ...(best.newsDriven ? { newsDriven: true as const } : {}),
         });
       }
@@ -1564,6 +1798,9 @@ function freshBrainLog(): BrainLog {
     champions: {},
     challengers: [],
     mistakes: [],
+    trips: [],
+    featureEdges: [],
+    agentEdges: {},
     entryCutoff: {},
     symbolAvoid: {},
     metrics: [],
@@ -1590,6 +1827,9 @@ function loadBrainLog(): BrainLog {
       champions: raw.champions ?? {},
       challengers: Array.isArray(raw.challengers) ? raw.challengers : [],
       mistakes: Array.isArray(raw.mistakes) ? raw.mistakes : [],
+      trips: Array.isArray(raw.trips) ? raw.trips : [],
+      featureEdges: Array.isArray(raw.featureEdges) ? raw.featureEdges : [],
+      agentEdges: raw.agentEdges && typeof raw.agentEdges === 'object' ? raw.agentEdges : {},
       entryCutoff: raw.entryCutoff ?? {},
       symbolAvoid: raw.symbolAvoid ?? {},
       metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
@@ -1710,6 +1950,117 @@ function loadPreviousStore(): Store | null {
  * window, not one trade). Two strikes = watch, three = cut from the ensemble's
  * vote. The agent still paper-trades, because that is how it can earn parole.
  */
+function minutesBetween(a: string, b: string): number | null {
+  const pa = a.split(':').map(Number);
+  const pb = b.split(':').map(Number);
+  if (pa.length < 2 || pb.length < 2 || pa.some((x) => !isFinite(x)) || pb.some((x) => !isFinite(x))) return null;
+  return pb[0] * 60 + pb[1] - (pa[0] * 60 + pa[1]);
+}
+
+function tripKey(t: LessonTrip): string {
+  return `${t.date}|${t.agentId}|${t.symbol}|${t.entryTime}|${t.exitTime}|${t.pnl}`;
+}
+
+/** Pair each exit with its entry so a round trip carries the entry tape. */
+export function collectTrips(days: DayFile[]): LessonTrip[] {
+  const out: LessonTrip[] = [];
+  for (const d of days) {
+    for (const a of d.agents) {
+      const open = new Map<string, Trade[]>();
+      const trades = [...a.trades].sort((x, y) => {
+        if (x.time !== y.time) return x.time < y.time ? -1 : 1;
+        return x.side === y.side ? 0 : x.side === 'BUY' ? -1 : 1;
+      });
+      for (const t of trades) {
+        if (t.side === 'BUY') {
+          const arr = open.get(t.symbol) ?? [];
+          arr.push(t);
+          open.set(t.symbol, arr);
+          continue;
+        }
+        const entry = open.get(t.symbol)?.pop();
+        if (!entry) continue;
+        const setup = entry.setup ?? t.setup;
+        if (!setup) continue;
+        out.push({
+          date: d.date,
+          agentId: a.id,
+          agentNum: a.num,
+          name: a.name,
+          strategy: a.strategy,
+          symbol: t.symbol,
+          entryTime: entry.time,
+          exitTime: t.time,
+          exitClass: t.exitClass,
+          pnl: t.pnl,
+          retPct: t.retPct ?? 0,
+          heldMin: minutesBetween(entry.time, t.time),
+          setup,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Aggregate every remembered trip into one record per feature value. */
+export function buildFeatureEdges(trips: LessonTrip[]): FeatureStat[] {
+  const map = new Map<string, FeatureStat>();
+  for (const t of trips) {
+    if (!t?.setup) continue;
+    for (const [key, value] of Object.entries(t.setup) as [keyof SetupFeatures, string][]) {
+      if (!value) continue;
+      const feature = FEATURE_LABEL[key] ?? key;
+      const k = `${feature}|${value}`;
+      const s = map.get(k) ?? {
+        feature,
+        value,
+        n: 0,
+        wins: 0,
+        losses: 0,
+        winRate: null,
+        totalPnl: 0,
+        avgPnl: 0,
+        lastDate: t.date,
+      };
+      s.n += 1;
+      if (t.pnl >= 0) s.wins += 1;
+      else s.losses += 1;
+      s.totalPnl = r2(s.totalPnl + t.pnl);
+      if (t.date > s.lastDate) s.lastDate = t.date;
+      map.set(k, s);
+    }
+  }
+  return [...map.values()]
+    .map((s) => ({
+      ...s,
+      winRate: s.n ? Math.round((s.wins / s.n) * 100) : null,
+      avgPnl: s.n ? r2(s.totalPnl / s.n) : 0,
+    }))
+    .sort((a, b) => b.n - a.n || (b.winRate ?? 0) - (a.winRate ?? 0));
+}
+
+/** One value that covers almost every trip cannot discriminate — drop it. */
+function informativeEdges(edges: FeatureStat[]): FeatureStat[] {
+  const totals = new Map<string, number>();
+  for (const e of edges) totals.set(e.feature, (totals.get(e.feature) ?? 0) + e.n);
+  return edges.filter((e) => e.n / Math.max(1, totals.get(e.feature) ?? e.n) <= 0.85);
+}
+
+/** Same aggregation, but per bot — one agent's repeat-loss tape stays its own. */
+function buildAgentEdges(trips: LessonTrip[]): Record<string, FeatureStat[]> {
+  const byAgent = new Map<string, LessonTrip[]>();
+  for (const t of trips) {
+    if (!t?.setup) continue;
+    const arr = byAgent.get(t.agentId) ?? [];
+    arr.push(t);
+    byAgent.set(t.agentId, arr);
+  }
+  const out: Record<string, FeatureStat[]> = {};
+  for (const [agentId, list] of byAgent) out[agentId] = buildFeatureEdges(list);
+  return out;
+}
+
 function metricForDay(d: DayFile): BrainMetric {
   const sells = d.agents.flatMap((a) => a.trades.filter((t) => t.side === 'SELL'));
   const wins = sells.filter((t) => t.pnl >= 0);
@@ -1851,6 +2202,7 @@ function updateBrainLog(
           pnl: t.pnl,
           time: t.time,
           note: t.exitClass === 'eod' ? 'never reached target before 15:15' : t.exitClass,
+          ...(t.setup ? { setup: t.setup } : {}),
         };
         byKey.set(mistakeKey(m), m);
       }
@@ -1859,6 +2211,71 @@ function updateBrainLog(
   log.mistakes = [...byKey.values()]
     .sort((a, b) => (a.date === b.date ? (a.time < b.time ? 1 : -1) : a.date < b.date ? 1 : -1))
     .slice(0, 160);
+
+  // ---- setup memory --------------------------------------------------------
+  // Remember every round trip with the tape it was taken on, winners included.
+  // The feature leaderboard is recomputed from this rolling memory, so it grows
+  // across runs without ever double-counting a session.
+  const remembered = new Map(log.trips.map((t) => [tripKey(t), t]));
+  for (const t of collectTrips(days)) remembered.set(tripKey(t), t);
+  log.trips = [...remembered.values()]
+    .sort((a, b) => (a.date === b.date ? (a.exitTime < b.exitTime ? 1 : -1) : a.date < b.date ? 1 : -1))
+    .slice(0, 500);
+  log.featureEdges = buildFeatureEdges(log.trips);
+  log.agentEdges = buildAgentEdges(log.trips);
+
+  // A bot's own losing tape matters more than the league average: one agent may
+  // keep buying midday below VWAP while another makes money on the same tape.
+  const agentWeak: { agent: AgentCfg; edge: FeatureStat }[] = [];
+  for (const [agentId, rows] of Object.entries(log.agentEdges)) {
+    const a = AGENTS.find((x) => x.id === agentId);
+    if (!a) continue;
+    for (const e of informativeEdges(rows)) {
+      if (e.n >= 5 && (e.winRate ?? 100) <= 35 && e.avgPnl < 0) agentWeak.push({ agent: a, edge: e });
+    }
+  }
+  agentWeak.sort((a, b) => (a.edge.winRate ?? 0) - (b.edge.winRate ?? 0) || a.edge.avgPnl - b.edge.avgPnl);
+  for (const { agent, edge } of agentWeak.slice(0, 2)) {
+    pushLesson(
+      log,
+      date,
+      'stop',
+      `Agent ${agent.num} ${agent.name} keeps losing on ${edge.value} — ${edge.winRate}% win over ${edge.n} of its own trips (${inr(edge.avgPnl)} average). That tape is now down-weighted for this bot specifically.`,
+    );
+  }
+
+  const strong = informativeEdges(log.featureEdges)
+    .filter((e) => e.n >= 8 && (e.winRate ?? 0) >= 60 && e.avgPnl > 0)
+    .sort((a, b) => (b.winRate ?? 0) - (a.winRate ?? 0) || b.avgPnl - a.avgPnl);
+  for (const e of strong.slice(0, 2)) {
+    pushLesson(
+      log,
+      date,
+      'note',
+      `Winning tape: ${e.value} — ${e.winRate}% win over ${e.n} remembered trips (${inr(e.avgPnl)} average). The brain ranks this setup higher next session.`,
+    );
+  }
+  const weak = informativeEdges(log.featureEdges)
+    .filter((e) => e.n >= 8 && (e.winRate ?? 100) <= 35 && e.avgPnl < 0)
+    .sort((a, b) => (a.winRate ?? 0) - (b.winRate ?? 0) || a.avgPnl - b.avgPnl);
+  for (const e of weak.slice(0, 2)) {
+    pushLesson(
+      log,
+      date,
+      'stop',
+      `Repeat-loss tape: ${e.value} — ${e.winRate}% win over ${e.n} remembered trips (${inr(e.avgPnl)} average). Entries matching it are down-weighted.`,
+    );
+  }
+  const recentWin = log.trips.find((t) => t.pnl > 0 && t.setup);
+  if (recentWin) {
+    const f = recentWin.setup;
+    pushLesson(
+      log,
+      date,
+      'note',
+      `Remembered win: Agent ${recentWin.agentNum} ${recentWin.name} made ${inr(recentWin.pnl)} on ${recentWin.symbol} — ${f.rsi}, ${f.trend}, ${f.macd}, ${f.vwap}, ${f.volume}, ${f.time}.`,
+    );
+  }
 
   const windowDates = new Set(days.map((d) => d.date));
   const recent = log.mistakes.filter((m) => windowDates.has(m.date));
@@ -1969,6 +2386,7 @@ async function main(): Promise<void> {
   rt.niftyOpenByDay = nifty.openByDay;
   rt.sector = loadSectorRegime();
   applyPersistentBrain(rt, brainLog);
+  applyLearnedEdges(rt, brainLog);
 
   const now = Date.now();
   const days: DayFile[] = [];
@@ -2186,6 +2604,11 @@ async function main(): Promise<void> {
       champions: brainLog.champions,
       challengers: brainLog.challengers.slice(-20),
       mistakes: brainLog.mistakes.slice(0, 60),
+      trips: brainLog.trips.slice(0, 60),
+      featureEdges: brainLog.featureEdges.filter((e) => e.n >= 3).slice(0, 60),
+      agentEdges: Object.fromEntries(
+        Object.entries(brainLog.agentEdges).map(([id, rows]) => [id, rows.filter((e) => e.n >= 3).slice(0, 24)]),
+      ),
       entryCutoff: brainLog.entryCutoff,
       symbolAvoid: brainLog.symbolAvoid,
       metrics: brainLog.metrics,
