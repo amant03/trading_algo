@@ -155,6 +155,15 @@ export function writeRatingsCache(
   }
 }
 
+/** Same bands as the insights gauge: 37 is Sell, 58 is Buy. */
+export function overallScoreLabel(score: number): string {
+  if (score >= 70) return 'Strong Buy';
+  if (score >= 58) return 'Buy';
+  if (score >= 45) return 'Hold';
+  if (score >= 32) return 'Sell';
+  return 'Strong Sell';
+}
+
 /** Published management scan when we have one. Otherwise promoter alignment
  *  only — never a fabricated "no litigation" verdict. */
 export function guidanceFromAnalysis(

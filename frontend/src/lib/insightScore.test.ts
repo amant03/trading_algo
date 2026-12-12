@@ -4,6 +4,7 @@ import {
   balanceSheetCredit,
   guidanceFromAnalysis,
   mergeAnalysisEntry,
+  overallScoreLabel,
   newsTonePercent,
   stableNewsTone,
   type KeyValueStore,
@@ -80,5 +81,9 @@ const rerated = mergeAnalysisEntry(published, {
   verdict: { score: 76, grade: 'A', rating: 'Strong Buy' as const },
 });
 assert.equal(rerated.verdict.score, 76);
+
+assert.equal(overallScoreLabel(37), 'Sell');
+assert.equal(overallScoreLabel(58), 'Buy');
+assert.equal(overallScoreLabel(20), 'Strong Sell');
 
 console.log('insightScore: ok');
