@@ -1,16 +1,3 @@
-import {
-  isScreenerChartId,
-  isScreenerDays,
-  matchScreenerCompany,
-  orderSeries,
-  parseScreenerDatasets,
-  SCREENER_CHARTS,
-  SCREENER_RANGES,
-  type ScreenerChartId,
-  type ScreenerDataset,
-  type ScreenerSearchHit,
-} from '../src/lib/screenerChart';
-
 // Top names by BSE/NSE market cap — used for the dashboard live tape.
 export const LIVE_SYMBOLS: string[] = [
   "RELIANCE",
@@ -639,6 +626,108 @@ async function fetchChartWithFallback(
   return null;
 }
 
+// Kept inside this function file on purpose. Importing frontend/src from a
+// Vercel serverless file fails at invocation, which takes the price charts down too.
+const SCREENER_CHARTS = {
+  pe: { query: 'Price to Earning-Median PE-EPS' },
+  pb: { query: 'Price to book value-Median PBV-Book value' },
+  salesMargin: { query: 'GPM-OPM-NPM-Quarter Sales' },
+  evEbitda: { query: 'EV Multiple-Median EV Multiple-EBITDA' },
+  mcapSales: { query: 'Market Cap to Sales-Median Market Cap to Sales-Sales' },
+} as const;
+const SCREENER_DAYS = new Set([30, 180, 365, 1095, 1825, 3652, 10000]);
+const BAR_METRICS = new Set(['EPS', 'Quarter Sales', 'Sales', 'Book value', 'EBITDA', 'Quarter EBITDA']);
+
+type ScreenerChartId = keyof typeof SCREENER_CHARTS;
+interface ScreenerSearchHit {
+  id: number;
+  url: string;
+}
+interface ScreenerDataset {
+  metric?: string;
+  label?: string;
+  values?: unknown;
+}
+interface ChartPoint {
+  t: number;
+  v: number;
+}
+interface ChartSeries {
+  metric: string;
+  label: string;
+  points: ChartPoint[];
+  axis: 'left' | 'right';
+  kind: 'bar' | 'line' | 'median';
+}
+
+function isScreenerChartId(value: string): value is ScreenerChartId {
+  return Object.prototype.hasOwnProperty.call(SCREENER_CHARTS, value);
+}
+
+function matchScreenerCompany(
+  symbol: string,
+  hits: ScreenerSearchHit[],
+): { id: number; consolidated: boolean } | null {
+  const sym = symbol.trim().toLowerCase();
+  if (!sym) return null;
+  const standalone = `/company/${sym}/`;
+  const consolidated = `/company/${sym}/consolidated/`;
+  const hit = hits.find((row) => {
+    const url = row.url.trim().toLowerCase();
+    return url === standalone || url === consolidated;
+  });
+  if (!hit || !Number.isFinite(hit.id)) return null;
+  return { id: hit.id, consolidated: hit.url.trim().toLowerCase() === consolidated };
+}
+
+function collapseClosePoints(points: ChartPoint[], gapMs: number): ChartPoint[] {
+  const out: ChartPoint[] = [];
+  for (const point of points) {
+    const prev = out[out.length - 1];
+    if (prev && point.t - prev.t < gapMs) out[out.length - 1] = point;
+    else out.push(point);
+  }
+  return out;
+}
+
+function orderSeries(series: ChartSeries[], query: string): ChartSeries[] {
+  const order = query.split('-');
+  return [...series].sort((a, b) => {
+    const ai = order.indexOf(a.metric);
+    const bi = order.indexOf(b.metric);
+    return (ai < 0 ? order.length : ai) - (bi < 0 ? order.length : bi);
+  });
+}
+
+function parseScreenerDatasets(raw: ScreenerDataset[]): ChartSeries[] {
+  const out: ChartSeries[] = [];
+  for (const row of raw) {
+    const metric = typeof row.metric === 'string' ? row.metric : '';
+    const label = typeof row.label === 'string' && row.label ? row.label : metric;
+    if (!metric || !Array.isArray(row.values)) continue;
+    const points: ChartPoint[] = [];
+    for (const pair of row.values) {
+      if (!Array.isArray(pair)) continue;
+      const rawTime = pair[0];
+      const t =
+        typeof rawTime === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawTime)
+          ? Date.parse(`${rawTime.slice(0, 10)}T00:00:00Z`)
+          : NaN;
+      const rawValue = pair[1];
+      const v = typeof rawValue === 'number' ? rawValue : typeof rawValue === 'string' ? Number(rawValue) : NaN;
+      if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
+      points.push({ t, v });
+    }
+    points.sort((a, b) => a.t - b.t);
+    if (!points.length) continue;
+    const kind = metric.startsWith('Median') ? 'median' : BAR_METRICS.has(metric) ? 'bar' : 'line';
+    const axis = kind === 'bar' ? 'left' : 'right';
+    const plotted = kind === 'bar' ? collapseClosePoints(points, 14 * 86_400_000) : points;
+    out.push({ metric, label, points: plotted, axis, kind });
+  }
+  return out;
+}
+
 const SCREENER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 const FUNDAMENTAL_TTL_MS = 30 * 60 * 1000;
@@ -713,11 +802,11 @@ async function fundamentalChart(url: URL): Promise<Response> {
       headers: jsonHeaders(),
     });
   }
-  if (!isScreenerDays(days)) {
-    return new Response(
-      JSON.stringify({ error: 'unsupported range', ranges: SCREENER_RANGES.map((range) => range.days) }),
-      { status: 400, headers: jsonHeaders() },
-    );
+  if (!SCREENER_DAYS.has(days)) {
+    return new Response(JSON.stringify({ error: 'unsupported range', ranges: [...SCREENER_DAYS] }), {
+      status: 400,
+      headers: jsonHeaders(),
+    });
   }
 
   const cacheKey = `${symbol}:${chart}:${days}`;
