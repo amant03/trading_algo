@@ -8,10 +8,11 @@ interface Props {
   eyebrow?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  className?: string;
 }
 
 /** A small, accessible dialog used for the full company profile. */
-export default function Modal({ open, onClose, title, eyebrow, children, footer }: Props) {
+export default function Modal({ open, onClose, title, eyebrow, children, footer, className }: Props) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
 
@@ -40,7 +41,7 @@ export default function Modal({ open, onClose, title, eyebrow, children, footer 
       }}
     >
       <div
-        className="modal-panel"
+        className={`modal-panel${className ? ` ${className}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
