@@ -587,7 +587,7 @@ export default function Paper() {
 
   // Each tab is a different job — say which one you're on in plain English.
   const TAB_PURPOSE: Record<string, string> = {
-    trades: 'Earlier sessions — pick a date, read every bot’s P&L, open its trades',
+    trades: 'Earlier sessions — pick a date or the overall book, read every bot’s P&L, open its trades',
     week: 'A historical backtest: the last 5 sessions re-run, not a live account',
     today: 'Today’s book — every bot’s P&L, with the fills one click away',
     brain: 'What the agents learned, and which ones earned more trust',
