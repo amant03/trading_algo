@@ -1,0 +1,47 @@
+# Copy this file to terraform.tfvars and edit the values:
+#
+#   cp terraform.tfvars.example terraform.tfvars
+#
+# terraform.tfvars is git-ignored (see .gitignore in this directory) and must
+# never be committed. In CI the same values arrive as TF_VAR_* environment
+# variables backed by GitHub secrets.
+#
+# Everything below except db_password has a safe free-tier default, so the
+# minimal file is just the password.
+
+aws_region   = "ap-south-1"
+project_name = "trading-algo"
+owner        = "amant03"
+environment  = "production"
+
+# SSM Session Manager is the default access path: no inbound port 22 at all.
+# Only set this to a single /32 if you really need SSH, e.g. "203.0.113.7/32".
+allowed_ssh_cidr = ""
+# ssh_key_name   = "an-existing-ec2-key-pair"
+
+# Leave empty unless you already own the domain and accept a Route 53 hosted
+# zone at $0.50/month (not free tier).
+domain = ""
+
+# REQUIRED. Generate one and use the same value in the GitHub secret
+# TF_VAR_DB_PASSWORD (and nowhere else):
+#
+#   openssl rand -base64 32 | tr -d '/"@' | cut -c1-32
+#
+# The placeholder below is rejected on purpose so it cannot reach a real DB.
+db_password = "change-me-16-chars-min"
+
+# Free-tier sizes. The validations reject anything larger.
+instance_type        = "t3.micro"
+root_volume_size     = 20
+db_instance_class    = "db.t3.micro"
+db_allocated_storage = 20
+db_backup_retention_days = 7
+
+# Budget canary. Email alerts need no SNS topic and no extra cost.
+enable_budget      = true
+budget_limit_usd   = 1
+budget_alert_email = "you@example.com"
+
+# Optional extra tags merged into Project / Owner / ManagedBy.
+extra_tags = {}
