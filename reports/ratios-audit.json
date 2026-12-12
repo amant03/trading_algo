@@ -1,0 +1,148 @@
+{
+  "generatedAt": "2026-12-12T19:03:34.183Z",
+  "universe": 1160,
+  "artifactRows": 1205,
+  "issues": [
+    {
+      "symbol": "M&M",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GVT&D",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "M&MFIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "J&KBANK",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARE&M",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GMRP&UI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ELPROINTL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "DRAGARWQ",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHUKRAPHAR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    }
+  ],
+  "sample": [
+    {
+      "symbol": "BAJAJFINSV",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "LTF",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "KAJARIACER",
+      "status": "mismatch",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": [
+        "value diff price to cash flow: 33.56 vs 31.42"
+      ]
+    },
+    {
+      "symbol": "GNA",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "RCF",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "CONCORDBIO",
+      "status": "mismatch",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": [
+        "value diff price to cash flow: 44.42 vs 47.16"
+      ]
+    },
+    {
+      "symbol": "MTARTECH",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "ASHAPURMIN",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "TEJASNET",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "PREMEXPLN",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    }
+  ],
+  "blocked": []
+}
