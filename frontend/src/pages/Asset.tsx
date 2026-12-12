@@ -183,14 +183,14 @@ export default function Asset() {
               prefix={currency}
               className={`stock-price ${direction}`}
             />
-          </div>
-          <div className={`stock-change ${direction}`}>{changeText}</div>
-          <div
-            className="stock-updated"
-            title={data.fetchedAt ? `Quote fetched ${new Date(data.fetchedAt).toLocaleString('en-IN', { hour12: false })}` : 'Waiting for a quote'}
-          >
-            <span className="stock-venue">Updated</span>
-            {data.fetchedAt ? `: ${fmtSessionStamp(data.fetchedAt)}` : ': awaiting quote'}
+            <div className={`stock-change ${direction}`}>{changeText}</div>
+            <div
+              className="stock-updated"
+              title={data.fetchedAt ? `Quote fetched ${new Date(data.fetchedAt).toLocaleString('en-IN', { hour12: false })}` : 'Waiting for a quote'}
+            >
+              <span className="stock-venue">Updated</span>
+              {data.fetchedAt ? `: ${fmtSessionStamp(data.fetchedAt)}` : ': awaiting quote'}
+            </div>
           </div>
         </div>
       </header>

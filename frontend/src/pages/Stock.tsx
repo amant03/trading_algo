@@ -1012,20 +1012,20 @@ export default function Stock() {
               showMove
               className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}
             />
-          </div>
-          <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
-            {changePct != null && snap?.change != null
-              ? `${snap.change >= 0 ? '+' : ''}${fmt(snap.change, 2)}  (${fmtPct(changePct)})`
-              : changePct != null
-                ? fmtPct(changePct)
-                : '-'}
-          </div>
-          <div
-            className="stock-updated"
-            title={snap?.ts ? `Last quote ${new Date(snap.ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Waiting for a live quote'}
-          >
-            <span className="stock-venue">{instrument?.exchange ?? 'BSE / NSE'}</span>
-            {snap?.ts ? `: ${fmtSessionStamp(snap.ts)}` : ': awaiting live quote'}
+            <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
+              {changePct != null && snap?.change != null
+                ? `${snap.change >= 0 ? '+' : ''}${fmt(snap.change, 2)}  (${fmtPct(changePct)})`
+                : changePct != null
+                  ? fmtPct(changePct)
+                  : '-'}
+            </div>
+            <div
+              className="stock-updated"
+              title={snap?.ts ? `Last quote ${new Date(snap.ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Waiting for a live quote'}
+            >
+              <span className="stock-venue">{instrument?.exchange ?? 'BSE / NSE'}</span>
+              {snap?.ts ? `: ${fmtSessionStamp(snap.ts)}` : ': awaiting live quote'}
+            </div>
           </div>
         </div>
       </header>
