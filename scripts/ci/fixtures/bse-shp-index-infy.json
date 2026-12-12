@@ -1,0 +1,43 @@
+{
+  "Table": [
+    {
+      "yr": "2026 - 2027",
+      "qtrid": 131,
+      "qtr": "September 2026",
+      "status": "New",
+      "filing_date_time": "2026-10-20T12:08:11.267",
+      "revised_date_time": null,
+      "XbrlFile": "500209_2010202612810_SHP.xml",
+      "revised_reson": "",
+      "xbrlurl": "/XBRLFILES/SHPXBRLDataXML/500209_2010202612810_SP.html",
+      "seourl": "/stock-share-price/infosys-ltd/infy/500209/",
+      "navigateurl": "/stock-share-price/infosys-ltd/infy/500209/qtrid/131.00/shareholding-pattern/Sep-2026/"
+    },
+    {
+      "yr": "2026 - 2027",
+      "qtrid": 131,
+      "qtr": "September 2026",
+      "status": "Revised",
+      "filing_date_time": "2026-10-25T09:10:00.000",
+      "revised_date_time": "2026-10-25T09:10:00.000",
+      "XbrlFile": "500209_25102026091000_SHP.xml",
+      "revised_reson": "Correction",
+      "xbrlurl": "/XBRLFILES/SHPXBRLDataXML/500209_25102026091000_SP.html",
+      "seourl": "/stock-share-price/infosys-ltd/infy/500209/",
+      "navigateurl": "/stock-share-price/infosys-ltd/infy/500209/qtrid/131.00/shareholding-pattern/Sep-2026/"
+    },
+    {
+      "yr": "2026 - 2027",
+      "qtrid": 128,
+      "qtr": "June 2026",
+      "status": "New",
+      "filing_date_time": "2026-07-15T18:52:47.000",
+      "revised_date_time": null,
+      "XbrlFile": "500209_15072026185247_SHP.xml",
+      "revised_reson": "",
+      "xbrlurl": "/XBRLFILES/SHPXBRLDataXML/500209_15072026185247_SP.html",
+      "seourl": "/stock-share-price/infosys-ltd/infy/500209/",
+      "navigateurl": "/stock-share-price/infosys-ltd/infy/500209/qtrid/128.00/shareholding-pattern/Jun-2026/"
+    }
+  ]
+}
