@@ -2370,6 +2370,7 @@ button.agent-tape-row.active { background: rgba(37, 99, 235, 0.07); }
   .mt-factor-weight { grid-area: weight; }
   .insights-head { flex-direction: column; gap: 10px; }
   .watchlist-peek { align-self: flex-start; }
+  .dash-jump-kicker { display: none; }
   .wl-drawer { width: 100%; padding: 16px; }
 }
 
