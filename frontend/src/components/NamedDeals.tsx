@@ -16,6 +16,7 @@ export default function NamedDeals({
   limit = 10,
   bare = false,
   includeOther = false,
+  hideWhenEmpty = false,
 }: {
   symbol?: string;
   symbols?: string[];
@@ -23,6 +24,8 @@ export default function NamedDeals({
   limit?: number;
   bare?: boolean;
   includeOther?: boolean;
+  /** Stock pages omit the card when this name has no classified FII/DII deal. */
+  hideWhenEmpty?: boolean;
 }) {
   const [data, setData] = useState<NamedDealsArtifact | null>(null);
   const [loading, setLoading] = useState(true);
@@ -47,6 +50,8 @@ export default function NamedDeals({
     const visible = includeOther ? all : all.filter((deal) => deal.category !== 'Other');
     return visible.slice(0, limit);
   }, [data, keys, limit, includeOther]);
+
+  if (hideWhenEmpty && (loading || !data || rows.length === 0)) return null;
 
   if (loading) {
     return (
