@@ -352,15 +352,14 @@ function sessionRows(day: DayFile): SessionTrade[] {
 function tradeColumns(showDate: boolean, showAgent: boolean): string {
   const parts = [
     ...(showDate ? ['5.2rem'] : []),
-    '3.2rem',
-    ...(showAgent ? ['9rem'] : []),
-    '5.6rem',
-    '4.2rem',
-    '2.8rem',
-    '5.8rem',
-    '6.4rem',
+    showAgent ? '9.5rem' : '2.8rem',
+    '4.8rem',
+    '3.4rem',
+    '2.1rem',
+    '4.8rem',
+    '5.2rem',
     '7.2rem',
-    'minmax(230px, 1fr)',
+    'minmax(190px, 1fr)',
   ];
   return parts.join(' ');
 }
@@ -382,8 +381,7 @@ function TradesTable({
       <div className="pt-trades" style={{ ['--pt-cols' as string]: tradeColumns(showDate, showAgent) }}>
         <div className="pt-tr head">
           {showDate && <span>Date</span>}
-          <span>Time</span>
-          {showAgent && <span>Bot</span>}
+          <span>{showAgent ? 'Bot / time' : 'Time'}</span>
           <span>Symbol</span>
           <span>Action</span>
           <span className="pt-right">Qty</span>
@@ -395,12 +393,13 @@ function TradesTable({
         {rows.map((t) => (
           <div className="pt-tr" key={`${t.sessionDate}-${t.agentId}-${t.time}-${t.symbol}-${t.side}-${t.ord}`}>
             {showDate && <span className="mono muted pt-when">{shortDate(t.sessionDate)}</span>}
-            <span className="mono muted pt-when">{t.time}</span>
-            {showAgent && (
-              <span className="pt-who">
+            {showAgent ? (
+              <span className="pt-who pt-when">
                 <b>Agent {t.agentNum}</b>
-                <span className="muted">{t.agentName}</span>
+                <span className="muted">{t.agentName} · {t.time}</span>
               </span>
+            ) : (
+              <span className="mono muted pt-when">{t.time}</span>
             )}
             <span>
               <Link className="mono" to={`/stock/${t.symbol}`}>{t.symbol}</Link>
