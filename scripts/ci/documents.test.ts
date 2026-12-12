@@ -87,4 +87,14 @@ assert.equal(parsed.concalls[0].rec, 'https://www.tcs.com/rec.mp3');
 assert.equal(parsed.concalls[0].aiSummaryUrl, '/concalls/summary/23335717/');
 
 assert.equal(parseScreenerDocuments('<p>no documents</p>'), null);
+
+const withoutRatings = html.replace(/<div class="documents flex-column">\s*<h3>Credit ratings<\/h3>[\s\S]*?<\/div>\s*(?=<div class="documents concalls)/, '');
+const noRatings = parseScreenerDocuments(withoutRatings);
+assert(noRatings, 'documents should parse when a company has no credit ratings');
+assert.equal(noRatings.announcements.recent.length, 2);
+assert.equal(noRatings.annualReports.length, 1);
+assert.equal(noRatings.creditRatings.length, 0);
+assert.equal(noRatings.concalls.length, 1);
+assert.equal(noRatings.concalls[0].period, 'Oct 2026');
+
 console.log('screener-documents: ok');
