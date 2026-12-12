@@ -201,7 +201,7 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
       <input
         ref={box}
         className="search-input"
-        placeholder={variant === 'hero' ? 'Search a company, crypto, gold or currency…' : 'Search stocks, crypto, gold, USD/INR…'}
+        placeholder={variant === 'hero' ? 'Search a company…' : 'Search stocks, crypto, gold, USD/INR…'}
         value={q}
         onChange={(e) => {
           setQ(e.target.value);

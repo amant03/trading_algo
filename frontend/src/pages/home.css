@@ -30,7 +30,7 @@
 
 .home-hero {
   position: relative;
-  padding: 44px 0 36px;
+  padding: 28px 0 8px;
   text-align: center;
 }
 
@@ -79,10 +79,10 @@
 }
 
 .home-hero h1 {
-  margin: 26px auto 0;
-  max-width: 900px;
-  font-size: clamp(38px, 5.6vw, 62px);
-  line-height: 1.04;
+  margin: 18px auto 0;
+  max-width: 16ch;
+  font-size: clamp(32px, 4.4vw, 48px);
+  line-height: 1.08;
   letter-spacing: -0.035em;
   font-weight: 800;
 }
@@ -100,8 +100,8 @@
 }
 
 .home-search {
-  max-width: 680px;
-  margin: 32px auto 0;
+  max-width: 640px;
+  margin: 22px auto 0;
 }
 
 /* The shared StockSearch, enlarged for the hero. */
@@ -397,7 +397,7 @@
 /* Live index strip: NSE, BSE and the five headline indices, above the fold. */
 .home-indices {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(92px, auto);
   margin: 18px 0 0;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -485,13 +485,15 @@
 .home-indices-status {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-left: 1px solid var(--line);
   font-family: var(--font-mono);
   font-size: 9.5px;
   letter-spacing: 0.1em;
   color: var(--dim);
+  white-space: nowrap;
 }
 
 .home-indices-status span {
