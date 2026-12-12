@@ -15,8 +15,8 @@ function tone(score: number, rating?: string): 'up' | 'down' | 'amber' {
 
 function verdictWord(combined: number): string {
   if (combined >= 72) return 'Strong';
-  if (combined >= 58) return 'Buy';
-  if (combined >= 44) return 'Hold';
+  if (combined >= 58) return 'Good';
+  if (combined >= 44) return 'Mixed';
   return 'Weak';
 }
 
@@ -98,8 +98,8 @@ export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?
       ))}
 
       <div className="hint pick-foot">
-        Overall = 50% chart + 50% business. {bothCount} name{bothCount === 1 ? '' : 's'} currently score Buy on both.
-        <details className="disclosure pick-method">
+        Overall = 50% chart + 50% business. {bothCount} name{bothCount === 1 ? '' : 's'} currently score well on both.
+        <details className="disclosure pick-method" data-ux-disclosure data-tier="2">
           <summary>How this is ranked</summary>
           <p>
             The chart score comes from the daily technical rating. The business score is the quality, growth and value

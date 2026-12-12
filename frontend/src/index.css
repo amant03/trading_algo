@@ -2774,7 +2774,7 @@ label {
 .dash-jump-kicker {
   flex: none;
   margin-right: 4px;
-  color: var(--dim);
+  color: var(--muted);
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.12em;

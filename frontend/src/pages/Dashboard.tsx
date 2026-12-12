@@ -19,16 +19,7 @@ import GlobalLens from '../components/GlobalLens';
 import WatchlistPeek from '../components/WatchlistPeek';
 import { DASH_SECTIONS } from '../lib/dashSections';
 import { openAndScrollToId } from '../lib/dashScroll';
-
-/** Drop the legal suffix so "Adani Ports and Special Economic Zone Limited" fits the row. */
-function shortCoName(name: string): string {
-  return name
-    .replace(/\s+\([^)]*\)/g, '')
-    .replace(/\b(private|pvt\.?|limited|ltd\.?|incorporated|inc\.?|corporation|corp\.?)\b/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/\s+([,.-])/g, '$1')
-    .trim();
-}
+import { shortCompanyName } from '../lib/companyName';
 
 /** Same rule NewsFeed uses: Google News headlines get classified, backend rows carry their own. */
 function SparkHistory({ symbol, extra, up }: { symbol: string; extra?: number[]; up: boolean }) {
@@ -102,7 +93,7 @@ function MoverTable({
           {rows.map((s) => {
             const inst = instruments.find((i) => i.symbol === s.symbol);
             const full = inst?.name ?? '';
-            const name = full ? shortCoName(full) : '';
+            const name = full ? shortCompanyName(full) : '';
             const path = series[s.symbol];
             const livePath = path?.length && s.price > 0 && path[path.length - 1] !== s.price ? [...path, s.price] : path;
             return (
@@ -190,7 +181,7 @@ function QuietSection({
   children: React.ReactNode;
 }) {
   return (
-    <details id={id} className="dash-section dash-quiet">
+    <details id={id} className="dash-section dash-quiet" data-ux-disclosure data-tier="2">
       <summary className="dash-head">
         <h2>{title}</h2>
         <p>{note}</p>

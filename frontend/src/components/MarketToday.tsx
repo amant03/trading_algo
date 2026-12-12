@@ -5,21 +5,13 @@ import { fmt, fmtPct, fmtSessionStamp, cls } from '../format';
 import { classifySentiment } from '../lib/sentiment';
 import { marketMood, moodOf, type MoodFactor } from '../lib/marketMood';
 import { openAndScrollToId } from '../lib/dashScroll';
+import { shortCompanyName } from '../lib/companyName';
 import type { Instrument, NewsItem, Snapshot } from '../types';
 
 interface IndexQuote {
   symbol: string;
   price: number;
   changePct: number;
-}
-
-function shortCoName(name: string): string {
-  return name
-    .replace(/\s+\([^)]*\)/g, '')
-    .replace(/\b(private|pvt\.?|limited|ltd\.?|incorporated|inc\.?|corporation|corp\.?)\b/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/\s+([,.-])/g, '$1')
-    .trim();
 }
 
 function toneOfNews(item: NewsItem): string {
@@ -90,8 +82,9 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
   const bankNifty = indices.BANKNIFTY ?? null;
 
   const list = useMemo(() => Object.values(snapshots).filter(Boolean) as Snapshot[], [snapshots]);
-  const adv = overview?.market.advancers ?? list.filter((s) => s.changePct > 0).length;
-  const dec = overview?.market.decliners ?? list.filter((s) => s.changePct < 0).length;
+  const overviewBreadth = (overview?.market.advancers ?? 0) + (overview?.market.decliners ?? 0);
+  const adv = overviewBreadth > 0 ? overview!.market.advancers : list.filter((s) => s.changePct > 0).length;
+  const dec = overviewBreadth > 0 ? overview!.market.decliners : list.filter((s) => s.changePct < 0).length;
   const directional = adv + dec;
 
   const newsCounts = useMemo(() => {
@@ -134,7 +127,7 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
 
   const nameOf = (symbol: string) => {
     const instrument = instruments.find((item: Instrument) => item.symbol === symbol);
-    return instrument?.name ? shortCoName(instrument.name) : symbol;
+    return instrument?.name ? shortCompanyName(instrument.name) : symbol;
   };
 
   const newsTone = newsWord(newsCounts.positive, newsCounts.negative, newsCounts.total);
@@ -194,8 +187,8 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
             {bothCount == null
               ? 'screen loading'
               : bothCount === 1
-                ? 'name scores Buy on chart + business'
-                : 'names score Buy on chart + business'}
+                ? 'name scores well on chart and business'
+                : 'names score well on chart and business'}
           </small>
         </div>
       </div>
@@ -233,7 +226,7 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
         </div>
       </div>
 
-      <details className="disclosure mt-more">
+      <details className="disclosure mt-more" data-ux-disclosure data-tier="2">
         <summary>How this read is built</summary>
         <div className="mt-more-body">
           <p>
@@ -263,8 +256,8 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
             ))}
           </div>
           <p className="mt-thresholds">
-            Mood score {mood.score == null ? '—' : `${Math.round(mood.score)}/100`} · 65+ positive · 56–65 leaning
-            positive · 44–56 mixed · 36–44 leaning cautious · below 36 cautious.
+            Mood score {mood.score == null ? '—' : `${Math.round(mood.score)}/100`} · 65+ positive · 56–64 leaning
+            positive · 44–55 mixed · 36–43 leaning cautious · below 36 cautious.
           </p>
           <p className="mt-index-detail">
             Index levels: Nifty 50 {nifty ? `${fmt(nifty.price)} (${fmtPct(nifty.changePct)})` : 'waiting'} ·

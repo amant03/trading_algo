@@ -1,17 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLive } from '../ws';
 import { fmt, fmtPct } from '../format';
-
-function shortName(name: string | undefined): string {
-  if (!name) return '';
-  return name
-    .replace(/\s+\([^)]*\)/g, '')
-    .replace(/\b(private|pvt\.?|limited|ltd\.?|incorporated|inc\.?|corporation|corp\.?)\b/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/\s+([,.-])/g, '$1')
-    .trim();
-}
+import { shortCompanyName } from '../lib/companyName';
 
 /**
  * The old insights sidebar kept a permanent watchlist column. The drawer keeps
@@ -22,11 +13,32 @@ export default function WatchlistPeek() {
   const snapshots = useLive((state) => state.snapshots);
   const instruments = useLive((state) => state.instruments);
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    const close = () => {
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        close();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const nodes = drawerRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])');
+      if (!nodes?.length) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -44,7 +56,7 @@ export default function WatchlistPeek() {
         const instrument = instruments.find((item) => item.symbol === symbol);
         return {
           symbol,
-          name: shortName(instrument?.name),
+          name: shortCompanyName(instrument?.name),
           price: snapshot?.price ?? null,
           changePct: snapshot?.changePct ?? null,
         };
@@ -55,6 +67,7 @@ export default function WatchlistPeek() {
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         className="watchlist-peek"
         onClick={() => setOpen(true)}
@@ -65,8 +78,16 @@ export default function WatchlistPeek() {
       </button>
 
       {open && (
-        <div className="wl-drawer-back" role="presentation" onClick={() => setOpen(false)}>
+        <div
+          className="wl-drawer-back"
+          role="presentation"
+          onClick={() => {
+            setOpen(false);
+            triggerRef.current?.focus();
+          }}
+        >
           <aside
+            ref={drawerRef}
             className="wl-drawer"
             role="dialog"
             aria-modal="true"
@@ -82,7 +103,10 @@ export default function WatchlistPeek() {
                 type="button"
                 className="wl-drawer-close"
                 aria-label="Close watchlist"
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
                 autoFocus
               >
                 ×
