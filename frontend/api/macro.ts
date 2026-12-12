@@ -1451,13 +1451,18 @@ export function parseScreenerDocuments(html: string): ScreenerDocuments | null {
   const annStart = section.indexOf('company-announcements-tab');
   const annualStart = section.indexOf('Annual reports');
   const creditStart = section.indexOf('Credit ratings');
-  const concallStart = section.indexOf('documents concalls', creditStart >= 0 ? creditStart : 0);
-  if (annStart < 0 || annualStart < 0 || creditStart < 0) return null;
+  const concallStart = section.indexOf('documents concalls');
+  if (annStart < 0 || annualStart < 0) return null;
 
+  const afterAnnual = [creditStart, concallStart].filter((index) => index > annualStart);
+  const annualEnd = afterAnnual.length ? Math.min(...afterAnnual) : undefined;
   const announcementHtml = section.slice(annStart, annualStart);
-  const annualHtml = section.slice(annualStart, creditStart);
-  const creditHtml = section.slice(creditStart, concallStart > creditStart ? concallStart : undefined);
-  const concallHtml = concallStart > 0 ? section.slice(concallStart) : '';
+  const annualHtml = section.slice(annualStart, annualEnd);
+  const creditHtml =
+    creditStart > annualStart
+      ? section.slice(creditStart, concallStart > creditStart ? concallStart : undefined)
+      : '';
+  const concallHtml = concallStart > annualStart ? section.slice(concallStart) : '';
 
   const companyId = /\/announcements\/recent\/(\d+)\//i.exec(announcementHtml)?.[1] ?? null;
   const allAnnouncementsUrl =
