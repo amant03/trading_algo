@@ -356,15 +356,21 @@ function QueryField({
   );
 }
 
+const DEFAULT_SCREEN = SAMPLE_SCREENS[0];
+const DEFAULT_PARSED = parseQuery(DEFAULT_SCREEN.query, METRIC_DEFS);
+const DEFAULT_CLAUSES = DEFAULT_PARSED?.clauses ?? [];
+
 export default function CustomScreener() {
   const navigate = useNavigate();
   const fundamentals = useLive((state) => state.fundamentals);
   const snapshots = useLive((state) => state.snapshots);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
-  const [editor, setEditor] = useState<EditorState>(emptyEditor);
-  const [applied, setApplied] = useState<Clause[]>([]);
-  const [sortMetric, setSortMetric] = useState('marketCap');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  // Open on a populated table, not an empty query: the first sample screen is
+  // a sensible quality-compounder screen and remains fully editable.
+  const [editor, setEditor] = useState<EditorState>(() => editorFromClauses(DEFAULT_CLAUSES));
+  const [applied, setApplied] = useState<Clause[]>(() => DEFAULT_CLAUSES.map((clause) => ({ ...clause })));
+  const [sortMetric, setSortMetric] = useState(DEFAULT_SCREEN.sort);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(DEFAULT_SCREEN.sortDir);
   const [sector, setSector] = useState('all');
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(25);
