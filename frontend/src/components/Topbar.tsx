@@ -15,6 +15,10 @@ const NAV: { to: string; label: string; search?: string }[] = [
   { to: '/paper', search: '?tab=paper', label: 'Paper Trades' },
   { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
   { to: '/technical-charts', label: 'Technical Charts' },
+];
+
+/** Compare, Data and Watchlist live in the profile menu so the primary bar stays short. */
+const PROFILE_LINKS: { to: string; label: string }[] = [
   { to: '/compare', label: 'Compare' },
   { to: '/data-health', label: 'Data' },
   { to: '/watchlist', label: 'Watchlist' },
@@ -43,8 +47,30 @@ function initialsOf(value: string): string {
   return letters.toUpperCase();
 }
 
-/** Profile button in the top bar. Signed out it opens log in / create account;
- *  signed in it shows the profile, its watchlist and a log-out action. */
+function ProfileLinks({ pathname, onNavigate }: { pathname: string; onNavigate: () => void }) {
+  return (
+    <div className="profile-menu-links">
+      {PROFILE_LINKS.map((item) => {
+        const active = pathname === item.to;
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            role="menuitem"
+            className={`profile-menu-item${active ? ' active' : ''}`}
+            aria-current={active ? 'page' : undefined}
+            onClick={onNavigate}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Profile button in the top bar. Compare, Data and Watchlist sit here, then
+ *  log in / create account when signed out, or log out when signed in. */
 function ProfileMenu() {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
@@ -77,12 +103,13 @@ function ProfileMenu() {
   }, [open]);
 
   const close = () => setOpen(false);
+  const sectionOn = PROFILE_LINKS.some((item) => location.pathname === item.to);
 
   return (
     <div className="profile-wrap" ref={wrap}>
       <button
         type="button"
-        className={`profile-button${user ? ' signed-in' : ''}`}
+        className={`profile-button${user ? ' signed-in' : ''}${sectionOn ? ' section-on' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={user ? `Account menu for ${user.displayName}` : 'Account menu'}
@@ -115,9 +142,7 @@ function ProfileMenu() {
                 <span className="profile-menu-name">{user.displayName}</span>
                 <span className="profile-menu-email">{user.email}</span>
               </div>
-              <Link to="/watchlist" role="menuitem" className="profile-menu-item" onClick={close}>
-                My watchlist
-              </Link>
+              <ProfileLinks pathname={location.pathname} onNavigate={close} />
               <button
                 type="button"
                 role="menuitem"
@@ -137,6 +162,7 @@ function ProfileMenu() {
                 <span className="profile-menu-name">Your profile</span>
                 <span className="profile-menu-email">Keep a separate watchlist for each profile.</span>
               </div>
+              <ProfileLinks pathname={location.pathname} onNavigate={close} />
               <Link to="/login" role="menuitem" className="profile-menu-item" onClick={close}>
                 Log in
               </Link>
