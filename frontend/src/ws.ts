@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { AUTH_TOKEN_KEY, get, post, del, fetchWithTimeout } from './api';
 import { sessionDailyPoints } from './lib/dailySeries';
+import { mergeAnalysisEntry } from './lib/insightScore';
 import { NSE_UNIVERSE } from './lib/nse';
 import type { Snapshot, Signal, NewsItem, NewsArticle, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
 
@@ -190,9 +191,13 @@ export const useLive = create<LiveState>((set, get) => ({
   setUniverse: (items) => set({ universe: items }),
   setSnapshotAt: (t) => set({ snapshotAt: t }),
   setAnalysis: (f, s) => set((st) => {
+    const fundamentals = { ...st.fundamentals };
+    for (const [sym, incoming] of Object.entries(f)) {
+      fundamentals[sym] = mergeAnalysisEntry(fundamentals[sym], incoming);
+    }
     const sparklines = { ...st.sparklines };
     for (const [sym, pts] of Object.entries(s)) sparklines[sym] = sessionDailyPoints(pts);
-    return { fundamentals: { ...st.fundamentals, ...f }, sparklines };
+    return { fundamentals, sparklines };
   }),
   setNewsBySymbol: (rec) => set((st) => ({ newsBySymbol: { ...st.newsBySymbol, ...rec } })),
   setWatchlist: (list) => set({ watchlist: list }),

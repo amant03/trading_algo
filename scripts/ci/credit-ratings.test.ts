@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import {
+  absorbRating,
   agencyOf,
   aggregateSentiment,
   parseRatingDocument,
+  ratingSatisfied,
   sentimentOf,
 } from './credit-ratings.ts';
 
@@ -53,6 +55,40 @@ const upgrade = parseRatingDocument(
 );
 assert.equal(upgrade.action, 'Upgraded');
 assert.equal(upgrade.sentiment, 'positive');
+
+const bracketed = parseRatingDocument(
+  'ICRA',
+  '[ICRA]AAA (Stable); reaffirmed. The outlook remains stable.',
+  'Ratings reaffirmed',
+  'https://www.icra.in/Rationale/ShowRationaleReport/?Id=1',
+);
+assert.equal(bracketed.rating, 'AAA');
+assert.equal(bracketed.outlook, 'Stable');
+assert.equal(bracketed.action, 'Reaffirmed');
+
+const splitLine = parseRatingDocument(
+  'CRISIL',
+  'Crisil AAA. The outlook remains stable on the back of liquidity.',
+  'Rating update',
+  'https://example.test/split',
+);
+assert.equal(splitLine.rating, 'AAA');
+assert.equal(splitLine.outlook, 'Stable');
+
+const facilityOnly = parseRatingDocument(
+  'CRISIL',
+  'This Credit Bulletin updates bank-wise facility details. For other sections please refer to the previous Rating Rationale.',
+  'Rating update',
+  'https://example.test/facility',
+);
+assert.equal(facilityOnly.rating, null);
+assert.equal(facilityOnly.outlook, null);
+assert.equal(ratingSatisfied(facilityOnly), false);
+
+const filled = absorbRating(facilityOnly, bracketed);
+assert.equal(filled?.rating, 'AAA');
+assert.equal(filled?.outlook, 'Stable');
+assert.equal(ratingSatisfied(filled), true);
 
 assert.equal(sentimentOf('Assigned', 'Rating Watch Negative'), 'negative');
 assert.equal(sentimentOf(null, 'Positive'), 'positive');

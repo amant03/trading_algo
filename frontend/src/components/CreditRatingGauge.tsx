@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchWithTimeout } from '../api';
+import { readRatingsCache, writeRatingsCache } from '../lib/insightScore';
 import './CreditRatingGauge.css';
 
 type Sentiment = 'positive' | 'neutral' | 'negative';
@@ -52,13 +53,40 @@ export default function CreditRatingGauge({ symbol }: { symbol: string }) {
 
   useEffect(() => {
     let live = true;
-    setLoading(true);
-    setData(null);
+    const cached = readRatingsCache(symbol);
+    const cachedItems = (cached?.items ?? []).filter((item) => item.url);
+    if (cached && cachedItems.length) {
+      setData({
+        symbol,
+        generatedAt: new Date(cached.at).toISOString(),
+        score: cached.score,
+        items: cachedItems.map((item) => ({
+          agency: item.agency,
+          rating: item.rating,
+          outlook: item.outlook,
+          action: item.action ?? null,
+          sentiment: item.sentiment ?? (item.outlook && /negative/i.test(item.outlook) ? 'negative' : item.outlook && /positive/i.test(item.outlook) ? 'positive' : 'neutral'),
+          date: item.date ?? null,
+          url: item.url || '',
+          note: item.note || (item.outlook ? `${item.rating ?? 'Rated'} · ${item.outlook}` : 'Outlook not in the filing'),
+        })),
+        note: '',
+      });
+      setLoading(false);
+    } else {
+      setLoading(true);
+      setData(null);
+    }
     fetchWithTimeout(`/api/macro?ratings=${encodeURIComponent(symbol)}`, { cache: 'no-store' }, 25_000)
       .then((res) => (res.ok ? (res.json() as Promise<RatingsResponse>) : null))
       .then((body) => {
         if (!live) return;
-        setData(body);
+        if (body?.items?.length) {
+          writeRatingsCache(symbol, { at: Date.now(), score: body.score, items: body.items });
+          setData(body);
+        } else if (!cachedItems.length) {
+          setData(body);
+        }
         setLoading(false);
       })
       .catch(() => {
