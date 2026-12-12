@@ -26,6 +26,7 @@ function movesOf(quotes: MacroQuote[]): MacroMoves {
   };
 }
 
+/** The body of the "Commodities & correlation" disclosure. */
 export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
   const [quotes, setQuotes] = useState<MacroQuote[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -60,12 +61,12 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
   const rupee = quotes?.find((q) => q.id === 'usdinr') ?? null;
 
   return (
-    <>
-      <section id="commodities" className="dash-section">
-        <header className="dash-head">
-          <h2>Crude, metals, bullion</h2>
-          <p>Global benchmarks. Brent is the crude grade that matters for India’s import bill.</p>
-        </header>
+    <div className="macro-embedded">
+      <div id="commodities" className="macro-embedded-group">
+        <h3 className="macro-embedded-title">Crude, metals, bullion</h3>
+        <p className="hint macro-embedded-note">
+          Global benchmarks. Brent is the crude grade that matters for India’s import bill.
+        </p>
         {quotes == null && <div className="dim">Loading commodity quotes…</div>}
         {err && <div className="empty" style={{ marginBottom: 12 }}>{err}</div>}
         {GROUPS.map((group) => {
@@ -89,13 +90,13 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
             </div>
           );
         })}
-      </section>
+      </div>
 
-      <section id="correlation" className="dash-section">
-        <header className="dash-head">
-          <h2>Correlation</h2>
-          <p>How today’s commodity moves usually land on Indian equities. These are direct desk reads, not a fitted model.</p>
-        </header>
+      <div id="correlation" className="macro-embedded-group">
+        <h3 className="macro-embedded-title">How it lands on India</h3>
+        <p className="hint macro-embedded-note">
+          Direct desk reads, not a fitted model. These are the usual relationships, not a forecast.
+        </p>
         <div className="panel">
           <p className="corr-summary">{summary}</p>
           {rupee && (
@@ -122,7 +123,7 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
             ))}
           </div>
         </div>
-      </section>
-    </>
+      </div>
+    </div>
   );
 }

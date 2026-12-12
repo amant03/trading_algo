@@ -2,7 +2,6 @@ import { Suspense, lazy } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Topbar from './components/Topbar';
 import Ticker from './components/Ticker';
-import Sidebar from './components/Sidebar';
 import StatusBanner from './components/StatusBanner';
 import Footer from './components/Footer';
 import RequireAuth from './components/RequireAuth';
@@ -54,7 +53,7 @@ export default function App() {
   const globalAsset = path.startsWith('/asset/');
   const home = path === '/';
   const insights = path === '/insights';
-  // The section rail only makes sense on the insights desk.
+  // Insights uses the full width; its sections live in a compact in-page rail.
   return (
     <div className="app">
       <div className="grain" />
@@ -68,7 +67,7 @@ export default function App() {
           home
             ? 'main main-no-sidebar home-main'
             : insights
-              ? 'main'
+              ? 'main main-no-sidebar insights-main'
               : learning
                 ? 'main main-no-sidebar learn-main'
                 : stock
@@ -78,7 +77,6 @@ export default function App() {
                     : 'main main-no-sidebar'
         }
       >
-        {insights && <Sidebar />}
         <main className="content" id="main">
           <Suspense fallback={<RouteFallback />}>
             <Routes>
