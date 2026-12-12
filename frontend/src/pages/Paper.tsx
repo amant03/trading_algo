@@ -587,9 +587,9 @@ export default function Paper() {
 
   // Each tab is a different job — say which one you're on in plain English.
   const TAB_PURPOSE: Record<string, string> = {
-    trades: 'Every session before today — each day’s fills, with the bot, price and exit',
+    trades: 'Earlier sessions — pick a date, read every bot’s P&L, open its trades',
     week: 'A historical backtest: the last 5 sessions re-run, not a live account',
-    today: 'Today’s book — date, time, price action, which bot, and the exit',
+    today: 'Today’s book — every bot’s P&L, with the fills one click away',
     brain: 'What the agents learned, and which ones earned more trust',
     legacy: 'Older single-account books (daily intraday + multi-day swing)',
   };
@@ -598,7 +598,7 @@ export default function Paper() {
     <div className="paper-page">
       <div className="stock-header paper-hero">
         <div className="stock-title">
-          <span className="paper-eyebrow">SIMULATED · INDIA · 13 AGENTS</span>
+          <span className="paper-eyebrow">SIMULATED · INDIA · BOT LEAGUE</span>
           <h1 className="sym">Paper Trades</h1>
           <div className="nm">{TAB_PURPOSE[tab] ?? 'Simulated trading — nothing here touches an exchange'}</div>
         </div>
@@ -619,7 +619,7 @@ export default function Paper() {
       <div className="tabs paper-tabs" role="tablist" aria-label="Paper Trades sections" style={{ marginBottom: 20 }}>
         <button type="button" role="tab" aria-selected={tab === 'trades' || tab === 'legacy'} className={tab === 'trades' || tab === 'legacy' ? 'active' : ''} onClick={() => setTab('trades')}>
           <span className="paper-tab-title">Paper Trades</span>
-          <span className="paper-tab-help">Earlier sessions · every fill, every bot</span>
+          <span className="paper-tab-help">Earlier sessions · bots and P&amp;L</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
           <span className="paper-tab-title">Backtesting</span>
@@ -627,11 +627,11 @@ export default function Paper() {
         </button>
         <button type="button" role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}>
           <span className="paper-tab-title">Today’s trades</span>
-          <span className="paper-tab-help">This session · time, price action, bot, exit</span>
+          <span className="paper-tab-help">This session · bots and P&amp;L</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'brain'} className={tab === 'brain' ? 'active' : ''} onClick={() => setTab('brain')}>
           <span className="paper-tab-title">Bot Brain</span>
-          <span className="paper-tab-help">Learning, risk and which agents earned trust</span>
+          <span className="paper-tab-help">Learning and trust weights</span>
         </button>
       </div>
 
