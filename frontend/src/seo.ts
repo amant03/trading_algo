@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { findChapter, findModule } from './learn/curriculum';
 
 export interface FaqEntry {
   q: string;
@@ -213,7 +212,7 @@ function learnMeta(path: string): PageMeta | undefined {
     return {
       title: 'Learn the Market — Modules | TradeAlgo',
       description:
-        'Eight original modules on Indian stocks, charts, fundamentals, futures, options, risk, and trading systems. Free to read. Paper trading only.',
+        'Eleven original modules on Indian stocks, charts, business, investing, futures, options, strategies, currency and commodities, risk, systems, and this terminal. Free to read. Paper trading only.',
       path,
       jsonLd: {
         '@context': 'https://schema.org',
@@ -230,6 +229,32 @@ function learnMeta(path: string): PageMeta | undefined {
   }
   const parts = path.split('/').filter(Boolean);
   if (parts[0] !== 'learn') return undefined;
+  if (parts[1] === 'glossary') {
+    return {
+      title: 'Market glossary — Learn | TradeAlgo',
+      description: 'Plain-English definitions for the market terms used across the TradeAlgo Learn course.',
+      path,
+    };
+  }
+  if (parts.length === 2 || parts.length === 3) {
+    // Specific module/chapter meta loads async (detailedLearnMeta) so the
+    // full curriculum stays out of the main bundle.
+    return {
+      title: 'Learn — TradeAlgo',
+      description:
+        'Original, worked-example lessons on Indian markets: prices, charts, business, investing, futures, options, strategies, risk and systems.',
+      path,
+    };
+  }
+  return undefined;
+}
+
+/** Module/chapter-specific meta, loaded on demand for /learn subpages. */
+export async function detailedLearnMeta(pathname: string): Promise<PageMeta | undefined> {
+  const path = pathname.split('?')[0] || '/';
+  const parts = path.split('/').filter(Boolean);
+  if (parts[0] !== 'learn' || parts.length < 2 || parts.length > 3) return undefined;
+  const { findChapter, findModule } = await import('./learn/curriculum');
   if (parts.length === 2) {
     const mod = findModule(parts[1]);
     if (!mod) return undefined;
@@ -239,17 +264,14 @@ function learnMeta(path: string): PageMeta | undefined {
       path,
     };
   }
-  if (parts.length === 3) {
-    const hit = findChapter(parts[1], parts[2]);
-    if (!hit) return undefined;
-    const lead = hit.chapter.blocks.find((block) => block.kind === 'p');
-    return {
-      title: `${hit.chapter.title} — ${hit.module.title} | TradeAlgo`,
-      description: lead && lead.kind === 'p' ? lead.text : hit.module.blurb,
-      path,
-    };
-  }
-  return undefined;
+  const hit = findChapter(parts[1], parts[2]);
+  if (!hit) return undefined;
+  const lead = hit.chapter.blocks.find((block) => block.kind === 'p');
+  return {
+    title: `${hit.chapter.title} — ${hit.module.title} | TradeAlgo`,
+    description: hit.chapter.strap ?? (lead && lead.kind === 'p' ? lead.text : hit.module.blurb),
+    path,
+  };
 }
 
 export function pageMeta(pathname: string): PageMeta {
