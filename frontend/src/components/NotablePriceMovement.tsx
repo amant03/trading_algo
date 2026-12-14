@@ -1,14 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HistoryRow } from '../types';
-import {
-  loadPerplexity,
-  sourceHost,
-  type PerplexitySnapshot,
-  type PriceMovement,
-} from '../lib/perplexity';
-import Modal from './Modal';
-
-const MOVE_PREVIEW = 3;
+import { loadPerplexity, sourceHost, type PerplexitySnapshot, type PriceMovement } from '../lib/perplexity';
 
 function money(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -52,13 +44,13 @@ function movesFromCandles(rows: HistoryRow[] | undefined): PriceMovement[] {
   return out.reverse();
 }
 
-function MovementList({ items, detailed = false }: { items: PriceMovement[]; detailed?: boolean }) {
+function MovementList({ items }: { items: PriceMovement[] }) {
   return (
-    <div className={detailed ? 'movement-list movement-list-full' : 'movement-list'}>
+    <div className="movement-list">
       {items.map((move, index) => {
         const pct = move.changePct;
         const tone = pct == null ? '' : pct >= 0 ? 'is-up' : 'is-down';
-        const sources = detailed ? move.sources : move.sources.slice(0, 3);
+        const sources = move.sources;
         return (
           <article key={`${move.date}-${index}`} className="movement-row">
             <div className="movement-head">
@@ -109,13 +101,11 @@ function MovementList({ items, detailed = false }: { items: PriceMovement[]; det
 export default function NotablePriceMovement({ symbol, rows }: { symbol: string; rows?: HistoryRow[] }) {
   const [data, setData] = useState<PerplexitySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [movesOpen, setMovesOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
     setLoading(true);
     setData(null);
-    setMovesOpen(false);
     loadPerplexity(symbol)
       .then((result) => {
         if (live) setData(result);
@@ -158,22 +148,7 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
           ))}
         </div>
       ) : (
-        <>
-          <MovementList items={movements.slice(0, MOVE_PREVIEW)} />
-          {movements.length > MOVE_PREVIEW ? (
-            <button type="button" className="movement-more" onClick={() => setMovesOpen(true)}>
-              Read more
-            </button>
-          ) : null}
-          <Modal
-            open={movesOpen}
-            onClose={() => setMovesOpen(false)}
-            eyebrow={`${symbol.toUpperCase()} · ${movements.length} movements`}
-            title="Notable price movement"
-          >
-            <MovementList items={movements} detailed />
-          </Modal>
-        </>
+        <MovementList items={movements} />
       )}
     </section>
   );
