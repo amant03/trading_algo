@@ -168,7 +168,7 @@ function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] })
   );
 }
 
-/** Secondary market context — visible header, body on demand. */
+/** Market context section — open on first load, collapsible if you want it shut. */
 function QuietSection({
   id,
   title,
@@ -181,7 +181,7 @@ function QuietSection({
   children: React.ReactNode;
 }) {
   return (
-    <details id={id} className="dash-section dash-quiet" data-ux-disclosure data-tier="2">
+    <details id={id} className="dash-section dash-quiet" data-ux-disclosure data-tier="2" open>
       <summary className="dash-head">
         <h2>{title}</h2>
         <p>{note}</p>
@@ -216,9 +216,8 @@ export default function Dashboard() {
   }, [storeInstruments]);
 
   // Deep links from the landing page (`/insights#flows`) land on the section.
-  // The sections below are now disclosures, so open the owner before scrolling.
-  // Data above it loads asynchronously and shifts the page, so re-scroll once
-  // the tables and top picks have settled.
+  // Data loads asynchronously and shifts the page, so re-scroll once the
+  // tables and top picks have settled.
   useEffect(() => {
     if (!location.hash) return;
     const id = location.hash.slice(1);
@@ -256,8 +255,8 @@ export default function Dashboard() {
         <div>
           <h1>Market insights</h1>
           <p className="muted dash-intro">
-            The market mood in one line, then the strongest ideas. Everything else is folded away — open a section when
-            you want the working.
+            The market mood, the strongest ideas, today's movers, big-money flows, news and signals —
+            everything on one page, nothing hidden behind a click.
           </p>
         </div>
         <WatchlistPeek />
@@ -287,7 +286,6 @@ export default function Dashboard() {
 
       <div className="mt-details-head">
         <span>Market detail</span>
-        <span>open a section to see the working</span>
       </div>
 
       <QuietSection

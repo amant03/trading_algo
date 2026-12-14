@@ -155,19 +155,20 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
 
   return (
     <section className="market-today" aria-labelledby="market-today-title">
-      <div className="mt-hero">
-        <span className="mt-kicker">Market today · {dateLabel}</span>
-        <div className="mt-verdict-row">
-          <span className={cls('mt-mood', mood.mood)}>{mood.label}</span>
-          <h2 id="market-today-title">{mood.headline}</h2>
+      <div className="mt-top">
+        <div className="mt-hero">
+          <span className="mt-kicker">Market today · {dateLabel}</span>
+          <div className="mt-verdict-row">
+            <span className={cls('mt-mood', mood.mood)}>{mood.label}</span>
+            <h2 id="market-today-title">{mood.headline}</h2>
+          </div>
+          <p className="mt-lede">{ledeSentence}</p>
+          <p className="mt-disclaimer">
+            A read of the latest session, not a forecast. Model read, not investment advice.
+          </p>
         </div>
-        <p className="mt-lede">{ledeSentence}</p>
-        <p className="mt-disclaimer">
-          A read of the latest session, not a forecast. Model read, not investment advice.
-        </p>
-      </div>
 
-      <div className="mt-glance">
+        <div className="mt-glance">
         <div className="mt-glance-item">
           <span className="mt-glance-k">Nifty 50</span>
           <b className="mono">{nifty ? fmt(nifty.price) : '—'}</b>
@@ -190,6 +191,7 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
                 ? 'name scores well on chart and business'
                 : 'names score well on chart and business'}
           </small>
+        </div>
         </div>
       </div>
 
@@ -226,12 +228,12 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
         </div>
       </div>
 
-      <details className="disclosure mt-more" data-ux-disclosure data-tier="2">
+      <details className="disclosure mt-more" data-ux-disclosure data-tier="2" open>
         <summary>How this read is built</summary>
         <div className="mt-more-body">
           <p>
-            We combine three market-wide signals. Price action and breadth carry most of the weight; news tone is a
-            smaller check. Missing inputs are dropped and the remaining weights are re-normalised.
+            Price action and breadth carry most of the weight; news tone is a smaller check. Missing inputs are
+            dropped and the remaining weights re-normalised.
           </p>
           <div className="mt-factors">
             {mood.factors.map((factor) => (
@@ -266,8 +268,7 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
             {indexStamp ? ` · as of ${indexStamp} IST` : ''}.
           </p>
           <p className="dim">
-            News tone is a keyword read of the headline feed, not a language model. Fund flows, sectors, global context
-            and commodities are in the detail sections below.
+            News tone is a keyword read of the headline feed, not a language model.
           </p>
         </div>
       </details>
