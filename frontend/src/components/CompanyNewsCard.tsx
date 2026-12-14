@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { NewsArticle } from '../types';
 import { classifySentiment, type SentLabel } from '../lib/sentiment';
 import NewsImage from './NewsImage';
+import { loadSectorArticlesForSymbol } from './SectorNews';
 
 const PAGE_SIZE = 4;
 
@@ -137,11 +138,15 @@ function ExternalArrow() {
 
 export default function CompanyNewsCard({
   articles,
+  symbol,
   onOpenAll,
   openLabel = 'All news',
   kicker = 'Company news',
 }: {
   articles: NewsArticle[];
+  /** When set, a Company/Sector toggle appears at the top-right; the meter
+   *  and headline list recompute from the active feed. */
+  symbol?: string;
   onOpenAll?: () => void;
   openLabel?: string;
   kicker?: string;
@@ -149,13 +154,45 @@ export default function CompanyNewsCard({
   const [page, setPage] = useState(1);
   const [rangeId, setRangeId] = useState<RangeId>('1m');
   const [sentFilter, setSentFilter] = useState<'all' | SentLabel>('all');
+  const [feed, setFeed] = useState<'company' | 'sector'>('company');
+  const [sectorItems, setSectorItems] = useState<NewsArticle[] | null>(null);
+  const [sectorName, setSectorName] = useState('');
+  const [sectorLoading, setSectorLoading] = useState(false);
+
+  // New stock: back to company news, drop the previous symbol's sector feed.
+  useEffect(() => {
+    setFeed('company');
+    setSectorItems(null);
+    setSectorName('');
+    setSectorLoading(false);
+    setSentFilter('all');
+  }, [symbol]);
+
+  const showSector = () => {
+    setFeed('sector');
+    setSentFilter('all');
+    setPage(1);
+    if (sectorItems == null && symbol && !sectorLoading) {
+      setSectorLoading(true);
+      void loadSectorArticlesForSymbol(symbol)
+        .then((r) => {
+          setSectorItems(r.articles);
+          setSectorName(r.sectors.join(' + '));
+        })
+        .catch(() => setSectorItems([]))
+        .finally(() => setSectorLoading(false));
+    }
+  };
+
+  const sourceArticles = feed === 'sector' ? (sectorItems ?? []) : articles;
+  const feedNoun = feed === 'sector' ? 'sector' : 'company';
 
   const ordered = useMemo(
     () =>
-      [...articles].sort(
+      [...sourceArticles].sort(
         (a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0),
       ),
-    [articles],
+    [sourceArticles],
   );
 
   const span = RANGES.find((range) => range.id === rangeId) ?? RANGES[2];
@@ -184,14 +221,39 @@ export default function CompanyNewsCard({
   const firstUrl = inRange[0]?.url ?? '';
   useEffect(() => {
     setPage(1);
-  }, [firstUrl, inRange.length, rangeId, sentFilter]);
+  }, [firstUrl, inRange.length, rangeId, sentFilter, feed]);
 
   return (
     <section className="panel company-news" aria-labelledby="company-news-title">
       <header className="company-news-head">
         <div className="company-news-head-top">
-          <span className="section-kicker">{kicker}</span>
-          {onOpenAll ? (
+          <span className="section-kicker">
+            {feed === 'sector' ? (sectorName ? `Sector news — ${sectorName}` : 'Sector news') : kicker}
+          </span>
+          {symbol ? (
+            <div className="company-news-ranges" role="group" aria-label="News feed">
+              <button
+                type="button"
+                className={`company-news-range${feed === 'company' ? ' on' : ''}`}
+                aria-pressed={feed === 'company'}
+                onClick={() => {
+                  setFeed('company');
+                  setSentFilter('all');
+                  setPage(1);
+                }}
+              >
+                Company news
+              </button>
+              <button
+                type="button"
+                className={`company-news-range${feed === 'sector' ? ' on' : ''}`}
+                aria-pressed={feed === 'sector'}
+                onClick={showSector}
+              >
+                Sector news
+              </button>
+            </div>
+          ) : onOpenAll ? (
             <button type="button" className="peer-snapshot-link" onClick={onOpenAll}>
               {openLabel} <ExternalArrow />
             </button>
@@ -199,7 +261,7 @@ export default function CompanyNewsCard({
         </div>
         <div className="company-news-head-main">
           <h2 id="company-news-title">News meter</h2>
-          <div className="company-news-ranges" role="group" aria-label="Company news window">
+          <div className="company-news-ranges" role="group" aria-label={`${feedNoun === 'sector' ? 'Sector' : 'Company'} news window`}>
             {RANGES.map((range) => (
               <button
                 key={range.id}
@@ -237,7 +299,7 @@ export default function CompanyNewsCard({
           <span className="is-neu" style={{ width: `${(neu / total) * 100}%` }} />
           <span className="is-neg" style={{ width: `${(neg / total) * 100}%` }} />
         </div>
-        <div className="news-meter-counts" role="group" aria-label="Filter company news by sentiment">
+        <div className="news-meter-counts" role="group" aria-label={`Filter ${feedNoun} news by sentiment`}>
           <button
             type="button"
             className={`news-tone pos${sentFilter === 'bullish' ? ' on' : ''}`}
@@ -316,7 +378,7 @@ export default function CompanyNewsCard({
                 className="news-pager-btn"
                 disabled={current <= 1}
                 onClick={() => setPage(current - 1)}
-                aria-label="Previous company news page"
+                aria-label={`Previous ${feedNoun} news page`}
               >
                 <Chevron direction="left" />
               </button>
@@ -328,7 +390,7 @@ export default function CompanyNewsCard({
                 className="news-pager-btn"
                 disabled={current >= pageCount}
                 onClick={() => setPage(current + 1)}
-                aria-label="Next company news page"
+                aria-label={`Next ${feedNoun} news page`}
               >
                 <Chevron direction="right" />
               </button>
@@ -337,9 +399,13 @@ export default function CompanyNewsCard({
         </>
       ) : (
         <p className="hint company-news-empty">
-          {sentFilter === 'all'
-            ? `No company headlines in the last ${span.label}.`
-            : `No ${TONE_LABEL[sentFilter].toLowerCase()} company headlines in the last ${span.label}.`}
+          {feed === 'sector' && sectorLoading && sectorItems == null
+            ? 'Loading sector headlines…'
+            : feed === 'sector' && sectorItems != null && sectorItems.length === 0 && !sectorName
+              ? `No sector basket is mapped for ${symbol} yet, so there are no sector headlines to show.`
+              : sentFilter === 'all'
+                ? `No ${feedNoun} headlines in the last ${span.label}.`
+                : `No ${TONE_LABEL[sentFilter].toLowerCase()} ${feedNoun} headlines in the last ${span.label}.`}
         </p>
       )}
     </section>
