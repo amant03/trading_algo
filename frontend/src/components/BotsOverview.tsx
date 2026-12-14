@@ -220,7 +220,8 @@ interface BotSummary {
 export default function BotsOverview() {
   const [data, setData] = useState<AgentsFile | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [range, setRange] = useState<7 | 15>(7);
+  const [range, setRange] = useState<7 | 15 | 'all'>(7);
+  const rangeLabel = range === 'all' ? 'all stored sessions' : `last ${range} sessions`;
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
@@ -275,7 +276,7 @@ export default function BotsOverview() {
   const view = useMemo(() => {
     if (!data) return null;
     const days = data.days; // newest first, as published
-    const slice = days.slice(0, range);
+    const slice = range === 'all' ? days : days.slice(0, range);
     const chrono = [...slice].sort((a, b) => (a.date < b.date ? -1 : 1));
     const book = rollupBook(slice);
     const sessions = slice.length;
@@ -427,14 +428,14 @@ export default function BotsOverview() {
         <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 340px', minWidth: 260 }}>
             <div className="panel-title" style={{ marginBottom: 6 }}>
-              <h3>All bots — last {range} sessions</h3>
+              <h3>All bots — {rangeLabel}</h3>
               <span className="hint">
                 {prettyDate(view.slice[view.slice.length - 1]?.date ?? '')} – {prettyDate(view.slice[0]?.date ?? '')} · {view.sessions} of {data?.days.length ?? 0} stored sessions
               </span>
             </div>
             <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap', marginBottom: 8 }}>
               <div>
-                <div className="muted" style={{ fontSize: 11, letterSpacing: '0.08em' }}>LEAGUE P&amp;L · {range}D</div>
+                <div className="muted" style={{ fontSize: 11, letterSpacing: '0.08em' }}>LEAGUE P&amp;L · {range === 'all' ? 'ALL' : `${range}D`}</div>
                 <div className={cls(leaguePnl)} style={{ fontSize: 24, fontWeight: 800 }}>
                   {leaguePnl >= 0 ? '+' : ''}{inr(leaguePnl)} <small style={{ fontSize: 13, fontWeight: 600 }}>({signedPct(leaguePct)} per day)</small>
                 </div>
@@ -450,27 +451,33 @@ export default function BotsOverview() {
             </div>
             <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
               Every bot, side by side. “Idle” always carries its reason — benched by risk mode, no qualifying setup, or (for pattern bots) the feed/gate funnel.
-              Click any bot for every trade it took. History grows by one session per market day; the nightly replay now keeps 15.
+              Click any bot for every trade it took. History grows by one session per market day; All days shows everything stored, from the first published session.
             </div>
           </div>
           <div aria-label="Range in sessions" style={{ display: 'flex', gap: 8 }}>
-            {[7, 15].map((r) => (
+            {(
+              [
+                { value: 7, label: 'Last 7 days' },
+                { value: 15, label: 'Last 15 days' },
+                { value: 'all', label: 'All days' },
+              ] as const
+            ).map((r) => (
               <button
-                key={r}
+                key={String(r.value)}
                 type="button"
                 className="btn slim"
-                aria-selected={range === r}
-                onClick={() => setRange(r as 7 | 15)}
-                style={range === r ? { outline: '2px solid var(--accent)', outlineOffset: -1 } : undefined}
+                aria-selected={range === r.value}
+                onClick={() => setRange(r.value)}
+                style={range === r.value ? { outline: '2px solid var(--accent)', outlineOffset: -1 } : undefined}
               >
-                Last {r} days
+                {r.label}
               </button>
             ))}
           </div>
         </div>
         {view.feedStale && (
           <div className="muted" style={{ fontSize: 12.5, marginTop: 10, color: 'var(--down)' }}>
-            ⚠ Pattern feed generated {view.feedAt ? prettyDate(view.feedAt.slice(0, 10)) : '—'} ({view.feedAgeDays} days before the latest session) — the three pattern bots are reading stale triggers until the nightly scan lands.
+            Pattern feed generated {view.feedAt ? prettyDate(view.feedAt.slice(0, 10)) : '—'} ({view.feedAgeDays} days before the latest session) — the three pattern bots are reading stale triggers until the nightly scan lands.
           </div>
         )}
       </div>
@@ -576,7 +583,7 @@ export default function BotsOverview() {
       <Modal
         open={selectedBot != null}
         onClose={() => setSelected(null)}
-        eyebrow={`Agent ${selectedBot?.meta.num ?? ''} · ${selectedBot ? (STRAT_LABELS.get(selectedBot.meta.strategy) ?? selectedBot.meta.strategy) : ''} · last ${range} sessions`}
+        eyebrow={`Agent ${selectedBot?.meta.num ?? ''} · ${selectedBot ? (STRAT_LABELS.get(selectedBot.meta.strategy) ?? selectedBot.meta.strategy) : ''} · ${rangeLabel}`}
         title={selectedBot ? `${selectedBot.meta.name} — every trade` : 'Bot trades'}
         className="pt-modal"
         footer={
@@ -627,7 +634,7 @@ export default function BotsOverview() {
               </div>
             ) : (
               <div className="empty">
-                No round trips in the last {range} sessions.
+                No round trips in {range === 'all' ? 'the stored history' : `the last ${range} sessions`}.
                 {selectedBot.idleReason ? ` ${selectedBot.idleReason}` : ''}
               </div>
             )}
