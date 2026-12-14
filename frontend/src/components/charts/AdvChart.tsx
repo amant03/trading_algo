@@ -10,6 +10,7 @@ import { loadSymbolEvents, type ChartDiv, type ChartEarn } from '../../lib/chart
 import { formatAxisReturn, returnFromPrice } from '../../lib/priceAxisReturn';
 import { applyLiveQuote } from '../../lib/liveSeries';
 import { useLive } from '../../ws';
+import { filterRelevantNews } from '../../lib/newsRelevance';
 
 const RANGES = [
   { id: '1d', label: '1D' },
@@ -227,7 +228,14 @@ export default function AdvChart({
   const [pinned, setPinned] = useState(false);
   const [newsOpen, setNewsOpen] = useState(false);
   const [events, setEvents] = useState<{ earnings: ChartEarn[]; dividends: ChartDiv[] } | null>(null);
-  const news = useLive((s) => s.newsBySymbol[symbol]);
+  const rawNews = useLive((s) => s.newsBySymbol[symbol]);
+  const instruments = useLive((s) => s.instruments);
+  // The bucket is filtered at ingestion too; filtering again here also covers
+  // articles that arrived before the instrument list did.
+  const news = useMemo(
+    () => filterRelevantNews(rawNews ?? [], symbol, instruments),
+    [rawNews, symbol, instruments],
+  );
   const [style, chooseStyle] = useChartStyle();
 
   useEffect(() => {
@@ -355,11 +363,31 @@ export default function AdvChart({
       if (i == null) continue;
       push({ i, kind: 'D', upcoming: Boolean(d.upcoming), beat: null, label: 'D', lines: divLines(d), xNudge: 0 });
     }
+    // News only marks a bar it actually belongs to. Snapping by nearest bar
+    // alone (within 5 days) piled a week of stories onto the first bar.
+    const gaps: number[] = [];
+    for (let i = 1; i < rows.length; i++) {
+      const gap = rows[i].t - rows[i - 1].t;
+      if (gap > 0) gaps.push(gap);
+    }
+    gaps.sort((a, b) => a - b);
+    const barSpan = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 86400;
+    const istDay = (sec: number): string =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(sec * 1000));
+    const newsBarFor = (t: number): number | null => {
+      const i = nearestBar(rows, t);
+      if (i == null) return null;
+      if (Math.abs(rows[i].t - t) <= barSpan) return i;
+      // Pre-open / after-hours stories still belong to that day's edge bar.
+      if (i === 0 && istDay(t) === istDay(rows[0].t)) return i;
+      if (i === rows.length - 1 && istDay(t) === istDay(rows[rows.length - 1].t)) return i;
+      return null;
+    };
     const newsByBar = new Map<number, NewsArticle[]>();
     for (const article of news ?? []) {
       const t = newsTime(article);
       if (t == null) continue;
-      const i = nearestBar(rows, t);
+      const i = newsBarFor(t);
       if (i == null) continue;
       const list = newsByBar.get(i) ?? [];
       list.push(article);

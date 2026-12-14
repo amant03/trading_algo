@@ -17,6 +17,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { INSTRUMENTS as SEED } from '../../services/shared/src/instruments-data.js';
+import { isStockArticleTitle } from '../../frontend/src/lib/newsRelevance.js';
 
 const NEWS_FILE = join(process.cwd(), 'frontend', 'public', 'news.json');
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
@@ -45,19 +46,10 @@ function decode(s: string): string {
     .replace(/&nbsp;/g, ' ');
 }
 
-function significantTokens(name: string, symbol: string): string[] {
-  const tokens = name
-    .replace(/[^A-Za-z0-9&. -]/g, '')
-    .split(/[\s.]+/)
-    .filter((t) => t.length > 2 && !/^(ltd|limited|the|co|corporation|corp|group|industries|holding|bse|nse|share|bonds)$/i.test(t));
-  if (symbol.length >= 2) tokens.unshift(symbol);
-  return [...new Set(tokens)];
-}
-
-function looksRelevant(title: string, tokens: string[]): boolean {
-  const t = title.toLowerCase();
-  return tokens.some((tok) => t.includes(tok.toLowerCase()));
-}
+// Relevance lives in frontend/src/lib/newsRelevance.ts: a headline counts as
+// this stock's news only when it carries the symbol phrase or every core
+// company token. Any-token matching is what put Bajaj Finance stories into
+// Bajaj Auto's bucket.
 
 async function fetchRss(query: string): Promise<Article[]> {
   const url =
@@ -156,7 +148,6 @@ async function main(): Promise<void> {
   // ---- parallel live fetch (pooled) --------------------------------------
   const tasks: { sym: string; name: string; queries: string[] }[] = [];
   for (const [sym, name] of symbols) {
-    const tokens = significantTokens(name, sym);
     tasks.push({
       sym,
       name,
@@ -176,13 +167,12 @@ async function main(): Promise<void> {
       cursor += 1;
       if (idx >= tasks.length) return;
       const task = tasks[idx];
-      const tokens = significantTokens(task.name, task.sym);
       const seen: string[] = [];
       for (const q of task.queries) {
         const hits = await fetchRss(q);
         fetched += hits.length;
         for (const a of hits) {
-          if (!looksRelevant(a.title, tokens)) continue;
+          if (!isStockArticleTitle(a.title, task.sym, task.name)) continue;
           const n = normalize(a.title);
           if (seen.includes(n)) continue;
           seen.push(n);
@@ -196,7 +186,14 @@ async function main(): Promise<void> {
 
   const items: Record<string, Article[]> = {};
   for (const sym of Object.keys(merged)) {
-    items[sym] = [...merged[sym].values()]
+    // Final gate: also drops polluted articles carried forward from the
+    // previous file, so they age out instead of circulating for a week.
+    const name = wanted.get(sym);
+    const rows = [...merged[sym].values()].filter(
+      (a) => !name || isStockArticleTitle(a.title, sym, name),
+    );
+    if (!rows.length) continue;
+    items[sym] = rows
       .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
       .slice(0, PER_SYMBOL);
   }

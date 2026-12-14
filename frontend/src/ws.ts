@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { AUTH_TOKEN_KEY, get, post, del, fetchWithTimeout } from './api';
 import { sessionDailyPoints } from './lib/dailySeries';
 import { mergeAnalysisEntry } from './lib/insightScore';
+import { filterRelevantNews } from './lib/newsRelevance';
 import { NSE_UNIVERSE } from './lib/nse';
 import type { Snapshot, Signal, NewsItem, NewsArticle, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
 
@@ -199,7 +200,16 @@ export const useLive = create<LiveState>((set, get) => ({
     for (const [sym, pts] of Object.entries(s)) sparklines[sym] = sessionDailyPoints(pts);
     return { fundamentals, sparklines };
   }),
-  setNewsBySymbol: (rec) => set((st) => ({ newsBySymbol: { ...st.newsBySymbol, ...rec } })),
+  // Buckets are filtered here, at ingestion, so no consumer (chart markers,
+  // stock news, analyst context) can surface another company's story.
+  setNewsBySymbol: (rec) =>
+    set((st) => {
+      const filtered: Record<string, NewsArticle[]> = {};
+      for (const [sym, rows] of Object.entries(rec)) {
+        filtered[sym] = filterRelevantNews(rows, sym, st.instruments);
+      }
+      return { newsBySymbol: { ...st.newsBySymbol, ...filtered } };
+    }),
   setWatchlist: (list) => set({ watchlist: list }),
   toggleWatch: (sym) => {
     const cur = get().watchlist;
@@ -619,9 +629,10 @@ async function loadNewsOnce(): Promise<boolean> {
   if (data?.items) {
     const live = useLive.getState();
     live.setNewsBySymbol(data.items);
+    const stored = useLive.getState().newsBySymbol;
     const flat: NewsArticle[] = [];
-    for (const [sym, rows] of Object.entries(data.items)) {
-      for (const a of rows) flat.push({ ...a, symbol: a.symbol || sym });
+    for (const sym of Object.keys(data.items)) {
+      for (const a of stored[sym] ?? []) flat.push({ ...a, symbol: a.symbol || sym });
     }
     applyNewsFeed(articlesToFeed(flat));
   }
