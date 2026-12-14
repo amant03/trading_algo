@@ -117,7 +117,7 @@ const AMPERSAND_SYMBOLS = [
   'J&KBANK', 'M&M', 'M&MFIN', 'S&SPOWER', 'SURANAT&P',
 ];
 const AMPERSAND_TV: Record<string, string> = Object.fromEntries(
-  AMPERSAND_SYMBOLS.map((s) => [s.replace('&', '_'), s]),
+  AMPERSAND_SYMBOLS.map((s) => [s.replace(/&/g, '_'), s]),
 );
 
 function canonicalSymbol(market: 'in' | 'us', tvTicker: string): string {
