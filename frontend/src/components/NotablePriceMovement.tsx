@@ -98,14 +98,18 @@ function MovementList({ items }: { items: PriceMovement[] }) {
   );
 }
 
+const MOVE_PREVIEW = 3;
+
 export default function NotablePriceMovement({ symbol, rows }: { symbol: string; rows?: HistoryRow[] }) {
   const [data, setData] = useState<PerplexitySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let live = true;
     setLoading(true);
     setData(null);
+    setExpanded(false);
     loadPerplexity(symbol)
       .then((result) => {
         if (live) setData(result);
@@ -148,7 +152,19 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
           ))}
         </div>
       ) : (
-        <MovementList items={movements} />
+        <>
+          <MovementList items={expanded ? movements : movements.slice(0, MOVE_PREVIEW)} />
+          {movements.length > MOVE_PREVIEW ? (
+            <button
+              type="button"
+              className="movement-more"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? 'Show less' : `Read more (${movements.length - MOVE_PREVIEW} more)`}
+            </button>
+          ) : null}
+        </>
       )}
     </section>
   );
