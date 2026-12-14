@@ -88,7 +88,7 @@ export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?
 
       <div className="hint pick-foot">
         Overall = 50% chart + 50% business. {bothCount} name{bothCount === 1 ? '' : 's'} currently score well on both.
-        <details className="disclosure pick-method" data-ux-disclosure data-tier="2">
+        <details className="disclosure pick-method" data-ux-disclosure data-tier="2" open>
           <summary>How this is ranked</summary>
           <p>
             The chart score comes from the daily technical rating. The business score is the quality, growth and value

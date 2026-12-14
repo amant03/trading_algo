@@ -7,6 +7,7 @@ import type { HistoryRow, NewsArticle } from '../../types';
 import { sma, ema } from '../../indicators';
 import { fmtCompact, fmt, timeAgo } from '../../format';
 import { loadSymbolEvents, type ChartDiv, type ChartEarn } from '../../lib/chartEvents';
+import { formatAxisReturn, returnFromPrice } from '../../lib/priceAxisReturn';
 import { applyLiveQuote } from '../../lib/liveSeries';
 import { useLive } from '../../ws';
 
@@ -58,7 +59,9 @@ export const ADV_RANGES = RANGES;
 export type AdvRangeId = RangeId;
 
 const PAD_L = 8;
-const PAD_R = 84;
+// Right gutter holds each tick price plus the absolute return of buying at
+// that price and holding to the latest price (see priceAxisReturn).
+const PAD_R = 112;
 const PAD_T = 22;
 const VOL_H = 52;
 const FOOTER = 22;
@@ -482,20 +485,40 @@ export default function AdvChart({
           setNewsOpen(false);
         }}
       >
+          <title>
+            {symbol} price chart. Right axis shows the price and the absolute return if bought at that price and held to {fmt(end)}.
+          </title>
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={upG ? 'var(--up)' : 'var(--down)'} stopOpacity="0.22" />
               <stop offset="100%" stopColor={upG ? 'var(--up)' : 'var(--down)'} stopOpacity="0.02" />
             </linearGradient>
           </defs>
-          {priceTicks.map((p, k) => (
-            <g key={k}>
-              <line x1={PAD_L} y1={y(p)} x2={w - PAD_R} y2={y(p)} stroke="var(--line)" strokeWidth="1" />
-              <text x={w - 8} y={y(p)} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
-                {fmt(p)}
-              </text>
-            </g>
-          ))}
+          {priceTicks.map((p, k) => {
+            const pct = returnFromPrice(p, end);
+            const pctText = formatAxisReturn(pct);
+            const ty = y(p);
+            // The live-price pill sits on this axis; hide a tick it would cover.
+            const hideLabel =
+              livePrice != null && livePrice > low && livePrice < high && Math.abs(ty - y(livePrice)) < 18;
+            return (
+              <g key={k}>
+                <line x1={PAD_L} y1={ty} x2={w - PAD_R} y2={ty} stroke="var(--line)" strokeWidth="1" />
+                {!hideLabel && (
+                  <>
+                    <text x={w - 8} y={pctText ? ty - 5 : ty} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
+                      {fmt(p)}
+                    </text>
+                    {pctText && pct != null && (
+                      <text x={w - 8} y={ty + 9} fill={pct >= 0 ? 'var(--up)' : 'var(--down)'} textAnchor="end" dominantBaseline="middle" style={{ fontSize: 10.5, fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
+                        {pctText}
+                      </text>
+                    )}
+                  </>
+                )}
+              </g>
+            );
+          })}
           {timeTicks.map((ti, k) => {
             const edge = k === 0 ? 'start' : k === timeTicks.length - 1 ? 'end' : 'middle';
             const tx = k === 0 ? PAD_L : k === timeTicks.length - 1 ? w - PAD_R : x(ti);
@@ -691,6 +714,9 @@ export default function AdvChart({
         <span>C {fmt(hrow?.c ?? last.c)}</span>
         <span>Prev {fmt(prevClose ?? rows[rows.length - 2]?.c ?? last.c)}</span>
         <span>Vol {fmtCompact(hrow?.v ?? last.v)}</span>
+        <span className="dim" title={`Return if bought at that axis price and held to ${fmt(end)}`}>
+          Axis % = return if bought at that price
+        </span>
         <span className="advchart-legend">
           <i className="mk e" /> Earnings
           <i className="mk d" /> Dividend

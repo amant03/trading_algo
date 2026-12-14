@@ -66,24 +66,34 @@ jobs:
           cp frontend/public/paper/agents.json /tmp/agents.json
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
-          git fetch origin automation-data
-          git checkout -B automation-data origin/automation-data
-          mkdir -p frontend/public/paper
-          cp /tmp/agents.json frontend/public/paper/agents.json
-          git add frontend/public/paper/agents.json
-          if git diff --cached --quiet; then
-            echo "Nothing new to publish"
-            exit 0
-          fi
-          git commit -m "data(paper): live 10-agent league $(date -u '+%Y-%m-%d %H:%M UTC')"
+          # The replay + pre-stage steps leave the tree dirty (regenerated and
+          # pre-staged files, validation report). Discard it all — /tmp holds
+          # the one file we publish — so the branch checkout below can switch
+          # cleanly. (Previously this checkout aborted on the dirty tree and
+          # every live publish since 2026-12-09 failed.)
+          git checkout -- .
+          git clean -fd
+          published=0
           for attempt in 1 2 3; do
+            git fetch origin automation-data
+            git checkout -B automation-data origin/automation-data
+            mkdir -p frontend/public/paper
+            cp /tmp/agents.json frontend/public/paper/agents.json
+            git add frontend/public/paper/agents.json
+            if git diff --cached --quiet; then
+              echo "Nothing new to publish"
+              published=1
+              break
+            fi
+            git commit -m "data(paper): live 13-agent league $(date -u '+%Y-%m-%d %H:%M UTC')" >/dev/null
             if git push origin HEAD:automation-data; then
               echo "published (attempt $attempt)"
-              exit 0
+              published=1
+              break
             fi
-            echo "push raced (attempt $attempt) - rebasing and retrying"
-            git fetch origin automation-data
-            git rebase origin/automation-data || git rebase --abort
+            echo "push raced (attempt $attempt) - retrying from latest automation-data"
           done
-          echo "publish failed after retries" >&2
-          exit 1
+          if [ "$published" != "1" ]; then
+            echo "publish failed after retries" >&2
+            exit 1
+          fi

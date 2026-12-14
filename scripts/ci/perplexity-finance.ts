@@ -71,11 +71,16 @@ interface AnalysisLike {
   stocks?: Record<string, { symbol?: string; marketCap?: number }>;
 }
 
-const ENTRY_VERSION = 1;
+// v2 keeps the full timeline narrative (v1 truncated every description to
+// 360 chars) and bumps the version so every saved row is re-fetched once.
+const ENTRY_VERSION = 2;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.167 Safari/537.36';
 const BASE = 'https://www.perplexity.ai';
 const DESCRIPTION_LIMIT = 360;
+/** Timeline narratives run 600-1000 chars on the finance page; keep them whole. */
+const MOVEMENT_DESCRIPTION_LIMIT = 2000;
+const MOVEMENT_SOURCES_LIMIT = 5;
 const ARTIFACT_PATH = join(process.cwd(), 'frontend', 'public', 'perplexity-finance.json');
 
 const API_HEADERS = [
@@ -162,9 +167,18 @@ export function parseKeyIssues(data: unknown): KeyIssue[] {
 
 /** Notable Price Movement = the timeline entries with price and narrative. */
 export function parseMovements(data: unknown): PriceMovement[] {
-  if (!Array.isArray(data)) return [];
+  // The endpoint returns a bare array today; tolerate a wrapped payload so a
+  // response-shape change cannot silently empty every row.
+  const rows = Array.isArray(data)
+    ? data
+    : data && typeof data === 'object'
+      ? ((data as { entries?: unknown; data?: unknown; items?: unknown }).entries ??
+        (data as { data?: unknown }).data ??
+        (data as { items?: unknown }).items)
+      : null;
+  if (!Array.isArray(rows)) return [];
   const out: PriceMovement[] = [];
-  for (const entry of data) {
+  for (const entry of rows) {
     if (!entry || typeof entry !== 'object') continue;
     const row = entry as {
       last_modified?: unknown;
@@ -174,18 +188,25 @@ export function parseMovements(data: unknown): PriceMovement[] {
       price_movement?: unknown;
       after_hours_price_movement?: unknown;
       sources?: { title?: unknown; url?: unknown }[];
+      source_urls?: unknown[];
     };
-    const description = text(row.description, DESCRIPTION_LIMIT);
+    const description = text(row.description, MOVEMENT_DESCRIPTION_LIMIT);
     if (!description) continue;
     const date = text(row.last_modified) || text(row.last_updated) || null;
     const sources: { title: string; url: string }[] = [];
     const seen = new Set<string>();
+    const pushSource = (title: unknown, url: unknown): void => {
+      const href = text(url);
+      if (!href || seen.has(href) || sources.length >= MOVEMENT_SOURCES_LIMIT) return;
+      seen.add(href);
+      sources.push({ title: text(title, 120) || href, url: href });
+    };
     for (const source of Array.isArray(row.sources) ? row.sources : []) {
-      const url = text(source?.url);
-      if (!url || seen.has(url)) continue;
-      seen.add(url);
-      sources.push({ title: text(source?.title, 120) || url, url });
-      if (sources.length >= 3) break;
+      pushSource(source?.title, source?.url);
+    }
+    // Fallback for entries that only carry the parallel URL list.
+    for (const url of Array.isArray(row.source_urls) ? row.source_urls : []) {
+      pushSource(null, url);
     }
     out.push({
       date,
@@ -268,15 +289,23 @@ export async function fetchSymbol(symbol: string): Promise<PerplexityRow | null>
   const ticker = `${symbol}.NS`;
   const referer = `${BASE}/finance/${ticker}`;
   const encoded = encodeURIComponent(ticker);
-  const [keyIssues, movements] = await Promise.all([
+  const timelinePath = `/rest/finance/timeline/${encoded}/entries`;
+  const [keyIssues, timeline] = await Promise.all([
     curlJson(`/rest/finance/bulls-vs-bears-summary/${encoded}`, referer),
-    // Ask for the full timeline. The endpoint currently returns up to ~14
-    // entries for large caps; never cap the parser at three again.
-    curlJson(`/rest/finance/timeline/${encoded}/entries?limit=100`, referer),
+    // The endpoint ignores pagination params and returns the full current
+    // timeline (0 to ~17 entries); never cap the parser at three again.
+    curlJson(timelinePath, referer),
   ]);
+  let movements = parseMovements(timeline);
+  // A blank timeline is often transient (edge challenge, CDN miss): retry
+  // twice before accepting it, so a blip cannot stick as an empty row.
+  for (let retry = 1; !movements.length && retry <= 2; retry += 1) {
+    await sleep(1_500 * retry);
+    movements = parseMovements(await curlJson(timelinePath, referer));
+  }
   const parsed: Omit<PerplexityRow, 'symbol' | 'ticker' | 'fetchedAt' | 'version'> = {
     keyIssues: parseKeyIssues(keyIssues),
-    movements: parseMovements(movements),
+    movements,
   };
   if (!parsed.keyIssues.length && !parsed.movements.length) return null;
   return {
@@ -305,6 +334,9 @@ export function selectSymbols(artifact: Artifact): string[] {
       const existing = artifact.data[symbol];
       if (!existing) return true;
       if (existing.version !== ENTRY_VERSION) return true;
+      // An empty timeline is never "fresh": retry it on the next run instead
+      // of waiting out the stale window with a blank section.
+      if (!existing.movements?.length) return true;
       const fetched = Date.parse(existing.fetchedAt);
       return !Number.isFinite(fetched) || fetched < cutoff;
     })
@@ -387,11 +419,17 @@ async function main(): Promise<void> {
       const previous = artifact.data[symbol];
       // The timeline is intentionally blank while the session is live. Keep
       // the last saved narrative instead of replacing it with an empty list.
-      artifact.data[symbol] = {
+      const merged: PerplexityRow = {
         ...row,
         keyIssues: row.keyIssues.length ? row.keyIssues : previous?.keyIssues ?? [],
         movements: row.movements.length ? row.movements : previous?.movements ?? [],
       };
+      // Still no timeline after retries: keep the old fetch stamp so the row
+      // reads as stale (and is retried next run) instead of freshly empty.
+      if (!merged.movements.length && previous?.fetchedAt) {
+        merged.fetchedAt = previous.fetchedAt;
+      }
+      artifact.data[symbol] = merged;
       updated += 1;
       console.log(
         `perplexity-finance: ${symbol} issues=${artifact.data[symbol].keyIssues.length} moves=${artifact.data[symbol].movements.length}`,
