@@ -198,13 +198,16 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
       <div className="mt-performers">
         <div className="mt-performers-head">
           <span className="mt-section-k">Top performers today</span>
-          <button
-            type="button"
-            className="mt-more-link"
-            onClick={() => openAndScrollToId('movers')}
-          >
-            See all movers →
-          </button>
+          <span className="mt-performers-links">
+            <button
+              type="button"
+              className="mt-more-link"
+              onClick={() => openAndScrollToId('movers')}
+            >
+              See all movers →
+            </button>
+            <Link className="mt-more-link" to="/technical-charts">Chart patterns →</Link>
+          </span>
         </div>
         <div className="mt-performer-list">
           {performers.map((row) => (

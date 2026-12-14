@@ -2648,3 +2648,96 @@
   .wl-drawer { width: 100%; padding: 16px; }
 }
 
+/* ---------- Insights page rhythm: sticky jump nav, paired sections ---------- */
+.dash .dash-section { margin-bottom: 22px; }
+.dash .dash-jump {
+  position: sticky;
+  top: 62px;
+  z-index: 40;
+  margin: 0 0 14px;
+  padding: 8px 4px;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(10px);
+}
+@media (max-width: 1400px) {
+  .dash .dash-jump { top: 118px; }
+}
+.dash-pair { display: grid; gap: 22px; margin: 8px 0 22px; }
+.dash-pair .dash-section { margin: 0; }
+@media (min-width: 1100px) {
+  .dash-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .dash-pair .dash-signals .feed { grid-template-columns: 1fr; }
+}
+.mt-performers-links { display: inline-flex; align-items: baseline; gap: 16px; }
+
+/* ---------- Chart pattern plan (stock Explore research + Insights brief) ---------- */
+.pattern-conf {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pattern-conf.strong { color: var(--up); background: var(--up-soft); }
+.pattern-conf.good { color: var(--accent); background: var(--accent-soft); }
+
+.pattern-status {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pattern-status.up { color: var(--up); background: var(--up-soft); }
+.pattern-status.amber { color: var(--amber); background: rgba(217, 119, 6, 0.1); }
+.pattern-status.down { color: var(--down); background: var(--down-soft); }
+
+.pattern-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent2);
+  border-radius: 8px;
+  background: rgba(13, 148, 136, 0.04);
+  font-size: 12px;
+}
+.pattern-strip-k { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; color: var(--text); }
+.pattern-strip-levels { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pattern-strip-levels b { color: var(--text); font-weight: 650; }
+.pattern-strip .pattern-status { margin-left: auto; }
+.pattern-strip-link { color: var(--accent); font-size: 11.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.pattern-strip-link:hover { text-decoration: underline; }
+
+.pattern-plan-panel { margin-top: 16px; }
+.pattern-plan-all { margin-left: auto; color: var(--accent); font-size: 11.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.pattern-plan-all:hover { text-decoration: underline; }
+.pattern-plan-row { padding: 12px 0 4px; border-top: 1px solid var(--line); }
+.pattern-plan-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.pattern-plan-id { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.pattern-plan-id > b { font-size: 14px; }
+.pattern-plan-id small { font-size: 10px; }
+.pattern-spark { margin-left: auto; width: 110px; height: 30px; }
+.pattern-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.pattern-levels > div { display: grid; gap: 2px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); min-width: 0; }
+.pattern-levels span { font-size: 9.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dim); }
+.pattern-levels b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.pattern-levels small { font-size: 10px; color: var(--muted); line-height: 1.35; }
+.pattern-plan-note { margin: 9px 0 0; font-size: 11.5px; line-height: 1.55; color: var(--muted); max-width: 82ch; }
+.pattern-plan-empty { font-size: 12px; line-height: 1.6; padding: 4px 0 2px; }
+.pattern-plan-more { font-size: 11.5px; margin: 8px 0 0; }
+.pattern-plan-disclaimer { font-size: 10.5px; margin: 12px 0 0; }
+@media (max-width: 760px) {
+  .pattern-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pattern-spark { display: none; }
+  .pattern-strip .pattern-status { margin-left: 0; }
+}
+

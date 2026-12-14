@@ -5,6 +5,8 @@ import { classifySentiment } from '../lib/sentiment';
 import { guidanceFromAnalysis, stableNewsTone } from '../lib/insightScore';
 import { technicalRating, analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
 import GlobalLens from './GlobalLens';
+import { PatternStrip } from './PatternPlan';
+import { pickBestMatch, useSymbolPatterns } from '../lib/chartPatterns';
 import CreditRatingGauge from './CreditRatingGauge';
 import OverallScore from './OverallScore';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
@@ -101,6 +103,8 @@ export default function StockInsights({
   const techRating = useMemo(() => technicalRating(tech), [tech]);
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
   const action = useMemo(() => actionOf(techRating, anRating, analysis), [techRating, anRating, analysis]);
+  const { matches: patternMatches } = useSymbolPatterns(symbol);
+  const bestPattern = pickBestMatch(patternMatches);
 
   const [deps, setDeps] = useState<DepEntry | null>(null);
   const [depsState, setDepsState] = useState<'loading' | 'ready' | 'miss'>('loading');
@@ -179,9 +183,12 @@ export default function StockInsights({
     techRating.label !== 'No coverage'
       ? `Technicals: ${techRating.label.toLowerCase()} (${techRating.buy} buy / ${techRating.neutral} neutral / ${techRating.sell} sell).`
       : null,
+    bestPattern && bestPattern.direction === 'bullish' && bestPattern.confidence >= 60
+      ? `Chart pattern: ${bestPattern.pattern} (${bestPattern.confidence}% bullish) - buy zone ${fmt(bestPattern.trigger)} to ${fmt(bestPattern.trigger * 1.06)}, target ${fmt(bestPattern.target)}, stop ${fmt(bestPattern.stop)}.`
+      : null,
     newsReason,
     bestScreen ? `${bestScreen.title}: ${bestScreen.result.thesis}` : null,
-  ].filter((item): item is string => Boolean(item)).filter((item, index, list) => list.indexOf(item) === index).slice(0, 3);
+  ].filter((item): item is string => Boolean(item)).filter((item, index, list) => list.indexOf(item) === index).slice(0, 4);
 
   const watch = [
     ...cautions,
@@ -228,6 +235,7 @@ export default function StockInsights({
           )}
           {target != null && <span>Street target <b>{fmt(target)}</b>{anRating.upside != null && <em className={anRating.upside >= 0 ? 'up' : 'down'}>({anRating.upside >= 0 ? '+' : ''}{anRating.upside.toFixed(1)}%)</em>}</span>}
         </div>
+        <PatternStrip symbol={symbol} livePrice={snapshot?.price ?? analysis?.price} />
       </header>
 
       <OverallScore

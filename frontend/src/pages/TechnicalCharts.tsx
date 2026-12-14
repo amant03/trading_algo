@@ -1,50 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchWithTimeout } from '../api';
 import { fmtSessionStamp } from '../format';
+import { loadChartPatterns, type ChartPatternsFile, type PatternDef } from '../lib/chartPatterns';
 import './TechnicalCharts.css';
-
-interface PatternDef {
-  id: string;
-  name: string;
-  family: 'reversal' | 'continuation' | 'candlestick' | 'breakout';
-  direction: 'bullish' | 'bearish' | 'neutral';
-  description: string;
-  tradePlan: string;
-}
-
-interface PatternMatch {
-  symbol: string;
-  name: string;
-  sector: string;
-  patternId: string;
-  pattern: string;
-  family: PatternDef['family'];
-  direction: PatternDef['direction'];
-  confidence: number;
-  asOf: string;
-  price: number;
-  trigger: number;
-  stop: number;
-  target: number;
-  note: string;
-  spark: number[];
-}
-
-interface ChartPatternsFile {
-  generatedAt: string;
-  patternCount: number;
-  universe: number;
-  scanned: number;
-  patterns: PatternDef[];
-  matches: PatternMatch[];
-}
-
-const URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/chart-patterns.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/chart-patterns.json',
-  '/chart-patterns.json',
-];
 
 const money = (n: number | null | undefined): string =>
   n == null || !isFinite(n) ? '—' : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -81,33 +39,18 @@ export default function TechnicalCharts() {
 
   useEffect(() => {
     let alive = true;
-    const load = async () => {
-      const stamp = Date.now();
-      const results = await Promise.all(
-        URLS.map(async (url) => {
-          try {
-            const res = await fetchWithTimeout(`${url}${url.includes('?') ? '&' : '?'}t=${stamp}`, { cache: 'no-store' }, 12_000);
-            if (!res.ok) return null;
-            const ct = res.headers.get('content-type') ?? '';
-            if (ct.includes('text/html')) return null;
-            const json = (await res.json()) as ChartPatternsFile;
-            if (!json || !Array.isArray(json.matches) || !Array.isArray(json.patterns)) return null;
-            return { json, stamp: Date.parse(json.generatedAt) || 0 };
-          } catch {
-            return null;
-          }
-        }),
-      );
-      if (!alive) return;
-      const best = results.filter((r): r is { json: ChartPatternsFile; stamp: number } => Boolean(r)).sort((a, b) => b.stamp - a.stamp)[0];
-      if (best) {
-        setData((prev) => (!prev || best.stamp >= (Date.parse(prev.generatedAt) || 0) ? best.json : prev));
-        setErr(null);
-      } else {
-        setErr('The chart-pattern scan has not been published yet.');
-      }
+    const load = () => {
+      void loadChartPatterns(true).then((best) => {
+        if (!alive) return;
+        if (best) {
+          setData((prev) => (!prev || Date.parse(best.generatedAt) >= (Date.parse(prev.generatedAt) || 0) ? best : prev));
+          setErr(null);
+        } else {
+          setErr('The chart-pattern scan has not been published yet.');
+        }
+      });
     };
-    void load();
+    load();
     const t = setInterval(load, 120_000);
     return () => {
       alive = false;
