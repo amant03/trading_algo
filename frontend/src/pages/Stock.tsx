@@ -30,6 +30,7 @@ import FundamentalCharts from '../components/FundamentalCharts';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import { technicalRating, analystRating } from '../lib/ratings';
+import { filterRelevantNews } from '../lib/newsRelevance';
 import OverviewFinance from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
@@ -797,7 +798,7 @@ export default function Stock() {
     } else {
       void ensureFundamentals([upper]).finally(() => setModelAttempted(true));
       void fetchRelayNews(upper).then((arts) => {
-        if (arts.length) setStockNewsArt(arts);
+        if (arts.length) setStockNewsArt(filterRelevantNews(arts, upper, useLive.getState().instruments));
       });
       get<Signal[]>(`/api/instruments/${upper}/signals?limit=30`)
         .then((apiSignals) => {
@@ -831,8 +832,10 @@ export default function Stock() {
   }, [upper]);
 
   useEffect(() => {
-    const art = newsBySymbol[upper];
-    if (!art?.length) return;
+    const rawArt = newsBySymbol[upper];
+    if (!rawArt?.length) return;
+    const art = filterRelevantNews(rawArt, upper, useLive.getState().instruments);
+    if (!art.length) return;
     setStockNewsArt((prev) => {
       // The live symbol fetch can return far more than the nightly artifact.
       // Never shrink a full list back to the 12-item feed copy.
