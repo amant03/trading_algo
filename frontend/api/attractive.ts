@@ -107,6 +107,24 @@ function capDisplay(market: 'in' | 'us', mcap: number | null): string {
 const VENUE_RANK: Record<string, number> = { NSE: 0, NASDAQ: 0, NYSE: 0, BSE: 1, AMEX: 1 };
 const venueRank = (ex: string): number => VENUE_RANK[ex.toUpperCase()] ?? 2;
 
+// TradingView tickers are not canonical symbols. For India it encodes "-"
+// as "_" (BAJAJ_AUTO, NAM_INDIA, ADVPETR_B — see scripts/ci/tv-map.ts), and
+// BSE listings encode "&" as "_" as well (M_M). Canonical NSE/BSE symbols
+// never contain "_", so map TV forms back before a symbol is displayed,
+// deduped or linked to /stock/<symbol>.
+const AMPERSAND_SYMBOLS = [
+  'ARE&M', 'GMRP&UI', 'GVT&D', 'IL&FSENGG', 'IL&FSTRANS',
+  'J&KBANK', 'M&M', 'M&MFIN', 'S&SPOWER', 'SURANAT&P',
+];
+const AMPERSAND_TV: Record<string, string> = Object.fromEntries(
+  AMPERSAND_SYMBOLS.map((s) => [s.replace('&', '_'), s]),
+);
+
+function canonicalSymbol(market: 'in' | 'us', tvTicker: string): string {
+  if (market !== 'in') return tvTicker;
+  return AMPERSAND_TV[tvTicker] ?? tvTicker.replace(/_/g, '-');
+}
+
 // US view is for primary listings — drop OTC foreign ordinaries/ADRs.
 const EXCLUDE_VENUE: Record<'in' | 'us', string[]> = { in: [], us: ['OTC', 'PINK', 'OTCQB', 'OTCQX'] };
 
@@ -190,7 +208,8 @@ async function build(market: 'in' | 'us'): Promise<CacheVal> {
   const seen = new Map<string, AttractiveRow>();
   for (const row of body.data ?? []) {
     const d = row.d ?? [];
-    const ticker = (str(row.s).split(':').pop() ?? str(row.s)).toUpperCase();
+    const rawTicker = (str(row.s).split(':').pop() ?? str(row.s)).toUpperCase();
+    const ticker = canonicalSymbol(market, rawTicker);
     const exchange = str(d[10]);
     if (EXCLUDE_VENUE[market].includes(exchange.toUpperCase())) continue;
     const prev = seen.get(ticker);
