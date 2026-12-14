@@ -100,10 +100,11 @@ thead th,
 }
 
 /* ---------- chrome ---------- */
-/* Masthead: brand, search and account on the top line; section nav beneath a
-   hairline. Every destination stays visible instead of being clipped. */
+/* Masthead: brand and the section nav on the top line, left of search;
+   account at the right edge. The search box shrinks at laptop widths
+   instead of the nav dropping underneath it. */
 .topbar {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   column-gap: 18px;
   row-gap: 0;
@@ -144,12 +145,12 @@ thead th,
 }
 
 .nav {
-  order: 3;
-  flex: 1 0 100%;
+  order: 0;
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   padding: 0;
   gap: 0;
-  border-top: 1px solid var(--line);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -205,20 +206,49 @@ thead th,
 
 @media (max-width: 1400px) {
   .topbar {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     row-gap: 0;
     padding: 0 16px;
   }
 
   .topbar .nav {
-    order: 3;
-    width: 100%;
+    order: 0;
+    width: auto;
+    flex: 0 1 auto;
     margin-left: 0;
     padding-bottom: 0;
+    overflow-x: auto;
+  }
+
+  .stock-search {
+    flex: 0 1 240px;
+    min-width: 140px;
   }
 
   .topbar-right {
     margin-left: auto;
+  }
+}
+
+@media (max-width: 1023px) {
+  body .app .topbar {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .topbar .topbar-right {
+    order: 1;
+  }
+
+  .topbar .nav {
+    order: 2;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--line);
+  }
+
+  .stock-search {
+    order: 3;
+    flex: 1 1 160px;
   }
 }
 
@@ -1036,7 +1066,7 @@ body .brand-mark {
 }
 
 body .topbar {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   column-gap: 18px;
   row-gap: 0;
