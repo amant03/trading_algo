@@ -1932,25 +1932,9 @@
 .insights-head {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 20px;
   margin-bottom: 12px;
-}
-
-.insights-head h1 {
-  margin: 0 0 3px;
-  font-size: 24px;
-  letter-spacing: -0.02em;
-}
-
-.insights-head .dash-intro {
-  margin-bottom: 0;
-}
-
-.dash-intro {
-  max-width: 78ch;
-  margin-bottom: 16px;
-  font-size: 13px;
 }
 
 .watchlist-peek {

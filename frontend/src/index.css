@@ -512,10 +512,20 @@ h3 { font-size: 15px; }
   .grid-2, .grid-3, .grid-2-1 { grid-template-columns: 1fr; }
 }
 
+/* The nav stays on the first row, left of search, at laptop widths: the
+   search box shrinks instead of the nav dropping underneath it. */
 @media (max-width: 1400px) {
-  .topbar { flex-wrap: wrap; row-gap: 10px; }
-  .nav { order: 3; width: 100%; margin-left: 0; overflow: visible; flex-wrap: wrap; padding-bottom: 2px; }
+  .topbar { flex-wrap: nowrap; gap: 14px; padding: 12px 16px; }
+  .nav { order: 0; width: auto; margin-left: 0; overflow: visible; flex-wrap: nowrap; }
+  .stock-search { flex: 0 1 240px; min-width: 140px; }
   .topbar-right { margin-left: auto; }
+}
+
+@media (max-width: 1023px) {
+  .topbar { flex-wrap: wrap; row-gap: 10px; }
+  .topbar-right { order: 1; margin-left: auto; }
+  .nav { order: 2; flex-wrap: wrap; }
+  .stock-search { order: 3; flex: 1 1 160px; }
 }
 
 /* ---------- tables ---------- */
