@@ -63,6 +63,8 @@ interface Trade {
   targetPrice: number | null;
   newsDriven?: boolean;
   setup?: SetupFeatures;
+  dir?: 1 | -1;
+  horizon?: 'intraday' | 'swing' | 'trend';
 }
 
 interface AgentDay {
@@ -90,6 +92,17 @@ interface AgentDay {
   stopLossPct: number;
   maxLossCap: number;
   trades: Trade[];
+  books?: {
+    horizon: 'intraday' | 'swing' | 'trend';
+    allocated: number;
+    cash: number;
+    equity: number;
+    realizedPnl: number;
+    dayPnl: number;
+    wins: number;
+    losses: number;
+    roundTrips: number;
+  }[];
   riskNote?: string;
   open: {
     symbol: string;
@@ -103,6 +116,8 @@ interface AgentDay {
     dayChange?: number;
     dayChangePct?: number;
     dayVolume?: number;
+    dir?: 1 | -1;
+    horizon?: 'intraday' | 'swing' | 'trend';
   }[];
 }
 
@@ -324,7 +339,12 @@ const EXIT_LABEL: Record<string, string> = {
 
 const strategyLabel = (id: string): string => STRAT_LABEL[id] ?? id.replace(/_/g, ' ');
 const exitLabel = (t: Trade): string =>
-  t.side === 'BUY' ? 'Entry' : EXIT_LABEL[t.exitClass] ?? t.exitClass.replace(/_/g, ' ');
+  t.exitClass === 'entry' ? 'Entry' : EXIT_LABEL[t.exitClass] ?? t.exitClass.replace(/_/g, ' ');
+const horizonLabel = (h?: string): string => (h === 'swing' ? 'Swing' : h === 'trend' ? 'Trend' : 'Intraday');
+const tradeAction = (t: Trade): string => {
+  if (t.dir === -1) return t.exitClass === 'entry' ? 'Shorted' : 'Covered';
+  return t.side === 'BUY' ? 'Bought' : 'Sold';
+};
 
 function cumulative(values: number[]): number[] {
   let run = 0;
@@ -457,15 +477,16 @@ function TradesTable({
               <Link className="mono" to={`/stock/${t.symbol}`}>{t.symbol}</Link>
             </span>
             <span className={t.side === 'BUY' ? 'up' : 'down'} style={{ fontWeight: 700 }}>
-              {t.side === 'BUY' ? 'Bought' : 'Sold'}
+              {tradeAction(t)}
             </span>
             <span className="mono pt-right">{t.qty}</span>
             <span className="mono pt-right">{inr(t.price, 2)}</span>
-            <span className={`${cls(t.side === 'SELL' ? t.pnl : null)} pt-right`} style={{ fontWeight: 600 }}>
-              {t.side === 'SELL' ? `${inr(t.pnl)}${t.retPct != null ? ` (${signedPct(t.retPct)})` : ''}` : '—'}
+            <span className={`${cls(t.exitClass !== 'entry' ? t.pnl : null)} pt-right`} style={{ fontWeight: 600 }}>
+              {t.exitClass !== 'entry' ? `${inr(t.pnl)}${t.retPct != null ? ` (${signedPct(t.retPct)})` : ''}` : '—'}
             </span>
             <span>
               <span className={`agent-exit ${t.exitClass}`}>{exitLabel(t)}</span>
+              {t.horizon && t.horizon !== 'intraday' && <span className="pt-hz">{horizonLabel(t.horizon)}</span>}
               {t.newsDriven && <span className="agent-news">NEWS</span>}
             </span>
             <span className="pt-why">
@@ -664,7 +685,7 @@ function AgentModal({
       footer={
         <div className="pt-modal-foot">
           <span className="muted">
-            {agent.rules.length} rules · max loss {inr(agent.maxLossCap)} per trade · flat by 15:15
+            {agent.rules.length} rules · max loss {inr(agent.maxLossCap)} per trade · intraday flat by 15:15, swing/trend carried
           </span>
           <span className="muted pt-modal-hint">Simulated fills, 0.05% slippage per side</span>
         </div>
@@ -706,6 +727,22 @@ function AgentModal({
           <small>{brain ? `${brain.confidence}% confidence` : 'no history yet'}</small>
         </div>
       </div>
+
+      {agent.books && agent.books.length > 0 && (
+        <div className="pt-book-grid">
+          {agent.books.map((b) => (
+            <div key={b.horizon}>
+              <span>{horizonLabel(b.horizon)} book</span>
+              <b className={cls(b.dayPnl)}>
+                {b.dayPnl >= 0 ? '+' : ''}{inr(b.dayPnl)}
+              </b>
+              <small>
+                {inr(b.realizedPnl)} realised · equity {inr(b.equity)} · {b.roundTrips} trip{b.roundTrips === 1 ? '' : 's'} today
+              </small>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="pt-rule-row">
         {agent.rules.map((r) => (
@@ -783,6 +820,9 @@ function BotRow({
   onOpen: () => void;
 }) {
   const sittingOut = a.trades.length === 0;
+  const multiBooks = (a.books ?? []).filter(
+    (b) => b.horizon !== 'intraday' && (Math.abs(b.dayPnl) > 0.005 || b.roundTrips > 0),
+  );
   return (
     <div className={`pt-bot-row${sittingOut ? ' idle' : ''}`}>
       <span className="pt-bot-rank">{rank ?? ''}</span>
@@ -797,6 +837,15 @@ function BotRow({
           {a.wins}W / {a.losses}L
           {a.trades.length > 0 && ` · ${a.trades.length} fills`}
         </div>
+        {multiBooks.length > 0 && (
+          <div className="pt-books">
+            {multiBooks.map((b) => (
+              <span key={b.horizon} className={cls(b.dayPnl)}>
+                {horizonLabel(b.horizon)} {b.dayPnl >= 0 ? '+' : ''}{inr(b.dayPnl)}
+              </span>
+            ))}
+          </div>
+        )}
         {sittingOut && a.riskNote && !a.riskNote.startsWith('Benched by cooloff') && (
           <div className="pt-bot-note">{a.riskNote}</div>
         )}
@@ -1360,8 +1409,8 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
       </div>
 
       <div className="muted agent-disclaimer">
-        {day.agents.length} independent bots. Each starts every session with ₹
-        {data.config.capitalPerAgent.toLocaleString('en-IN')} and every trade is capped at a{' '}
+        {day.agents.length} independent bots, each running intraday, swing and trend books — longs and shorts — from ₹
+        {data.config.capitalPerAgent.toLocaleString('en-IN')} of paper capital. Every trade is capped at a{' '}
         {Math.round(data.config.stopLossPct * 100)}% hard stop. {data.config.costNote} Updated{' '}
         {new Date(data.ts).toLocaleString('en-IN')}.
       </div>
