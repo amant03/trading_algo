@@ -2051,23 +2051,6 @@ input:focus, select:focus, textarea:focus {
 .movement-pct.is-down { color: var(--down); background: color-mix(in srgb, var(--down) 12%, transparent); }
 .movement-after { font-size: 10.5px; color: var(--dim); }
 .movement-text { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
-.movement-list:not(.movement-list-full) .movement-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.movement-list-full { padding-top: 8px; }
-.movement-more {
-  margin-top: 4px;
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--accent);
-  font-size: 12px;
-  cursor: pointer;
-}
-.movement-more:hover { text-decoration: underline; }
 .movement-sources { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .source-chip {
   display: inline-flex;
