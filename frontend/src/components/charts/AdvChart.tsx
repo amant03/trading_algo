@@ -59,9 +59,7 @@ export const ADV_RANGES = RANGES;
 export type AdvRangeId = RangeId;
 
 const PAD_L = 8;
-// Right gutter holds each tick price plus the absolute return of buying at
-// that price and holding to the latest price (see priceAxisReturn).
-const PAD_R = 112;
+const PAD_R = 84;
 const PAD_T = 22;
 const VOL_H = 52;
 const FOOTER = 22;
@@ -385,6 +383,11 @@ export default function AdvChart({
   })();
 
   const hrow = hoverI != null ? rows[hoverI] : null;
+  const hoverReturn = hrow ? returnFromPrice(hrow.c, end) : null;
+  const hoverReturnText = formatAxisReturn(hoverReturn);
+  const hoverReturnTitle = hrow
+    ? `Return if bought at ${fmt(hrow.c)}, held to latest ${fmt(end)}`
+    : undefined;
   const hoverMarks = hoverI == null ? [] : marks.filter((m) => m.i === hoverI);
   const volumeCompare = (() => {
     if (!hrow || hoverI == null || isDay || range === '5d') return null;
@@ -486,7 +489,7 @@ export default function AdvChart({
         }}
       >
           <title>
-            {symbol} price chart. Right axis shows the price and the absolute return if bought at that price and held to {fmt(end)}.
+            {symbol} price chart. Hover or tap a bar for its price and the return from that price to the latest price ({fmt(end)}).
           </title>
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
@@ -495,8 +498,6 @@ export default function AdvChart({
             </linearGradient>
           </defs>
           {priceTicks.map((p, k) => {
-            const pct = returnFromPrice(p, end);
-            const pctText = formatAxisReturn(pct);
             const ty = y(p);
             // The live-price pill sits on this axis; hide a tick it would cover.
             const hideLabel =
@@ -505,16 +506,9 @@ export default function AdvChart({
               <g key={k}>
                 <line x1={PAD_L} y1={ty} x2={w - PAD_R} y2={ty} stroke="var(--line)" strokeWidth="1" />
                 {!hideLabel && (
-                  <>
-                    <text x={w - 8} y={pctText ? ty - 5 : ty} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
-                      {fmt(p)}
-                    </text>
-                    {pctText && pct != null && (
-                      <text x={w - 8} y={ty + 9} fill={pct >= 0 ? 'var(--up)' : 'var(--down)'} textAnchor="end" dominantBaseline="middle" style={{ fontSize: 10.5, fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
-                        {pctText}
-                      </text>
-                    )}
-                  </>
+                  <text x={w - 8} y={ty} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
+                    {fmt(p)}
+                  </text>
                 )}
               </g>
             );
@@ -628,13 +622,33 @@ export default function AdvChart({
             )}
             <div className="advchart-tip-time">{fmtT(istDate(hrow.t), range)}</div>
             {asLine ? (
-              <div className="advchart-tip-price">{fmt(hrow.c)}</div>
+              <div className="advchart-tip-price-row">
+                <span className="advchart-tip-price">{fmt(hrow.c)}</span>
+                {hoverReturnText && hoverReturn != null && (
+                  <span
+                    className={`advchart-tip-return ${hoverReturn >= 0 ? 'up' : 'down'}`}
+                    title={hoverReturnTitle}
+                  >
+                    {hoverReturnText}
+                  </span>
+                )}
+              </div>
             ) : (
               <div className="advchart-tip-ohlc">
                 <span>O <b>{fmt(hrow.o)}</b></span>
                 <span>H <b className="up">{fmt(hrow.h)}</b></span>
                 <span>L <b className="down">{fmt(hrow.l)}</b></span>
-                <span>C <b>{fmt(hrow.c)}</b></span>
+                <span>
+                  C <b>{fmt(hrow.c)}</b>
+                  {hoverReturnText && hoverReturn != null && (
+                    <b
+                      className={`advchart-tip-return ${hoverReturn >= 0 ? 'up' : 'down'}`}
+                      title={hoverReturnTitle}
+                    >
+                      {' '}{hoverReturnText}
+                    </b>
+                  )}
+                </span>
               </div>
             )}
             <div className="advchart-tip-vol">
@@ -714,9 +728,6 @@ export default function AdvChart({
         <span>C {fmt(hrow?.c ?? last.c)}</span>
         <span>Prev {fmt(prevClose ?? rows[rows.length - 2]?.c ?? last.c)}</span>
         <span>Vol {fmtCompact(hrow?.v ?? last.v)}</span>
-        <span className="dim" title={`Return if bought at that axis price and held to ${fmt(end)}`}>
-          Axis % = return if bought at that price
-        </span>
         <span className="advchart-legend">
           <i className="mk e" /> Earnings
           <i className="mk d" /> Dividend
