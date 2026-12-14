@@ -252,13 +252,7 @@ export default function Dashboard() {
   return (
     <div className="dash">
       <header className="insights-head">
-        <div>
-          <h1>Market insights</h1>
-          <p className="muted dash-intro">
-            The market mood, the strongest ideas, today's movers, big-money flows, news and signals —
-            everything on one page, nothing hidden behind a click.
-          </p>
-        </div>
+        <h1 className="sr-only">Market insights</h1>
         <WatchlistPeek />
       </header>
 
