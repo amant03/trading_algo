@@ -36,6 +36,30 @@ _Avoid_: Sell signal, unless explicitly describing a model output
 A rule-based screen that organizes ratios or price behavior. Its status is a heuristic, not a probability or investment recommendation.
 _Avoid_: AI prediction, conviction probability
 
+**Learn course**:
+The ordered set of modules under `/learn` that teaches market concepts in dependency order, from price formation to risk and systems.
+_Avoid_: Blog, tips feed
+
+**Learning path**:
+A curated sequence of modules for a goal (starting out, investing, trading with a system, derivatives). A path orders modules; it does not lock content.
+_Avoid_: Level gate, paywall
+
+**Module**:
+An outcome-bounded unit of the course with its prerequisites (empty only for the entry module), a project, and chapters that build one capability.
+_Avoid_: Category, tag
+
+**Chapter**:
+One lesson with stated outcomes, worked examples, practice tasks, key terms, and checks. Reading a chapter is weaker than answering its checks correctly.
+_Avoid_: Article, post
+
+**Check yourself**:
+The scenario questions at the end of a chapter. Answering every question correctly completes the chapter; marking read only records that it was skimmed.
+_Avoid_: Exam, score, certification
+
+**Glossary term**:
+A plain-language definition tied to the chapter that first uses the term.
+_Avoid_: Jargon list
+
 **Paper Trades**:
 The simulated trading surface under `/paper`. Its default tab is a league of thirteen independent agents, each starting every NSE session with ₹10,000 and capped at a 2% loss per trade. Trades use virtual money and are not sent to an exchange.
 _Avoid_: Live trading account, India Paper Lab

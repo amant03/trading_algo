@@ -35,6 +35,7 @@ const VibeTrading = lazy(() => import('./pages/VibeTrading'));
 const US = lazy(() => import('./pages/US'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const LearnHome = lazy(() => import('./pages/LearnHome'));
+const LearnGlossaryPage = lazy(() => import('./pages/LearnGlossary'));
 const LearnModulePage = lazy(() => import('./pages/LearnModule'));
 const LearnChapterPage = lazy(() => import('./pages/LearnChapter'));
 
@@ -87,6 +88,7 @@ export default function App() {
               <Route path="/sector/:slug" element={<SectorDetail />} />
               <Route path="/ratio-test" element={<RatioTest />} />
               <Route path="/learn" element={<LearnHome />} />
+              <Route path="/learn/glossary" element={<LearnGlossaryPage />} />
               <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
               <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />
               <Route path="/stock/:symbol" element={<Stock />} />
