@@ -204,7 +204,6 @@ export default function VibeTrading() {
     <div className="vibe">
       <header className="vibe-hero">
         <div>
-          <div className="vibe-kicker">Vibe-Trading</div>
           <h1>Type two or three names.</h1>
           <p>Nothing is selected for you. The sections below are the research desk: backtest, portfolio, shadow, swarm, skills, alpha, data, and brokers. Numbers appear after you type two or three symbols and run them.</p>
         </div>

@@ -202,7 +202,6 @@ export default function StockInsights({
   return (
     <div className="stock-insights">
       <header className="stock-insights-hero insight-brief">
-        <div className="stock-insights-kicker">Decision brief · {symbol}</div>
         <div className="insight-brief-top">
           <div>
             <h2>What to do with {companyName}</h2>

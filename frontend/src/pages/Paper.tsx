@@ -600,12 +600,10 @@ export default function Paper() {
     <div className="paper-page">
       <div className="stock-header paper-hero">
         <div className="stock-title">
-          <span className="paper-eyebrow">SIMULATED · INDIA · BOT LEAGUE</span>
           <h1 className="sym">Paper Trades</h1>
           <div className="nm">{TAB_PURPOSE[tab] ?? 'Simulated trading — nothing here touches an exchange'}</div>
         </div>
         <div className="paper-safety">
-          <span className="paper-safety-dot" />
           No real money. No orders sent to an exchange.
         </div>
         {tab === 'legacy' && (

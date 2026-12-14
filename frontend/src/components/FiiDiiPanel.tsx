@@ -342,7 +342,7 @@ function SectorFlowSection({
               </p>
             </div>
             <a className="flow-report-link" href={reported.url} target="_blank" rel="noreferrer">
-              NSDL report ↗
+              NSDL report
             </a>
           </div>
           <div className="flow-window-strip">

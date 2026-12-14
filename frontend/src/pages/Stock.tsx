@@ -984,7 +984,7 @@ export default function Stock() {
   return (
     <div>
       <nav className="crumb" aria-label="Breadcrumb">
-        <Link to="/insights">Dashboard</Link>
+        <Link to="/insights">Insights</Link>
         <span aria-hidden="true">/</span>
         <span>{seoName === upper ? upper : `${seoName} (${upper})`}</span>
       </nav>
@@ -1009,7 +1009,6 @@ export default function Stock() {
               quoteKey={upper}
               price={snap?.price ?? analysis?.price ?? instrument?.basePrice}
               live={snap != null && snap.price > 0}
-              showMove
               className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}
             />
             <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>

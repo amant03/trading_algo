@@ -16,6 +16,10 @@ Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `
 
 Single-context layout (one `CONTEXT.md` + `docs/adr/` at root). See `docs/agents/domain.md`.
 
+### UI work
+
+Read `docs/agents/ui-standards.md` before changing any screen. The audit workflow is `.agents/skills/deslop-ui/SKILL.md`. Add new visual rules to `frontend/src/ui.css` (the final layer); only delete from the legacy sheets. Run `npm run ui:smells` before committing UI work.
+
 ## Skill usage rules (mattpocock/skills)
 
 All 37 skills from `mattpocock/skills` are installed project-local in `.agents/skills/`. Refer to them on every development task:

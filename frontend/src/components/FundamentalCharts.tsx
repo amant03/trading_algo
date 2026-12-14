@@ -166,7 +166,6 @@ export default function FundamentalCharts({
       {!embedded && (
         <header className="fc-head">
           <div>
-            <span className="section-kicker">Fundamental trend</span>
             <h3>{title ?? 'Valuation & operating history'}</h3>
           </div>
           <span className="fc-info">

@@ -21,12 +21,11 @@ export default function PeerHighlights({
     <section className="peer-highlights panel" aria-labelledby="peer-highlights-title">
       <header className="peer-highlights-head">
         <div>
-          <span className="peer-highlights-kicker">NEXT: COMPARE</span>
           <h2 id="peer-highlights-title">Companies in a similar space</h2>
           <p>These names share a sector or industry; they may not be direct competitors.</p>
         </div>
         <button type="button" className="peer-highlights-full" onClick={onFullComparison}>
-          Full peer comparison <span aria-hidden="true">→</span>
+          Full peer comparison
         </button>
       </header>
 
@@ -49,7 +48,7 @@ export default function PeerHighlights({
                     <span className="muted">Live quote unavailable</span>
                   )}
                 </span>
-                <span className="peer-highlight-open">Open company <span aria-hidden="true">↗</span></span>
+               
               </Link>
             );
           })}

@@ -152,8 +152,8 @@ function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] })
                 style={{
                   width: `${max !== min ? ((s.pct - min) / (max - min)) * 100 : 50}%`,
                   background: s.pct >= 0
-                    ? 'linear-gradient(90deg,#00b877,var(--up))'
-                    : 'linear-gradient(90deg,#e04343,var(--down))',
+                    ? 'var(--up)'
+                    : 'var(--down)',
                 }}
               />
             </div>
@@ -162,7 +162,7 @@ function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] })
         {sectors.length === 0 && <div className="empty">No sector data.</div>}
       </div>
       <div className="movers-foot">
-        <Link to="/sectors" className="btn slim">Open the sector rotation desk →</Link>
+        <Link to="/sectors" className="btn slim">Open the sector rotation desk</Link>
       </div>
     </>
   );
@@ -265,7 +265,6 @@ export default function Dashboard() {
       <MarketToday bothCount={bothCount} />
 
       <nav className="dash-jump" aria-label="On this page">
-        <span className="dash-jump-kicker">On this page</span>
         {DASH_SECTIONS.map((s) => (
           <button key={s.id} type="button" onClick={() => jump(s.id)}>{s.label}</button>
         ))}
@@ -279,14 +278,10 @@ export default function Dashboard() {
         <div className="panel">
           <TopPicks data={screen} limit={5} />
           <div style={{ marginTop: 10 }}>
-            <Link to="/screener" className="btn">Open full screener →</Link>
+            <Link to="/screener" className="btn">Open full screener</Link>
           </div>
         </div>
       </section>
-
-      <div className="mt-details-head">
-        <span>Market detail</span>
-      </div>
 
       <QuietSection
         id="movers"

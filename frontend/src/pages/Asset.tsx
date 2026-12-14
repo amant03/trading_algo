@@ -179,7 +179,6 @@ export default function Asset() {
             <LivePrice
               quoteKey={symbol}
               price={quote.price}
-              showMove
               prefix={currency}
               className={`stock-price ${direction}`}
             />
@@ -318,7 +317,6 @@ export default function Asset() {
         <section className="panel brief-panel">
           <header className="brief-head">
             <div>
-              <span className="section-kicker">About</span>
               <h2>{displayName}</h2>
             </div>
           </header>

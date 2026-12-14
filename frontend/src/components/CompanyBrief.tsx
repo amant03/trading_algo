@@ -40,7 +40,6 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
     <section className="panel brief-panel" aria-labelledby={`about-${symbol}`}>
       <header className="brief-head">
         <div>
-          <span className="section-kicker">Company profile</span>
           <h2 id={`about-${symbol}`}>About {symbol}</h2>
         </div>
         {hasMore && (

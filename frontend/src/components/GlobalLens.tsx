@@ -57,7 +57,6 @@ export default function GlobalLens({
     <section className={`global-lens${compact ? ' is-compact' : ' panel'}`} aria-label="Global lens">
       <header className="global-head">
         <div>
-          <span className="global-kicker">Global lens</span>
           <h2>Short term, long term, and what the world is pricing</h2>
           <p>
             Market-based uncertainty, official India forecasts and public global-bank headlines. Updated{' '}

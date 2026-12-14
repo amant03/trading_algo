@@ -117,7 +117,6 @@ export default function DataHealthPage() {
     <div className="data-health">
       <header className="dh-head">
         <div>
-          <span className="dh-kicker">Data health</span>
           <h1>Is the data accurate, fresh and fast?</h1>
           <p>
             Structural validation, quote arithmetic, artifact freshness and live endpoint probes. Generated{' '}

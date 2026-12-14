@@ -5,6 +5,8 @@ import App from './App';
 import './fonts-face.css';
 import './index.css';
 import './design.css';
+// The visual system wins over every legacy sheet. Add new UI rules here.
+import './ui.css';
 import { connectLive } from './ws';
 import { useAuth } from './auth';
 

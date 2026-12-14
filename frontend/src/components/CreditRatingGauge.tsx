@@ -115,7 +115,6 @@ export default function CreditRatingGauge({ symbol }: { symbol: string }) {
     <section className="panel credit-rating-card" aria-label="Credit rating gauge">
       <header className="credit-head">
         <div>
-          <span className="credit-kicker">Credit rating view</span>
           <h3>What the rating agencies say</h3>
           <p>Latest ICRA, CARE, CRISIL and other published rationales for {symbol}.</p>
         </div>

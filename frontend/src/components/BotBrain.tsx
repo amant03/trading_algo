@@ -396,7 +396,6 @@ export default function BotBrain() {
     <div className="botbrain">
       <section className="panel bb-hero">
         <div>
-          <span className="section-kicker">Paper Lab · learning engine</span>
           <h2>Bot Brain</h2>
           <p className="bb-lede">
             A loss-first paper book: each method earns its capital from recent expectancy, bleeders are starved and
@@ -618,7 +617,7 @@ export default function BotBrain() {
                   trust and the one-line reason. Pattern agents 11–13 trade the Technical Charts feed.
                 </p>
               </div>
-              <Link className="btn slim" to="/paper">Open Paper Trades →</Link>
+              <Link className="btn slim" to="/paper">Open Paper Trades</Link>
             </header>
             <div className="bb-agent-table">
               <div className="bb-agent-line head">
@@ -658,7 +657,7 @@ export default function BotBrain() {
             <section className="panel bb-research">
               <header className="bb-section-head">
                 <div>
-                  <span className="section-kicker">Research → rule</span>
+                  <span className="section-kicker">Research to rule</span>
                   <h3>What the research says — and what we changed</h3>
                   <p>
                     These are the online findings that map to the ledger’s repeat patterns. Each lesson has a live
@@ -672,7 +671,7 @@ export default function BotBrain() {
                     <h4>{r.topic}</h4>
                     <p>{r.lesson}</p>
                     <div className="bb-research-rule"><b>Applied:</b> {r.appliedRule}</div>
-                    <a href={r.url} target="_blank" rel="noopener noreferrer">{r.source} ↗</a>
+                    <a href={r.url} target="_blank" rel="noopener noreferrer">{r.source}</a>
                   </article>
                 ))}
               </div>
@@ -686,7 +685,7 @@ export default function BotBrain() {
           <header className="bb-section-head">
             <div>
               <span className="section-kicker">Evolution</span>
-              <h3>Build → test → promote</h3>
+              <h3>Build, test, promote</h3>
               <p>
                 Every full run tries known parameter variants for the strategy agents. A challenger is promoted only
                 when it beats the incumbent by a real margin over at least three round trips; live runs then trade the
@@ -762,7 +761,7 @@ export default function BotBrain() {
                 the longer sector history.
               </p>
             </div>
-            <Link className="btn slim" to="/sectors">Open sector desk →</Link>
+            <Link className="btn slim" to="/sectors">Open sector desk</Link>
           </header>
 
           <div className="bb-sector-grid">

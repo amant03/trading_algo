@@ -11,6 +11,7 @@ import Home from './pages/Home';
 import './learn.css';
 import './insights.css';
 import './pages/home.css';
+import './ui.css';
 
 // Route-level code splitting: only the shell + landing page load up front.
 const DashInsights = lazy(() => import('./pages/Dashboard'));
@@ -57,7 +58,6 @@ export default function App() {
   // Insights uses the full width; its sections live in a compact in-page rail.
   return (
     <div className="app">
-      <div className="grain" />
       <a className="skip-link" href="#main">Skip to content</a>
       <Seo />
       <Topbar />

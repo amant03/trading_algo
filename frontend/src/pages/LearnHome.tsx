@@ -63,14 +63,10 @@ export default function LearnHome() {
     <div className="learn learn-home">
       <header className="learn-home-hero">
         <div className="learn-home-copy">
-          <p className="learn-kicker">Learn · {totals.modules} modules · {totals.chapters} chapters</p>
-          <h1>
-            Learn the market <em>the slow way first.</em>
-          </h1>
+          <h1>Learn the market</h1>
           <p className="learn-lead">
-            Eleven modules from “why a price exists” to spreads, bonds, taxes and backtests — written for Indian
-            markets, with worked rupee examples, diagrams and checks you can fail safely. Progress stays in this
-            browser.
+            Eleven modules from how a price exists to spreads, bonds, taxes and backtests — written for Indian
+            markets, with worked rupee examples, diagrams and checks. Progress stays in this browser.
           </p>
           <div className="learn-hero-stats" aria-label="Course size">
             <span><b>{totals.chapters}</b> chapters</span>
