@@ -2251,30 +2251,7 @@
   padding: 16px 18px;
 }
 
-@media (max-width: 1000px) {
-  .mt-top { flex-direction: column; gap: 8px; }
-  .mt-hero { flex: none; }
-  .mt-glance { width: 100%; flex: none; padding-top: 8px; border-top: 1px solid var(--line); }
-  .mt-glance-item:first-child { padding-left: 0; }
-}
-
 @media (max-width: 700px) {
-  .market-today { padding: 12px; }
-  .mt-verdict-row { align-items: flex-start; flex-direction: column; gap: 6px; }
-  .mt-glance-item { padding: 2px 10px 0; }
-  .mt-glance-item > b { font-size: 16px; }
-  .mt-glance-item > small { font-size: 9.5px; }
-  .mt-performer-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mt-factor {
-    grid-template-columns: minmax(0, 1fr) 36px 32px;
-    grid-template-areas:
-      'copy value weight'
-      'track track track';
-  }
-  .mt-factor-copy { grid-area: copy; }
-  .mt-factor-track { grid-area: track; }
-  .mt-factor-value { grid-area: value; }
-  .mt-factor-weight { grid-area: weight; }
   .insights-head { flex-direction: column; gap: 10px; }
   .watchlist-peek { align-self: flex-start; }
   .dash-jump-kicker { display: none; }
@@ -2301,8 +2278,6 @@
   .dash-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .dash-pair .dash-signals .feed { grid-template-columns: 1fr; }
 }
-.mt-performers-links { display: inline-flex; align-items: baseline; gap: 16px; }
-
 /* ---------- Chart pattern plan (stock Explore research + Insights brief) ---------- */
 .pattern-conf {
   font-family: var(--font-mono);
