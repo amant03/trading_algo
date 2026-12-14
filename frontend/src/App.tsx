@@ -12,7 +12,6 @@ import './learn.css';
 import './insights.css';
 import './pages/home.css';
 import './ui.css';
-import './ui.css';
 
 // Route-level code splitting: only the shell + landing page load up front.
 const DashInsights = lazy(() => import('./pages/Dashboard'));
