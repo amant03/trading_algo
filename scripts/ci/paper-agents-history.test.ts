@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { patternBandOk, retainHistory } from './paper-agents.ts';
+import { carryPatternLiveResults, patternBandOk, retainHistory, type DayFile } from './paper-agents.ts';
 
 const archived = retainHistory(
   [
@@ -30,5 +30,28 @@ assert.equal(patternBandOk(99, 108, 100), true, 'crossing bar up to +10% enters'
 assert.equal(patternBandOk(99, 111, 100), false, 'crossing bar beyond +10% is a chase');
 assert.equal(patternBandOk(null, 108, 100), false, 'no prev bar and +8% is a chase');
 assert.equal(patternBandOk(null, 100, 0), false, 'bad trigger never enters');
+
+// Carry-forward: a full replay flats pattern agents; live-produced entries survive.
+const mkAgent = (over: Record<string, unknown>) =>
+  ({
+    id: 'agent-11', num: 11, name: 'Pattern Breakout', strategy: 'pattern_breakout', family: 'pattern',
+    tagline: '', logic: '', rules: [], startCapital: 10_000, cash: 10_000, equity: 10_000,
+    realizedPnl: 0, dayPnl: 0, dayPnlPct: 0, wins: 0, losses: 0, roundTrips: 0, winRate: null,
+    biggestWin: 0, biggestLoss: 0, stopLossPct: 0.02, maxLossCap: 200, trades: [], open: [],
+    ...over,
+  }) as DayFile['agents'][number];
+const mkDay = (date: string, agents: DayFile['agents']): DayFile =>
+  ({ date, weekday: 'Mon', status: 'closed', bars: 0, totalPnl: 0, agents });
+const liveEntry = mkAgent({ roundTrips: 1, dayPnl: -45, patternStats: { feedSymbols: 3, bandSymbols: 1, signals: 1 } });
+const flatEntry = mkAgent({ riskNote: 'Pattern agent — trades only the live Technical Charts feed.' });
+const freshDays = [mkDay('2026-12-14', [flatEntry])];
+carryPatternLiveResults(freshDays, [mkDay('2026-12-14', [liveEntry])]);
+assert.equal(freshDays[0].agents[0].roundTrips, 1, 'live pattern result survives a later full replay');
+assert.equal(freshDays[0].agents[0].patternStats?.signals, 1);
+const freshFlat = [mkDay('2026-12-14', [flatEntry])];
+carryPatternLiveResults(freshFlat, [mkDay('2026-12-14', [mkAgent({})])]);
+assert.equal(freshFlat[0].agents[0].roundTrips, 0, 'flat-vs-flat stays flat');
+carryPatternLiveResults(freshFlat, undefined);
+assert.equal(freshFlat[0].agents[0].roundTrips, 0, 'no previous store is a no-op');
 
 console.log('paper-agents history ok');

@@ -62,6 +62,26 @@ export function retainHistory<T extends { date: string }>(previous: T[] | undefi
   for (const day of fresh) byDate.set(day.date, day);
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, Math.max(0, keep));
 }
+
+/**
+ * Pattern agents only trade in live runs (they read that morning's feed).
+ * A later full replay flats them by design — without this carry-forward that
+ * replay would erase live-produced pattern trades from the same date.
+ * Keep the previously published pattern entry when it actually traded.
+ */
+export function carryPatternLiveResults(fresh: DayFile[], previous: DayFile[] | undefined): void {
+  if (!previous?.length) return;
+  const prevByDate = new Map(previous.map((d) => [d.date, d]));
+  for (const day of fresh) {
+    const prev = prevByDate.get(day.date);
+    if (!prev) continue;
+    day.agents = day.agents.map((a) => {
+      if (a.family !== 'pattern') return a;
+      const p = prev.agents.find((x) => x.id === a.id);
+      return p && (p.roundTrips > 0 || p.patternStats) ? p : a;
+    });
+  }
+}
 const LIVE_ONLY = process.env.PAPER_AGENT_LIVE_ONLY === '1';
 const SWEEP = !LIVE_ONLY && process.env.PAPER_AGENT_SWEEP === '1';
 const POOL_SIZE = 8;
@@ -2529,6 +2549,7 @@ async function main(): Promise<void> {
   // Both fold into the published history so older sessions stay on the page.
   // The leaderboard and brain still score only that short window.
   const previous = loadPreviousStore();
+  if (!LIVE_ONLY) carryPatternLiveResults(days, previous?.days);
   const archived = retainHistory(previous?.days, days, HISTORY_KEEP);
   const chrono = [...archived].slice(0, SCORE_WINDOW).reverse();
 
