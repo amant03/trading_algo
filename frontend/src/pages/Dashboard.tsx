@@ -331,18 +331,30 @@ export default function Dashboard() {
         <FiiDiiPanel />
       </QuietSection>
 
-      <QuietSection
-        id="news"
-        title="Today's news"
-        note={news.length ? `${news.length} headlines and the overall mood of the feed.` : 'Headlines and the overall mood of the feed.'}
-      >
-        <div className="panel">
-          <NewsSentimentSummary />
-          <div className="dash-news-scroll">
-            <NewsFeed items={news} limit={8} />
+      <div className="dash-pair">
+        <QuietSection
+          id="news"
+          title="Today's news"
+          note={news.length ? `${news.length} headlines and the overall mood of the feed.` : 'Headlines and the overall mood of the feed.'}
+        >
+          <div className="panel">
+            <NewsSentimentSummary />
+            <div className="dash-news-scroll">
+              <NewsFeed items={news} limit={8} />
+            </div>
           </div>
-        </div>
-      </QuietSection>
+        </QuietSection>
+
+        <QuietSection
+          id="signals"
+          title="Strategy signals"
+          note={signals.length ? `${signals.length} recent signals from eight strategies.` : 'Latest signals from eight strategies.'}
+        >
+          <div className="panel dash-signals">
+            <SignalFeed signals={signals} limit={6} />
+          </div>
+        </QuietSection>
+      </div>
 
       <QuietSection
         id="global"
@@ -350,16 +362,6 @@ export default function Dashboard() {
         note="Three views: market uncertainty, official India forecasts and global-bank headlines."
       >
         <GlobalLens />
-      </QuietSection>
-
-      <QuietSection
-        id="signals"
-        title="Strategy signals"
-        note={signals.length ? `${signals.length} recent signals from eight strategies.` : 'Latest signals from eight strategies.'}
-      >
-        <div className="panel dash-signals">
-          <SignalFeed signals={signals} limit={6} />
-        </div>
       </QuietSection>
 
       <QuietSection

@@ -16,6 +16,7 @@ import AIAnalyst from '../components/AIAnalyst';
 import DependenciesPanel from '../components/DependenciesPanel';
 import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
+import PatternPlan from '../components/PatternPlan';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
 import CompanyNewsCard from '../components/CompanyNewsCard';
@@ -532,6 +533,8 @@ function TechnicalTab({ upper, livePrice, liveTs, marketLabel = 'NSE' }: { upper
       <AdvChart symbol={upper} rows={rows} livePrice={livePrice} liveTs={liveTs} range={range} onRangeChange={setRange} marketLabel={marketLabel} />
       {loading && <div className="dim" style={{ fontSize: 12, marginTop: 8, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>loading {range} candles...</div>}
       {!loading && err && <div className="empty">{err}</div>}
+
+      <PatternPlan symbol={upper} livePrice={price} />
 
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel-title">
