@@ -273,7 +273,7 @@ thead th,
   margin: 0 2px;
 }
 
-/* ---------- ticker: a strip, not a marquee ---------- */
+/* ---------- ticker: a slow marquee under the masthead ---------- */
 .ticker {
   display: flex;
   align-items: stretch;
@@ -293,16 +293,33 @@ thead th,
   pointer-events: auto;
 }
 
-.ticker-track {
-  animation: none !important;
-  width: auto;
-  overflow-x: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+.ticker-viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
 
-.ticker-track::-webkit-scrollbar { display: none; }
+.ticker-track {
+  display: flex;
+  width: max-content;
+  animation: ticker-scroll 120s linear infinite;
+}
+
+.ticker:hover .ticker-track,
+.ticker:focus-within .ticker-track { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none !important; }
+  .ticker-viewport {
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .ticker-viewport::-webkit-scrollbar { display: none; }
+}
 
 .ticker-item {
   padding: 7px 14px;
