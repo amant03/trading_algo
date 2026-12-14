@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLive } from '../ws';
 import { fmt, fmtPct, fmtSessionStamp, cls } from '../format';
@@ -41,12 +41,103 @@ function factorTone(factor: MoodFactor): 'up' | 'amber' | 'down' | '' {
   return '';
 }
 
+/** Count-up only for the first reading; live updates afterwards land directly. */
+function useMoodScore(score: number | null): number | null {
+  const [shown, setShown] = useState<number | null>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    if (score == null || !Number.isFinite(score)) {
+      started.current = false;
+      setShown(null);
+      return;
+    }
+    const target = Math.round(score);
+    if (started.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      started.current = true;
+      setShown(target);
+      return;
+    }
+    started.current = true;
+    const duration = 900;
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(Math.round(target * eased));
+      if (t < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [score]);
+  return shown;
+}
+
+const GAUGE_LEN = Math.PI * 48;
+
+function MoodGauge({ score }: { score: number | null }) {
+  const shown = useMoodScore(score);
+  const pct = shown ?? 0;
+  const theta = Math.PI * (1 - pct / 100);
+  const needleX = 60 + 38 * Math.cos(theta);
+  const needleY = 62 - 38 * Math.sin(theta);
+  return (
+    <svg className="mks-gauge" viewBox="0 0 120 78" role="img" aria-label={shown == null ? 'Market mood waiting for data' : `Market mood ${shown} out of 100`}>
+      <path className="mks-gauge-track" d="M12 62 A48 48 0 0 1 108 62" />
+      <path
+        className="mks-gauge-arc"
+        d="M12 62 A48 48 0 0 1 108 62"
+        strokeDasharray={`${GAUGE_LEN}`}
+        strokeDashoffset={shown == null ? GAUGE_LEN : GAUGE_LEN * (1 - pct / 100)}
+      />
+      {shown != null ? <line className="mks-gauge-needle" x1="60" y1="62" x2={needleX} y2={needleY} /> : null}
+      <circle className="mks-gauge-hub" cx="60" cy="62" r="4" />
+      <text className="mks-gauge-score" x="60" y="52" textAnchor="middle">
+        {shown ?? '—'}
+      </text>
+      <text className="mks-gauge-end" x="12" y="76" textAnchor="middle">Cautious</text>
+      <text className="mks-gauge-end" x="108" y="76" textAnchor="middle">Positive</text>
+    </svg>
+  );
+}
+
+function IndexRow({ label, quote, ready }: { label: string; quote: IndexQuote | null; ready: boolean }) {
+  const pct = quote?.changePct ?? 0;
+  const clamped = Math.max(-2, Math.min(2, pct));
+  const fillPct = (Math.abs(clamped) / 2) * 50;
+  return (
+    <div className="mks-index">
+      <span className="mks-index-k">{label}</span>
+      <span className="mks-index-v">
+        <b className="mono">{quote ? fmt(quote.price) : '—'}</b>
+        <small className={quote ? (pct >= 0 ? 'up' : 'down') : 'dim'}>{quote ? fmtPct(pct) : 'waiting'}</small>
+      </span>
+      <span className="mks-index-bar" aria-hidden="true">
+        <i
+          className={pct >= 0 ? 'up' : 'down'}
+          style={
+            pct >= 0
+              ? { left: '50%', width: ready ? `${fillPct}%` : '0%' }
+              : { right: '50%', width: ready ? `${fillPct}%` : '0%' }
+          }
+        />
+      </span>
+    </div>
+  );
+}
+
 export default function MarketToday({ bothCount }: { bothCount: number | null }) {
   const overview = useLive((state) => state.overview);
   const snapshots = useLive((state) => state.snapshots);
   const news = useLive((state) => state.news);
   const instruments = useLive((state) => state.instruments);
   const [indices, setIndices] = useState<Record<string, IndexQuote>>({});
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -85,7 +176,9 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
   const overviewBreadth = (overview?.market.advancers ?? 0) + (overview?.market.decliners ?? 0);
   const adv = overviewBreadth > 0 ? overview!.market.advancers : list.filter((s) => s.changePct > 0).length;
   const dec = overviewBreadth > 0 ? overview!.market.decliners : list.filter((s) => s.changePct < 0).length;
+  const flat = overviewBreadth > 0 ? overview!.market.unchanged ?? 0 : Math.max(0, list.length - adv - dec);
   const directional = adv + dec;
+  const breadthTotal = adv + dec + flat;
 
   const newsCounts = useMemo(() => {
     let positive = 0;
@@ -117,13 +210,26 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
     [nifty?.changePct, adv, dec, newsCounts],
   );
 
-  const performers = useMemo(() => {
+  const gainers = useMemo(() => {
     const source = list.length ? list : overview?.gainers ?? [];
     return [...source]
       .filter((row) => row.changePct > 0)
       .sort((a, b) => b.changePct - a.changePct)
       .slice(0, 4);
   }, [list, overview]);
+
+  const losers = useMemo(() => {
+    const source = list.length ? list : overview?.losers ?? [];
+    return [...source]
+      .filter((row) => row.changePct < 0)
+      .sort((a, b) => a.changePct - b.changePct)
+      .slice(0, 4);
+  }, [list, overview]);
+
+  const sectors = useMemo(
+    () => [...(overview?.sectorPerformance ?? [])].sort((a, b) => b.changePct - a.changePct),
+    [overview],
+  );
 
   const nameOf = (symbol: string) => {
     const instrument = instruments.find((item: Instrument) => item.symbol === symbol);
@@ -152,129 +258,150 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
     month: 'short',
   });
   const indexStamp = overview?.index.timestamp ? fmtSessionStamp(overview.index.timestamp) : null;
+  const advPct = breadthTotal > 0 ? Math.round((adv / breadthTotal) * 100) : null;
+  const maxGain = gainers.length ? Math.max(...gainers.map((row) => row.changePct)) : 0;
+  const maxLoss = losers.length ? Math.max(...losers.map((row) => Math.abs(row.changePct))) : 0;
+  const seg = (n: number) => (breadthTotal > 0 && ready ? `${(n / breadthTotal) * 100}%` : '0%');
 
   return (
-    <section className="market-today" aria-labelledby="market-today-title">
-      <div className="mt-top">
-        <div className="mt-hero">
-          <span className="mt-kicker">Market today · {dateLabel}</span>
-          <div className="mt-verdict-row">
-            <span className={cls('mt-mood', mood.mood)}>{mood.label}</span>
-            <h2 id="market-today-title">{mood.headline}</h2>
+    <section className={cls('mks', `mks--${mood.mood}`)} aria-labelledby="mks-title">
+      <div className="mks-grid">
+        <div className="mks-gauge-col">
+          <MoodGauge score={mood.score} />
+          <div className="mks-mood-word">{mood.label}</div>
+          <div className="mks-mood-of">mood score</div>
+        </div>
+
+        <div className="mks-main">
+          <div className="mks-head">
+            <div className="mks-head-copy">
+              <h2 id="mks-title">{mood.headline}</h2>
+              <p className="mks-lede">{ledeSentence}</p>
+              <p className="mks-stamp">
+                Market today · {dateLabel}
+                {indexStamp ? ` · as of ${indexStamp} IST` : ''}
+              </p>
+            </div>
+            <div className="mks-indices">
+              <IndexRow label="Nifty 50" quote={nifty} ready={ready} />
+              <IndexRow label="Sensex" quote={sensex} ready={ready} />
+              <IndexRow label="Bank Nifty" quote={bankNifty} ready={ready} />
+            </div>
           </div>
-          <p className="mt-lede">{ledeSentence}</p>
-          <p className="mt-disclaimer">
-            A read of the latest session, not a forecast. Model read, not investment advice.
-          </p>
-        </div>
 
-        <div className="mt-glance">
-        <div className="mt-glance-item">
-          <span className="mt-glance-k">Nifty 50</span>
-          <b className="mono">{nifty ? fmt(nifty.price) : '—'}</b>
-          <small className={nifty ? (nifty.changePct >= 0 ? 'up' : 'down') : 'dim'}>
-            {nifty ? fmtPct(nifty.changePct) : 'waiting for quote'}
-          </small>
-        </div>
-        <div className="mt-glance-item">
-          <span className="mt-glance-k">Breadth</span>
-          <b className="mono">{directional > 0 ? `${Math.round((adv / directional) * 100)}%` : '—'}</b>
-          <small>{directional > 0 ? `${adv} up · ${dec} down` : 'waiting for the tape'}</small>
-        </div>
-        <div className="mt-glance-item">
-          <span className="mt-glance-k">Strong on both</span>
-          <b className="mono">{bothCount == null ? '—' : bothCount}</b>
-          <small>
-            {bothCount == null
-              ? 'screen loading'
-              : bothCount === 1
-                ? 'name scores well on chart and business'
-                : 'names score well on chart and business'}
-          </small>
-        </div>
-        </div>
-      </div>
-
-      <div className="mt-performers">
-        <div className="mt-performers-head">
-          <span className="mt-section-k">Top performers today</span>
-          <span className="mt-performers-links">
-            <button
-              type="button"
-              className="mt-more-link"
-              onClick={() => openAndScrollToId('movers')}
+          <div className="mks-breadth">
+            <div className="mks-breadth-labels">
+              <span>
+                <b className="up">{directional > 0 ? `${adv} advancing` : '— advancing'}</b>
+                {breadthTotal > 0 ? <span className="dim"> · {flat} flat · </span> : null}
+                <b className="down">{directional > 0 ? `${dec} declining` : '— declining'}</b>
+              </span>
+              <span className="mks-breadth-pct mono">{advPct == null ? '—' : `${advPct}% up`}</span>
+            </div>
+            <div
+              className="mks-breadth-bar"
+              role="img"
+              aria-label={directional > 0 ? `${adv} stocks advancing, ${flat} flat, ${dec} declining` : 'Breadth waiting for data'}
             >
-              See all movers →
-            </button>
-            <Link className="mt-more-link" to="/technical-charts">Chart patterns →</Link>
-          </span>
-        </div>
-        <div className="mt-performer-list">
-          {performers.map((row) => (
-            <Link key={row.symbol} className="mt-performer" to={`/stock/${row.symbol}`}>
-              <span className="mt-performer-id">
-                <b>{nameOf(row.symbol)}</b>
-                <small>{row.symbol}</small>
-              </span>
-              <span className={cls('mono mt-performer-chg', row.changePct >= 0 ? 'up' : 'down')}>
-                {fmtPct(row.changePct)}
-              </span>
-            </Link>
-          ))}
-          {!performers.length && (
-            <span className="dim mt-performer-empty">
-              {list.length || overview?.gainers?.length
-                ? 'No names are up in the live tape right now.'
-                : 'Waiting for the live tape.'}
+              <i className="up" style={{ width: seg(adv) }} />
+              <i className="flat" style={{ width: seg(flat) }} />
+              <i className="down" style={{ width: seg(dec) }} />
+            </div>
+          </div>
+
+          <div className="mks-movers">
+            <div className="mks-movers-col">
+              <div className="mks-sub-head">
+                <span>Top gainers</span>
+                <button type="button" className="mks-more" onClick={() => openAndScrollToId('movers')}>
+                  See all movers
+                </button>
+              </div>
+              {gainers.map((row) => (
+                <Link key={row.symbol} className="mks-mover" to={`/stock/${row.symbol}`}>
+                  <span className="mks-mover-id">
+                    <b>{row.symbol}</b>
+                    <small>{nameOf(row.symbol)}</small>
+                  </span>
+                  <span className="mks-mover-bar" aria-hidden="true">
+                    <i className="up" style={{ width: ready && maxGain ? `${(row.changePct / maxGain) * 100}%` : '0%' }} />
+                  </span>
+                  <span className="mono up">{fmtPct(row.changePct)}</span>
+                </Link>
+              ))}
+              {!gainers.length && <span className="dim mks-empty">No names are up right now.</span>}
+            </div>
+            <div className="mks-movers-col">
+              <div className="mks-sub-head">
+                <span>Top losers</span>
+                <Link className="mks-more" to="/technical-charts">Chart patterns</Link>
+              </div>
+              {losers.map((row) => (
+                <Link key={row.symbol} className="mks-mover" to={`/stock/${row.symbol}`}>
+                  <span className="mks-mover-id">
+                    <b>{row.symbol}</b>
+                    <small>{nameOf(row.symbol)}</small>
+                  </span>
+                  <span className="mks-mover-bar mks-mover-bar--loss" aria-hidden="true">
+                    <i className="down" style={{ width: ready && maxLoss ? `${(Math.abs(row.changePct) / maxLoss) * 100}%` : '0%' }} />
+                  </span>
+                  <span className="mono down">{fmtPct(row.changePct)}</span>
+                </Link>
+              ))}
+              {!losers.length && <span className="dim mks-empty">No names are down right now.</span>}
+            </div>
+          </div>
+
+          {sectors.length ? (
+            <div className="mks-sectors">
+              <span className="mks-sub-label">Sectors today</span>
+              <div className="mks-sector-list">
+                {sectors.map((sector) => (
+                  <span key={sector.sector} className={cls('mks-sector', sector.changePct >= 0 ? 'up' : 'down')}>
+                    <b>{sector.sector}</b>
+                    <i className="mono">{fmtPct(sector.changePct)}</i>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="mks-foot">
+            <span>
+              <b className="mono">{bothCount == null ? '—' : bothCount}</b>{' '}
+              {bothCount === 1 ? 'name scores well on chart and business' : 'names score well on chart and business'}
             </span>
-          )}
+            <span className="mks-foot-dot" aria-hidden="true">·</span>
+            <span>
+              News: {newsCounts.positive} good · {newsCounts.negative} bad · {newsCounts.neutral} neutral
+            </span>
+            <details className="disclosure mks-more-detail" data-ux-disclosure data-tier="2">
+              <summary>How this read is built</summary>
+              <div className="mks-more-body">
+                <p>
+                  Price action and breadth carry most of the weight; news tone is a smaller check. Missing inputs
+                  are dropped and the remaining weights re-normalised. News tone is a keyword read of the headline
+                  feed, not a language model. A read of the latest session, not a forecast or investment advice.
+                </p>
+                <div className="mks-factors">
+                  {mood.factors.map((factor) => (
+                    <div className="mks-factor" key={factor.key}>
+                      <span className="mks-factor-copy">
+                        <b>{factor.label}</b>
+                        <small>{factor.detail}</small>
+                      </span>
+                      <span className="mks-factor-track" aria-hidden="true">
+                        <i className={factorTone(factor)} style={{ width: `${factor.score == null ? 0 : factor.score}%` }} />
+                      </span>
+                      <span className="mks-factor-value mono">{factor.score == null ? '—' : Math.round(factor.score)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
       </div>
-
-      <details className="disclosure mt-more" data-ux-disclosure data-tier="2" open>
-        <summary>How this read is built</summary>
-        <div className="mt-more-body">
-          <p>
-            Price action and breadth carry most of the weight; news tone is a smaller check. Missing inputs are
-            dropped and the remaining weights re-normalised.
-          </p>
-          <div className="mt-factors">
-            {mood.factors.map((factor) => (
-              <div className="mt-factor" key={factor.key}>
-                <span className="mt-factor-copy">
-                  <b>{factor.label}</b>
-                  <small>{factor.detail}</small>
-                </span>
-                <span className="mt-factor-track" aria-hidden="true">
-                  <i
-                    className={factorTone(factor)}
-                    style={{ width: `${factor.score == null ? 0 : factor.score}%` }}
-                  />
-                </span>
-                <span className="mt-factor-value mono">{factor.score == null ? '—' : Math.round(factor.score)}</span>
-                <span className="mt-factor-weight">
-                  {factor.score == null || mood.weightUsed === 0
-                    ? '—'
-                    : `${Math.round((factor.weight / mood.weightUsed) * 100)}%`}
-                </span>
-              </div>
-            ))}
-          </div>
-          <p className="mt-thresholds">
-            Mood score {mood.score == null ? '—' : `${Math.round(mood.score)}/100`} · 65+ positive · 56–64 leaning
-            positive · 44–55 mixed · 36–43 leaning cautious · below 36 cautious.
-          </p>
-          <p className="mt-index-detail">
-            Index levels: Nifty 50 {nifty ? `${fmt(nifty.price)} (${fmtPct(nifty.changePct)})` : 'waiting'} ·
-            Sensex {sensex ? `${fmt(sensex.price)} (${fmtPct(sensex.changePct)})` : 'waiting'} ·
-            Bank Nifty {bankNifty ? `${fmt(bankNifty.price)} (${fmtPct(bankNifty.changePct)})` : 'waiting'}
-            {indexStamp ? ` · as of ${indexStamp} IST` : ''}.
-          </p>
-          <p className="dim">
-            News tone is a keyword read of the headline feed, not a language model.
-          </p>
-        </div>
-      </details>
     </section>
   );
 }
