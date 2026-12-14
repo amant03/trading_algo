@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchWithTimeout } from '../api';
+import type { NewsArticle } from '../types';
 import { SentimentBadge } from './Badge';
 import { classifySentiment } from '../lib/sentiment';
 import { cls } from '../format';
@@ -133,6 +134,45 @@ function loadCaches(): Promise<void> {
     inflight = null;
   });
   return inflight;
+}
+
+/** Sector-wide headlines for a stock: policy/regulator news affecting its
+ *  whole sector (e.g. PBFINTECH sees insurance + IRDAI headlines). */
+export interface SectorArticlesForSymbol {
+  sectors: string[];
+  articles: NewsArticle[];
+}
+
+/** Lazy loader shared with the stock-page news meter toggle. Reuses the
+ *  module caches above (sectors.json + sector-news.json), so flipping the
+ *  toggle never refetches while the panel data is fresh. */
+export async function loadSectorArticlesForSymbol(symbol: string): Promise<SectorArticlesForSymbol> {
+  await loadCaches();
+  const upperSym = symbol.toUpperCase();
+  const entry = mapCache?.[upperSym];
+  const secList = FOOD_DELIVERY.has(upperSym)
+    ? ['Food Delivery']
+    : entry
+      ? [entry.sector, ...(entry.extra ?? [])].filter(Boolean)
+      : [];
+  if (!secList.length) return { sectors: [], articles: [] };
+  const merged: NewsArticle[] = [];
+  const seen = new Set<string>();
+  for (const s of secList) {
+    for (const it of newsCache?.[s] ?? []) {
+      if (seen.has(it.title)) continue;
+      seen.add(it.title);
+      merged.push({
+        title: it.title,
+        source: it.source,
+        url: it.url,
+        publishedAt: it.publishedAt,
+        symbol: it.symbols?.[0] ?? upperSym,
+      });
+    }
+  }
+  merged.sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));
+  return { sectors: secList, articles: merged };
 }
 
 /** Sector-wide headlines for a stock: policy/regulator news affecting its
