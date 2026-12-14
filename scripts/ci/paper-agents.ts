@@ -50,6 +50,8 @@ const RSI_CHASE_CEIL = 70; // never chase a crowded move
 const ENTRY_BUDGET = 0.98; // leave a little cash for slippage
 const NEWS_FRESH_MS = 18 * 60 * 60_000;
 const SESSIONS = Number(process.env.PAPER_AGENT_SESSIONS ?? 5);
+/** Leaderboard/brain always score the last SCORE_WINDOW sessions, even when the nightly replay/archive window (SESSIONS) is wider. */
+const SCORE_WINDOW = 6;
 /** Published history kept after each run. The replay window stays SESSIONS; older days are not thrown away. */
 const HISTORY_KEEP = Number(process.env.PAPER_AGENT_HISTORY ?? 120);
 
@@ -69,6 +71,7 @@ const UA =
 const BRAIN_LOG_FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'agent-brain.json');
 const AGENTS_FILE = join(process.cwd(), 'frontend', 'public', 'paper', 'agents.json');
 const PATTERN_FILE = join(process.cwd(), 'frontend', 'public', 'chart-patterns.json');
+let patternFeedGeneratedAt: string | null = null;
 
 type Family = 'trend' | 'reversal' | 'breakout' | 'sector' | 'news' | 'ensemble' | 'pattern';
 type Dir = 'BUY' | 'SELL';
@@ -206,7 +209,7 @@ const AGENTS: AgentCfg[] = [
     patternGroup: 'continuation',
     tagline: 'Buys a confirmed continuation pattern at its trigger.',
     logic: 'Scans the 30-pattern Technical Charts feed. Buys a bullish triangle, flag, pennant, cup-and-handle or channel only when price clears the pattern trigger in the morning.',
-    rules: ['Continuation pattern ≥ 60% confidence', 'Price clears trigger, ≤ 3% above it', 'Green on the day, RSI < 70', '2% hard stop'],
+    rules: ['Continuation pattern ≥ 60% confidence', 'Price clears trigger (≤6% above, or the crossing bar)', 'Green on the day, RSI < 70', '2% hard stop'],
   },
   {
     num: 12,
@@ -305,6 +308,8 @@ interface AgentDay {
   maxLossCap: number;
   trades: Trade[];
   riskNote?: string;
+  /** Pattern agents only: why entries did/did not fire (gate funnel counts). */
+  patternStats?: { feedSymbols: number; bandSymbols: number; signals: number };
   open: {
     symbol: string;
     qty: number;
@@ -511,6 +516,7 @@ interface Store {
     trailArmPct: number;
     trailGivebackPct: number;
     sessions: number;
+    patternFeedGeneratedAt: string | null;
     agents: AgentCfg[];
     note: string;
     costNote: string;
@@ -1335,6 +1341,9 @@ function replayAgent(
   let biggestLoss = 0;
   let position: Pos | null = null;
   const trades: Trade[] = [];
+  const patternFeedSymbols = new Set<string>();
+  const patternBandSymbols = new Set<string>();
+  let patternSignals = 0;
   const openAtEnd: AgentDay['open'] = [];
 
   const maxBars = Math.max(...[...ctx.today.values()].map((b) => b.length), 0);
@@ -1539,11 +1548,14 @@ function replayAgent(
       } else if (agent.family === 'pattern') {
         const rows = patternMatchesFor(patterns ?? new Map(), sym, agent.patternGroup);
         if (!rows.length) continue;
+        patternFeedSymbols.add(sym);
         const best = rows[0];
         if (agent.patternGroup === 'any' && rows.length < 2 && best.confidence < 75) continue;
         // Pattern follow-through belongs in the morning, not the last hour.
         if (minutesOf(bar.ts) >= 13 * 60) continue;
-        if (bar.c < best.trigger || bar.c > best.trigger * 1.03) continue;
+        const prevClose = i > 0 ? bars[i - 1].c : null;
+        if (!patternBandOk(prevClose, bar.c, best.trigger)) continue;
+        patternBandSymbols.add(sym);
         if (agent.patternGroup !== 'reversal' && !smaAt(ctx, sym, i)) continue;
         sig = {
           dir: 'BUY',
@@ -1551,6 +1563,7 @@ function replayAgent(
           strength: best.confidence / 100,
         };
         score = sig.strength + (agent.patternGroup === 'any' ? 0.2 : 0);
+        patternSignals += 1;
       } else if (agent.strategy === 'vwap_reclaim') {
         const s = vwapSignal(bars, i);
         if (s?.dir === 'BUY') {
@@ -1690,6 +1703,7 @@ function replayAgent(
     stopLossPct: SL_PCT,
     maxLossCap: r2(CAPITAL_PER_AGENT * SL_PCT),
     trades: trades.sort((a, b) => (b.time < a.time ? -1 : b.time > a.time ? 1 : a.side === b.side ? 0 : a.side === 'SELL' ? -1 : 1)),
+    ...(agent.family === 'pattern' ? { patternStats: { feedSymbols: patternFeedSymbols.size, bandSymbols: patternBandSymbols.size, signals: patternSignals } } : {}),
     open: openAtEnd,
   };
 }
@@ -1919,7 +1933,8 @@ function loadPatternMatches(): Map<string, PatternMatch[]> {
   const out = new Map<string, PatternMatch[]>();
   try {
     if (!existsSync(PATTERN_FILE)) return out;
-    const raw = JSON.parse(readFileSync(PATTERN_FILE, 'utf8')) as { matches?: PatternMatch[] };
+    const raw = JSON.parse(readFileSync(PATTERN_FILE, 'utf8')) as { matches?: PatternMatch[]; generatedAt?: string };
+    patternFeedGeneratedAt = typeof raw.generatedAt === 'string' ? raw.generatedAt : null;
     for (const m of raw.matches ?? []) {
       if (!m?.symbol || m.direction !== 'bullish' || !(m.confidence >= 60)) continue;
       const arr = out.get(m.symbol) ?? [];
@@ -1942,6 +1957,19 @@ function patternMatchesFor(
   if (group === 'continuation') return rows.filter((m) => m.family === 'continuation');
   if (group === 'reversal') return rows.filter((m) => m.family === 'reversal' || m.family === 'candlestick');
   return rows;
+}
+
+/**
+ * Pattern entry band. The nightly feed usually detects a pattern before it
+ * clears (all 17 continuation + most reversal Dec-10 matches were still below
+ * trigger at detection), so entry is the intraday move INTO the trigger zone:
+ * a close at/above trigger up to +6%, or the crossing bar itself (prev close
+ * below trigger) up to +10% so an opening gap through the level still counts.
+ */
+export function patternBandOk(prevClose: number | null, close: number, trigger: number): boolean {
+  if (!isFinite(close) || !isFinite(trigger) || trigger <= 0) return false;
+  if (close >= trigger && close <= trigger * 1.06) return true;
+  return prevClose != null && isFinite(prevClose) && prevClose < trigger && close >= trigger && close <= trigger * 1.1;
 }
 
 function loadPreviousStore(): Store | null {
@@ -2502,7 +2530,7 @@ async function main(): Promise<void> {
   // The leaderboard and brain still score only that short window.
   const previous = loadPreviousStore();
   const archived = retainHistory(previous?.days, days, HISTORY_KEEP);
-  const chrono = LIVE_ONLY ? [...archived].slice(0, SESSIONS).reverse() : days;
+  const chrono = [...archived].slice(0, SCORE_WINDOW).reverse();
 
   const board = leaderboard(chrono);
   const brain = buildBrain(chrono, board);
@@ -2530,7 +2558,7 @@ async function main(): Promise<void> {
         let pnl = 0;
         let trades = 0;
         let wins = 0;
-        for (const ctx of contexts) {
+        for (const ctx of contexts.slice(-SCORE_WINDOW)) {
           const d = replayAgent(cfg, ctx, rt);
           pnl += d.realizedPnl;
           trades += d.roundTrips;
@@ -2589,8 +2617,9 @@ async function main(): Promise<void> {
       trailArmPct: TRAIL_ARM_PCT,
       trailGivebackPct: TRAIL_GIVEBACK_PCT,
       sessions: archived.length,
+      patternFeedGeneratedAt,
       agents: AGENTS,
-      note: `Ten independent agents. Each starts every session with ₹${CAPITAL_PER_AGENT.toLocaleString('en-IN')}; each trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
+      note: `Thirteen independent agents. Each starts every session with ₹${CAPITAL_PER_AGENT.toLocaleString('en-IN')}; each trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
       costNote: 'Simulated fills: 0.05% slippage per side. Brokerage, STT, stamp duty, market impact and circuit limits are not modelled.',
     },
     today: archived[0] ?? null,

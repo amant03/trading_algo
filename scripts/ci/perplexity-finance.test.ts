@@ -58,7 +58,44 @@ const many = Array.from({ length: 6 }, (_, index) => ({
 }));
 assert.equal(parseMovements(many).length, 6, 'all timeline movements are kept, not only three');
 
+// Full-length narratives are kept whole (the page shows 600-1000 chars).
+const longDescription = `Shares moved on a brokerage note. ${'Details followed with price, volume and sector context. '.repeat(12)}`.trim();
+const long = parseMovements([
+  {
+    last_modified: '2026-12-14T17:25:00+05:30',
+    description: longDescription,
+    price: 212.2,
+    price_movement: 1.5457,
+    sources: Array.from({ length: 5 }, (_, index) => ({
+      title: `Source ${index + 1}`,
+      url: `https://example.com/story-${index + 1}`,
+    })),
+  },
+]);
+assert.equal(long.length, 1);
+assert.equal(long[0].description.length, longDescription.length, 'timeline text is not truncated to 360 chars');
+assert.equal(long[0].sources.length, 5, 'all timeline sources are kept');
+
+// Entries that only carry source_urls still expose their links.
+const urlOnly = parseMovements([
+  {
+    description: 'Moved on results.',
+    price: 100,
+    price_movement: 2,
+    source_urls: ['https://example.com/a', 'https://example.com/b'],
+  },
+]);
+assert.deepEqual(
+  urlOnly[0].sources.map((source) => source.url),
+  ['https://example.com/a', 'https://example.com/b'],
+);
+
+// A wrapped payload is unwrapped instead of reading as empty.
+const wrapped = parseMovements({ entries: [{ description: 'Wrapped entry.', price: 1 }] });
+assert.equal(wrapped.length, 1, 'wrapped timeline payload is accepted');
+
 assert.deepEqual(parseKeyIssues(null), []);
 assert.deepEqual(parseMovements({}), []);
+assert.deepEqual(parseMovements(null), []);
 
 console.log('perplexity-finance: ok');
