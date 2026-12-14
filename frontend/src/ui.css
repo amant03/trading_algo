@@ -1,0 +1,1029 @@
+/* ==========================================================================
+   Visual system — the final layer.
+   Loaded after index.css and design.css. New UI work belongs here: tokens,
+   type roles, rules and state. The rules below also strip the leftovers of
+   the old decorated look (gradients, glow, eyebrows, marquee motion) so the
+   legacy sheets can be deleted piece by piece without the look drifting back.
+
+   Rules of the house:
+   - One accent (cobalt). Green/red mean market direction only.
+   - Mono is for figures, tickers and timestamps — never for labels.
+   - Labels are sentence case. No letter-spaced uppercase eyebrows.
+   - Surfaces are flat: a hairline, not a shadow or a gradient.
+   - Motion only for state: hover, focus, loading, a price tick.
+   ========================================================================== */
+
+:root {
+  --label: var(--muted);
+}
+
+body {
+  background: var(--bg);
+}
+
+/* The paper backdrop and film-grain overlay were decorative. Plain stock now. */
+body::after,
+.grain {
+  display: none !important;
+}
+
+/* No product-wide browser zoom: it hides layout bugs and blurs type. */
+@media (min-width: 820px) {
+  html { zoom: 1; }
+}
+
+h1, h2, h3 {
+  font-weight: 700;
+}
+
+/* ---------- labels: sentence case, display face, no tracking ---------- */
+.section-kicker,
+[class*='-kicker'],
+[class*='-eyebrow'],
+.side-label,
+.stat-label,
+.watchlist-stat-label,
+.panel-title h3,
+.ov-kicker,
+.mt-tile-k,
+.mt-kicker,
+.mt-glance-k,
+.home-index-head,
+.quote-cell span,
+.ratio .k,
+.stat .k,
+.card-h,
+.s-table th,
+.rg-title,
+.shp-pledge-k,
+.rating-breakdown h4,
+.rating-why-title,
+.issue-label,
+.quick-ratios-grid dt,
+.brief-facts-head,
+.brief-pc-label,
+.profile-sheet h3,
+.modal-eyebrow,
+.stock-tag,
+.news-meter-sample,
+.rating-counts {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--label);
+}
+
+.section-kicker,
+[class*='-kicker'],
+[class*='-eyebrow'] {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.brief-pc-label span {
+  font-size: 10px;
+}
+
+/* Table heads read as column names, not terminal labels. */
+thead th,
+.s-table th,
+.shp-table thead th,
+.peer-table-snapshot th {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+}
+
+/* ---------- chrome ---------- */
+/* Masthead: brand, search and account on the top line; section nav beneath a
+   hairline. Every destination stays visible instead of being clipped. */
+.topbar {
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 0;
+  min-height: 46px;
+  padding: 0 20px;
+  background: var(--panel);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.brand {
+  gap: 9px;
+  height: 46px;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  box-shadow: none;
+}
+
+.brand-name {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.brand-sub {
+  display: none;
+}
+
+.nav {
+  order: 3;
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nav::-webkit-scrollbar { display: none; }
+
+.nav a {
+  padding: 9px 0;
+  margin-right: 22px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.nav a:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.nav a.active {
+  color: var(--text);
+  background: transparent;
+  border-bottom-color: var(--accent);
+}
+
+.topbar-right {
+  gap: 12px;
+}
+
+.profile-button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.profile-button.signed-in,
+.profile-button:hover,
+.profile-button[aria-expanded='true'] {
+  background: transparent;
+  border-color: var(--line2);
+  color: var(--text);
+}
+
+.profile-menu {
+  border-radius: var(--radius);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14);
+}
+
+@media (max-width: 1400px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding: 0 16px;
+  }
+
+  .topbar .nav {
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+    padding-bottom: 0;
+  }
+
+  .topbar-right {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .topbar .topbar-right > .mono {
+    display: none;
+  }
+}
+
+/* ---------- status banner ---------- */
+.status-banner {
+  font-family: var(--font-display);
+  font-size: 12px;
+  padding: 7px 20px;
+  background: var(--panel2);
+}
+
+.status-banner code {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0 2px;
+}
+
+/* ---------- ticker: a strip, not a marquee ---------- */
+.ticker {
+  display: flex;
+  align-items: stretch;
+  background: var(--panel);
+}
+
+.ticker-stamp {
+  position: static;
+  z-index: auto;
+  flex: 0 0 auto;
+  padding: 0 12px;
+  border-right: 1px solid var(--line);
+  font-size: 10.5px;
+  letter-spacing: 0;
+  color: var(--dim);
+  background: none;
+  pointer-events: auto;
+}
+
+.ticker-track {
+  animation: none !important;
+  width: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+
+.ticker-track::-webkit-scrollbar { display: none; }
+
+.ticker-item {
+  padding: 7px 14px;
+}
+
+.ticker-item .live-quote-px {
+  background: transparent !important;
+  animation: none !important;
+}
+
+/* ---------- surfaces ---------- */
+.panel,
+.stat-card,
+.chart-box,
+.table-wrap,
+.order-card,
+.algo-card,
+.advchart,
+.ratio-card,
+.stock-insights-hero,
+.stock-insights-section,
+.paper-hero,
+.learn-status,
+.watchlist-add,
+.watchlist-empty,
+.watchlist-stat {
+  background-image: none !important;
+  box-shadow: none;
+}
+
+.stat-card::after { display: none; }
+
+.panel,
+.stat-card,
+.chart-box,
+.table-wrap,
+.order-card,
+.algo-card {
+  border-radius: var(--radius);
+}
+
+.panel-title h3 {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.panel-title .hint {
+  font-family: var(--font-display);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* ---------- controls ---------- */
+.btn {
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  font-weight: 600;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.btn:hover {
+  background: var(--panel2);
+}
+
+.btn.primary,
+.btn.primary:hover {
+  background-image: none;
+  color: var(--ink);
+}
+
+.btn.primary:hover {
+  background: #173fa8;
+  border-color: #173fa8;
+}
+
+.btn.danger,
+.btn.danger:hover {
+  background-image: none;
+}
+
+.input,
+.select {
+  background: var(--panel);
+  border-color: var(--line2);
+  border-radius: var(--radius-sm);
+}
+
+.input:focus,
+.select:focus,
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+/* ---------- badges: state only, sentence case ---------- */
+.badge {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- motion: state only ---------- */
+.live-pill .dot,
+.live-quote-px.tick-up,
+.live-quote-px.tick-down {
+  animation: none !important;
+}
+
+.live-quote-px.tick-up,
+.live-quote-px.tick-down {
+  background: transparent !important;
+}
+
+.reveal,
+.reveal-1,
+.reveal-2,
+.reveal-3,
+.reveal-4,
+.feed-item,
+.news-item {
+  animation: none !important;
+}
+
+.skeleton,
+.brief-skeleton span,
+.peer-snapshot-skeleton span,
+.ratio-card-skeleton,
+.pp-skeleton-row {
+  animation: none !important;
+  background: var(--panel3);
+}
+
+.sbar i {
+  background: var(--accent);
+}
+
+/* ---------- empty states: text, not a mascot ---------- */
+.empty {
+  border: 0;
+  background: none;
+  font-family: var(--font-display);
+  padding: 22px 8px;
+}
+
+/* The watchlist empty card lost its star mark; one column now. */
+.watchlist-empty {
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--panel);
+  border-style: solid;
+  padding: 24px 26px;
+}
+
+/* ---------- learn: one accent, no orange-vs-violet palette ---------- */
+.learn-kicker,
+.learn-kicker a {
+  color: var(--muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.learn h1 {
+  font-size: clamp(32px, 4vw, 42px);
+  line-height: 1.05;
+  font-weight: 700;
+}
+
+.learn h1 em {
+  font-style: normal;
+  color: inherit;
+}
+
+.learn-bar > span {
+  background: var(--accent);
+}
+
+.btn.amber-fill,
+.btn.amber-fill:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--ink);
+  filter: none;
+}
+
+.learn-filters button,
+.learn-reset,
+.learn-reset-confirm button {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: var(--radius-sm);
+  padding: 6px 11px;
+}
+
+.learn-filters button.on {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ink);
+}
+
+.learn-level {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: var(--radius-sm);
+  padding: 2px 7px;
+}
+
+.learn-level.beginner { color: var(--up); border-color: rgba(10, 125, 90, 0.35); }
+.learn-level.intermediate { color: var(--amber); border-color: rgba(154, 91, 0, 0.35); }
+.learn-level.advanced { color: var(--accent); border-color: rgba(31, 78, 216, 0.35); }
+
+.learn-num {
+  font-size: 13px;
+  color: var(--dim);
+  letter-spacing: 0;
+  padding-top: 5px;
+}
+
+.learn-row-title {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.learn-row:hover .learn-row-title,
+.learn-chapters a:hover .learn-ch-title,
+.learn-rail-mod:hover,
+.learn-page-link:hover {
+  color: var(--accent);
+}
+
+.learn-note {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.learn-quiz-head h2 {
+  letter-spacing: 0;
+  text-transform: none;
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+.learn-example figcaption {
+  color: var(--text);
+  font-weight: 650;
+}
+
+/* ---------- dashboard section heads ---------- */
+.sidebar {
+  top: 78px;
+  height: calc(100vh - 78px);
+}
+
+.dash-section {
+  scroll-margin-top: 112px;
+}
+
+/* Section jump links are navigation, not pills. */
+body .dash-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  margin-top: 16px;
+  padding: 2px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+body .dash-jump button {
+  border: 0;
+  background: none;
+  padding: 9px 0;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+body .dash-jump button:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dash-head {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.dash-head p {
+  text-align: left;
+  max-width: 78ch;
+}
+
+.macro-card,
+.vibe-card,
+.issue-card,
+.doc-card,
+.ratio-card,
+.news-meter,
+.company-news-story,
+.peer-highlight-card,
+.watchlist-stat {
+  background-image: none !important;
+  box-shadow: none;
+}
+
+.macro-group h3,
+.news-meter-sample,
+.rating-model-line,
+.movement-date {
+  font-family: var(--font-display);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- pill controls become segmented / plain ---------- */
+.seg {
+  border-radius: var(--radius-sm);
+}
+
+.seg button {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  border-radius: 3px;
+}
+
+.range-tabs button,
+.company-news-range,
+.tf-tab,
+.explore-tabs button,
+.doc-tab,
+.news-tone,
+.source-chip,
+.home-chip,
+.watchlist-starter,
+.stock-tag,
+.ind-chip,
+.compare-chip {
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- sectors: one summary band, not five cards ---------- */
+.sec-stat-label,
+.sec-col-head h3 {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+.sec-stats {
+  gap: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.sec-stat {
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding: 14px 16px;
+}
+
+.sec-stat:last-child { border-right: 0; }
+
+.sec-stat-value {
+  font-weight: 700;
+}
+
+.sec-col.up .sec-col-head,
+.sec-col.info .sec-col-head,
+.sec-col.warn .sec-col-head,
+.sec-col.down .sec-col-head {
+  background: var(--panel2);
+}
+
+.sec-col-count {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .sec-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sec-stat { border-bottom: 1px solid var(--line); }
+}
+
+@media (max-width: 560px) {
+  .sec-stats { grid-template-columns: minmax(0, 1fr); }
+  .sec-stat { border-right: 0; }
+}
+
+/* Form labels are prose labels, not terminal tags. */
+label {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+/* Legacy label classes that still carried mono-uppercase styling. */
+.flow-card-k,
+.flow-window-label,
+.flow-badge,
+.flow-move-head span,
+.flow-fno-grid span,
+.bb-kpi-label,
+.bb-meta span,
+.bb-sector-label,
+.bb-health-mode,
+.global-horizon-k,
+.global-horizon-tag,
+.global-forecast span,
+.global-meter-head span,
+.sd-kpi span,
+.sd-hero-score span,
+.dh-kpi span,
+.dh-coverage-grid span,
+.dh-badge,
+.credit-overall,
+.credit-chip,
+.sec-pill,
+.sec-quad-label,
+.ind-group-h,
+.asset-stats-grid dt,
+.asset-signal em,
+.ratio-avg span,
+.ratio-single span,
+.insight-call span,
+.peer-self-tag,
+.movement-date,
+.issue-label,
+.tc-pattern-head span,
+.cs-presets-label,
+.pick-verdict {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+/* Headings that were shouting. */
+.flow-head h3,
+.global-news-head h3,
+.named-head h3,
+.compare-chart-head h2,
+.dh-section-head h2,
+.sd-movers-card h3,
+.sd-best,
+.sd-trend,
+.bb-agent-num,
+.agent-num {
+  font-family: var(--font-display);
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.vibe-table th,
+.sec-table th,
+.sd-table th,
+.dh-table th,
+.compare-table th,
+.cc-table th,
+.watchlist-table th {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- focus: one clear ring ---------- */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Page sheets are code-split, so they can arrive after this file. Scope the
+   corrections that matter to `body` so a late stylesheet cannot undo them. */
+body .sec-stat-label,
+body .sec-col-head h3,
+body .sd-kpi span,
+body .sd-hero-score span,
+body .dh-kpi span,
+body .dh-coverage-grid span,
+body .dh-badge,
+body .credit-overall,
+body .credit-chip,
+body .bb-kpi-label,
+body .bb-meta span,
+body .bb-sector-label,
+body .flow-card-k,
+body .flow-window-label,
+body .flow-badge,
+body .tc-pattern-head span,
+body .global-horizon-k,
+body .global-horizon-tag,
+body .global-forecast span,
+body .pick-verdict,
+body .asset-stats-grid dt,
+body .issue-label,
+body .movement-date,
+body .cs-presets-label {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+body .sd-table th,
+body .sec-table th,
+body .dh-table th,
+body .compare-table th,
+body .cc-table th,
+body .watchlist-table th {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- page-level corrections that code-split CSS can override ---------- */
+body .vibe-names label,
+body .tc-filter-row label,
+body .cs-presets-label,
+body .sd-sort label,
+body .reel-note {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+}
+
+body .vibe-run {
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+}
+
+body .vibe-run:disabled {
+  opacity: 1;
+  background: var(--panel3);
+  color: var(--dim);
+  cursor: not-allowed;
+}
+
+body .vibe-tabs {
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+body .vibe-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 0;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+body .vibe-tabs button.on {
+  background: transparent;
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+body .tc-pattern-family {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .tc-hero-stats div span {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+}
+
+body .dh-jump {
+  gap: 2px 20px;
+}
+
+body .dh-jump a {
+  border: 0;
+  border-radius: 0;
+  padding: 7px 0;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+body .dh-jump a:hover {
+  color: var(--text);
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+body .dh-section-head h2,
+body .dh-quote-check h3 {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .compare-chart-head h2 {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Paper Trades bot board (2026 redesign). */
+body .pt-session-day,
+body .pt-summary-grid span,
+body .pt-counterfactual span,
+body .pt-stats span,
+body .pt-subhead,
+body .pt-group,
+body .pt-session-label,
+body .pt-sessions-label,
+body .pt-summary-chart > span,
+body .pt-modal-toolbar label {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+}
+
+body .pt-bot-row.head {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .pt-bot-num,
+body .pt-tag {
+  font-family: var(--font-display);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .pt-session.active {
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+body .sec-stats {
+  gap: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+body .sec-stat {
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding: 14px 16px;
+}
+
+body .sec-stat:last-child { border-right: 0; }
+
+body .sec-col.up .sec-col-head,
+body .sec-col.info .sec-col-head,
+body .sec-col.warn .sec-col-head,
+body .sec-col.down .sec-col-head {
+  background: var(--panel2);
+}
+
+body .sec-col-count {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  body .sec-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body .sec-stat { border-bottom: 1px solid var(--line); }
+  body .sec-stat:nth-child(2n) { border-right: 0; }
+  body .sec-stat:last-child {
+    grid-column: 1 / -1;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 560px) {
+  body .sec-stats { grid-template-columns: minmax(0, 1fr); }
+  body .sec-stat,
+  body .sec-stat:nth-child(2n) { border-right: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

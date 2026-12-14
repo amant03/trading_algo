@@ -174,7 +174,6 @@ export default function Compare() {
   return (
     <div className="compare-page">
       <header className="compare-head">
-        <span className="compare-kicker">Compare</span>
         <h1>Put stocks side by side</h1>
         <p>Valuation, quality, growth, technicals, analyst targets and 1-year price performance.</p>
       </header>

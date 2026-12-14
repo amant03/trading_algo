@@ -143,7 +143,6 @@ export default function TechnicalCharts() {
     <div className="tc-page">
       <header className="tc-hero panel reveal">
         <div>
-          <span className="section-kicker">Chart intelligence · India</span>
           <h1>Technical Charts</h1>
           <p>
             Thirty classic chart patterns scanned across Indian stocks. Each match carries the pattern, a confidence

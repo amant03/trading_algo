@@ -76,7 +76,7 @@ export default function ReportsPanel({ symbol, name, reports }: { symbol?: strin
         <ReportCard title="Latest annual report" group={resolved.annual} />
       </div>
       <a className="report-link" style={{ marginTop: 10 }} href="#company-financials">
-        View financial tables on this page ↓
+        View financial tables
       </a>
     </div>
   );

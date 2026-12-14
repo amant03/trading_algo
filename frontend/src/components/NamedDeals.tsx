@@ -70,7 +70,7 @@ export default function NamedDeals({
         </div>
         {data ? (
           <a className="named-source" href={data.sourceUrl} target="_blank" rel="noopener noreferrer">
-            NSE · last {data.window.days} days ↗
+            NSE · last {data.window.days} days
           </a>
         ) : null}
       </header>

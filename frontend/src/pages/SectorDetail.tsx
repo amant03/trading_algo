@@ -170,7 +170,6 @@ function WhyPanel({ row, members }: { row: SectorRow; members: MemberDetail[] })
     <section className="panel sd-why">
       <header className="sec-section-head">
         <div>
-          <span className="section-kicker">Evidence</span>
           <h3>Why is this sector {row.quadrant}?</h3>
           <p>Eight checks from the basket's own prices. Green means the condition is true today.</p>
         </div>
@@ -370,7 +369,7 @@ export default function SectorDetail() {
   if (!row) {
     return (
       <div className="empty sd-loading">
-        No sector called “{slug}”. <Link to="/sectors">Back to the sector desk →</Link>
+        No sector called “{slug}”. <Link to="/sectors">Back to the sector desk</Link>
       </div>
     );
   }
@@ -415,7 +414,7 @@ export default function SectorDetail() {
             {row.rotationScore.toFixed(0)}. Below: the stocks that are actually doing the work, ranked.
           </p>
           <div className="sd-hero-links">
-            <Link to="/sectors" className="btn slim">← All sectors</Link>
+            <Link to="/sectors" className="btn slim">All sectors</Link>
             <Link to="/sectors" className="btn slim">Open rotation map</Link>
           </div>
         </div>

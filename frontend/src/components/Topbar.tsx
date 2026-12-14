@@ -238,11 +238,8 @@ export default function Topbar() {
     <header className={`topbar${home ? ' topbar-home' : ''}`}>
       <Link to="/" className="brand">
         <div className="brand-mark">TA</div>
-        <div>
-          <div className="brand-name">
-            TRADE <em>ALGO</em>
-          </div>
-          <div className="brand-sub">Indian stock insights</div>
+        <div className="brand-name">
+          TRADE <em>ALGO</em>
         </div>
       </Link>
       <nav className="nav" aria-label="Primary">

@@ -49,9 +49,6 @@ function QuadrantBoard({
         return (
           <section key={q.id} className={`sec-col ${q.tone}`}>
             <header className="sec-col-head">
-              <span className="sec-col-icon" aria-hidden="true">
-                {q.id === 'leading' ? '↗' : q.id === 'improving' ? '↗' : q.id === 'weakening' ? '↘' : '↘'}
-              </span>
               <div>
                 <h3>{q.label}</h3>
                 <p>{q.note}</p>
@@ -467,7 +464,6 @@ export default function Sectors() {
     <div className="sec-page">
       <header className="sec-hero">
         <div>
-          <span className="section-kicker">Market · Sector rotation</span>
           <h1>See where the market is moving</h1>
           <p>
             Capital moves in cycles. Relative strength tells you what is strong; momentum tells you
@@ -496,7 +492,6 @@ export default function Sectors() {
       <section className="sec-section">
         <div className="sec-section-head sec-board-head">
           <div>
-            <span className="section-kicker">Sector rotation quadrants</span>
             <h2>Four states, one cycle</h2>
             <p>Score = 0.6 × relative strength + 0.4 × momentum. Ranked inside each quadrant by score.</p>
           </div>
@@ -508,10 +503,9 @@ export default function Sectors() {
       <section className="panel sec-rrg-panel">
         <header className="sec-section-head">
           <div>
-            <span className="section-kicker">Relative rotation graph</span>
             <h3>The picture behind the table</h3>
             <p>
-              Sectors travel clockwise: improving → leading → weakening → lagging → improving. A short tail pointing up and to the right is the early part of a trend.
+              Sectors travel clockwise: improving, leading, weakening, lagging, then back to improving. A short tail pointing up and to the right is the early part of a trend.
             </p>
           </div>
           <span className="hint">Trail: last 8 stored sessions</span>
@@ -526,7 +520,6 @@ export default function Sectors() {
       <section className="panel sec-method">
         <header className="sec-section-head">
           <div>
-            <span className="section-kicker">Method</span>
             <h3>How the score is built</h3>
             <p>No black box: every number on this page is reproducible from daily closes.</p>
           </div>

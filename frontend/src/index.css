@@ -5,34 +5,34 @@
 :root {
   /* Light research-terminal palette. White paper, hairline rules, one blue
      accent — the density and calm of a printed morning note, not a neon desk. */
-  --bg: #f5f7fa;
-  --bg2: #eef2f7;
+  --bg: #f4f5f7;
+  --bg2: #f7f8fa;
   --panel: #ffffff;
-  --panel2: #f8fafc;
-  --panel3: #eef2f7;
-  --line: #e2e8f0;
-  --line2: #cbd5e1;
-  --text: #0f172a;
-  --muted: #566173;
-  --dim: #6b7280;
-  --up: #0f9d6e;
-  --up-soft: rgba(15, 157, 110, 0.1);
-  --down: #d92d3f;
-  --down-soft: rgba(217, 45, 63, 0.1);
-  --amber: #b45309;
-  --amber-soft: rgba(180, 83, 9, 0.1);
+  --panel2: #f6f7f9;
+  --panel3: #eceef1;
+  --line: #dfe3e8;
+  --line2: #c6ccd4;
+  --text: #12161c;
+  --muted: #4d5663;
+  --dim: #78808c;
+  --up: #0a7d5a;
+  --up-soft: rgba(10, 125, 90, 0.08);
+  --down: #bf2436;
+  --down-soft: rgba(191, 36, 54, 0.08);
+  --amber: #9a5b00;
+  --amber-soft: rgba(154, 91, 0, 0.08);
   /* Primary accent (calm cobalt — the only brand colour) */
-  --accent: #2563eb;
-  --accent-soft: rgba(37, 99, 235, 0.09);
+  --accent: #1f4ed8;
+  --accent-soft: rgba(31, 78, 216, 0.07);
   /* Secondary accent (teal) — data highlights only */
-  --accent2: #0d9488;
+  --accent2: #0d7568;
   --ink: #ffffff;
-  --violet: #7c3aed;
+  --violet: #1f4ed8;
   --font-display: 'Archivo', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --radius: 12px;
-  --radius-sm: 8px;
-  --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+  --radius: 6px;
+  --radius-sm: 4px;
+  --shadow: none;
 }
 
 * {

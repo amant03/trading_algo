@@ -107,7 +107,7 @@ export default function MarketIndices() {
       ))}
       <span className={`home-indices-status${open ? ' is-open' : ''}`} title="NSE cash session, IST">
         <span aria-hidden="true" />
-        {open ? 'LIVE' : 'CLOSED'}
+        {open ? 'Market open' : 'Market closed'}
       </span>
     </section>
   );

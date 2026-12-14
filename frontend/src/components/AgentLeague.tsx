@@ -1326,7 +1326,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
             <span className="section-kicker">Learning</span>
             <h3>What the bots learned</h3>
           </div>
-          <Link className="btn slim" to="/paper?tab=brain">Open Bot Brain →</Link>
+          <Link className="btn slim" to="/paper?tab=brain">Open Bot Brain</Link>
         </div>
         <div className={`pt-counterfactual ${cls(trustWeightedPnl)}`}>
           <span>If capital followed the brain’s trust</span>

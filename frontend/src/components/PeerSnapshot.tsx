@@ -41,7 +41,6 @@ export default function PeerSnapshot({
     <section className="panel peer-snapshot" aria-labelledby={`peers-${symbol}`}>
       <header className="peer-snapshot-head">
         <div>
-          <span className="section-kicker">Industry peer set</span>
           <h2 id={`peers-${symbol}`}>Peer comparison</h2>
           {sheet && (
             <p className="peer-snapshot-breadcrumb">

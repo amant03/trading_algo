@@ -106,7 +106,6 @@ export default function Watchlist() {
     <div className="watchlist-page">
       <header className="watchlist-hero">
         <div className="watchlist-heading">
-          <div className="watchlist-eyebrow">YOUR MARKET SHORTLIST</div>
           <h1>Watchlist</h1>
           <p>Keep the stocks you care about together. Open any name for its chart, business quality and recent news.</p>
         </div>
@@ -131,7 +130,6 @@ export default function Watchlist() {
 
       <section className="watchlist-add panel" aria-labelledby="watchlist-add-title">
         <div className="watchlist-add-copy">
-          <span className="watchlist-step">01 / BUILD YOUR LIST</span>
           <h2 id="watchlist-add-title">Add a stock</h2>
           <p>Search by symbol or company name. Your list is saved to your profile on this device.</p>
         </div>
@@ -159,7 +157,6 @@ export default function Watchlist() {
         <section className="watchlist-list panel" aria-labelledby="watchlist-list-title">
           <div className="watchlist-list-head">
             <div>
-              <span className="watchlist-step">02 / YOUR SHORTLIST</span>
               <h2 id="watchlist-list-title">Stocks you’re following</h2>
             </div>
             <span className="watchlist-count">{items.length} {items.length === 1 ? 'stock' : 'stocks'}</span>
@@ -190,7 +187,7 @@ export default function Watchlist() {
                     <td className="watchlist-sector">{w.sector || '—'}</td>
                     <td className="mono watchlist-price">
                       {w.price > 0 ? (
-                        <LivePrice quoteKey={w.symbol} price={w.price} showMove prefix="₹" className="watchlist-px" />
+                        <LivePrice quoteKey={w.symbol} price={w.price} prefix="₹" className="watchlist-px" />
                       ) : '—'}
                       {w.ts ? <span className="stock-updated">NSE: {fmtSessionStamp(w.ts)}</span> : null}
                     </td>
@@ -206,7 +203,7 @@ export default function Watchlist() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); navigate(`/stock/${w.symbol}`); }}
                       >
-                        View analysis <span aria-hidden="true">→</span>
+                        View analysis
                       </button>
                       <button
                         className="watchlist-remove"
@@ -230,9 +227,7 @@ export default function Watchlist() {
         </section>
       ) : (
         <section className="watchlist-empty panel" aria-labelledby="watchlist-empty-title">
-          <div className="watchlist-empty-mark" aria-hidden="true">☆</div>
           <div className="watchlist-empty-copy">
-            <span className="watchlist-step">02 / YOUR SHORTLIST</span>
             <h2 id="watchlist-empty-title">Start with a few names</h2>
             <p>Your shortlist is empty. Add a company above, or start with one of these popular NSE stocks.</p>
             <div className="watchlist-starters">

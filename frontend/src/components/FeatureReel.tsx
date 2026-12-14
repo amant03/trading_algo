@@ -38,7 +38,6 @@ export default function FeatureReel() {
         <p className="reel-note">Silent loop · sample figures, not a live quote</p>
       </div>
       <div className="reel-copy">
-        <p className="reel-kicker">Product tour</p>
         <h2 id="reel-title">What you can do here</h2>
         <p>
           Search a listing, set it next to its peers, read the chart and the signals, then practise the order

@@ -1,22 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useLive } from '../ws';
 import LivePrice from './LivePrice';
 import { fmtPct, cls, timeAgo } from '../format';
-import type { Snapshot } from '../types';
 
 export default function Ticker() {
-  const snapshots = useLive((s) => s.snapshots);
+  const items = useLive((s) => s.snapshots);
   const mode = useLive((s) => s.mode);
   const snapshotAt = useLive((s) => s.snapshotAt);
-  const [items, setItems] = useState<Snapshot[]>([]);
-
-  useEffect(() => {
-    const list = Object.values(snapshots).slice(0, 32);
-    if (list.length) setItems(list);
-  }, [snapshots]);
-
-  const doubled = [...items, ...items];
+  const list = useMemo(() => Object.values(items).slice(0, 32), [items]);
 
   return (
     <div className="ticker">
@@ -29,7 +21,7 @@ export default function Ticker() {
         </span>
       )}
       <div className="ticker-track">
-        {doubled.map((s, i) => (
+        {list.map((s, i) => (
           <Link key={`${s.symbol}-${i}`} to={`/stock/${s.symbol}`} className="ticker-item" style={{ textDecoration: 'none' }}>
             <span className="sym">{s.symbol}</span>
             <LivePrice quoteKey={s.symbol} price={s.price} className="px" />
