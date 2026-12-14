@@ -60,11 +60,11 @@ export const ADV_RANGES = RANGES;
 export type AdvRangeId = RangeId;
 
 const PAD_L = 8;
-const PAD_R = 84;
+const PAD_R = 96;
 const PAD_T = 22;
 const VOL_H = 52;
 const FOOTER = 22;
-const AXIS = 12;
+const AXIS = 13;
 const SNAP_SEC = 5 * 86400;
 
 interface ChartMark {
@@ -468,7 +468,7 @@ export default function AdvChart({
                   </button>
                 ))
               : (
-                <span className="dim" style={{ fontSize: 11, fontFamily: "'IBM Plex Mono', monospace" }}>
+                <span className="dim" style={{ fontSize: 12.5, fontFamily: "'IBM Plex Mono', monospace" }}>
                   {RANGES.find((r) => r.id === range)?.label} - {marketLabel}
                 </span>
               )}
@@ -614,7 +614,7 @@ export default function AdvChart({
             return (
               <g key={`${m.kind}-${m.i}-${n}`}>
                 <circle cx={cx} cy={cy} r="7" fill={fill} stroke={m.upcoming ? 'var(--amber)' : 'var(--line2)'} strokeWidth="1" />
-                <text x={cx} y={cy + 3.5} textAnchor="middle" fill={ink} style={{ fontSize: 10, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
+                <text x={cx} y={cy + 4} textAnchor="middle" fill={ink} style={{ fontSize: 11.5, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
                   {m.kind === 'N' ? 'N' : m.label}
                 </text>
               </g>
