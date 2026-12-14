@@ -73,5 +73,5 @@ A five-session re-run of a separate, fixed five-strategy rule book, shown under 
 _Avoid_: Weekly Replay, live session, second book
 
 **Bots tab**:
-The fifth `/paper` tab: every agent side by side over the last 7 or 15 sessions, with P&L, trade counts, why idle bots stayed out, major win/loss learnings, and a per-bot modal listing every round trip in the window.
+The fifth `/paper` tab: every agent side by side over the last 7, 15 or all stored sessions, with P&L, trade counts, why idle bots stayed out, major win/loss learnings, and a per-bot modal listing every round trip in the window.
 _Avoid_: Bot Brain (that tab is the learning record, not per-bot P&L)
