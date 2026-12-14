@@ -444,7 +444,10 @@ jobs:
             -o frontend/public/paper/agent-brain.json || echo "no previous agent brain — first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json; do
+          # chart-patterns.json is deliberately NOT pre-staged here: the scan step
+          # above just regenerated it, and re-downloading the published copy
+          # would overwrite the fresh feed before the pattern agents read it.
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -483,11 +486,14 @@ jobs:
 
       # 10-agent league: ten independent ₹10,000 accounts, 2% hard stop,
       # every strategy family compared over the last five sessions.
-      - name: 10-agent Paper Trades league
+      - name: 13-agent Paper Trades league
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
         env:
           PAPER_AGENT_SWEEP: '1'
+          # Replay 15 sessions nightly so the published archive backs the
+          # Bots tab 7/15-day views; scoring stays on the last 6 (SCORE_WINDOW).
+          PAPER_AGENT_SESSIONS: '15'
 
       # Backtest: a separate five-strategy rule book re-run over the last 5
       # NSE sessions, fresh ₹10,00,000 per day, 1% stop, unlimited upside,
