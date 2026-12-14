@@ -1103,3 +1103,23 @@ body .panel-title h3 {
     scroll-behavior: auto !important;
   }
 }
+
+/* Chart tooltip: price on the left, return from that price on the right. */
+.advchart-tip-price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.advchart-tip-return {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.advchart-tip-ohlc .advchart-tip-return {
+  font-size: 11.5px;
+}
