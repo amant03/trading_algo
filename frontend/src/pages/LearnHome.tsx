@@ -68,7 +68,6 @@ export default function LearnHome() {
             Eleven modules from how a price exists to spreads, bonds, taxes and backtests — written for Indian
             markets, with worked rupee examples, diagrams and checks. Progress stays in this browser.
           </p>
-          </p>
           <div className="learn-hero-stats" aria-label="Course size">
             <span><b>{totals.chapters}</b> chapters</span>
             <span><b>{fmtMinutes(totals.minutes)}</b> of lessons</span>
