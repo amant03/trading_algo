@@ -21,9 +21,7 @@ import {
   type ChartSeries,
 } from '../lib/screenerChart';
 
-const W = 1000;
-const H = 440;
-const PAD = { l: 62, r: 50, t: 14, b: 34 };
+const H = 340;
 
 function barSlot(points: ChartPoint[], t0: number, t1: number, inner: number): number {
   if (points.length < 2 || !(t1 > t0)) return Math.min(36, inner * 0.045);
@@ -57,6 +55,24 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
   const svgRef = useRef<SVGSVGElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
+  const [chartW, setChartW] = useState(1000);
+
+  // Draw at true pixel size so tick labels render at their CSS font size
+  // instead of being squashed by a fixed viewBox.
+  useLayoutEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    setChartW(el.clientWidth || 1000);
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w) setChartW(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const W = Math.max(320, chartW);
+  const PAD = { l: W < 560 ? 64 : 78, r: W < 560 ? 58 : 68, t: 16, b: 42 };
 
   useEffect(() => {
     setHidden(new Set());
@@ -114,7 +130,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
 
   const leftTitle = axisTitle(visible, 'left');
   const rightTitle = axisTitle(visible, 'right');
-  const dates = bounds ? axisDates(bounds.t0, bounds.t1, 8) : [];
+  const dates = bounds ? axisDates(bounds.t0, bounds.t1, W < 560 ? 4 : W < 1300 ? 6 : 8) : [];
   const plotBottom = H - PAD.b;
 
   return (
@@ -164,13 +180,13 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                 />
               ))}
               {leftScale?.ticks.map((tick) => (
-                <text key={`l-${tick}`} x={PAD.l - 8} y={yOf(tick, leftScale) + 3} textAnchor="end" className="sc-tick">
+                <text key={`l-${tick}`} x={PAD.l - 8} y={yOf(tick, leftScale) + 4} textAnchor="end" className="sc-tick">
                   {formatAxisNumber(tick)}
                 </text>
               ))}
               {rightScale?.ticks.map((tick) =>
                 tick === 0 && leftScale?.min === 0 ? null : (
-                  <text key={`r-${tick}`} x={W - PAD.r + 8} y={yOf(tick, rightScale) + 3} className="sc-tick">
+                  <text key={`r-${tick}`} x={W - PAD.r + 8} y={yOf(tick, rightScale) + 4} className="sc-tick">
                     {formatAxisNumber(tick)}
                   </text>
                 ),
@@ -226,7 +242,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                       d={d}
                       fill="none"
                       stroke={seriesColor(item)}
-                      strokeWidth={item.kind === 'median' ? 1.5 : 2}
+                      strokeWidth={item.kind === 'median' ? 2 : 2.5}
                       strokeDasharray={item.kind === 'median' ? '5 4' : undefined}
                       strokeLinejoin="round"
                       strokeLinecap="round"
@@ -244,7 +260,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                       key={`dot-${item.metric}`}
                       cx={xOf(point.t)}
                       cy={yOf(point.v, scale)}
-                      r={4}
+                      r={5}
                       fill={seriesColor(item)}
                       stroke="#fff"
                       strokeWidth={1.5}

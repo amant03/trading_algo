@@ -1447,3 +1447,148 @@ body .panel-title h3 {
     transition: none !important;
   }
 }
+
+/* ---------- charts: text at rendered size ---------- */
+/* Screener-style valuation charts draw at measured pixel width (see
+   ScreenerChartPlot), so these sizes are the sizes the reader sees. The old
+   fixed 220px box squashed a 440-unit viewBox to half height — ticks rendered
+   at ~6px. Keep ticks >= 12px, legends >= 13px, footnotes >= 12.5px. */
+body .sc-svg {
+  height: 340px;
+}
+
+body .sc-main {
+  padding-top: 44px;
+}
+
+body .sc-tick {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  fill: var(--muted);
+}
+
+body .sc-side {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 70px 0 40px;
+}
+
+body .sc-tip-col span {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+body .sc-tip-col b {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+body .sc-legend button {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+body .sc-legend button i::after {
+  border-color: var(--accent);
+}
+
+body .fc-note {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+body .fc-head h3 {
+  font-size: 19px;
+}
+
+body .fc-ranges button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+body .fc-tabs > button.active {
+  color: var(--text);
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+/* Price chart (AdvChart): title, tooltip and footer at body sizes. */
+body .advchart-title {
+  font-size: 15px;
+}
+
+body .advchart-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+body .advchart-tip-time {
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+body .advchart-tip-ohlc {
+  font-size: 12.5px;
+}
+
+body .advchart-tip-vol,
+body .advchart-tip-event {
+  font-size: 12.5px;
+}
+
+body .advchart-footer {
+  font-size: 12.5px;
+}
+
+/* Ratio sparklines: readout and averages match body text. */
+body .ratio-spark-read {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+body .ratio-spark-read b {
+  font-size: 13px;
+  color: var(--text);
+}
+
+body .ratio-avg span {
+  font-size: 11.5px;
+}
+
+body .ratio-avg b {
+  font-size: 13px;
+}
+
+/* Overview mini-charts and Learn diagrams. */
+body .ov-chart text {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  fill: var(--muted);
+}
+
+body .learn-axis-label {
+  font-size: 12.5px;
+}
+
+body .bb-chart text {
+  font-size: 11px;
+  fill: var(--muted);
+}
+
+@media (max-width: 760px) {
+  body .sc-svg {
+    height: 300px;
+  }
+
+  body .sc-tick {
+    font-size: 12px;
+  }
+}

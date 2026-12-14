@@ -6,7 +6,7 @@ const GREEN = 'var(--up)';
 const ACCENT = 'var(--accent)';
 const RED = 'var(--down)';
 const INK = 'var(--text)';
-const DIM = 'var(--dim)';
+const DIM = 'var(--muted)';
 
 function crLabel(cr: number | null): string {
   if (cr == null || !Number.isFinite(cr)) return 'â€”';
@@ -56,8 +56,8 @@ function Ring({ parts, center }: { parts: { name: string; value: number; color: 
             transform="rotate(-90 60 60)"
           />
         ))}
-        <text x="60" y="58" textAnchor="middle" fill={INK} fontSize="12" fontWeight="700">{center}</text>
-        <text x="60" y="73" textAnchor="middle" fill={DIM} fontSize="8">Market cap</text>
+        <text x="60" y="57" textAnchor="middle" fill={INK} fontSize="14" fontWeight="700">{center}</text>
+        <text x="60" y="74" textAnchor="middle" fill={DIM} fontSize="10.5">Market cap</text>
       </svg>
       <ul className="ov-legend">
         {parts.map((p) => (
@@ -90,14 +90,14 @@ function LineChart({ years, a, b }: { years: YearBar[]; a: { key: 'margin' | 'ro
         return (
           <g key={t}>
             <line x1={pad.l} x2={w - pad.r} y1={yy} y2={yy} stroke="rgba(148,163,184,0.14)" />
-            <text x={pad.l - 4} y={yy + 3} textAnchor="end" fill={DIM} fontSize="9">{Math.round(label)}</text>
+            <text x={pad.l - 4} y={yy + 3} textAnchor="end" fill={DIM} fontSize="11.5">{Math.round(label)}</text>
           </g>
         );
       })}
       <path d={path(a.key)} fill="none" stroke={a.color} strokeWidth="2" />
       <path d={path(b.key)} fill="none" stroke={b.color} strokeWidth="2" />
       {years.map((row, i) => (
-        <text key={row.label} x={x(i)} y={h - 6} textAnchor="middle" fill={DIM} fontSize="10">{row.label}</text>
+        <text key={row.label} x={x(i)} y={h - 6} textAnchor="middle" fill={DIM} fontSize="11.5">{row.label}</text>
       ))}
     </svg>
   );
@@ -128,7 +128,7 @@ function Performance({ years }: { years: YearBar[] }) {
             {row.sales != null && <rect x={cx - barW - 1} y={yBar(row.sales)} width={barW} height={Math.max(0, pad.t + innerH - yBar(row.sales))} fill={BLUE} rx="1" />}
             {row.profit != null && <rect x={cx + 1} y={yBar(row.profit)} width={barW} height={Math.max(0, pad.t + innerH - yBar(row.profit))} fill={GREEN} rx="1" />}
             {row.margin != null && <circle cx={cx} cy={yLine(row.margin)} r="3" fill={ACCENT} />}
-            <text x={cx} y={h - 6} textAnchor="middle" fill={DIM} fontSize="10">{row.label}</text>
+            <text x={cx} y={h - 6} textAnchor="middle" fill={DIM} fontSize="11.5">{row.label}</text>
           </g>
         );
       })}
@@ -167,7 +167,7 @@ function Flow({ steps }: { steps: FlowStep[] }) {
         return (
           <g key={b.label}>
             <rect x={cx - 10} y={top} width="20" height={Math.max(1, bot - top)} fill={color} rx="1" />
-            <text x={cx} y={h - 18} textAnchor="middle" fill={DIM} fontSize="8">{b.label}</text>
+            <text x={cx} y={h - 18} textAnchor="middle" fill={DIM} fontSize="11">{b.label}</text>
           </g>
         );
       })}
@@ -194,7 +194,7 @@ function Dots({ years, field, color }: { years: YearBar[]; field: 'sales' | 'eps
       {years.map((row, i) => row[field] == null ? null : (
         <g key={row.label}>
           <circle cx={x(i)} cy={y(row[field] as number)} r="4.5" fill={color} />
-          <text x={x(i)} y={h - 6} textAnchor="middle" fill={DIM} fontSize="10">{row.label}</text>
+          <text x={x(i)} y={h - 6} textAnchor="middle" fill={DIM} fontSize="11.5">{row.label}</text>
         </g>
       ))}
     </svg>
@@ -217,7 +217,7 @@ function DebtChart({ years }: { years: YearBar[] }) {
           <g key={row.label}>
             {row.debt != null && <rect x={cx - 12} y={y(Math.max(row.debt, 0))} width="10" height={Math.max(1, base - y(Math.max(row.debt, 0)))} fill={BLUE} />}
             {row.fcf != null && <rect x={cx + 2} y={y(Math.max(row.fcf, 0))} width="10" height={Math.max(1, base - y(Math.max(row.fcf, 0)))} fill={GREEN} />}
-            <text x={cx} y={h - 6} textAnchor="middle" fill={DIM} fontSize="10">{row.label}</text>
+            <text x={cx} y={h - 6} textAnchor="middle" fill={DIM} fontSize="11.5">{row.label}</text>
           </g>
         );
       })}

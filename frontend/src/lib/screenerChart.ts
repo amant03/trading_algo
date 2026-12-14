@@ -33,13 +33,13 @@ export function isScreenerDays(value: number): boolean {
   return DAY_SET.has(value);
 }
 
-/** Screener light-theme chart colours (skeleton.css). */
-export const CHART_LINE = 'hsl(243, 93%, 67%)';
-export const CHART_BAR = 'hsl(225, 90%, 88%)';
-export const CHART_BAR_ACTIVE = 'hsl(243, 72%, 63%)';
+/** Chart colours: cobalt for the ratio line, pale cobalt bars, distinct hues only for margin lines. */
+export const CHART_LINE = '#2563eb';
+export const CHART_BAR = '#bfdbfe';
+export const CHART_BAR_ACTIVE = '#1d4ed8';
 export const CHART_OPM = '#f08c00';
 export const CHART_NPM = '#0ea5a0';
-export const CHART_MEDIAN = 'hsl(0, 0%, 70%)';
+export const CHART_MEDIAN = '#94a3b8';
 
 const BAR_METRICS = new Set(['EPS', 'Quarter Sales', 'Sales', 'Book value', 'EBITDA', 'Quarter EBITDA']);
 
