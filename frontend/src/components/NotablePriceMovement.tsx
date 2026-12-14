@@ -133,10 +133,11 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
 
   const fallback = useMemo(() => movesFromCandles(rows), [rows]);
   const fromSource = data?.movements.length ? data.movements : [];
-  // A saved row written before the parser kept the full timeline may contain
-  // only three entries. Prefer it once it has a real timeline; otherwise use
-  // the NSE-derived month so the card never shows three when more exist.
-  const usingSource = fromSource.length >= 5 || !fallback.length;
+  // The Perplexity timeline is the source of truth whenever it has any
+  // entries - many mid caps legitimately have only 1-4. The NSE-derived
+  // moves are only a fallback for symbols with no timeline at all; never
+  // replace a short real timeline with a month of generic candle closes.
+  const usingSource = fromSource.length > 0;
   const movements = usingSource ? fromSource : fallback;
 
   if (!loading && !movements.length) return null;
