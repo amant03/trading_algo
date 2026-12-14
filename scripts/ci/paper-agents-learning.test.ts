@@ -33,6 +33,8 @@ const feature = (partial: Partial<SetupFeatures> = {}): SetupFeatures => ({
   regime: 'NIFTY up',
   news: 'no fresh news',
   strength: 'medium signal',
+  side: 'long',
+  horizon: 'intraday',
   ...partial,
 });
 
@@ -53,6 +55,8 @@ const buy = (time: string, setup: SetupFeatures): Trade => ({
   stopPrice: 3360,
   targetPrice: 3520,
   setup,
+  dir: 1,
+  horizon: 'intraday',
 });
 
 const sell = (time: string, pnl: number, setup: SetupFeatures): Trade => ({
@@ -93,6 +97,39 @@ assert(trips[0].setup.rsi === 'RSI 45–55', 'entry setup must ride on the round
 
 // An exit without a matching entry is not a round trip and must not invent one.
 assert(collectTrips([day([sell('11:10', 86, setup)])]).length === 0, 'orphan exits are ignored');
+
+// Short pairing: SELL entry first, BUY cover later — still one round trip,
+// carrying the short entry's tape.
+const shortSetup = feature({ side: 'short', horizon: 'swing', trend: 'below SMA20' });
+const shortEntry: Trade = { ...buy('10:05', shortSetup), side: 'SELL', dir: -1, horizon: 'swing' };
+const shortCover: Trade = {
+  ...buy('11:20', shortSetup),
+  side: 'BUY',
+  dir: -1,
+  horizon: 'swing',
+  price: 3380,
+  pnl: 96,
+  retPct: 1.46,
+  exitClass: 'take-profit',
+  reason: 'Banked',
+};
+const shortTrips = collectTrips([day([shortEntry, shortCover])]);
+assert(shortTrips.length === 1, `expected one short round trip, got ${shortTrips.length}`);
+assert(shortTrips[0].dir === -1 && shortTrips[0].horizon === 'swing', 'short trip keeps direction and horizon');
+assert(shortTrips[0].setup.side === 'short', 'short trip carries the short entry tape');
+
+// Cross-day pairing is keyed by direction+horizon: a swing entry on day 1
+// does NOT pair with an intraday exit on day 2, but does with a swing exit.
+const mismatchDay1 = { ...day([{ ...buy('15:10', shortSetup), dir: 1, horizon: 'swing' }]), date: '2026-12-10' } as unknown as DayFile;
+const mismatchDay2 = { ...day([sell('10:00', 120, shortSetup)]), date: '2026-12-11' } as unknown as DayFile;
+assert(collectTrips([mismatchDay2, mismatchDay1]).length === 0, 'no pairing across mismatched horizons is invented');
+// Same direction+horizon across days does pair:
+const swingBuy: Trade = { ...buy('15:10', shortSetup), dir: 1, horizon: 'swing' };
+const swingSell: Trade = { ...sell('10:00', 120, shortSetup), dir: 1, horizon: 'swing' };
+const cd1 = { ...day([swingBuy]), date: '2026-12-10' } as unknown as DayFile;
+const cd2 = { ...day([swingSell]), date: '2026-12-11' } as unknown as DayFile;
+const crossSwing = collectTrips([cd2, cd1]);
+assert(crossSwing.length === 1 && crossSwing[0].heldMin === 18 * 60 + 50, `cross-day swing trip pairs with heldMin 1130, got ${JSON.stringify(crossSwing)}`);
 
 // --- feature leaderboard ------------------------------------------------------
 const winners = Array.from({ length: 3 }, () => ({ ...trips[0], pnl: 60 }));
