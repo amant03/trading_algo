@@ -19,7 +19,10 @@ function urlsFor(symbol: string): string[] {
 
 function hasRead(entry: ConcallEntry | null): boolean {
   if (!entry) return false;
-  return callsOf(entry).some((c) => isUsableSummary(c.summary));
+  // The panel opens on the latest call: an older usable call must not stop
+  // the live fallback when the latest brief itself is unusable boilerplate.
+  const first = callsOf(entry)[0];
+  return Boolean(first && isUsableSummary(first.summary));
 }
 
 async function storedConcall(key: string): Promise<ConcallEntry | null> {
