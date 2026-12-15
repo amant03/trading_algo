@@ -6,6 +6,7 @@ import { classifySentiment } from '../lib/sentiment';
 import { marketMood, moodOf, type MoodFactor } from '../lib/marketMood';
 import { openAndScrollToId } from '../lib/dashScroll';
 import { shortCompanyName } from '../lib/companyName';
+import LivePrice from './LivePrice';
 import type { Instrument, NewsItem, Snapshot } from '../types';
 
 interface IndexQuote {
@@ -109,7 +110,7 @@ function IndexRow({ label, quote, ready }: { label: string; quote: IndexQuote | 
     <div className="mks-index">
       <span className="mks-index-k">{label}</span>
       <span className="mks-index-v">
-        <b className="mono">{quote ? fmt(quote.price) : '—'}</b>
+        <LivePrice quoteKey={quote?.symbol ?? label} price={quote?.price ?? null} live={ready && quote != null} className="mono" />
         <small className={quote ? (pct >= 0 ? 'up' : 'down') : 'dim'}>{quote ? fmtPct(pct) : 'waiting'}</small>
       </span>
       <span className="mks-index-bar" aria-hidden="true">
@@ -215,7 +216,7 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
     return [...source]
       .filter((row) => row.changePct > 0)
       .sort((a, b) => b.changePct - a.changePct)
-      .slice(0, 4);
+      .slice(0, 3);
   }, [list, overview]);
 
   const losers = useMemo(() => {
@@ -223,8 +224,24 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
     return [...source]
       .filter((row) => row.changePct < 0)
       .sort((a, b) => a.changePct - b.changePct)
-      .slice(0, 4);
+      .slice(0, 3);
   }, [list, overview]);
+
+  // The five most major headlines: high impact first, then directional tone,
+  // keeping feed order inside each tier.
+  const topNews = useMemo(() => {
+    const rank = (item: NewsItem): number => {
+      const imp = String(item.impact ?? '').toUpperCase();
+      const tone = String(toneOfNews(item)).toLowerCase();
+      const directional = tone === 'bullish' || tone === 'bearish' ? 0 : 1;
+      return (imp === 'HIGH' ? 0 : imp === 'MEDIUM' ? 1 : 2) * 10 + directional;
+    };
+    return news
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
+      .slice(0, 5)
+      .map((entry) => entry.item);
+  }, [news]);
 
   const sectors = useMemo(
     () => [...(overview?.sectorPerformance ?? [])].sort((a, b) => b.changePct - a.changePct),
@@ -270,6 +287,25 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
           <MoodGauge score={mood.score} />
           <div className="mks-mood-word">{mood.label}</div>
           <div className="mks-mood-of">mood score</div>
+          <div className="mks-topnews">
+            <span className="mks-sub-label">Top news</span>
+            {topNews.map((item, index) => (
+              <div className="mks-news-item" key={`${item.id}-${index}`}>
+                {item.url ? (
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    {item.headline}
+                  </a>
+                ) : (
+                  <span>{item.headline}</span>
+                )}
+                <small>
+                  {item.source}
+                  {item.publishedAt ? ` · ${fmtSessionStamp(item.publishedAt)}` : ''}
+                </small>
+              </div>
+            ))}
+            {!topNews.length && <span className="dim mks-empty">No headlines yet.</span>}
+          </div>
         </div>
 
         <div className="mks-main">
@@ -354,13 +390,22 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
 
           {sectors.length ? (
             <div className="mks-sectors">
-              <span className="mks-sub-label">Sectors today</span>
-              <div className="mks-sector-list">
-                {sectors.map((sector) => (
-                  <span key={sector.sector} className={cls('mks-sector', sector.changePct >= 0 ? 'up' : 'down')}>
-                    <b>{sector.sector}</b>
-                    <i className="mono">{fmtPct(sector.changePct)}</i>
-                  </span>
+              <div className="mks-sector-col">
+                <span className="mks-sub-label">Trending today</span>
+                {sectors.slice(0, 3).map((sector) => (
+                  <div className="mks-sector-row" key={sector.sector}>
+                    <b title={sector.sector}>{sector.sector}</b>
+                    <span className={cls('mono', sector.changePct >= 0 ? 'up' : 'down')}>{fmtPct(sector.changePct)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mks-sector-col">
+                <span className="mks-sub-label">Lagging today</span>
+                {[...sectors].slice(-3).reverse().map((sector) => (
+                  <div className="mks-sector-row" key={sector.sector}>
+                    <b title={sector.sector}>{sector.sector}</b>
+                    <span className={cls('mono', sector.changePct >= 0 ? 'up' : 'down')}>{fmtPct(sector.changePct)}</span>
+                  </div>
                 ))}
               </div>
             </div>
@@ -375,30 +420,29 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
             <span>
               News: {newsCounts.positive} good · {newsCounts.negative} bad · {newsCounts.neutral} neutral
             </span>
-            <details className="disclosure mks-more-detail" data-ux-disclosure data-tier="2">
-              <summary>How this read is built</summary>
-              <div className="mks-more-body">
-                <p>
-                  Price action and breadth carry most of the weight; news tone is a smaller check. Missing inputs
-                  are dropped and the remaining weights re-normalised. News tone is a keyword read of the headline
-                  feed, not a language model. A read of the latest session, not a forecast or investment advice.
-                </p>
-                <div className="mks-factors">
-                  {mood.factors.map((factor) => (
-                    <div className="mks-factor" key={factor.key}>
-                      <span className="mks-factor-copy">
-                        <b>{factor.label}</b>
-                        <small>{factor.detail}</small>
-                      </span>
-                      <span className="mks-factor-track" aria-hidden="true">
-                        <i className={factorTone(factor)} style={{ width: `${factor.score == null ? 0 : factor.score}%` }} />
-                      </span>
-                      <span className="mks-factor-value mono">{factor.score == null ? '—' : Math.round(factor.score)}</span>
-                    </div>
-                  ))}
+          </div>
+
+          <div className="mks-more-body">
+            <span className="mks-more-title">How this read is built</span>
+            <p>
+              Price action and breadth carry most of the weight; news tone is a smaller check. Missing inputs
+              are dropped and the remaining weights re-normalised. News tone is a keyword read of the headline
+              feed, not a language model. A read of the latest session, not a forecast or investment advice.
+            </p>
+            <div className="mks-factors">
+              {mood.factors.map((factor) => (
+                <div className="mks-factor" key={factor.key}>
+                  <span className="mks-factor-copy">
+                    <b>{factor.label}</b>
+                    <small>{factor.detail}</small>
+                  </span>
+                  <span className="mks-factor-track" aria-hidden="true">
+                    <i className={factorTone(factor)} style={{ width: `${factor.score == null ? 0 : factor.score}%` }} />
+                  </span>
+                  <span className="mks-factor-value mono">{factor.score == null ? '—' : Math.round(factor.score)}</span>
                 </div>
-              </div>
-            </details>
+              ))}
+            </div>
           </div>
         </div>
       </div>
