@@ -65,7 +65,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, rmSync } from 'fs';
 import { createHash } from 'crypto';
-import { join } from 'path';
+import { join, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { parseConcallDocs, type ConcallDoc } from './concall-mine.ts';
@@ -95,14 +95,15 @@ const FORCE_FULL = process.env.DEPS_FULL === '1';
 /** Screener page-missing names are retried on this long fuse, not monthly. */
 const NOPAGE_STALE_DAYS = 30;
 const DEFAULT_OUT_FILE = join(process.cwd(), 'frontend', 'public', 'dependencies.json');
+function resolveStorePath(envVal: string | undefined): string {
+  const v = (envVal ?? '').trim();
+  if (!v) return DEFAULT_OUT_FILE;
+  return isAbsolute(v) ? v : join(process.cwd(), v);
+}
 /** Output may be redirected (CI shards write shard files, merged later). */
-const OUT_FILE = (process.env.DEPS_OUT_FILE ?? '').trim()
-  ? join(process.cwd(), process.env.DEPS_OUT_FILE!.trim())
-  : DEFAULT_OUT_FILE;
+const OUT_FILE = resolveStorePath(process.env.DEPS_OUT_FILE);
 /** Input store may differ from output (shards read the shared base). */
-const IN_FILE = (process.env.DEPS_IN_FILE ?? '').trim()
-  ? join(process.cwd(), process.env.DEPS_IN_FILE!.trim())
-  : DEFAULT_OUT_FILE;
+const IN_FILE = resolveStorePath(process.env.DEPS_IN_FILE);
 /** CI matrix sharding: DEPS_SHARD_INDEX of DEPS_SHARD_TOTAL (0-based). */
 const SHARD_TOTAL = Math.max(1, Math.floor(envNum('DEPS_SHARD_TOTAL', 1)));
 const SHARD_INDEX = Math.min(SHARD_TOTAL - 1, Math.max(0, Math.floor(envNum('DEPS_SHARD_INDEX', 0))));
@@ -602,7 +603,7 @@ function mineIncludeLists(text: string, source: string, selfSym: string): DepRow
     // "Suppliers are governed by…", "customers are based in…" are prose, not
     // name lists; and a list introduced right after a related-party/group
     // heading in an AR is a group-entity table, not a customer book.
-    if (/\b(governed by|aligned with|based in|located in|headquartered|incorporated in|listed on|engaged in|spread across)\b/i.test(chunk)) continue;
+    if (/\b(governed by|aligned with|based in|located in|headquartered|incorporated in|listed on|engaged in|spread across|statutory dues|not applicable|family run)\b/i.test(chunk)) continue;
     const beforeCtx = flat.slice(Math.max(0, m.index - 90), m.index);
     if (/related part|subsidiar|associate compan|joint venture|group entit|directorship/i.test(`${beforeCtx} ${m[0].slice(0, 40)}`)) continue;
     const side: 'supplier' | 'customer' = /supplier|vendor/.test(l) ? 'supplier' : 'customer';
@@ -612,6 +613,7 @@ function mineIncludeLists(text: string, source: string, selfSym: string): DepRow
       // Table fragments ("Tejas Networks Limited 1 -") carry column numbers
       // inside the would-be name; real company names almost never do.
       if (/\d/.test(part) && !/\b(3m|63)\b/i.test(part)) continue;
+      if (/\(esg\)/i.test(part)) continue;
       const resolved = resolveByName(part, selfSym) ?? findListedInText(part, selfSym)[0];
       const co = resolved && evidenceSupports(resolved, `${m[0]} ${part}`) ? resolved : null;
       const fallback = co ? null : cleanDisplayName(part);
