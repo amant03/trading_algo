@@ -231,8 +231,8 @@ const defaultHosts = defaults.map((d) => {
     return '';
   }
 });
-assert.ok(defaultHosts.includes('ruf.st'), 'ruf.st is a default mirror');
-assert.ok(defaultHosts.includes('xcopy.uk'), 'xcopy.uk is a default mirror');
+assert.equal(defaultHosts.filter((h) => h === 'ruf.st').length, 1, 'ruf.st is a default mirror');
+assert.equal(defaultHosts.filter((h) => h === 'xcopy.uk').length, 1, 'xcopy.uk is a default mirror');
 assert.ok(defaults.length >= 4, 'pool has spare mirrors for when one flaps');
 
 // CNBC-TV18 ticker handle regression: @CNBCTV18 belongs to an unrelated
