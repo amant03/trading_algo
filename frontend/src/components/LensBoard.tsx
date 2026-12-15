@@ -15,6 +15,8 @@ import {
   type TechRow,
 } from '../lib/lenses';
 import { loadTech } from '../lib/screenData';
+import { techInfoFor } from '../lib/techInfo';
+import InfoTip from './InfoTip';
 import type { StockAnalysis } from '../types';
 
 type Lens = 'technical' | 'fundamental' | 'combined';
@@ -93,16 +95,20 @@ function PointTable({ title, weight, rows }: { title: string; weight: string; ro
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.label}>
-                <td>
-                  {r.label}
-                  {r.extra ? <div className="name-cell">{r.extra}</div> : null}
-                </td>
-                <td className="mono">{r.value}</td>
-                <td><Sig signal={r.signal} /></td>
-              </tr>
-            ))}
+            {rows.map((r) => {
+              const info = techInfoFor(r.label);
+              return (
+                <tr key={r.label}>
+                  <td>
+                    {r.label}
+                    {info && <> <InfoTip above text={info} label={`What ${r.label} means`} /></>}
+                    {r.extra ? <div className="name-cell">{r.extra}</div> : null}
+                  </td>
+                  <td className="mono">{r.value}</td>
+                  <td><Sig signal={r.signal} /></td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

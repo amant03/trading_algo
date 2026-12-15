@@ -1653,3 +1653,85 @@ body .bb-chart text {
 .pt-book-grid span { font-size: 11px; font-weight: 600; color: var(--muted); }
 .pt-book-grid b { font-size: 15px; font-variant-numeric: tabular-nums; }
 .pt-book-grid small { font-size: 10px; color: var(--dim); line-height: 1.4; }
+
+/* ---------- peer comparison: pinned company column ---------- */
+/* The sticky first column must be opaque in every row state. The self row
+   used --accent-soft (rgba 7%), so ratio text scrolled straight through
+   behind the company name. Fixed width + clipped cell + a flex name row
+   keep long names and the "This company"/Compare tags inside the column. */
+body .peer-table .peer-co {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: 208px;
+  min-width: 208px;
+  max-width: 208px;
+  overflow: hidden;
+  border-right: 1px solid var(--line2);
+  background: var(--panel);
+}
+body .peer-table th.peer-co {
+  z-index: 3;
+  background: var(--bg2);
+}
+body .peer-table tbody tr:nth-child(even) td.peer-co {
+  background: var(--bg2);
+}
+body .peer-table tr.is-self td.peer-co {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+body .peer-table tbody tr.is-self:nth-child(even) td.peer-co {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg2));
+}
+body .peer-table tfoot td.peer-co {
+  background: var(--bg2);
+}
+.peer-co-in {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.peer-co-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peer-co-in .peer-self-tag,
+.peer-co-in .peer-ai {
+  flex: none;
+}
+
+/* ---------- technical ratio "i" tips: window opens above the button ---------- */
+body .ratio-info {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+body .ratio-info--above .ratio-info-pop {
+  top: auto;
+  bottom: calc(100% + 6px);
+  right: auto;
+  left: 50%;
+  transform: translateX(-42%);
+}
+/* Right-edge placements (chart footer stats) anchor by their right edge. */
+body .ratio-info--above-right .ratio-info-pop {
+  left: auto;
+  right: -4px;
+  transform: none;
+}
+/* Keep the tip inside the name cluster (indicator deck, rating list). */
+.ind-name-group,
+.rating-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* Table cells clip absolutely-positioned tips; the lens modal scrolls as a
+   whole, so let its tables overflow visibly for the above-window. */
+body .lens-modal .table-wrap {
+  overflow: visible;
+}

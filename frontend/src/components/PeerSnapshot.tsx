@@ -107,12 +107,14 @@ export default function PeerSnapshot({
                     )}
                     <tr className={row.self ? 'is-self' : undefined}>
                       <td className="peer-co" title={row.note ?? undefined}>
-                        {row.self || !row.symbol || !/[A-Z]/i.test(row.symbol) ? (
-                          <strong>{row.name}</strong>
-                        ) : (
-                          <Link to={`/stock/${row.symbol}`}>{row.name}</Link>
-                        )}
-                        {row.self && <span className="peer-self-tag">This company</span>}
+                        <span className="peer-co-in">
+                          {row.self || !row.symbol || !/[A-Z]/i.test(row.symbol) ? (
+                            <strong className="peer-co-name" title={row.name}>{row.name}</strong>
+                          ) : (
+                            <Link className="peer-co-name" title={row.name} to={`/stock/${row.symbol}`}>{row.name}</Link>
+                          )}
+                          {row.self && <span className="peer-self-tag">This company</span>}
+                        </span>
                       </td>
                       {columns.map((index) => (
                         <td key={sheet.columns[index].id}>{row.cells[index]?.text ?? '-'}</td>

@@ -18,6 +18,7 @@ import {
   resolveRatio,
   type ShownColumn,
 } from '../lib/peerRatios';
+import { loadShareholdingMap, type ShareholdingRow } from '../lib/shareholding';
 
 const PREF_KEY = 'peer-compare-cols-v1';
 
@@ -87,6 +88,18 @@ export default function CompetitionPanel({
   const [hits, setHits] = useState<SuggestHit[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [sort, setSort] = useState<{ id: string; dir: 1 | -1 } | null>(null);
+  // Screener shareholding pattern (promoter/FII). The quote-feed proxy in
+  // analysis metrics is 0/missing for many names — e.g. Lupin shows 0%
+  // here while the pattern panel reports 46.84%. Pattern wins.
+  const [holdings, setHoldings] = useState<Record<string, ShareholdingRow>>({});
+
+  useEffect(() => {
+    let live = true;
+    loadShareholdingMap()
+      .then((map) => { if (live) setHoldings(map); })
+      .catch(() => { /* fall back to metrics-only holdings */ });
+    return () => { live = false; };
+  }, []);
 
   const save = (next: Prefs) => {
     setPrefs(next);
@@ -154,7 +167,8 @@ export default function CompetitionPanel({
       const live = snapshots[row.symbol]?.price;
       if (live != null && Number.isFinite(live)) return live;
     }
-    return ratioById(col.ratioId)?.read(analysis) ?? null;
+    const sh = holdings[row.symbol.toUpperCase()];
+    return ratioById(col.ratioId)?.read(analysis, sh ? { promoter: sh.promoter, fii: sh.fii } : undefined) ?? null;
   };
 
   const textFor = (row: ViewRow, col: ShownColumn): string => {
@@ -175,7 +189,7 @@ export default function CompetitionPanel({
       if (bv == null) return -1;
       return (av - bv) * sort.dir;
     });
-  }, [rows, sort, columns, fundamentals, snapshots]);
+  }, [rows, sort, columns, fundamentals, snapshots, holdings]);
 
   useEffect(() => {
     const q = query.trim();
@@ -403,20 +417,22 @@ export default function CompetitionPanel({
               {ordered.map((r) => (
                 <tr key={r.key} className={r.self ? 'is-self' : undefined}>
                   <td className="peer-co" title={r.note ?? undefined}>
-                    {r.symbol && !r.self ? (
-                      <button type="button" onClick={() => navigate(`/stock/${r.symbol}`)}>{r.name}</button>
-                    ) : (
-                      <strong>{r.name}</strong>
-                    )}
-                    {r.symbol && !r.self && onContext && (
-                      <button
-                        type="button"
-                        className="peer-ai"
-                        onClick={() => onContext(`compare ${symbol} vs ${r.symbol}`)}
-                      >
-                        Compare
-                      </button>
-                    )}
+                    <span className="peer-co-in">
+                      {r.symbol && !r.self ? (
+                        <button type="button" className="peer-co-name" title={r.name} onClick={() => navigate(`/stock/${r.symbol}`)}>{r.name}</button>
+                      ) : (
+                        <strong className="peer-co-name" title={r.name}>{r.name}</strong>
+                      )}
+                      {r.symbol && !r.self && onContext && (
+                        <button
+                          type="button"
+                          className="peer-ai"
+                          onClick={() => onContext(`compare ${symbol} vs ${r.symbol}`)}
+                        >
+                          Compare
+                        </button>
+                      )}
+                    </span>
                   </td>
                   {columns.map((c) => (
                     <td key={c.id}>{textFor(r, c)}</td>

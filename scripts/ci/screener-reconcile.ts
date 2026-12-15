@@ -4,7 +4,9 @@
  * Screener is the authority for Indian fundamentals. The nightly shareholding
  * collector already fetches the Screener page; this step reuses those parsed
  * ratios (no extra network calls) and overwrites conflicting Yahoo/Finology
- * values for the refreshed batch.
+ * values for the refreshed batch. The same rows carry promoter/FII holdings,
+ * which overwrite the quote feed's insiders/institutions proxy (0 for Lupin
+ * despite a 46.84% pattern promoter stake).
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,6 +24,9 @@ interface Ratios {
 
 interface ShareRow {
   asOf?: string;
+  /** Screener shareholding pattern: promoter + promoter group %, FII %. */
+  promoter?: number | null;
+  fii?: number | null;
   ratios?: Ratios | null;
 }
 
@@ -52,6 +57,22 @@ function setIfNumber(metrics: Record<string, number | null>, key: string, value:
   return true;
 }
 
+/**
+ * Holdings follow the codebase convention (lib/funda.ts buildEntry): a real
+ * figure is kept, anything else becomes null so the UI shows "—" instead of
+ * a fabricated 0%. The artifact spells "no such bucket" as null (HDFC Bank
+ * publishes no Promoters row) and omits the key entirely on rows that carry
+ * ratios only — absent key leaves metrics alone, a present null clears a
+ * stale quote-feed value.
+ */
+function setHolding(metrics: Record<string, number | null>, key: string, value: number | null | undefined): boolean {
+  if (value === undefined) return false;
+  const next = value != null && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null;
+  if (metrics[key] === next) return false;
+  metrics[key] = next;
+  return true;
+}
+
 export function applyScreenerRatios(
   analysis: Analysis,
   shareholding: ShareArtifact,
@@ -61,22 +82,32 @@ export function applyScreenerRatios(
   const symbols: string[] = [];
   for (const [symbol, row] of Object.entries(shareholding.data ?? {})) {
     const stock = analysis.stocks?.[symbol];
-    if (!stock || !row.ratios) continue;
+    if (!stock) continue;
     const metrics = (stock.metrics ??= {});
     let touched = false;
-    touched = setIfNumber(metrics, 'pe', row.ratios.pe) || touched;
-    touched = setIfNumber(metrics, 'roe', row.ratios.roe) || touched;
-    touched = setIfNumber(metrics, 'roce', row.ratios.roce) || touched;
-    touched = setIfNumber(metrics, 'bookValue', row.ratios.bookValue) || touched;
-    touched = setIfNumber(metrics, 'dividendYield', row.ratios.dividendYield) || touched;
-    touched = setIfNumber(metrics, 'fiftyTwoWeekHigh', row.ratios.high) || touched;
-    touched = setIfNumber(metrics, 'fiftyTwoWeekLow', row.ratios.low) || touched;
 
-    const price = stock.price;
-    const bookValue = row.ratios.bookValue;
-    if (price != null && price > 0 && bookValue != null && bookValue > 0) {
-      metrics.pb = Math.round((price / bookValue) * 100) / 100;
-      touched = true;
+    // Promoter/FII from the shareholding pattern itself. The quote feed's
+    // insiders/institutions proxy is 0 or missing for many names (Lupin:
+    // promoterHolding 0 while the pattern reports 46.84%), which shipped a
+    // "0%" peer cell next to a correct pattern panel. Screener wins.
+    touched = setHolding(metrics, 'promoterHolding', row.promoter) || touched;
+    touched = setHolding(metrics, 'fiiHolding', row.fii) || touched;
+
+    if (row.ratios) {
+      touched = setIfNumber(metrics, 'pe', row.ratios.pe) || touched;
+      touched = setIfNumber(metrics, 'roe', row.ratios.roe) || touched;
+      touched = setIfNumber(metrics, 'roce', row.ratios.roce) || touched;
+      touched = setIfNumber(metrics, 'bookValue', row.ratios.bookValue) || touched;
+      touched = setIfNumber(metrics, 'dividendYield', row.ratios.dividendYield) || touched;
+      touched = setIfNumber(metrics, 'fiftyTwoWeekHigh', row.ratios.high) || touched;
+      touched = setIfNumber(metrics, 'fiftyTwoWeekLow', row.ratios.low) || touched;
+
+      const price = stock.price;
+      const bookValue = row.ratios.bookValue;
+      if (price != null && price > 0 && bookValue != null && bookValue > 0) {
+        metrics.pb = Math.round((price / bookValue) * 100) / 100;
+        touched = true;
+      }
     }
 
     if (touched) {

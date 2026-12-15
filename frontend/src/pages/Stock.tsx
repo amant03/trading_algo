@@ -9,7 +9,6 @@ import { DirectionBadge, GradeBadge } from '../components/Badge';
 import AdvChart, { ADV_RANGES, type AdvRangeId } from '../components/charts/AdvChart';
 import { STRAT_LABEL } from '../components/SignalFeed';
 import CompetitionPanel from '../components/CompetitionPanel';
-import ReportsPanel from '../components/ReportsPanel';
 import FundamentalsFinancials from '../components/FundamentalsFinancials';
 import KeyRatios from '../components/KeyRatios';
 import AIAnalyst from '../components/AIAnalyst';
@@ -29,6 +28,8 @@ import RatioCharts from '../components/RatioCharts';
 import FundamentalCharts from '../components/FundamentalCharts';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
+import InfoTip from '../components/InfoTip';
+import { techInfoFor } from '../lib/techInfo';
 import { technicalRating, analystRating } from '../lib/ratings';
 import { filterRelevantNews } from '../lib/newsRelevance';
 import OverviewFinance from '../components/OverviewFinance';
@@ -288,10 +289,14 @@ function BiasPill({ bias, label }: { bias: 'bullish' | 'bearish' | 'neutral'; la
 }
 
 function IndCard({ name, value, bias, why }: { name: string; value: string; bias: 'bullish' | 'bearish' | 'neutral'; why: string }) {
+  const info = techInfoFor(name);
   return (
     <div className="ind-card">
       <div className="ind-head">
-        <span className="ind-name">{name}</span>
+        <span className="ind-name-group">
+          <span className="ind-name">{name}</span>
+          {info && <InfoTip above text={info} label={`What ${name} means`} />}
+        </span>
         <BiasPill bias={bias} />
       </div>
       <div className="ind-val">{value}</div>
@@ -555,7 +560,11 @@ function TechnicalTab({ upper, livePrice, liveTs, marketLabel = 'NSE' }: { upper
               <ul>
                 {(techRating.oscillators.length ? techRating.oscillators : [{ name: 'Waiting for candles', value: '-', signal: 'neutral' as const }]).map((item) => (
                   <li key={item.name} className={item.signal}>
-                    <span>{item.name}</span><b>{item.value}</b>
+                    <span className="rating-item-name">
+                      <span>{item.name}</span>
+                      {techInfoFor(item.name) && <InfoTip above text={techInfoFor(item.name)!} label={`What ${item.name} means`} />}
+                    </span>
+                    <b>{item.value}</b>
                   </li>
                 ))}
               </ul>
@@ -565,7 +574,11 @@ function TechnicalTab({ upper, livePrice, liveTs, marketLabel = 'NSE' }: { upper
               <ul>
                 {(techRating.movingAverages.length ? techRating.movingAverages : [{ name: 'Waiting for candles', value: '-', signal: 'neutral' as const }]).map((item) => (
                   <li key={item.name} className={item.signal}>
-                    <span>{item.name}</span><b>{item.value}</b>
+                    <span className="rating-item-name">
+                      <span>{item.name}</span>
+                      {techInfoFor(item.name) && <InfoTip above text={techInfoFor(item.name)!} label={`What ${item.name} means`} />}
+                    </span>
+                    <b>{item.value}</b>
                   </li>
                 ))}
               </ul>
@@ -1405,8 +1418,6 @@ export default function Stock() {
               <div id="peer-comparison">
                 <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
               </div>
-
-              <ReportsPanel symbol={upper} name={name} reports={analysis?.reports ?? null} />
 
               <div className="panel">
                 <div className="panel-title">
