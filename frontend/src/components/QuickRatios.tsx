@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SectorRatioCard, StockAnalysis } from '../types';
 import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } from '../lib/ratios';
+import { loadShareholding, type ShareholdingRow } from '../lib/shareholding';
 
 function num(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -13,6 +14,14 @@ function num(value: number | null | undefined, digits = 2): string {
 function pct(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—';
   return `${num(value, 2)}%`;
+}
+
+/** Pattern promoter % wins over the quote-feed proxy (0/missing for Lupin
+ *  while the pattern reports 46.84%). A zero from either reads as
+ *  unavailable, never a fabricated 0.00%. */
+function promoterHolding(pattern: number | null | undefined, metrics: number | null | undefined): number | null {
+  const v = pattern != null && Number.isFinite(pattern) ? pattern : metrics;
+  return v != null && Number.isFinite(v) && v > 0 ? v : null;
 }
 
 function cr(value: number | null | undefined): string {
@@ -80,10 +89,12 @@ function finologyRows(live?: RatioEssential[], stored?: SectorRatioCard[]): Row[
  *  the stored analysis as the fallback. */
 export default function QuickRatios({ symbol, analysis }: { symbol: string; analysis?: StockAnalysis }) {
   const [ratios, setRatios] = useState<RatiosSnapshot | null>(null);
+  const [pattern, setPattern] = useState<ShareholdingRow | null>(null);
 
   useEffect(() => {
     let live = true;
     setRatios(null);
+    setPattern(null);
     loadRatios(symbol)
       .then((data) => {
         if (live) setRatios(data);
@@ -91,6 +102,11 @@ export default function QuickRatios({ symbol, analysis }: { symbol: string; anal
       .catch(() => {
         if (live) setRatios(null);
       });
+    loadShareholding(symbol)
+      .then((row) => {
+        if (live) setPattern(row);
+      })
+      .catch(() => { /* metrics-only promoter figure remains */ });
     return () => {
       live = false;
     };
@@ -114,7 +130,7 @@ export default function QuickRatios({ symbol, analysis }: { symbol: string; anal
     { label: 'Book Value (TTM)', value: num(pick(snap?.bookValue, m?.bookValue)) },
     { label: 'CASH', value: '—' },
     { label: 'DEBT', value: '—' },
-    { label: 'Promoter Holding', value: pct(m?.promoterHolding) },
+    { label: 'Promoter Holding', value: pct(promoterHolding(pattern?.promoter, m?.promoterHolding)) },
     { label: 'EPS (TTM)', value: num(m?.eps) },
     { label: 'Sales Growth', value: pct(m?.revenueGrowth) },
     { label: 'ROE', value: pct(pick(snap?.roe, m?.roe)) },

@@ -3,6 +3,8 @@ import { get } from '../api';
 import { useLive } from '../ws';
 import { fmt } from '../format';
 import { computeTech, patternList, answer, stanceColor } from '../ai';
+import { techInfoFor } from '../lib/techInfo';
+import InfoTip from './InfoTip';
 import type { AiAnswer } from '../ai';
 import type { HistoryRow } from '../types';
 
@@ -152,13 +154,19 @@ export default function AIAnalyst({ upper, prompt, onPromptConsumed }: { upper: 
           </div>
           {patterns.length ? (
             <ul className="ai-pattern-list">
-              {patterns.map((p, i) => (
-                <li key={i}>
-                  <span className={`ai-pdot ${p.bias}`} />
-                  <span className="ai-plabel">{p.label}</span>
-                  <span className="ai-pdetail">{p.detail}</span>
-                </li>
-              ))}
+              {patterns.map((p, i) => {
+                const info = techInfoFor(p.label);
+                return (
+                  <li key={i}>
+                    <span className={`ai-pdot ${p.bias}`} />
+                    <span className="ai-plabel">
+                      {p.label}
+                      {info && <> <InfoTip above text={info} label={`What ${p.label} means`} /></>}
+                    </span>
+                    <span className="ai-pdetail">{p.detail}</span>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <div className="empty">Pattern scan pending — load chart data for {upper} first.</div>

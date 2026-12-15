@@ -162,6 +162,12 @@ export function loadOwnership(symbol: string): Promise<OwnershipSnapshot | null>
   return task;
 }
 
+/** The whole artifact map (one cached fetch per session). Peer comparison
+ *  uses it to overlay pattern promoter/FII figures on quote-feed proxies. */
+export function loadShareholdingMap(): Promise<Record<string, ShareholdingRow>> {
+  return loadArtifact();
+}
+
 /** Load the ownership artifact once per session. Missing entries are normal:
  *  the nightly batch fills the universe incrementally. */
 export async function loadShareholding(symbol: string): Promise<ShareholdingRow | null> {

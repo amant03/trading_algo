@@ -7,6 +7,13 @@ import type { PeerColumn } from './peerTable';
 
 export type RatioFormat = 'inr' | 'cr' | 'x' | 'pct' | 'num';
 
+/** Authoritative holdings from the Screener shareholding pattern
+ *  (shareholding.json), keyed by the ratio ids that consume them. */
+export interface HoldingOverride {
+  promoter?: number | null;
+  fii?: number | null;
+}
+
 export interface RatioDef {
   id: string;
   label: string;
@@ -15,7 +22,7 @@ export interface RatioDef {
   /** Normalised phrases that should select this ratio. */
   aliases: string[];
   format: RatioFormat;
-  read: (a: StockAnalysis) => number | null;
+  read: (a: StockAnalysis, holdings?: HoldingOverride) => number | null;
 }
 
 export function normRatio(s: string): string {
@@ -255,7 +262,14 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Promoter shareholding',
     aliases: ['promoter holding', 'promoter', 'promoters'],
     format: 'pct',
-    read: (a) => pick(a.metrics.promoterHolding),
+    // The shareholding pattern (Screener) wins over the quote-feed insiders
+    // proxy, which is 0/missing for names like Lupin (pattern: 46.84%).
+    // A zero from either source is "not reported", never a fabricated 0% —
+    // same convention as buildEntry and the FII row below.
+    read: (a, holdings) => {
+      const v = pick(holdings?.promoter, a.metrics.promoterHolding);
+      return v != null && v > 0 ? v : null;
+    },
   },
   {
     id: 'fii',
@@ -264,8 +278,8 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Foreign institutional holding. A zero from the quote feed is omitted, and the change in holding is not available.',
     aliases: ['fii holding', 'fii', 'fii hold', 'foreign institutional'],
     format: 'pct',
-    read: (a) => {
-      const v = pick(a.metrics.fiiHolding);
+    read: (a, holdings) => {
+      const v = pick(holdings?.fii, a.metrics.fiiHolding);
       return v != null && v > 0 ? v : null;
     },
   },

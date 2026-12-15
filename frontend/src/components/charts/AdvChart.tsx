@@ -11,6 +11,8 @@ import { formatAxisReturn, returnFromPrice } from '../../lib/priceAxisReturn';
 import { applyLiveQuote } from '../../lib/liveSeries';
 import { useLive } from '../../ws';
 import { filterRelevantNews } from '../../lib/newsRelevance';
+import { techInfoFor } from '../../lib/techInfo';
+import InfoTip from '../InfoTip';
 
 const RANGES = [
   { id: '1d', label: '1D' },
@@ -765,8 +767,13 @@ export default function AdvChart({
           <span className="advchart-foot-stats">
             {[['SMA20', lastSma20], ['SMA50', lastSma50], ['SMA200', lastSma200], ['EMA21', lastEma21]]
               .filter(([, v]) => v != null)
-              .map(([lab, v]) => `${lab} ${fmt(v as number)}`)
-              .join(' - ')}
+              .map(([lab, v], i) => (
+                <span key={String(lab)}>
+                  {i > 0 ? ' - ' : ''}
+                  {lab} {fmt(v as number)}{' '}
+                  <InfoTip above="right" text={techInfoFor(String(lab))!} label={`What ${String(lab)} means`} />
+                </span>
+              ))}
           </span>
         )}
       </div>
