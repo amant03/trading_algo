@@ -20,7 +20,9 @@ interface SerializedTest {
 }
 
 export default class DailyResultsReporter implements Reporter {
-  private tests: SerializedTest[] = [];
+  // Keyed by full title: CI retries re-fire onTestEnd per attempt, and only
+  // the final attempt's status/errors should reach the report.
+  private byTitle = new Map<string, SerializedTest>();
   private startedAt = Date.now();
 
   onError(error: Error): void {
@@ -40,7 +42,7 @@ export default class DailyResultsReporter implements Reporter {
       parts.unshift(suite.title);
       suite = suite.parent;
     }
-    this.tests.push({
+    const serialized: SerializedTest = {
       title: parts.join(' > '),
       file: test.location.file,
       project: parts[0] ?? '',
@@ -59,22 +61,24 @@ export default class DailyResultsReporter implements Reporter {
         path: a.path ?? '',
         contentType: a.contentType ?? '',
       })),
-    });
+    };
+    this.byTitle.set(serialized.title, serialized);
   }
 
   async onEnd(_config: FullConfig, _result: unknown): Promise<void> {
     const out =
       process.env.DAILY_RESULTS_JSON ?? 'test-results/daily-results.json';
+    const tests = [...this.byTitle.values()];
     const payload = {
       generatedAt: new Date().toISOString(),
       durationMs: Date.now() - this.startedAt,
       stats: {
-        total: this.tests.length,
-        passed: this.tests.filter((t) => t.status === 'passed').length,
-        failed: this.tests.filter((t) => t.status === 'failed' || t.status === 'timedOut').length,
-        skipped: this.tests.filter((t) => t.status === 'skipped').length,
+        total: tests.length,
+        passed: tests.filter((t) => t.status === 'passed').length,
+        failed: tests.filter((t) => t.status === 'failed' || t.status === 'timedOut').length,
+        skipped: tests.filter((t) => t.status === 'skipped').length,
       },
-      tests: this.tests,
+      tests,
     };
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, JSON.stringify(payload, null, 2));
