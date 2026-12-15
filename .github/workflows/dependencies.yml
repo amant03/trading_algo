@@ -97,6 +97,8 @@ jobs:
             exit 0
           fi
           cp frontend/public/dependencies.json /tmp/dependencies.json
+          git reset --hard HEAD
+          git clean -fdx
           git fetch origin automation-data
           git checkout -B automation-data origin/automation-data
           mkdir -p frontend/public
@@ -145,7 +147,7 @@ jobs:
           DEPS_SHARD_INDEX: ${{ matrix.shard }}
           DEPS_SHARD_TOTAL: '8'
           DEPS_IN_FILE: 'frontend/public/dependencies.json'
-          DEPS_OUT_FILE: 'frontend/public/dependencies-shard.json'
+          DEPS_OUT_FILE: 'frontend/public/dependencies-shard-${{ matrix.shard }}.json'
           DEPS_ONLY: ${{ inputs.symbols }}
           DEPS_Q_READ: ${{ inputs.q_read }}
           DEPS_AR_READ: ${{ inputs.ar_read }}
@@ -154,7 +156,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: deps-shard-${{ matrix.shard }}
-          path: frontend/public/dependencies-shard.json
+          path: frontend/public/dependencies-shard-${{ matrix.shard }}.json
           if-no-files-found: warn
           retention-days: 3
 
@@ -202,6 +204,8 @@ jobs:
             exit 0
           fi
           cp frontend/public/dependencies.json /tmp/dependencies.json
+          git reset --hard HEAD
+          git clean -fdx
           git fetch origin automation-data
           git checkout -B automation-data origin/automation-data
           mkdir -p frontend/public
