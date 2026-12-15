@@ -96,7 +96,7 @@ function inputsFromEvidence(text: string, source: string): DepRow[] {
   while ((m = re.exec(text)) && rows.length < 20) {
     const evidence = m[0].slice(0, 240);
     for (const raw of m[1].split(/\s*,\s*/)) {
-      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
+      let p = raw.replace(/\s+/g, ' ').replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
       p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
       if (p.length < 3 || p.length > 48) continue;
       if (/^(others|etc|other|including)$/i.test(p)) continue;
