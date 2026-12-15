@@ -18,20 +18,29 @@ async function loadDepFile(): Promise<DepFile | null> {
   if (depFile) return depFile;
   if (depPromise) return depPromise;
   const p = (async () => {
-    for (const url of DEPENDENCY_URLS) {
-      try {
-        const res = await fetchWithTimeout(url, { cache: 'no-store' }, url.startsWith('/') ? 8000 : 12000);
-        if (!res.ok) continue;
-        const ct = res.headers.get('content-type') ?? '';
-        if (ct.includes('text/html')) continue;
-        const json = (await res.json()) as DepFile;
-        if (json?.data && Object.keys(json.data).length > 0) {
-          depFile = json;
-          return json;
-        }
-      } catch { /* try next */ }
+    // The bundled copy committed on main lags the automation-data branch
+    // (and vice versa right after a data landing). Fetch every source and
+    // keep the freshest by generatedAt — never prefer stale bundled data
+    // over a newer published map just because it is first in line.
+    const results = await Promise.allSettled(DEPENDENCY_URLS.map(async (url) => {
+      const res = await fetchWithTimeout(url, { cache: 'no-store' }, url.startsWith('/') ? 8000 : 12000);
+      if (!res.ok) throw new Error(url);
+      const ct = res.headers.get('content-type') ?? '';
+      if (ct.includes('text/html')) throw new Error(url);
+      const json = (await res.json()) as DepFile;
+      if (!json?.data || Object.keys(json.data).length === 0) throw new Error(url);
+      return json;
+    }));
+    let best: DepFile | null = null;
+    let bestAt = -1;
+    for (const r of results) {
+      if (r.status !== 'fulfilled') continue;
+      const t = Date.parse(r.value.generatedAt ?? '');
+      const at = Number.isFinite(t) ? t : 0;
+      if (!best || at > bestAt) { best = r.value; bestAt = at; }
     }
-    return null;
+    depFile = best;
+    return best;
   })();
   depPromise = p;
   const result = await p;
@@ -631,7 +640,7 @@ export default function DependenciesPanel({
               empty={customerEmpty}
             />
           </div>
-          {(!hasRows || (shown?.coverage && !shown.coverage.complete)) && loader}
+          {(!hasRows || !shown?.coverage?.complete) && loader}
           <div className="dep-foot">
             {checked && <>Filings last read on {checked}. </>}
             {file ? <>Published map covers {file.coverage}/{file.universe} names{file.deepCoverage != null ? `, ${file.deepCoverage} fully read (8 quarters + 3 annual reports where listed)` : ''}. New quarterly results and annual reports are picked up by a daily watch pass. </> : null}
