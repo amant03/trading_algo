@@ -16,7 +16,7 @@
 //   COMPANY_FACTS_MAX     symbols fetched per run (default 250)
 //   COMPANY_FACTS_GAP_MS  pacing between fetches (default 300)
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { INSTRUMENTS as SEED } from '../../services/shared/src/instruments-data.js';
 
@@ -160,19 +160,16 @@ async function fetchFacts(symbol: string): Promise<CompanyFacts | null> {
 function wantedSymbols(): string[] {
   const wanted = new Map<string, true>();
   for (const s of SEED) wanted.set(s.symbol.toUpperCase(), true);
-  if (existsSync(ANALYSIS_FILE)) {
-    try {
-      const a = JSON.parse(readFileSync(ANALYSIS_FILE, 'utf8')) as { stocks?: Record<string, unknown> };
-      for (const sym of Object.keys(a.stocks ?? {})) wanted.set(sym.toUpperCase(), true);
-    } catch {
-      // SEED coverage alone still works
-    }
+  try {
+    const a = JSON.parse(readFileSync(ANALYSIS_FILE, 'utf8')) as { stocks?: Record<string, unknown> };
+    for (const sym of Object.keys(a.stocks ?? {})) wanted.set(sym.toUpperCase(), true);
+  } catch {
+    // SEED coverage alone still works
   }
   return [...wanted.keys()];
 }
 
 function readPrevious(): Record<string, CompanyFacts> {
-  if (!existsSync(OUT)) return {};
   try {
     const prev = JSON.parse(readFileSync(OUT, 'utf8')) as { facts?: Record<string, CompanyFacts> };
     return prev.facts ?? {};

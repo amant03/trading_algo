@@ -29,7 +29,7 @@
 //   X_MAX_PER_HANDLE      posts kept per handle per run (default 60)
 //   X_GAP_MS              pacing between mirror requests (default 350)
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { newsWords } from '../../frontend/src/lib/newsRelevance.js';
 
@@ -124,6 +124,16 @@ function decodeEntities(s: string): string {
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
     .replace(/&amp;/g, '&');
+}
+
+/** True for URLs whose parsed hostname is not X/Twitter itself. */
+export function isOffXUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    return host !== 'x.com' && host !== 'twitter.com' && host !== 't.co';
+  } catch {
+    return false;
+  }
 }
 
 /** First off-X URL in a post: the article the channel is actually pointing at. */
@@ -235,7 +245,7 @@ export function parseXApiSearch(data: unknown, names: Map<string, string>): XPos
       t.text,
       t.created_at,
       'x-api',
-      expanded && !/\b(?:x|twitter)\.com\b/.test(expanded) ? expanded : undefined,
+      expanded && isOffXUrl(expanded) ? expanded : undefined,
     );
     if (post) out.push(post);
   }
@@ -692,26 +702,22 @@ export function mergeXItems(
 
 async function main(): Promise<void> {
   const previous: XNewsItem[] = [];
-  if (existsSync(X_NEWS_FILE)) {
-    try {
-      const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
-      if (Array.isArray(prev.items)) previous.push(...prev.items);
-    } catch {
-      // ignore corrupt previous file
-    }
+  try {
+    const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
+    if (Array.isArray(prev.items)) previous.push(...prev.items);
+  } catch {
+    // missing or corrupt previous file — start from an empty window
   }
 
   const wanted = new Map<string, string>();
   const analysisPath = join(process.cwd(), 'frontend', 'public', 'analysis.json');
-  if (existsSync(analysisPath)) {
-    try {
-      const a = JSON.parse(readFileSync(analysisPath, 'utf8')) as { stocks?: Record<string, { name?: string }> };
-      for (const [sym, e] of Object.entries(a.stocks ?? {})) {
-        wanted.set(sym.toUpperCase(), typeof e?.name === 'string' ? e.name : sym);
-      }
-    } catch {
-      // matching falls back to cashtags only
+  try {
+    const a = JSON.parse(readFileSync(analysisPath, 'utf8')) as { stocks?: Record<string, { name?: string }> };
+    for (const [sym, e] of Object.entries(a.stocks ?? {})) {
+      wanted.set(sym.toUpperCase(), typeof e?.name === 'string' ? e.name : sym);
     }
+  } catch {
+    // matching falls back to cashtags only
   }
   const index = buildSymbolIndex(wanted);
 

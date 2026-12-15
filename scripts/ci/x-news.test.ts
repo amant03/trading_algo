@@ -224,8 +224,15 @@ assert.deepEqual(rotateMirrors([], 2), []);
 
 // Defaults must include the mirrors verified live (RSS 200 with items).
 const defaults = configuredMirrors();
-assert.ok(defaults.includes('https://ruf.st'), 'ruf.st is a default mirror');
-assert.ok(defaults.includes('https://xcopy.uk'), 'xcopy.uk is a default mirror');
+const defaultHosts = defaults.map((d) => {
+  try {
+    return new URL(d).hostname;
+  } catch {
+    return '';
+  }
+});
+assert.ok(defaultHosts.includes('ruf.st'), 'ruf.st is a default mirror');
+assert.ok(defaultHosts.includes('xcopy.uk'), 'xcopy.uk is a default mirror');
 assert.ok(defaults.length >= 4, 'pool has spare mirrors for when one flaps');
 
 // CNBC-TV18 ticker handle regression: @CNBCTV18 belongs to an unrelated

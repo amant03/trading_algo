@@ -210,13 +210,11 @@ async function main(): Promise<void> {
   if (process.env.X_NEWS !== '0') {
     try {
       const previousX: XNewsItem[] = [];
-      if (existsSync(X_NEWS_FILE)) {
-        try {
-          const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
-          if (Array.isArray(prev.items)) previousX.push(...prev.items);
-        } catch {
-          // ignore corrupt previous file
-        }
+      try {
+        const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
+        if (Array.isArray(prev.items)) previousX.push(...prev.items);
+      } catch {
+        // missing or corrupt previous file — start from an empty window
       }
       const index = buildSymbolIndex(wanted);
       // Recompute carried-over matches so matcher fixes apply immediately
