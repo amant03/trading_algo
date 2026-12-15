@@ -927,8 +927,25 @@ interface Row {
   evidence: string;
   source: string;
   basis: 'disclosed-report';
-  amount: null;
+  amount: number | null;
   share: number | null;
+  mentions?: number;
+}
+
+interface DepCoverageLike {
+  pageFound: boolean;
+  annualReportsRead: number;
+  annualReportsAvailable: number;
+  annualYears: number[];
+  quartersRead: number;
+  quartersAvailable: number;
+  quartersFrom: string | null;
+  quartersTo: string | null;
+  ratingsRead: number;
+  docsRead: number;
+  docsFailed: number;
+  complete: boolean;
+  readAt: string | null;
 }
 
 interface Entry {
@@ -942,6 +959,9 @@ interface Entry {
   costSplit: { label: string; pct: number }[] | null;
   revenueGeo: null;
   factors: { label: string; evidence: string; source: string }[];
+  coverage?: DepCoverageLike | null;
+  readDocHashes?: string[];
+  watchCheckedAt?: string | null;
 }
 
 interface Co {
@@ -1085,12 +1105,15 @@ function mineInputs(text: string, source: string): Row[] {
   const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) && rows.length < 20) {
+    const before = text.slice(Math.max(0, m.index - 140), m.index);
+    if (/\brisk|uncertain|adverse|may (?:affect|impact)|could (?:affect|impact)/i.test(before)) continue;
     const evidence = m[0].slice(0, 240);
     for (const raw of m[1].split(/\s*,\s*/)) {
-      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').trim();
+      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
       p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
       if (p.length < 3 || p.length > 48) continue;
       if (/^(others|etc|other|including)$/i.test(p)) continue;
+      if (/\b(declined|increased|decreased|dropped|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in)\b/i.test(p)) continue;
       if (!/[a-z]/i.test(p)) continue;
       const name = titleCase(p);
       const k = name.toLowerCase();
@@ -1265,11 +1288,371 @@ async function buildEntry(symbol: string, origin: string): Promise<Entry> {
   };
 }
 
+// ---- Deep on-demand read (?deps=SYMBOL&deep=1) ---------------------------------
+// The batch engine mines up to 8 quarterly results + 3 annual reports per
+// name; this endpoint does the same read live, inside the serverless time
+// budget. Docs are worked newest-first with 3 parallel readers until the
+// budget runs out; whatever finished is returned with coverage + doc
+// hashes, and the client re-calls with ?have=<hashes> to continue where
+// the last round stopped. Hashes are the batch engine's (sha256, 16 hex),
+// so a batch-read entry's hashes can seed `have` directly.
+
+interface DeepTarget {
+  kind: 'annual-report' | 'quarter-transcript' | 'quarter-ppt' | 'rating';
+  label: string;
+  url: string;
+  period?: string | null;
+  year?: number | null;
+}
+
+async function deepDocHash(url: string): Promise<string> {
+  try {
+    const subtle = (globalThis as { crypto?: Crypto }).crypto?.subtle;
+    if (subtle) {
+      const buf = await subtle.digest('SHA-256', new TextEncoder().encode(url));
+      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+    }
+  } catch { /* fall through */ }
+  let h = 0x811c9dc5;
+  for (let i = 0; i < url.length; i++) { h ^= url.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0') + url.length.toString(16).padStart(8, '0');
+}
+
+function parseAnnualReportsPlural(html: string): { url: string; label: string; year: number }[] {
+  const idx = html.indexOf('documents annual-reports');
+  const sec = idx >= 0 ? html.slice(idx, idx + 14000) : html.slice(0, 4000);
+  const byYear = new Map<number, { url: string; label: string; year: number }>();
+  for (const m of sec.matchAll(/href="([^"]+\.pdf[^"]*)"[^>]*>\s*Annual Report\s+(\d{4})/gi)) {
+    const year = Number(m[2]);
+    if (!byYear.has(year)) byYear.set(year, { url: m[1].replace(/&amp;/g, '&'), label: `Annual Report ${year}`, year });
+  }
+  return [...byYear.values()].sort((a, b) => b.year - a.year);
+}
+
+function planDeepTargets(html: string): { targets: DeepTarget[]; annualReportsAvailable: number; quartersAvailable: number } {
+  const ars = parseAnnualReportsPlural(html).slice(0, 3).map((a): DeepTarget => ({
+    kind: 'annual-report', label: a.label, url: a.url, year: a.year,
+  }));
+  const rows = parseConcallDocs(html);
+  const primaries: DeepTarget[] = [];
+  const companions: DeepTarget[] = [];
+  const seen = new Set<string>();
+  rows.slice(0, 8).forEach((row, i) => {
+    const period = row.period ?? undefined;
+    if (row.kind === 'transcript') {
+      if (!seen.has(row.url)) { seen.add(row.url); primaries.push({ kind: 'quarter-transcript', label: period ? `Concall transcript ${period}` : 'Concall transcript', url: row.url, period: row.period }); }
+      if (i < 2 && row.pptUrl && !seen.has(row.pptUrl)) {
+        seen.add(row.pptUrl);
+        companions.push({ kind: 'quarter-ppt', label: period ? `Investor presentation ${period}` : 'Investor presentation', url: row.pptUrl, period: row.period });
+      }
+    } else if (!seen.has(row.url)) {
+      seen.add(row.url);
+      primaries.push({ kind: 'quarter-ppt', label: period ? `Investor presentation ${period}` : 'Investor presentation', url: row.url, period: row.period });
+    }
+  });
+  const ratings: DeepTarget[] = [];
+  const ratingLabels = new Set<string>();
+  for (const mm of html.matchAll(/href="(https:\/\/(?:www\.crisil\.com|www\.icra\.in|www\.careratings\.com|www\.indiaratings\.co\.in)[^"]+?)(?:"|>)/g)) {
+    const url = mm[1].replace(/ /g, '%20');
+    if (!(/\.(pdf|html)/i.test(url) || /RatingDocs/i.test(url))) continue;
+    const agency = url.includes('crisil') ? 'CRISIL' : url.includes('icra') ? 'ICRA' : url.includes('careratings') ? 'CARE' : 'India Ratings';
+    const label = `${agency} rationale`;
+    if (ratingLabels.has(label)) continue;
+    ratingLabels.add(label);
+    ratings.push({ kind: 'rating', label, url });
+    if (ratings.length >= 2) break;
+  }
+  // Newest-first interleave: value-densest docs land inside the budget.
+  const ordered: DeepTarget[] = [];
+  const seenAllTargets = new Set<string>();
+  const push = (t?: DeepTarget) => { if (t && !seenAllTargets.has(t.url)) { seenAllTargets.add(t.url); ordered.push(t); } };
+  push(ars[0]); push(primaries[0]); push(ratings[0]);
+  push(ars[1]); push(primaries[1]); push(primaries[2]);
+  push(ars[2]);
+  for (const q of primaries.slice(3)) push(q);
+  for (const c of companions) push(c);
+  push(ratings[1]);
+  return { targets: ordered, annualReportsAvailable: Math.min(3, parseAnnualReportsPlural(html).length), quartersAvailable: Math.min(8, rows.length) };
+}
+
+async function fetchDeepPdfText(url: string, timeoutMs: number): Promise<string | null> {
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 25 * 1024 * 1024 || buf.length < 10) return null;
+    if (buf.subarray(0, 4).toString() !== '%PDF') return null;
+    const mod = await import('pdf-parse/lib/pdf-parse.js');
+    const pdfParse = ((mod as { default?: unknown }).default ?? mod) as (b: Buffer) => Promise<{ text?: string }>;
+    const parsed = await pdfParse(buf);
+    const text = (parsed.text ?? '').replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').replace(/[ \t]+/g, ' ').trim();
+    return text.length > 200 ? text : null;
+  } catch { return null; }
+}
+
+async function fetchDeepDocText(t: DeepTarget, timeoutMs: number): Promise<string | null> {
+  if (t.kind === 'rating') {
+    const txt = await ratingText(t.url).catch(() => '');
+    return txt ? txt.replace(/\s+/g, ' ').trim() : null;
+  }
+  return fetchDeepPdfText(t.url, timeoutMs);
+}
+
+const phraseReCache = new Map<string, RegExp>();
+function listedPhraseRe(phrase: string): RegExp {
+  let re = phraseReCache.get(phrase);
+  if (!re) {
+    re = new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    phraseReCache.set(phrase, re);
+  }
+  return re;
+}
+
+const DEEP_REL = /customers?\s+(?:include|comprise)|clients?\s+(?:include|comprise)|supplies to|supplied to|supplying to|supply to|sold to|sells? to|caters? to|sourced from|procured from|purchased from|purchases from|buying from|major (?:customers?|clients?|suppliers?|vendors?)/i;
+const DEEP_BOILER = /does not create|rating committee|analytical approach|thank you|good morning|good afternoon|question-and-answer|disclaimer|ladies and gentlemen|conference call|offer to sell|not an offer/i;
+
+function mineSentencesDeep(text: string, source: string, selfSym: string, selfPhrase: string, listed: Co[]): Row[] {
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  const cos = listed.filter((c) => c.symbol !== selfSym && c.phrase !== selfPhrase);
+  if (!cos.length) return rows;
+  const flat = text.replace(/\s+/g, ' ');
+  for (const sent of flat.split(/(?<=[.!?;])\s+(?=[A-Z0-9("])/g)) {
+    if (sent.length < 60 || sent.length > 900 || DEEP_BOILER.test(sent)) continue;
+    if (!DEEP_REL.test(sent)) continue;
+    const l = sent.toLowerCase();
+    const fromSup = /(sourced from|procured from|purchased from|purchases from)/.test(l);
+    const toCust = /(supplies to|supplied to|supplying to|sold to|sells to|customers? include|clients? include|caters? to)/.test(l);
+    let side: 'supplier' | 'customer' | null = null;
+    if (fromSup && !toCust) side = 'supplier';
+    else if (toCust && !fromSup) side = 'customer';
+    else if (/supplier|vendor/.test(l) && !/customer|client/.test(l)) side = 'supplier';
+    else if (/customer|client|offtake/.test(l)) side = 'customer';
+    else if (/raw material/.test(l)) side = 'supplier';
+    if (!side) continue;
+    // Table fragments ("…Limited 1 7 Titan Company Limited 1 - …") carry
+    // bare column numbers between names; require a verb near the name.
+    const sm = sent.match(/(\d{1,2}(?:\.\d+)?)\s*%/);
+    const shareRaw = sm ? Number(sm[1]) : null;
+    const share = shareRaw != null && shareRaw > 0 && shareRaw <= 100 ? shareRaw : null;
+    for (const co of cos) {
+      const re = listedPhraseRe(co.phrase);
+      const m = re.exec(sent);
+      if (!m) continue;
+      const near = l.slice(Math.max(0, m.index - 70), m.index + 80);
+      if ((/\blimited\s+\d+\s+\d+\b/.test(near) || /-{3,}/.test(near)) && !/(supplies to|sold to|sourced from|purchased from|customers? include|clients? include)/.test(near)) continue;
+      pushRow(rows, seen, {
+        name: co.name, symbol: co.symbol, side, evidence: sent.slice(0, 240), source,
+        basis: 'disclosed-report', amount: null, share,
+      });
+    }
+    if (rows.length >= 40) break;
+  }
+  return rows;
+}
+
+function cleanDeepAmount(tok: string): number | null {
+  const t = tok.replace(/[()]/g, '').trim();
+  if (!/^\d/.test(t)) return null;
+  const digits = t.replace(/,/g, '');
+  if (!t.includes(',') && /^\d+$/.test(t) && t.length > 11) return null;
+  if (digits.replace(/\D/g, '').length > 13) return null;
+  if (/^\d{1,3}(,\d{3})*(\.\d+)?$/.test(t) || /^\d{1,2}(,\d{2})*(,\d{3})(\.\d+)?$/.test(t) || /^\d+(\.\d+)?$/.test(t)) {
+    const v = Number(digits);
+    return v >= 1 && v <= 5_000_000 ? v : null;
+  }
+  return null;
+}
+
+/** Listed-only related-party miner for annual reports (deep mode). */
+function mineRptDeep(text: string, source: string, selfSym: string, selfPhrase: string, listed: Co[]): Row[] {
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  const byPhrase = new Map<string, Co>();
+  for (const c of listed) {
+    if (c.symbol !== selfSym && c.phrase !== selfPhrase && c.phrase.length >= 8 && !byPhrase.has(c.phrase)) byPhrase.set(c.phrase, c);
+  }
+  if (!byPhrase.size) return rows;
+  let side: 'supplier' | 'customer' | null = null;
+  const lines = text.split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l.length > 0);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.length > 220) continue;
+    if (/(interest|dividend|remuneration|royalt|guarantee)/i.test(line) && !/purchase|sale/i.test(line)) { side = null; continue; }
+    if (/^(purchase|purchases|sale|sales|services received|services rendered|rendering of services)\b/i.test(line)) {
+      side = /purchase|services received/i.test(line) ? 'supplier' : 'customer';
+      continue;
+    }
+    if (!side) continue;
+    if (/-{4,}/.test(line)) continue;
+    const window = `${line} ${lines[i + 1] ?? ''} ${lines[i + 2] ?? ''}`;
+    for (const em of line.matchAll(/([A-Z][A-Za-z0-9&.'()\-]{2,60}?(?:Limited|Ltd|Private Limited|Private))\b/g)) {
+      const co = byPhrase.get(phraseOf(em[1]));
+      if (!co) continue;
+      const after = window.slice(em.index + em[0].length, em.index + em[0].length + 130);
+      let amount: number | null = null;
+      for (const tok of after.match(/\d[\d,]*(?:\.\d+)?/g) ?? []) {
+        const v = cleanDeepAmount(tok);
+        if (v != null && !(v >= 1900 && v <= 2100 && Number.isInteger(v))) { amount = v; break; }
+      }
+      if (amount == null && !/(sale of|sales to|supplied to|supplies to|purchase of|purchases from)/i.test(line)) continue;
+      pushRow(rows, seen, {
+        name: co.name, symbol: co.symbol, side, evidence: window.slice(0, 240), source,
+        basis: 'disclosed-report', amount, share: null,
+      });
+      if (rows.length >= 40) break;
+    }
+    if (rows.length >= 40) break;
+  }
+  return rows;
+}
+
+async function buildDeepEntry(
+  symbol: string,
+  origin: string,
+  haveHashes: Set<string>,
+  budgetMs: number,
+): Promise<{ entry: Entry; pending: number }> {
+  const started = Date.now();
+  const deadline = started + budgetMs;
+  const page = await requestText(`https://www.screener.in/company/${encodeURIComponent(symbol)}/`, 10000, HTML_HEADERS);
+  if (!page.ok) throw new Error(`Screener returned ${page.status}`);
+  const html = page.text;
+  const about = mineAbout(html);
+  const selfName = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) ?? [])[1]?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() ?? symbol;
+  const selfPhrase = phraseOf(selfName);
+  const companyId = (html.match(/data-company-id="(\d+)"/) ?? [])[1] ?? null;
+  const listedP = loadCompanies(origin);
+  const costP: Promise<{ label: string; pct: number }[] | null> = companyId
+    ? fetchCostSchedule(companyId).catch(() => null)
+    : Promise.resolve(null);
+
+  const { targets, annualReportsAvailable, quartersAvailable } = planDeepTargets(html);
+  const hashByUrl = new Map<string, string>();
+  for (const t of targets) hashByUrl.set(t.url, await deepDocHash(t.url));
+  const pendingTargets = targets.filter((t) => !haveHashes.has(hashByUrl.get(t.url) ?? ''));
+
+  // Parallel readers until the budget deadline; unfinished docs stay
+  // pending and the client resumes them next round via `have`.
+  const texts = new Map<string, string | null>();
+  const attempted = new Set<string>();
+  let cursor = 0;
+  const worker = async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= pendingTargets.length) return;
+      const t = pendingTargets[idx];
+      const remaining = deadline - Date.now();
+      if (remaining <= 2000) { texts.set(t.url, null); continue; }
+      attempted.add(t.url);
+      const timeout = Math.max(3000, Math.min(15000, remaining));
+      texts.set(t.url, await fetchDeepDocText(t, timeout));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, Math.max(1, pendingTargets.length)) }, worker));
+  const listed = await listedP;
+
+  const byKey = new Map<string, { row: Row; sources: Set<string> }>();
+  const addRows = (rows: Row[]) => {
+    for (const r of rows) {
+      const k = `${r.side}|${(r.symbol ?? r.name).toLowerCase()}`;
+      const ex = byKey.get(k);
+      if (ex) {
+        ex.sources.add(r.source);
+        ex.row.mentions = ex.sources.size;
+        if (ex.row.share == null && r.share != null) ex.row.share = r.share;
+        if (ex.row.amount == null && r.amount != null) ex.row.amount = r.amount;
+      } else {
+        byKey.set(k, { row: { ...r, mentions: 1 }, sources: new Set([r.source]) });
+      }
+    }
+  };
+
+  const readOk = new Set<string>();
+  const factors: Entry['factors'] = [];
+  const factorLabels = new Set<string>();
+  let diversified = false;
+  for (const t of targets) {
+    const h = hashByUrl.get(t.url) ?? '';
+    if (haveHashes.has(h)) { readOk.add(h); continue; }
+    const text = texts.get(t.url);
+    if (!text) continue;
+    readOk.add(h);
+    if (/no single customer|diversified customer/i.test(text)) diversified = true;
+    addRows(mineInputs(text, t.label));
+    addRows(mineCounterparties(text, t.label, symbol, selfPhrase, listed));
+    addRows(mineSentencesDeep(text, t.label, symbol, selfPhrase, listed));
+    if (t.kind === 'annual-report') addRows(mineRptDeep(text, t.label, symbol, selfPhrase, listed));
+    for (const f of mineFactors(text, t.label)) {
+      if (factorLabels.has(f.label)) continue;
+      factorLabels.add(f.label);
+      if (factors.length < 6) factors.push(f);
+    }
+  }
+
+  const hashed = targets.filter((t) => readOk.has(hashByUrl.get(t.url) ?? ''));
+  const quarterHashed = hashed.filter((t) => t.kind === 'quarter-transcript' || t.kind === 'quarter-ppt');
+  const quarterPeriods = [...new Set(quarterHashed.map((t) => t.period).filter((p): p is string => Boolean(p)))];
+  const coverage: DepCoverageLike = {
+    pageFound: true,
+    annualReportsRead: hashed.filter((t) => t.kind === 'annual-report').length,
+    annualReportsAvailable,
+    annualYears: hashed.filter((t) => t.kind === 'annual-report').map((t) => t.year ?? 0).filter(Boolean).sort((a, b) => b - a),
+    quartersRead: new Set(quarterHashed.map((t) => t.period ?? t.url)).size,
+    quartersAvailable,
+    quartersFrom: quarterPeriods[0] ?? null,
+    quartersTo: quarterPeriods[quarterPeriods.length - 1] ?? null,
+    ratingsRead: hashed.filter((t) => t.kind === 'rating').length,
+    docsRead: readOk.size,
+    docsFailed: pendingTargets.filter((t) => attempted.has(t.url) && !texts.get(t.url)).length,
+    complete: hashed.length === targets.length,
+    readAt: new Date().toISOString(),
+  };
+
+  const sourceSeen = new Set<string>();
+  const sources = [
+    { label: 'Screener company page', url: `https://www.screener.in/company/${symbol}/` },
+    ...hashed.map((t) => ({ label: t.label, url: t.url })),
+  ].filter((s) => {
+    if (sourceSeen.has(s.url)) return false;
+    sourceSeen.add(s.url);
+    return true;
+  });
+
+  const allRows = [...byKey.values()].map((v) => v.row);
+  const costSplit = await costP.catch(() => null);
+  const entry: Entry = {
+    suppliers: allRows.filter((r) => r.side === 'supplier'),
+    customers: allRows.filter((r) => r.side === 'customer'),
+    sources,
+    checkedAt: new Date().toISOString(),
+    note: diversified && !allRows.some((r) => r.side === 'customer') ? 'No single customer contributes a material share of revenue — the book is diversified.' : null,
+    engineVersion: 7,
+    about,
+    costSplit,
+    revenueGeo: null,
+    factors,
+    coverage,
+    readDocHashes: [...readOk].slice(-80),
+    watchCheckedAt: new Date().toISOString(),
+  };
+  return { entry, pending: targets.length - hashed.length };
+}
+
 async function depsResponse(request: Request, symbol: string): Promise<Response> {
   if (!SYM_RE.test(symbol)) {
     return new Response(JSON.stringify({ error: 'missing or invalid symbol' }), { status: 400, headers: jsonHeaders() });
   }
   try {
+    const q = new URL(request.url).searchParams;
+    if (q.get('deep') === '1') {
+      const have = new Set((q.get('have') ?? '').split(',').map((s) => s.trim()).filter((s) => /^[0-9a-f]{8,64}$/.test(s)));
+      const budgetRaw = Number(q.get('budget') ?? '');
+      const budgetMs = Number.isFinite(budgetRaw) && budgetRaw > 0 ? Math.min(50_000, Math.max(5_000, budgetRaw)) : 45_000;
+      const { entry, pending } = await buildDeepEntry(symbol, request.url, have, budgetMs);
+      return new Response(JSON.stringify({ symbol, entry, deep: { pending, complete: entry.coverage?.complete ?? false } }), { status: 200, headers: jsonHeaders() });
+    }
     const entry = await buildEntry(symbol, request.url);
     return new Response(JSON.stringify({ symbol, entry }), { status: 200, headers: jsonHeaders() });
   } catch (e) {

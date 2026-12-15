@@ -24,6 +24,10 @@ _Avoid_: Engine
 A listed company grouped with another by reported sector or industry data. Similar classification does not prove that the companies compete directly.
 _Avoid_: Direct competitor, unless verified
 
+**Supply-chain dependency**:
+A counterparty a company is disclosed to depend on for inputs (cost side) or output (revenue side), taken only from what the company or a listed counterparty itself disclosed across quarterly results, annual reports and rating rationales. Repetition across filings and a stated share of purchases/revenue strengthen a dependency; sector similarity alone never creates one.
+_Avoid_: Sector peer, guessed vendor/customer relationship
+
 **Strength**:
 A favorable observation supported by available company or market data. It is a point to investigate, not proof of future performance.
 _Avoid_: Guarantee, buy signal

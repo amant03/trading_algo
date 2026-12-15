@@ -1,60 +1,117 @@
 // Dependencies engine — disclosed + reverse-graph supplier/customer map.
 //
-// For the top 500 listed companies by market cap (largest first) this reads
-// what the company ITSELF disclosed and extracts the counterparties it depends on:
+// For every listed company (largest market cap first; DEPS_TOP_N caps it)
+// this reads what the company ITSELF disclosed across MULTIPLE filings and
+// extracts the counterparties it depends on:
 //   * cost side  (suppliers) — who it buys inputs from
 //   * revenue side (customers) — who buys its output
 //
-// Ranking is by disclosed economics, not name frequency:
+// Deep read per symbol (the "complete" promise, per-symbol honest):
+//   * up to DEPS_Q_READ quarterly results docs (default 8): the earnings-call
+//     transcript for each of the last 8 concall rows on Screener, plus the
+//     investor-presentation companion for the most recent rows
+//   * up to DEPS_AR_READ annual reports (default 3): Related Party notes
+//     (Ind AS 24) + MD&A + revenue disaggregation
+//   * up to 2 credit-rating rationales (CRISIL/ICRA/CARE/India Ratings)
+// A name whose Screener page lists fewer docs is "complete" at fewer —
+// coverage counts state available vs read, never a blanket 8/3 claim.
+//
+// Ranking is by disclosed economics, then by repetition across filings:
 //   1. % of revenue / purchases when the filing states it
 //   2. related-party purchase / sale amounts in the annual report
 //   3. listed counterparties over unnamed private entities
-//
-// Sources (public, login-free via screener.in document links):
-//   S1. Latest credit-rating rationale (CRISIL/ICRA/CARE/India Ratings)
-//   S2. Latest annual-report PDF — Related Party notes (Ind AS 24) + MD&A
-//   S3. Latest concall transcript + investor presentation PDFs
+//   4. mentions — the same counterparty named in several quarters/ARs
 //
 // After per-symbol extraction, a reverse-graph pass fills the other side:
 // if ONGC discloses IOC as a customer, IOC's cost side gains ONGC. That is
 // how the long tail (and names that never name counterparties) get coverage
 // without inventing relationships.
 //
+// Automation (see .github/workflows/dependencies.yml):
+//   * WATCH pass — cheap Screener page re-checks (no PDF downloads). The
+//     discovered doc URLs are hashed and diffed against the stored hashes;
+//     a NEW quarterly result or a NEW annual report is read the same run
+//     (bounded by DEPS_WATCH_MAX_UPGRADES), everything else is untouched.
+//   * DEEP pass — symbols that are unread, shallow (< available docs read),
+//     engine-old or stale get the full multi-doc read, largest first.
+// Incremental deep reads fetch only docs whose hash is not yet stored and
+// merge rows into the previous entry (mentions/first/last-seen preserved).
+//
 // Anti-hallucination:
 //   * a listed link is emitted only when a company name / standard abbreviation
 //     sits in a relational sentence (customers include, supplies to, sourced
 //     from, …) or on an RPT purchase/sale row with a rupee amount
-//   * intra-group unlisted SPVs (Adani Transmission Step-Two, …) are dropped
-//   * JV / "was formed" boilerplate is dropped
+//   * intra-group unlisted SPVs (Adani Transmission Step-Two, JSW … Port, …)
+//     and assurance/audit counterparties are dropped
+//   * JV / "was formed" boilerplate is dropped; glued digit-soup amounts
+//     (PDF table exhaust) are rejected, never ranked on
 //   * every row carries verbatim evidence + source
-//
-// Incremental cycle: the top 500 by market cap are ordered empty-first, then
-// largest first. Empty names are retried when the engine version bumps.
-// DEPS_PER_RUN (default 60) caps fetches per job.
 //
 // Writes: frontend/public/dependencies.json
 //
 // Env:
-//   DEPS_PER_RUN      max symbols fetched this run (default 60; 0 = sanitize only)
-//   DEPS_ONLY         comma-separated symbols (targeted runs)
-//   DEPS_STALE_DAYS   refresh after this many days (default 7)
+//   DEPS_PER_RUN            max deep-read symbols this run (default 60; 0 = sanitize/watch only)
+//   DEPS_ONLY               comma-separated symbols (targeted runs, always deep)
+//   DEPS_STALE_DAYS         deep re-read after this many days (default 7)
+//   DEPS_TOP_N              cap the ranked universe (default 0 = all merged names)
+//   DEPS_Q_READ             quarterly docs per symbol (default 8)
+//   DEPS_AR_READ            annual reports per symbol (default 3)
+//   DEPS_PPT_COMPANIONS     presentation companions read for newest quarters (default 2)
+//   DEPS_WATCH_PER_RUN      page-only re-checks this run (default 0 = off)
+//   DEPS_WATCH_MAX_UPGRADES new-doc reads allowed during watch (default 20)
+//   DEPS_FULL               1 = rebuild target docs from scratch for due symbols
+//   DEPS_SHARD_INDEX/TOTAL  CI matrix slice (0-based index of total shards)
+//   DEPS_IN_FILE/OUT_FILE   store paths (shards read base, write shard file)
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, rmSync } from 'fs';
+import { createHash } from 'crypto';
 import { join } from 'path';
+import { fileURLToPath } from 'url';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import { parseConcallDocs, type ConcallDoc } from './concall-mine.ts';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
-const TOP_N = 500;
 const POOL_SIZE = 6;
 const PDF_MAX_BYTES = 60 * 1024 * 1024;
-const PER_RUN = Math.max(0, Number(process.env.DEPS_PER_RUN ?? 60));
-const STALE_DAYS = Math.max(1, Number(process.env.DEPS_STALE_DAYS ?? 7));
+/** Env number with empty-string tolerance (workflows pass '' for "default"). */
+function envNum(name: string, fallback: number): number {
+  const raw = (process.env[name] ?? '').trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+const PER_RUN = Math.max(0, envNum('DEPS_PER_RUN', 60));
+const STALE_DAYS = Math.max(1, envNum('DEPS_STALE_DAYS', 7));
 const ONLY = (process.env.DEPS_ONLY ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
-const OUT_FILE = join(process.cwd(), 'frontend', 'public', 'dependencies.json');
+/** 0 = every merged universe name (largest first). Set to cap the ranked set. */
+const TOP_N_LIMIT = Math.max(0, envNum('DEPS_TOP_N', 0));
+const Q_READ = Math.max(0, envNum('DEPS_Q_READ', 8));
+const AR_READ = Math.max(0, envNum('DEPS_AR_READ', 3));
+const PPT_COMPANIONS = Math.max(0, envNum('DEPS_PPT_COMPANIONS', 2));
+const WATCH_PER_RUN = Math.max(0, envNum('DEPS_WATCH_PER_RUN', 0));
+const WATCH_MAX_UPGRADES = Math.max(0, envNum('DEPS_WATCH_MAX_UPGRADES', 20));
+const FORCE_FULL = process.env.DEPS_FULL === '1';
+/** Screener page-missing names are retried on this long fuse, not monthly. */
+const NOPAGE_STALE_DAYS = 30;
+const DEFAULT_OUT_FILE = join(process.cwd(), 'frontend', 'public', 'dependencies.json');
+/** Output may be redirected (CI shards write shard files, merged later). */
+const OUT_FILE = (process.env.DEPS_OUT_FILE ?? '').trim()
+  ? join(process.cwd(), process.env.DEPS_OUT_FILE!.trim())
+  : DEFAULT_OUT_FILE;
+/** Input store may differ from output (shards read the shared base). */
+const IN_FILE = (process.env.DEPS_IN_FILE ?? '').trim()
+  ? join(process.cwd(), process.env.DEPS_IN_FILE!.trim())
+  : DEFAULT_OUT_FILE;
+/** CI matrix sharding: DEPS_SHARD_INDEX of DEPS_SHARD_TOTAL (0-based). */
+const SHARD_TOTAL = Math.max(1, Math.floor(envNum('DEPS_SHARD_TOTAL', 1)));
+const SHARD_INDEX = Math.min(SHARD_TOTAL - 1, Math.max(0, Math.floor(envNum('DEPS_SHARD_INDEX', 0))));
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 const UNIVERSE_FILE = join(process.cwd(), 'frontend', 'public', 'universe.json');
-const ENGINE_VERSION = 6;
+const ENGINE_VERSION = 7;
+
+/** Rank position that gets the frequent watch slots (result-season names). */
+const WATCH_TOP_TIER = 500;
 
 export type DepBasis = 'disclosed-report' | 'disclosed-rpt' | 'disclosed-fact' | 'inferred-reverse';
 
@@ -68,6 +125,34 @@ export interface DepRow {
   amount?: number | null;
   share?: number | null;
   via?: { symbol: string; name: string } | null;
+  /** Distinct filings that named this counterparty (repetition = real bond). */
+  mentions?: number;
+  firstSeenAt?: string | null;
+  lastSeenAt?: string | null;
+}
+
+/**
+ * Honest per-symbol reading state. `available` is what Screener currently
+ * lists; `read` is what this engine has actually mined. `complete` means
+ * every target doc (last Q_READ quarters, last AR_READ annual reports,
+ * ratings) has been read at least once — a small cap with 3 quarters of
+ * history is complete at 3, and the panel says so.
+ */
+export interface DepCoverage {
+  pageFound: boolean;
+  annualReportsRead: number;
+  annualReportsAvailable: number;
+  annualYears: number[];
+  quartersRead: number;
+  quartersAvailable: number;
+  /** e.g. "Nov 2026" (newest) … "Jan 2025" (oldest read), for display. */
+  quartersFrom: string | null;
+  quartersTo: string | null;
+  ratingsRead: number;
+  docsRead: number;
+  docsFailed: number;
+  complete: boolean;
+  readAt: string | null;
 }
 
 export interface DepEntry {
@@ -81,6 +166,19 @@ export interface DepEntry {
   costSplit?: { label: string; pct: number }[] | null;
   revenueGeo?: { label: string; pct: number }[] | null;
   factors?: { label: string; evidence: string; source: string }[] | null;
+  coverage?: DepCoverage | null;
+  /** Short hashes of every doc URL already mined — the watch diff key. */
+  readDocHashes?: string[];
+  /** Last page-only watch check (separate from a full read's checkedAt). */
+  watchCheckedAt?: string | null;
+}
+
+export interface TargetDoc {
+  kind: 'annual-report' | 'quarter-transcript' | 'quarter-ppt' | 'rating';
+  label: string;
+  url: string;
+  period?: string | null;
+  year?: number | null;
 }
 
 interface LiteCo {
@@ -91,14 +189,23 @@ interface LiteCo {
   inAnalysis: boolean;
 }
 
-interface StoreFile {
+export interface StoreFile {
   generatedAt: string;
   thresholdCr: number;
   universe: number;
   coverage: number;
+  /** Entries whose stored coverage says every target doc was read. */
+  deepCoverage?: number;
+  /** Entries with a Screener page found at last check. */
+  pageFound?: number;
   engineVersion: number;
   topN?: number;
   data: Record<string, DepEntry>;
+}
+
+/** Stable short key for a doc URL — stored instead of the URL itself. */
+export function docHash(url: string): string {
+  return createHash('sha256').update(url).digest('hex').slice(0, 16);
 }
 
 // ---- text helpers ------------------------------------------------------------
@@ -167,16 +274,52 @@ function parseShare(text: string): number | null {
   return n > 0 && n <= 100 ? n : null;
 }
 
-function parseAmount(text: string): number | null {
-  const nums = (text.replace(/(?:[UL]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})/g, ' ').match(/\d[\d,]*(?:\.\d+)?/g) ?? [])
-    .map((n) => Number(n.replace(/,/g, '')))
-    .filter((v) => Number.isFinite(v) && v >= 1);
-  const vals = nums.filter((v) => {
-    if (v >= 1900 && v <= 2100 && Number.isInteger(v)) return false;
-    return true;
-  });
-  if (!vals.length) return null;
-  return Math.max(...vals);
+/**
+ * One standalone amount token, or null. PDF table exhaust glues adjacent
+ * columns into digit runs ("1926165519261655"); such runs have no valid
+ * Indian/international grouping and are rejected outright — ranking on
+ * them put junk counterparties at the top of the panel.
+ */
+export function cleanAmountToken(tok: string): number | null {
+  const t = tok.replace(/[()]/g, '').trim();
+  if (!t || !/^\d/.test(t)) return null;
+  const digitsOnly = t.replace(/,/g, '');
+  // Ungrouped runs longer than 11 digits are glued columns, not amounts.
+  if (!t.includes(',') && /^\d+$/.test(t) && t.length > 11) return null;
+  if (digitsOnly.replace(/\D/g, '').length > 13) return null;
+  if (/^\d{1,3}(,\d{3})*(\.\d+)?$/.test(t)) return Number(digitsOnly);
+  if (/^\d{1,2}(,\d{2})*(,\d{3})(\.\d+)?$/.test(t)) return Number(digitsOnly);
+  if (/^\d+(\.\d+)?$/.test(t) && digitsOnly.length <= 11) return Number(digitsOnly);
+  return null;
+}
+
+const AMOUNT_CAP = 5_000_000; // ₹50 lakh crore — above any real single RPT line
+
+function amountTokens(text: string): number[] {
+  const raw = text
+    .replace(/(?:[UL]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})/g, ' ')
+    .match(/\d[\d,]*(?:\.\d+)?/g) ?? [];
+  const out: number[] = [];
+  for (const tok of raw) {
+    const v = cleanAmountToken(tok);
+    if (v == null || !Number.isFinite(v) || v < 1 || v > AMOUNT_CAP) continue;
+    if (v >= 1900 && v <= 2100 && Number.isInteger(v)) continue; // a year, not money
+    out.push(v);
+  }
+  return out;
+}
+
+/** The amount belonging to a counterparty sits AFTER its name on the row. */
+function parseAmountAfter(text: string, fromIndex: number): number | null {
+  const after = amountTokens(text.slice(Math.max(0, fromIndex)));
+  if (after.length) return after[0];
+  const all = amountTokens(text);
+  return all.length ? Math.max(...all) : null;
+}
+
+export function parseAmount(text: string): number | null {
+  const all = amountTokens(text);
+  return all.length ? Math.max(...all) : null;
 }
 
 // ---- universe name index ------------------------------------------------------
@@ -185,7 +328,7 @@ const STOP = new Set(
   'ltd limited pvt private the and of co company corp corporation group holdings enterprises industry international global services service systems technologies technology solutions products'.split(' '),
 );
 const GENERIC = new Set(
-  'passenger vehicles vehicle power energy oil gas steel bank banking insurance pharma pharmaceuticals cement telecom foods food consumer retail software consulting chemicals chemical metals mining paper textiles hotels airlines logistics ports housing realty auto motors electric electrical electronics engineering digital industrial commercial overseas offshore life health care rural urban aluminium aluminum copper zinc lead nickel rubber plastic glass sugar cotton crude green investment investments petroleum assurance communications consumer container dynamics consultancy properties persistent breweries granules financial capital portfolio milestone enterprise international global infrastructure governance education holdings holding ventures india indian'.split(' '),
+  'passenger vehicles vehicle power energy oil gas steel bank banking insurance pharma pharmaceuticals cement telecom foods food consumer retail software consulting chemicals chemical metals mining paper textiles hotels airlines logistics ports housing realty auto motors electric electrical electronics engineering digital industrial commercial overseas offshore life health care rural urban aluminium aluminum copper zinc lead nickel rubber plastic glass sugar cotton crude green investment investments petroleum assurance communications consumer container dynamics consultancy properties persistent breweries granules financial capital portfolio milestone enterprise international global infrastructure governance education holdings holding ventures india indian supply chain'.split(' '),
 );
 
 const ALIAS: Record<string, string> = {
@@ -201,6 +344,9 @@ const ALIAS: Record<string, string> = {
   'TATA MOTORS': 'TMCV', TATAMOTORS: 'TMCV', TMCV: 'TMCV', TMPV: 'TMPV',
   NMDC: 'NMDC', VEDANTA: 'VEDL', HZL: 'HINDZINC',
 };
+
+/** Aliases that are also ordinary English words need their full phrase. */
+const ALIAS_PHRASE: Record<string, string> = { AXIS: 'axis bank' };
 
 function coreTokens(name: string): string[] {
   return name
@@ -283,6 +429,7 @@ function findListedInText(sent: string, selfSym: string): LiteCo[] {
   for (const [ab, sym] of Object.entries(ALIAS)) {
     if (sym === selfSym) continue;
     if (ab.length <= 3 && !new RegExp(`\\b${ab}\\b`).test(sent)) continue;
+    if (ALIAS_PHRASE[ab] && !new RegExp(ALIAS_PHRASE[ab], 'i').test(sent)) continue;
     if (new RegExp(`\\b${ab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(sent)) {
       push(BY_SYM.get(sym));
     }
@@ -305,7 +452,9 @@ function evidenceSupports(listed: LiteCo, evidence: string): boolean {
   if (ev.includes(` ${listed.symbol.toLowerCase()} `)) return true;
   for (const [ab, sym] of Object.entries(ALIAS)) {
     if (ab.length < 3) continue;
-    if (sym === listed.symbol && new RegExp(`\\b${ab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(evidence)) return true;
+    if (sym !== listed.symbol) continue;
+    if (ALIAS_PHRASE[ab] && !new RegExp(ALIAS_PHRASE[ab], 'i').test(evidence)) continue;
+    if (new RegExp(`\\b${ab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(evidence)) return true;
   }
   return false;
 }
@@ -348,12 +497,40 @@ function cleanDisplayName(raw: string): string | null {
   return n;
 }
 
-function isIntraGroupUnlisted(name: string, selfName: string, listed: LiteCo | null, selfSym?: string): boolean {
+/**
+ * True when an unlisted name is really the company's own group (JSW
+ * Jaigarh Port for JSW Steel, L&T Realty for Larsen & Toubro, Tata Sons
+ * for a Tata company). Brand must survive short forms: JSW is 3 letters,
+ * L&T collapses to initials — both were leaking through a >=4 rule.
+ */
+export function isIntraGroupUnlisted(name: string, selfName: string, listed: LiteCo | null, selfSym?: string): boolean {
   if (listed) return false;
-  if (selfSym && new RegExp(`\\b${selfSym.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(name)) return true;
-  const brand = coreTokens(selfName).find((t) => !GENERIC.has(t) && t.length >= 4);
-  if (!brand) return false;
-  return coreTokens(name).includes(brand);
+  if (selfSym && selfSym.length >= 3 && new RegExp(`\\b${selfSym.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(name)) return true;
+  const brands = coreTokens(selfName).filter((t) => !GENERIC.has(t) && t.length >= 3);
+  const nameTokens = coreTokens(name);
+  if (brands.some((b) => nameTokens.includes(b))) return true;
+  // Leading brand segment as written: "L&T", "JSW", "HDFC", "Tata" …
+  const lead = selfName.trim().match(/^([A-Za-z][A-Za-z&]{1,9})/)?.[1]?.replace(/&/g, '');
+  const flatName = name.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+  if (lead && lead.length >= 2) {
+    const leadFlat = lead.toLowerCase();
+    const firstWord = name.trim().split(/[\s&]+/).filter(Boolean)[0]?.replace(/[^A-Za-z0-9]/g, '').toLowerCase() ?? '';
+    if (firstWord === leadFlat) return true;
+    // Initials form: Larsen & Toubro -> "LT" matches L&T Realty.
+    if (flatName.startsWith(leadFlat) && leadFlat.length >= 2 && /^[A-Z&]+$/.test(selfName.trim().split(' ')[0] ?? '')) return true;
+  }
+  // Initials form only for initials-style self names ("Larsen & Toubro",
+  // "JSW …"): a plain two-word name must not acronym-match strangers.
+  const initialsStyle = selfName.includes('&') || /^[A-Z][A-Z&]{1,4}\b/.test(selfName.trim());
+  if (initialsStyle) {
+    const acronym = coreTokens(selfName)
+      .filter((t) => !STOP.has(t))
+      .map((t) => t[0])
+      .join('')
+      .toLowerCase();
+    if (acronym.length >= 2 && acronym.length <= 4 && flatName.startsWith(acronym)) return true;
+  }
+  return false;
 }
 
 function isGarbageName(name: string): boolean {
@@ -422,11 +599,21 @@ function mineIncludeLists(text: string, source: string, selfSym: string): DepRow
   while ((m = re.exec(flat))) {
     const chunk = m[1];
     const l = (m[0] + ' ' + chunk).toLowerCase();
+    // "Suppliers are governed by…", "customers are based in…" are prose, not
+    // name lists; and a list introduced right after a related-party/group
+    // heading in an AR is a group-entity table, not a customer book.
+    if (/\b(governed by|aligned with|based in|located in|headquartered|incorporated in|listed on|engaged in|spread across)\b/i.test(chunk)) continue;
+    const beforeCtx = flat.slice(Math.max(0, m.index - 90), m.index);
+    if (/related part|subsidiar|associate compan|joint venture|group entit|directorship/i.test(`${beforeCtx} ${m[0].slice(0, 40)}`)) continue;
     const side: 'supplier' | 'customer' = /supplier|vendor/.test(l) ? 'supplier' : 'customer';
     const parts = chunk.split(/\s*(?:,|&| and |\band\b)\s*/).map((p) => p.trim()).filter((p) => p.length >= 3);
     const share = parseShare(m[0]);
     for (const part of parts) {
-      const co = resolveByName(part, selfSym) ?? findListedInText(part, selfSym)[0];
+      // Table fragments ("Tejas Networks Limited 1 -") carry column numbers
+      // inside the would-be name; real company names almost never do.
+      if (/\d/.test(part) && !/\b(3m|63)\b/i.test(part)) continue;
+      const resolved = resolveByName(part, selfSym) ?? findListedInText(part, selfSym)[0];
+      const co = resolved && evidenceSupports(resolved, `${m[0]} ${part}`) ? resolved : null;
       const fallback = co ? null : cleanDisplayName(part);
       if (!co && (!fallback || isGarbageName(fallback))) continue;
       rows.push({
@@ -473,6 +660,11 @@ function mineSentences(text: string, source: string, selfSym: string): DepRow[] 
     for (const co of cos) {
       const probe = co.core.find((t) => t.length >= 4 && l.includes(t)) ?? co.core[0] ?? '';
       const idx = l.indexOf(probe);
+      // Table fragments ("…Limited 1 7 Titan Company Limited 1 - …") are
+      // entity lists from governance/RPT tables, not relational sentences:
+      // require a relationship verb actually near this name.
+      const near = l.slice(Math.max(0, idx - 70), idx + 80);
+      if ((/\blimited\s+\d+\s+\d+\b/.test(near) || /-{3,}/.test(near)) && !REL_VERBS.some((v) => near.includes(v))) continue;
       const ev = sent.slice(Math.max(0, idx - 100), idx + 140).trim();
       rows.push({
         name: co.name,
@@ -505,12 +697,20 @@ function mineInputs(text: string, source: string): DepRow[] {
   const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(flat)) && rows.length < 20) {
+    // Risk-factor lists ("changes in raw material prices, acts of god, tax
+    // and accounting regulations…") split into fake inputs — skip matches
+    // introduced from a risk/uncertainty context.
+    const before = flat.slice(Math.max(0, m.index - 140), m.index);
+    if (/\brisk|uncertain|adverse|may (?:affect|impact)|could (?:affect|impact)/i.test(before)) continue;
     const evidence = m[0].slice(0, 240);
     for (const raw of m[1].split(/\s*,\s*/)) {
-      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').trim();
+      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
       p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
       if (p.length < 3 || p.length > 48) continue;
       if (/^(others|etc|other|including)$/i.test(p)) continue;
+      // Price-move sentences ("the iron ore prices declined by 4") are not inputs.
+      if (/\b(declined|increased|decreased|dropped|surges?|prices? (of|declined|increased|rose|fell))\b/i.test(p)) continue;
+      if (/\b(acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in)\b/i.test(p)) continue;
       if (!/[a-z]/i.test(p)) continue;
       const name = titleCase(p);
       const k = name.toLowerCase();
@@ -649,16 +849,45 @@ function mineRPT(text: string, source: string, selfSym: string, selfName: string
       if (!side) continue;
       if (/dividend|interest|remuneration|\bguarantee\b/i.test(window)
         && !/purchase of|sale of|sales|rendering of services|service income|service charges|hiring of/i.test(window)) continue;
-      const amount = parseAmount(window);
+      // The counterparty's own amount sits right after its name on the row.
+      // Searching the whole window borrows the NEXT entity's amount in dense
+      // RPT tables (JSW Cement credited with Jindal Saw's figure, etc.).
+      const seg = window.slice(em.index, em.index + em[0].length + 130);
+      const amount = parseAmountAfter(seg, em[0].length);
       if (amount == null) {
         const before = window.slice(0, Math.max(0, em.index)).slice(-80);
         if (!/(sale of|sales to|supplied to|supplies to|purchase of|purchases from)[^.]{0,60}$/i.test(before)) continue;
       }
+      // Dense mega-lines (whole RPT table on one pdf-parse line) attribute
+      // amounts and sides to the wrong entity. Only a relational phrase
+      // immediately before the name earns a row there; short-line tables
+      // keep the header-side logic below.
+      if (line.length > 250 || /-{4,}/.test(window)) {
+        const before = window.slice(0, em.index).slice(-90);
+        if (!/(purchases? from|bought from|sales? to|sold to|supplies to|supplied to|supply to)[^.]{0,50}$/i.test(before)) continue;
+        if (amount == null) continue;
+      }
+      // Assurance / governance counterparties (SGS India assurance, auditors,
+      // secretarial agencies) are not suppliers/customers, however RPT-adjacent
+      // the PDF layout makes them look.
+      if (/independent reasonable assurance|statutory audit|auditor'?s report|secretarial audit|assurance provider|BRSR/i.test(window)
+        && !/purchase of|sale of|sales to|supplied to|purchases from/i.test(window)) continue;
       if (/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2},? \d{4}|\b\d{1,2}-\d{1,2}-\d{2,4}|\b\d{1,2}\/\d{1,2}\/\d{2,4}/.test(window)
         && !SAME_LINE_SUP.test(window) && !SAME_LINE_CUST.test(window)) continue;
       if (amount === 0) continue;
       const listed = resolveByName(name, selfSym, true);
       if (isIntraGroupUnlisted(name, selfName, listed, selfSym)) continue;
+      // Unlisted group entities tagged in the RPT table itself ("…Limited
+      // Associate 4.33", "…Subsidiary", promoter/group-entity rows) are the
+      // company's own group, not market counterparties. Listed names stay.
+      if (!listed) {
+        const afterName = window.slice(em.index + em[0].length, em.index + em[0].length + 70);
+        const beforeName = window.slice(Math.max(0, em.index - 70), em.index);
+        if (/^\s*[-—:)]?\s*(subsidiary|associate|joint venture|fellow subsidiary|promoter|group entity|holding company)\b/i.test(afterName)
+          || /\b(subsidiary|associate|joint venture|fellow subsidiary|promoter|group entity)\s*[-—:]?\s*$/i.test(beforeName)) continue;
+        // Digit-soup evidence with no readable amount phrase: table exhaust.
+        if (amount == null && isSoupEvidence(window)) continue;
+      }
       if (!listed && isGarbageName(name)) continue;
       const display = listed ? listed.name : name;
       const k = `${side}|${(listed?.symbol ?? display).toLowerCase()}`;
@@ -965,48 +1194,99 @@ async function fetchCostScheduleRetry(companyId: string, symbol: string): Promis
 // ---- screener document discovery -----------------------------------------------------
 
 interface Docs {
-  ar: { url: string; label: string } | null;
+  /** Every annual report the page lists, newest first. */
+  annualReports: { url: string; label: string; year: number }[];
   rationale: { url: string; label: string }[];
-  transcript: { url: string; label: string } | null;
-  ppt: { url: string; label: string } | null;
+  /** Every concall row the page lists (transcript primaries + ppt companions). */
+  concallRows: ConcallDoc[];
   about: { text: string; highlights: string[] } | null;
   companyId: string | null;
 }
 
-async function discoverDocs(symbol: string): Promise<Docs> {
-  const html = await fetchText(`https://www.screener.in/company/${encodeURIComponent(symbol)}/`);
-  const out: Docs = {
-    ar: null, rationale: [], transcript: null, ppt: null,
-    about: mineAbout(html),
-    companyId: (html.match(/data-company-id="(\d+)"/) ?? [])[1] ?? null,
-  };
-  const arIdx = html.indexOf('documents annual-reports');
-  if (arIdx >= 0) {
-    const sec = html.slice(arIdx, arIdx + 6000);
-    const arM = sec.match(/href="([^"]+\.pdf[^"]*)"[^>]*>\s*Annual Report (\d{4})/);
-    if (arM) out.ar = { url: arM[1], label: `Annual Report ${arM[2]}` };
+/** All annual-report links in the documents section, newest first. */
+export function parseAnnualReports(html: string): { url: string; label: string; year: number }[] {
+  const idx = html.indexOf('documents annual-reports');
+  const sec = idx >= 0 ? html.slice(idx, idx + 14000) : html.slice(0, 4000);
+  const byYear = new Map<number, { url: string; label: string; year: number }>();
+  for (const m of sec.matchAll(/href="([^"]+\.pdf[^"]*)"[^>]*>\s*Annual Report\s+(\d{4})/gi)) {
+    const year = Number(m[2]);
+    if (!byYear.has(year)) byYear.set(year, { url: m[1].replace(/&amp;/g, '&'), label: `Annual Report ${year}`, year });
   }
+  return [...byYear.values()].sort((a, b) => b.year - a.year);
+}
+
+/**
+ * Quarterly target docs from the concall rows: the first `qRead` rows
+ * (newest first as listed), transcript preferred per row, presentation
+ * companion kept for the newest `pptCompanions` rows. Pure — unit tested.
+ */
+export function planQuarterDocs(rows: ConcallDoc[], qRead = Q_READ, pptCompanions = PPT_COMPANIONS): TargetDoc[] {
+  const out: TargetDoc[] = [];
+  const seenUrl = new Set<string>();
+  const push = (d: TargetDoc) => {
+    if (seenUrl.has(d.url)) return;
+    seenUrl.add(d.url);
+    out.push(d);
+  };
+  rows.slice(0, Math.max(0, qRead)).forEach((row, i) => {
+    const period = row.period ?? undefined;
+    if (row.kind === 'transcript') {
+      push({ kind: 'quarter-transcript', label: period ? `Concall transcript ${period}` : 'Concall transcript', url: row.url, period: row.period });
+      if (i < pptCompanions && row.pptUrl) {
+        push({ kind: 'quarter-ppt', label: period ? `Investor presentation ${period}` : 'Investor presentation', url: row.pptUrl, period: row.period });
+      }
+    } else {
+      push({ kind: 'quarter-ppt', label: period ? `Investor presentation ${period}` : 'Investor presentation', url: row.url, period: row.period });
+    }
+  });
+  return out;
+}
+
+/** The full target doc set for the deep read: ARs + quarters + ratings. */
+export function planTargetDocs(docs: Docs, arRead = AR_READ, qRead = Q_READ): TargetDoc[] {
+  const ars: TargetDoc[] = docs.annualReports.slice(0, Math.max(0, arRead)).map((a) => ({
+    kind: 'annual-report' as const, label: a.label, url: a.url, year: a.year,
+  }));
+  const quarters = planQuarterDocs(docs.concallRows, qRead);
+  const ratings: TargetDoc[] = docs.rationale.map((r) => ({ kind: 'rating' as const, label: r.label, url: r.url }));
+  const seen = new Set<string>();
+  return [...ars, ...quarters, ...ratings].filter((d) => {
+    if (seen.has(d.url)) return false;
+    seen.add(d.url);
+    return true;
+  });
+}
+
+function discoverDocsFromHtml(html: string): Docs {
+  const rationale: Docs['rationale'] = [];
   for (const mm of html.matchAll(/href="(https:\/\/(?:www\.crisil\.com|www\.icra\.in|www\.careratings\.com|www\.indiaratings\.co\.in)[^"]+?)(?:"|>)/g)) {
-    const url = mm[1];
+    const url = mm[1].replace(/&amp;/g, '&');
     if (/\.(pdf|html)/i.test(url) || /RatingDocs/i.test(url)) {
+      if (rationale.some((r) => r.url === url)) continue;
       const mon = (url.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*/i) ?? [])[1] ?? null;
       const yr = (url.match(/((?:19|20)\d{2})/) ?? [])[1] ?? null;
       const agency = url.includes('crisil') ? 'CRISIL' : url.includes('icra') ? 'ICRA' : url.includes('careratings') ? 'CARE' : 'India Ratings';
-      out.rationale.push({ url, label: `${agency} rationale${mon ? ` ${mon.slice(0, 3)}-${yr ? yr.slice(-2) : ''}`.replace(/-$/, '') : ''}` });
-      if (out.rationale.length >= 2) break;
+      const label = `${agency} rationale${mon ? ` ${mon.slice(0, 3)}-${yr ? yr.slice(-2) : ''}`.replace(/-$/, '') : ''}`;
+      // The same rationale is often linked twice (html + pdf) — keep one.
+      if (rationale.some((r) => r.label === label)) continue;
+      rationale.push({ url, label });
+      if (rationale.length >= 2) break;
     }
   }
-  const ccIdx = html.indexOf('documents concalls');
-  if (ccIdx >= 0) {
-    const sec = html.slice(ccIdx, ccIdx + 9000);
-    const period = (sec.match(/(\w{3} 20\d{2})<\/div>/) ?? [])[1] ?? null;
-    const tr = sec.match(/href="([^"]+\.pdf[^"]*)"[^>]*>\s*Transcript/);
-    if (tr) out.transcript = { url: tr[1], label: period ? `Concall transcript ${period}` : 'Concall transcript' };
-    const ppt = sec.match(/href="([^"]+\.pdf[^"]*)"[^>]*>\s*PPT/);
-    if (ppt) out.ppt = { url: ppt[1], label: period ? `Investor presentation ${period}` : 'Investor presentation' };
-  }
-  return out;
+  return {
+    annualReports: parseAnnualReports(html),
+    rationale,
+    concallRows: parseConcallDocs(html),
+    about: mineAbout(html),
+    companyId: (html.match(/data-company-id="(\d+)"/) ?? [])[1] ?? null,
+  };
 }
+
+async function fetchCompanyHtml(symbol: string): Promise<string> {
+  return fetchText(`https://www.screener.in/company/${encodeURIComponent(symbol)}/`);
+}
+
+
 
 // ---- rank / sanitize / reverse graph -----------------------------------------
 
@@ -1021,21 +1301,37 @@ function rowScore(r: DepRow): number {
   return s;
 }
 
-function rankDedupe(rows: DepRow[], note: string | null): { suppliers: DepRow[]; customers: DepRow[]; note: string | null } {
+export function rankDedupe(rows: DepRow[], note: string | null): { suppliers: DepRow[]; customers: DepRow[]; note: string | null } {
   const facts = rows.filter((r) => r.basis === 'disclosed-fact');
   const pickedNote = note
     ?? (facts[0] ? 'No single customer contributes a material share of revenue — the book is diversified.' : null);
   const pick = (side: 'supplier' | 'customer'): DepRow[] => {
     const named = rows.filter((r) => r.side === side && r.basis !== 'disclosed-fact');
     named.sort((a, b) => rowScore(b) - rowScore(a));
-    const seen = new Set<string>();
-    const out: DepRow[] = [];
+    // Merge duplicate sightings of the same counterparty (now across up to
+    // 8 quarters + 3 annual reports): keep the strongest evidence, count
+    // distinct filings as `mentions`, preserve the seen-window.
+    const groups = new Map<string, DepRow[]>();
     for (const r of named) {
       const k = `${r.symbol ?? ''}|${normName(r.name)}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      out.push(r);
+      const g = groups.get(k) ?? [];
+      g.push(r);
+      groups.set(k, g);
     }
+    const out: DepRow[] = [];
+    for (const g of groups.values()) {
+      const best = g[0];
+      const sources = new Set(g.map((r) => r.source));
+      const seenAts = g.map((r) => r.firstSeenAt).filter((x): x is string => Boolean(x)).sort();
+      const seenLast = g.map((r) => r.lastSeenAt).filter((x): x is string => Boolean(x)).sort();
+      out.push({
+        ...best,
+        mentions: Math.max(best.mentions ?? 0, sources.size),
+        firstSeenAt: seenAts[0] ?? best.firstSeenAt ?? null,
+        lastSeenAt: seenLast[seenLast.length - 1] ?? best.lastSeenAt ?? null,
+      });
+    }
+    out.sort((a, b) => (rowScore(b) + (b.mentions ?? 0) * 15) - (rowScore(a) + (a.mentions ?? 0) * 15));
     return out;
   };
   return { suppliers: pick('supplier'), customers: pick('customer'), note: pickedNote };
@@ -1081,7 +1377,13 @@ function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | nul
   }
   if (isIntraGroupUnlisted(name, selfName, listed, selfSym)) return null;
   if (!listed && !commodity && isGarbageName(name)) return null;
-  const amount = commodity ? null : (r.amount ?? parseAmount(r.evidence));
+  const rawAmount = commodity ? null : (r.amount ?? parseAmount(r.evidence));
+  // Stored rows from older engines can carry glued digit-run amounts
+  // (1.9e15) — outside the plausible cap they count as no amount at all.
+  const amount = rawAmount != null && rawAmount > 0 && rawAmount <= AMOUNT_CAP ? rawAmount : null;
+  // Unlisted RPT row whose only evidence is digit soup is table exhaust.
+  if (!listed && !commodity && r.basis === 'disclosed-rpt' && amount == null && isSoupEvidence(r.evidence ?? '')) return null;
+  if (/independent reasonable assurance|statutory audit|assurance provider/i.test(r.evidence ?? '')) return null;
   const share = commodity ? null : (r.share ?? parseShare(r.evidence));
   return {
     ...r,
@@ -1159,87 +1461,164 @@ function applyReverseGraph(data: Record<string, DepEntry>, names: Map<string, st
 
 // ---- per-symbol pipeline ---------------------------------------------------------------
 
-async function processSymbol(symbol: string, selfName: string): Promise<DepEntry> {
-  const suppliers: DepRow[] = [];
-  const customers: DepRow[] = [];
-  const sources: { label: string; url: string }[] = [];
-  const push = (rows: DepRow[]) => {
-    for (const r of rows) (r.side === 'supplier' ? suppliers : customers).push(r);
+function slimNoPageEntry(now: string): DepEntry {
+  return {
+    suppliers: [], customers: [], sources: [], checkedAt: now, note: null,
+    engineVersion: ENGINE_VERSION, about: null, costSplit: null, revenueGeo: null, factors: [],
+    coverage: {
+      pageFound: false, annualReportsRead: 0, annualReportsAvailable: 0, annualYears: [],
+      quartersRead: 0, quartersAvailable: 0, quartersFrom: null, quartersTo: null,
+      ratingsRead: 0, docsRead: 0, docsFailed: 0, complete: false, readAt: null,
+    },
+    readDocHashes: [], watchCheckedAt: now,
   };
+}
 
-  let docs: Docs | null = null;
+function rowKey(r: DepRow): string {
+  return `${r.side}|${r.symbol ?? ''}|${normName(r.name)}`;
+}
+
+/**
+ * Deep-read one symbol across its target docs (8 quarters + 3 annual
+ * reports + ratings by default). With a previous entry and no engine bump
+ * this is INCREMENTAL: only docs whose URL hash is not yet stored are
+ * fetched, and their rows merge into the previous entry. `html` lets the
+ * watch pass hand over the page it already downloaded.
+ */
+async function processSymbol(symbol: string, selfName: string, prev: DepEntry | null, html?: string): Promise<DepEntry> {
+  const now = new Date().toISOString();
+  let docs: Docs;
   try {
-    docs = await discoverDocs(symbol);
+    docs = discoverDocsFromHtml(html ?? (await fetchCompanyHtml(symbol)));
   } catch {
-    return { suppliers: [], customers: [], sources: [], checkedAt: new Date().toISOString(), note: null, engineVersion: ENGINE_VERSION, about: null, costSplit: null, revenueGeo: null, factors: [] };
+    return prev ? { ...prev, watchCheckedAt: now } : slimNoPageEntry(now);
   }
-  const about = docs.about;
-  const factors: { label: string; evidence: string; source: string }[] = [];
-  // Cost split via Screener expense schedules (clean % of sales, no PDF glue)
-  let costSplit: { label: string; pct: number }[] | null = null;
-  if (docs.companyId) {
-    costSplit = await fetchCostScheduleRetry(docs.companyId, symbol);
-  }
-  let revenueGeo: { label: string; pct: number }[] | null = null;
 
-  for (const r of docs.rationale) {
-    const html = await tryOnce(() => fetchText(r.url));
-    if (!html) continue;
-    sources.push({ label: r.label, url: r.url });
-    const clean = cleanHtml(html);
-    push(mineSentences(clean, r.label, symbol));
-    push(mineInputs(clean, r.label));
-    factors.push(...mineFactors(clean, r.label));
-  }
-  if (docs.ar) {
-    const pdf = await tryOnce(() => fetchPdfText(docs.ar!.url));
-    if (pdf) {
-      sources.push({ label: docs.ar.label, url: docs.ar.url });
-      push(mineRPT(pdf.text, docs.ar.label, symbol, selfName));
-      push(mineSentences(pdf.text, docs.ar.label, symbol));
-      push(mineInputs(pdf.text, docs.ar.label));
-      revenueGeo = mineRevenueGeo(pdf.text);
-      factors.push(...mineFactors(pdf.text, docs.ar.label));
+  const targets = planTargetDocs(docs);
+  const rebuild = FORCE_FULL || !prev || (prev.engineVersion ?? 0) < ENGINE_VERSION || !prev.coverage;
+  const prevHashes = new Set(rebuild ? [] : (prev?.readDocHashes ?? []));
+  const docsToRead = rebuild ? targets : targets.filter((t) => !prevHashes.has(docHash(t.url)));
+
+  const incoming: DepRow[] = [];
+  const push = (rows: DepRow[]) => {
+    for (const r of rows) incoming.push({ ...r, firstSeenAt: r.firstSeenAt ?? now, lastSeenAt: now });
+  };
+  const factors: { label: string; evidence: string; source: string }[] = [];
+  const newSources: { label: string; url: string }[] = [];
+  const readHashes = new Set(prevHashes);
+  let docsFailed = rebuild ? 0 : (prev?.coverage?.docsFailed ?? 0);
+  let geoCandidate: { label: string; pct: number }[] | null = null;
+
+  for (const doc of docsToRead) {
+    try {
+      if (doc.kind === 'rating') {
+        const ratingHtml = await tryOnce(() => fetchText(doc.url));
+        if (!ratingHtml) { docsFailed += 1; continue; }
+        const clean = cleanHtml(ratingHtml);
+        push(mineSentences(clean, doc.label, symbol));
+        push(mineInputs(clean, doc.label));
+        factors.push(...mineFactors(clean, doc.label));
+      } else {
+        const pdf = await tryOnce(() => fetchPdfText(doc.url));
+        if (!pdf) { docsFailed += 1; continue; }
+        if (doc.kind === 'annual-report') {
+          push(mineRPT(pdf.text, doc.label, symbol, selfName));
+          if (!geoCandidate) geoCandidate = mineRevenueGeo(pdf.text);
+        }
+        push(mineSentences(pdf.text, doc.label, symbol));
+        push(mineInputs(pdf.text, doc.label));
+        factors.push(...mineFactors(pdf.text, doc.label));
+      }
+      readHashes.add(docHash(doc.url));
+      newSources.push({ label: doc.label, url: doc.url });
+    } catch {
+      docsFailed += 1;
     }
   }
-  for (const doc of [docs.transcript, docs.ppt]) {
-    if (!doc) continue;
-    const pdf = await tryOnce(() => fetchPdfText(doc.url));
-    if (!pdf) continue;
-    sources.push({ label: doc.label, url: doc.url });
-    push(mineSentences(pdf.text, doc.label, symbol));
-    push(mineInputs(pdf.text, doc.label));
+
+  // Merge with the previous entry (incremental), or preserve first-seen
+  // sightings across a rebuild so tenure survives engine bumps.
+  let combined = incoming;
+  if (!rebuild && prev) {
+    combined = [...prev.suppliers, ...prev.customers, ...incoming];
+  } else if (rebuild && prev) {
+    const firstSeen = new Map<string, string>();
+    for (const r of [...prev.suppliers, ...prev.customers]) {
+      if (r.firstSeenAt) firstSeen.set(rowKey(r), r.firstSeenAt);
+    }
+    combined = incoming.map((r) => {
+      const f = firstSeen.get(rowKey(r));
+      return f && f < (r.firstSeenAt ?? f) ? { ...r, firstSeenAt: f } : r;
+    });
   }
 
-  const ranked = rankDedupe([...suppliers, ...customers], null);
-  // cross-source factor dedupe (same factor stated in rationale + AR):
-  // keep the first occurrence, cap at six
+  const ranked = rankDedupe(combined, null);
+
+  // Coverage state: available = today's target set; read = targets whose
+  // hash is stored. Complete only when every current target was mined.
+  const hashedTargets = targets.filter((t) => readHashes.has(docHash(t.url)));
+  const countKind = (kind: TargetDoc['kind']) => hashedTargets.filter((t) => t.kind === kind).length;
+  const quarterTargets = hashedTargets.filter((t) => t.kind === 'quarter-transcript' || t.kind === 'quarter-ppt');
+  const quarterPeriods = [...new Set(quarterTargets.map((t) => t.period).filter((p): p is string => Boolean(p)))];
+  const coverage: DepCoverage = {
+    pageFound: true,
+    annualReportsRead: countKind('annual-report'),
+    annualReportsAvailable: Math.min(docs.annualReports.length, AR_READ),
+    annualYears: hashedTargets.filter((t) => t.kind === 'annual-report').map((t) => t.year ?? 0).filter(Boolean).sort((a, b) => b - a),
+    quartersRead: new Set(quarterTargets.map((t) => t.period ?? t.url)).size,
+    quartersAvailable: Math.min(docs.concallRows.length, Q_READ),
+    quartersFrom: quarterPeriods[0] ?? null,
+    quartersTo: quarterPeriods[quarterPeriods.length - 1] ?? null,
+    ratingsRead: countKind('rating'),
+    docsRead: readHashes.size,
+    docsFailed,
+    // Zero target docs on a found page = nothing exists to read = complete.
+    complete: hashedTargets.length === targets.length,
+    readAt: docsToRead.length ? now : (prev?.coverage?.readAt ?? null),
+  };
+
+  const sourceSeen = new Set<string>();
+  const sources = [...newSources, ...(rebuild ? [] : (prev?.sources ?? []))].filter((s) => {
+    if (sourceSeen.has(s.url)) return false;
+    sourceSeen.add(s.url);
+    return true;
+  }).slice(0, 24);
+
   const seenFactors = new Set<string>();
-  const uniqFactors = factors.filter((f) => {
+  const uniqFactors = [...factors, ...(rebuild ? [] : (prev?.factors ?? []))].filter((f) => {
     if (seenFactors.has(f.label)) return false;
     seenFactors.add(f.label);
     return true;
   }).slice(0, 6);
+
+  let costSplit = rebuild ? null : (prev?.costSplit ?? null);
+  if (docs.companyId && (docsToRead.length > 0 || !costSplit)) {
+    costSplit = (await fetchCostScheduleRetry(docs.companyId, symbol)) ?? costSplit;
+  }
+
   return {
     suppliers: ranked.suppliers,
     customers: ranked.customers,
     sources,
-    checkedAt: new Date().toISOString(),
+    checkedAt: now,
     note: ranked.note,
     engineVersion: ENGINE_VERSION,
-    about,
+    about: docs.about ?? (rebuild ? null : (prev?.about ?? null)),
     costSplit,
-    revenueGeo,
+    revenueGeo: geoCandidate ?? (rebuild ? null : (prev?.revenueGeo ?? null)),
     factors: uniqFactors,
+    coverage,
+    readDocHashes: [...readHashes].slice(-80),
+    watchCheckedAt: now,
   };
 }
 
 // ---- main ----------------------------------------------------------------------------------
 
 function loadStore(): StoreFile | null {
-  if (!existsSync(OUT_FILE)) return null;
+  if (!existsSync(IN_FILE)) return null;
   try {
-    const raw = JSON.parse(readFileSync(OUT_FILE, 'utf8')) as StoreFile;
+    const raw = JSON.parse(readFileSync(IN_FILE, 'utf8')) as StoreFile;
     if (!raw || typeof raw !== 'object' || !raw.data) return null;
     return raw;
   } catch {
@@ -1297,14 +1676,19 @@ function listedCount(e: DepEntry): number {
 }
 
 function saveStore(data: Record<string, DepEntry>, coveredLen: number, floorCr: number): void {
-  const coverage = Object.values(data).filter((d) => d.suppliers.length + d.customers.length > 0).length;
+  const entries = Object.values(data);
+  const coverage = entries.filter((d) => d.suppliers.length + d.customers.length > 0).length;
+  const deepCoverage = entries.filter((d) => d.coverage?.complete).length;
+  const pageFound = entries.filter((d) => d.coverage?.pageFound).length;
   mkdirSync(join(process.cwd(), 'frontend', 'public'), { recursive: true });
   const out: StoreFile = {
     generatedAt: new Date().toISOString(),
     thresholdCr: floorCr,
-    topN: TOP_N,
+    topN: TOP_N_LIMIT > 0 ? TOP_N_LIMIT : coveredLen,
     universe: coveredLen,
     coverage,
+    deepCoverage,
+    pageFound,
     engineVersion: ENGINE_VERSION,
     data,
   };
@@ -1351,7 +1735,7 @@ async function main(): Promise<void> {
     else if (e.marketCap > cur.marketCap) cur.marketCap = e.marketCap;
   }
   let ranked = [...capBySym.values()].filter((e) => e.marketCap > 0).sort((a, b) => b.marketCap - a.marketCap);
-  if (ranked.length < TOP_N && (PER_RUN > 0 || ONLY.length)) {
+  if (TOP_N_LIMIT > 0 && ranked.length < TOP_N_LIMIT && (PER_RUN > 0 || ONLY.length)) {
     await fillMissingMcaps(analysisEntries.filter((e) => !(capBySym.get(e.symbol)?.marketCap)));
     for (const e of analysisEntries) {
       if (!(e.marketCap > 0)) continue;
@@ -1361,9 +1745,21 @@ async function main(): Promise<void> {
     }
     ranked = [...capBySym.values()].filter((e) => e.marketCap > 0).sort((a, b) => b.marketCap - a.marketCap);
   }
-  const covered = ranked.slice(0, TOP_N);
-  const floorCr = covered.length ? Math.round(covered[covered.length - 1].marketCap / 1e7) : 0;
-  console.log(`deps: ranked ${ranked.length} · top ${covered.length} by mcap · floor ₹${floorCr.toLocaleString('en-IN')} cr · largest ${covered[0]?.symbol ?? '—'}`);
+  // All merged names are in scope by default: ranked by market cap, then
+  // no-market-cap names (alpha) — the long tail is deep-read in rotation
+  // behind the large caps, never silently dropped.
+  const rankedSyms = new Set(ranked.map((e) => e.symbol));
+  const rankedAll = [
+    ...ranked,
+    ...[...merged.values()]
+      .filter((e) => !rankedSyms.has(e.symbol))
+      .map((e) => ({ symbol: e.symbol, name: e.name, marketCap: capBySym.get(e.symbol)?.marketCap ?? 0 }))
+      .sort((a, b) => a.symbol.localeCompare(b.symbol)),
+  ];
+  const covered = TOP_N_LIMIT > 0 ? rankedAll.slice(0, TOP_N_LIMIT) : rankedAll;
+  const lastSized = [...covered].reverse().find((e) => e.marketCap > 0);
+  const floorCr = lastSized ? Math.round(lastSized.marketCap / 1e7) : 0;
+  console.log(`deps: ranked ${ranked.length} sized + ${rankedAll.length - ranked.length} unsized · covering ${covered.length} names · floor ₹${floorCr.toLocaleString('en-IN')} cr · largest ${covered[0]?.symbol ?? '—'}`);
 
   const prev = loadStore();
   const data: Record<string, DepEntry> = { ...(prev?.data ?? {}) };
@@ -1380,22 +1776,41 @@ async function main(): Promise<void> {
 
   const staleCutoff = Date.now() - STALE_DAYS * 86_400_000;
 
-  const needsFetch = (c: { symbol: string; marketCap: number }): boolean => {
+  /** Deep-read eligibility: unread, shallow, engine-old, no-page-expired or stale. */
+  const needsDeep = (c: { symbol: string }): boolean => {
     const old = data[c.symbol];
     if (!old || !old.checkedAt) return true;
-    if (new Date(old.checkedAt).getTime() < staleCutoff) return true;
     if ((old.engineVersion ?? 0) < ENGINE_VERSION) return true;
+    if (!old.coverage) return true;
+    if (!old.coverage.pageFound) {
+      const t = Date.parse(old.checkedAt);
+      return !Number.isFinite(t) || Date.now() - t > NOPAGE_STALE_DAYS * 86_400_000;
+    }
+    if (!old.coverage.complete) return true;
+    if (new Date(old.checkedAt).getTime() < staleCutoff) return true;
     return false;
   };
 
-  let todo = covered.filter(needsFetch);
+  // Deep tiers: never-read first, then shallow (target docs unread),
+  // then complete-but-stale oldest-first. Within unread/shallow tiers the
+  // largest market caps go first so value lands before breadth.
+  const deepTier = (sym: string): number => {
+    const e = data[sym];
+    if (!e) return 0;
+    if (e.coverage?.pageFound && !e.coverage.complete) return 1;
+    if (e.coverage?.pageFound === false) return 3;
+    return 2;
+  };
+  let todo = covered.filter(needsDeep);
   todo.sort((a, b) => {
-    const ea = data[a.symbol];
-    const eb = data[b.symbol];
-    const rowsOf = (e?: DepEntry) => (e?.suppliers.length ?? 0) + (e?.customers.length ?? 0);
-    const emptyA = rowsOf(ea) === 0 ? 0 : 1;
-    const emptyB = rowsOf(eb) === 0 ? 0 : 1;
-    if (emptyA !== emptyB) return emptyA - emptyB;
+    const ta = deepTier(a.symbol);
+    const tb = deepTier(b.symbol);
+    if (ta !== tb) return ta - tb;
+    if (ta === 2) {
+      const da = Date.parse(data[a.symbol]?.checkedAt ?? '') || 0;
+      const db = Date.parse(data[b.symbol]?.checkedAt ?? '') || 0;
+      if (da !== db) return da - db;
+    }
     return b.marketCap - a.marketCap;
   });
   if (ONLY.length) {
@@ -1405,7 +1820,32 @@ async function main(): Promise<void> {
       marketCap: 0,
     });
   } else todo = todo.slice(0, PER_RUN);
-  console.log(`deps: fetching ${todo.length} symbols (${ONLY.length ? 'targeted' : `empty first, then largest, cap ${PER_RUN}`})`);
+  // Matrix sharding: every runner sees the same sorted queue and takes its
+  // deterministic slice; targeted (ONLY) runs belong to shard 0 alone.
+  if (SHARD_TOTAL > 1) {
+    todo = ONLY.length
+      ? (SHARD_INDEX === 0 ? todo : [])
+      : todo.filter((_, i) => i % SHARD_TOTAL === SHARD_INDEX);
+  }
+  console.log(`deps: deep-reading ${todo.length} symbols (${ONLY.length ? 'targeted' : `unread/shallow first, then stale, cap ${PER_RUN}`}${SHARD_TOTAL > 1 ? ` · shard ${SHARD_INDEX + 1}/${SHARD_TOTAL}` : ''})`);
+
+  // Watch queue: page-only re-checks for names NOT deep-read this run.
+  // ~60% of slots go to the top tier (result-season responsiveness), the
+  // rest rotate the tail oldest-watch-first so nothing starves.
+  const deepSet = new Set(todo.map((c) => c.symbol));
+  const coveredIdx = new Map(covered.map((c, i) => [c.symbol, i] as const));
+  const watchPool = covered.filter((c) => !deepSet.has(c.symbol) && data[c.symbol]?.coverage?.pageFound);
+  const byWatchAge = (a: { symbol: string }, b: { symbol: string }) =>
+    String(data[a.symbol]?.watchCheckedAt ?? '').localeCompare(String(data[b.symbol]?.watchCheckedAt ?? ''));
+  const topWatch = watchPool.filter((c) => (coveredIdx.get(c.symbol) ?? 0) < WATCH_TOP_TIER).sort(byWatchAge);
+  const tailWatch = watchPool.filter((c) => (coveredIdx.get(c.symbol) ?? 0) >= WATCH_TOP_TIER).sort(byWatchAge);
+  const topSlots = Math.min(topWatch.length, Math.max(0, Math.ceil(WATCH_PER_RUN * 0.6)));
+  const tailSlots = Math.min(tailWatch.length, Math.max(0, WATCH_PER_RUN - topSlots));
+  const watchListAll = [...topWatch.slice(0, topSlots), ...tailWatch.slice(0, tailSlots)];
+  const watchList = SHARD_TOTAL > 1
+    ? watchListAll.filter((_, i) => i % SHARD_TOTAL === SHARD_INDEX)
+    : watchListAll;
+  console.log(`deps: watch-checking ${watchList.length} symbols (cap ${WATCH_PER_RUN}, upgrades ≤ ${WATCH_MAX_UPGRADES})`);
 
   let cursor = 0;
   let withRows = 0;
@@ -1417,16 +1857,17 @@ async function main(): Promise<void> {
       if (idx >= todo.length) return;
       const c = todo[idx];
       try {
-        const entry = await processSymbol(c.symbol, c.name);
+        const prevEntry = data[c.symbol] ?? null;
+        const entry = await processSymbol(c.symbol, c.name, prevEntry);
         const n = entry.suppliers.length + entry.customers.length;
-        if (entry.sources.length === 0) {
-          const kept = data[c.symbol];
-          console.log(`deps: ${c.symbol} ALL FETCHES FAILED — ${kept ? 'keeping previous entry' : 'no previous entry'}`);
-          continue;
-        }
+        // A no-page slim entry is stored deliberately: it parks the symbol
+        // on the 30-day retry fuse instead of re-burning a slot every run.
+        // A failed page re-check over a real previous entry keeps that entry
+        // (processSymbol returns it with only watchCheckedAt bumped).
         data[c.symbol] = sanitizeEntry(entry, c.symbol, c.name);
         if (n > 0) withRows += 1;
-        console.log(`deps: ${c.symbol} ${entry.suppliers.length}S/${entry.customers.length}C src=[${entry.sources.map((s) => s.label).join(', ')}]`);
+        const cov = entry.coverage;
+        console.log(`deps: ${c.symbol} ${entry.suppliers.length}S/${entry.customers.length}C Q${cov?.quartersRead ?? '?'}/${cov?.quartersAvailable ?? '?'} AR${cov?.annualReportsRead ?? '?'}/${cov?.annualReportsAvailable ?? '?'}${cov?.pageFound === false ? ' NO-PAGE' : ''} src=[${entry.sources.slice(0, 4).map((s) => s.label).join(', ')}]`);
         if (cursor - savedAt >= 25) {
           savedAt = cursor;
           saveStore(data, covered.length, floorCr);
@@ -1441,18 +1882,68 @@ async function main(): Promise<void> {
     await Promise.all(Array.from({ length: Math.min(POOL_SIZE, Math.max(todo.length, 1)) }, worker));
   }
 
+  // ---- watch pass: detect NEW quarterly results / annual reports ----
+  // Page-only checks; a changed doc set (new hash) is read immediately
+  // while upgrade budget remains, otherwise the symbol keeps its old
+  // watchCheckedAt and stays at the front of the next watch queue.
+  let watchUpgrades = 0;
+  let watchDeferred = 0;
+  for (const c of watchList) {
+    const prevEntry = data[c.symbol];
+    if (!prevEntry) continue;
+    try {
+      const html = await tryOnce(() => fetchCompanyHtml(c.symbol));
+      if (!html) continue;
+      const docs = discoverDocsFromHtml(html);
+      const targets = planTargetDocs(docs);
+      const stored = new Set(prevEntry.readDocHashes ?? []);
+      const fresh = targets.filter((t) => !stored.has(docHash(t.url)));
+      if (!fresh.length) {
+        prevEntry.watchCheckedAt = new Date().toISOString();
+        if (prevEntry.coverage) {
+          prevEntry.coverage = {
+            ...prevEntry.coverage,
+            quartersAvailable: Math.min(docs.concallRows.length, Q_READ),
+            annualReportsAvailable: Math.min(docs.annualReports.length, AR_READ),
+            complete: targets.every((t) => stored.has(docHash(t.url))),
+          };
+        }
+        continue;
+      }
+      if (watchUpgrades >= WATCH_MAX_UPGRADES) {
+        watchDeferred += 1;
+        continue;
+      }
+      watchUpgrades += 1;
+      const entry = await processSymbol(c.symbol, c.name, prevEntry, html);
+      data[c.symbol] = sanitizeEntry(entry, c.symbol, c.name);
+      console.log(`deps: watch ${c.symbol} NEW ${fresh.map((f) => f.label).join(', ')} → read (${data[c.symbol].suppliers.length}S/${data[c.symbol].customers.length}C)`);
+    } catch (e) {
+      console.log(`deps: watch ${c.symbol} FAILED ${e instanceof Error ? e.message.slice(0, 80) : e}`);
+    }
+  }
+  if (watchList.length) console.log(`deps: watch done · ${watchUpgrades} upgraded · ${watchDeferred} deferred to next run`);
+
   applyReverseGraph(data, names);
   for (const [sym, entry] of Object.entries(data)) {
     if (!entry.checkedAt && entry.suppliers.length + entry.customers.length === 0) delete data[sym];
   }
   saveStore(data, covered.length, floorCr);
   const coverage = Object.values(data).filter((d) => d.suppliers.length + d.customers.length > 0).length;
+  const deepCoverage = Object.values(data).filter((d) => d.coverage?.complete).length;
   const listed = Object.values(data).filter((d) => listedCount(d) > 0).length;
-  console.log(`deps: done · ${todo.length} fetched · ${withRows} with rows this run · coverage ${coverage}/${covered.length} · listed-links ${listed}`);
+  console.log(`deps: done · ${todo.length} deep · ${withRows} with rows this run · watch ${watchUpgrades}↑/${watchDeferred} deferred · coverage ${coverage}/${covered.length} · deep-complete ${deepCoverage} · listed-links ${listed}`);
   try { rmSync(LOCK_FILE, { force: true }); } catch { /* ignore */ }
 }
 
-main().catch((e) => {
-  console.error('deps failed:', e instanceof Error ? e.message : e);
-  process.exitCode = 1;
-});
+// Run only when invoked as the entry script (directly or via the tsx CLI
+// wrapper used by CI), never when a test imports the pure helpers.
+const isMain =
+  (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1])
+  || process.argv.slice(1).some((a) => /(?:^|[/\\])dependencies\.ts$/.test(a));
+if (isMain) {
+  main().catch((e) => {
+    console.error('deps failed:', e instanceof Error ? e.message : e);
+    process.exitCode = 1;
+  });
+}
