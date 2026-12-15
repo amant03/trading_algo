@@ -203,17 +203,34 @@ jobs:
             echo "no dependencies.json produced"
             exit 0
           fi
-          cp frontend/public/dependencies.json /tmp/dependencies.json
-          git reset --hard HEAD
-          git clean -fdx
-          git fetch origin automation-data
-          git checkout -B automation-data origin/automation-data
-          mkdir -p frontend/public
-          cp /tmp/dependencies.json frontend/public/dependencies.json
-          git add frontend/public/dependencies.json
-          if git diff --cached --quiet; then
-            echo "Nothing new to commit"
-            exit 0
-          fi
-          git commit -m "chore(automation): supply-chain deep shards merged #$GITHUB_RUN_NUMBER"
-          git push origin HEAD:automation-data || { git pull --rebase origin automation-data; git push origin HEAD:automation-data; }
+          cp frontend/public/dependencies.json /tmp/deps-merged.json
+          cp -r shards /tmp/shards-backup 2>/dev/null || true
+          # Push with re-merge retries: if automation-data moved under us
+          # (manual snapshot push, nightly run), re-merge the preserved
+          # shard artifacts onto the latest file instead of failing on a
+          # single-line JSON rebase conflict.
+          for attempt in 1 2 3; do
+            git reset --hard HEAD >/dev/null 2>&1 || true
+            git clean -fdx -e shards >/dev/null 2>&1 || true
+            git fetch origin automation-data
+            git checkout -B automation-data origin/automation-data
+            mkdir -p frontend/public
+            if [ "$attempt" -gt 1 ]; then
+              git show origin/automation-data:frontend/public/dependencies.json > /tmp/deps-base-latest.json
+              node node_modules/tsx/dist/cli.mjs scripts/ci/merge-deps.ts /tmp/deps-base-latest.json /tmp/deps-merged.json /tmp/shards-backup/*.json
+              DEPS_PER_RUN=0 DEPS_WATCH_PER_RUN=0 DEPS_IN_FILE=/tmp/deps-merged.json DEPS_OUT_FILE=/tmp/deps-merged.json node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
+            fi
+            cp /tmp/deps-merged.json frontend/public/dependencies.json
+            git add frontend/public/dependencies.json
+            if git diff --cached --quiet; then
+              echo "Nothing new to commit"
+              exit 0
+            fi
+            git commit -m "chore(automation): supply-chain deep shards merged #$GITHUB_RUN_NUMBER"
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt) — will re-merge shards onto latest automation-data"
+          done
+          echo "merge push failed after 3 attempts"
+          exit 1
