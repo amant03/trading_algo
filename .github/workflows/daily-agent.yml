@@ -1,0 +1,86 @@
+name: Daily Agent (full-site test + email report)
+
+# Runs the full daily test agent every day at 07:30 IST (02:00 UTC) —
+# after the 03:00 IST data automation and the ~04:00 IST deploy, so it
+# tests the freshly published site. Manual runs can point it at any URL
+# (e.g. a preview deployment) via the site_url input.
+#
+# Email: set repository secrets SMTP_USER, SMTP_PASS (Gmail App Password)
+# and REPORT_TO. Without them the report is still written to the workflow
+# artifact and the run summary. See docs/devops/DAILY-AGENT.md.
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # 07:30 IST daily
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: 'Site to test (blank = production)'
+        required: false
+        default: ''
+      only_e2e:
+        description: 'Skip repo checks (lint/typecheck/unit), run browser+data only'
+        type: boolean
+        default: false
+
+concurrency:
+  group: daily-agent
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  daily-agent:
+    name: Full-site daily test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SITE_URL: ${{ inputs.site_url || vars.SITE_URL || 'https://frontend-amantiwari201608gmailcoms-projects.vercel.app' }}
+      DAILY_ONLY: ${{ inputs.only_e2e && 'e2e' || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run daily agent (tests + report + email)
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          REPORT_TO: ${{ secrets.REPORT_TO }}
+        run: node scripts/daily-agent/run.mjs
+
+      - name: Job summary
+        if: always()
+        run: |
+          latest=$(ls -t reports/daily/*/summary.md 2>/dev/null | head -1 || true)
+          if [ -n "$latest" ]; then
+            printf '%s\n' "Daily agent report: \`$latest\` (full HTML, screenshots and logs in the artifact below)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Daily agent produced no report — see the run log above." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload daily report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: daily-agent-report
+          path: |
+            reports/daily/
+            test-results/
+            playwright-report/
+          retention-days: 30
+          include-hidden-files: true
+          if-no-files-found: ignore

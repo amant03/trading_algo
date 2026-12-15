@@ -22,3 +22,6 @@ keyring/
 .vercel
 tmp/
 .scratch/
+test-results/
+playwright-report/
+reports/daily/
