@@ -63,5 +63,10 @@ assert.equal(artifact.stats.other, 1);
 assert.equal(artifact.deals.XYZ.length, 3);
 assert.equal(artifact.deals.XYZ[0].date, '2026-12-03');
 assert.equal(artifact.deals.ABC[0].client.includes('NORGES'), true);
+// The price is NSE's trade / weighted-average price, never the close; a
+// repeated identical price is one negotiated price split across clients.
+assert.match(artifact.note, /weighted-average/);
+assert.match(artifact.note, /not the closing price/);
+assert.match(artifact.note, /one negotiated price split across clients/);
 
 console.log('named-deals: ok');

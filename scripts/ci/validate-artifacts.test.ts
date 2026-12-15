@@ -59,6 +59,31 @@ const futureNews = structuredClone(news);
 futureNews.items.TCS[0].publishedAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
 assert(errors(validateDocument('news.json', futureNews)).length > 0, 'future news date fails');
 
+const xNews = {
+  generatedAt: now,
+  source: 'x',
+  handles: [{ handle: 'CNBCTV18Live', name: 'CNBC-TV18' }],
+  items: [
+    {
+      id: '123',
+      title: 'HDFC Bank names new independent directors',
+      source: 'X · CNBC-TV18 (@CNBCTV18Live)',
+      url: 'https://x.com/CNBCTV18Live/status/123',
+      publishedAt: now,
+      via: 'x',
+      handle: 'CNBCTV18Live',
+      symbols: ['HDFCBANK'],
+    },
+  ],
+};
+assert.equal(errors(validateDocument('x-news.json', xNews)).length, 0, 'valid x-news passes');
+const badXVia = structuredClone(xNews);
+(badXVia.items[0] as { via: string }).via = 'somewhere-else';
+assert(errors(validateDocument('x-news.json', badXVia)).length > 0, 'non-x via fails');
+const badXUrl = structuredClone(xNews);
+badXUrl.items[0].url = 'not a url';
+assert(errors(validateDocument('x-news.json', badXUrl)).length > 0, 'non-http x-news url fails');
+
 const universe = {
   generatedAt: now,
   count: 2,

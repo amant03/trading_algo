@@ -57,7 +57,7 @@ import {
 } from './concall-mine.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
-const ENGINE = 4;
+const ENGINE = 9;
 const PER_RUN = Math.max(0, Number(process.env.CONCALL_PER_RUN ?? 12));
 const CALLS_PER = Math.max(1, Number(process.env.CONCALL_CALLS ?? 4));
 // Coverage promise: every name inside the top TOP_N by market cap keeps at
@@ -90,6 +90,9 @@ interface CallBrief {
   eventDate: string | null;
   summary: string;
   highlights: string[];
+  financials?: string[];
+  outlook?: string[];
+  risks?: string[];
   swot: Swot;
   tone: MinedProse['tone'];
   kind?: 'transcript' | 'presentation';
@@ -310,6 +313,9 @@ function toBrief(period: string | null, url: string, mined: MinedProse, kind: Ca
     eventDate: mined.eventDate,
     summary: mined.summary,
     highlights: mined.highlights,
+    ...(mined.financials?.length ? { financials: mined.financials } : {}),
+    ...(mined.outlook?.length ? { outlook: mined.outlook } : {}),
+    ...(mined.risks?.length ? { risks: mined.risks } : {}),
     swot: mined.swot,
     tone: mined.tone,
     kind,
@@ -505,7 +511,7 @@ async function readSymbol(
   const calls: CallBrief[] = [];
   if (shouldRead) {
     for (const link of links) {
-      const cached = byUrl.get(link.url);
+      const cached = (previous?.engineVersion ?? 0) < ENGINE ? undefined : byUrl.get(link.url);
       const kind = callKind(link.kind);
       // Companion links ride on the row so the Documents tab can show
       // Transcript / PPT / REC like Screener does.

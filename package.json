@@ -33,6 +33,7 @@
     "test:e2e:install": "playwright install chromium",
     "validate:artifacts": "tsx scripts/ci/validate-artifacts.ts",
     "shareholding": "tsx scripts/ci/shareholding.ts",
+    "x-news": "tsx scripts/ci/x-news.ts",
     "institutional": "tsx scripts/ci/institutional-activity.ts",
     "audit:ratios": "tsx scripts/ci/audit-ratios.ts",
     "perplexity": "tsx scripts/ci/perplexity-finance.ts",

@@ -23,6 +23,9 @@ interface MinedProse {
   eventDate: string | null;
   summary: string;
   highlights: string[];
+  financials: string[];
+  outlook: string[];
+  risks: string[];
   swot: Swot;
   tone: Tone;
 }
@@ -167,14 +170,14 @@ function isQuestion(s: string): boolean {
 }
 
 function isBoilerplate(s: string): boolean {
-  return /phone\s*#|\bcin\b|investor\.relations@|jeejeebhoy|nariman point|dalal street|national stock exchange|bombay stock exchange|bse limited|dear sir|yours (sincerely|faithfully)|company secretary|membership no|registered office|regd\.?\s+office|tel\.?:|scrip code|sub:\s+transcript|analyst\s*(?:and|&|\/)?\s*institutional investor meet|this is for your information|does not discuss|do not discuss|refer to annexure|1 crore =|concluded at|transcript of the|maker chambers|boulevard|we will be covering|leaving us approximately|take around \d+ minutes|minutes for (the )?(questions|q\b)|welcome to the|good morning everyone|ladies and gentlemen/i.test(s);
+  return /phone\s*#|\bphone\s*:|\bcin\b|investor\.relations@|jeejeebhoy|nariman point|dalal street|national stock exchange|bombay stock exchange|bse limited|dear sir|yours (sincerely|faithfully)|company secretary|membership no|registered office|regd\.?\s+office|tel\.?:|scrip code|sub:\s+transcript|analyst\s*(?:and|&|\/)?\s*institutional investor meet|this is for your information|does not discuss|do not discuss|refer to annexure|1 crore =|concluded at|transcript of the|maker chambers|boulevard|we will be covering|leaving us approximately|take around \d+ minutes|minutes for (the )?(questions|q\b)|welcome to the|good morning everyone|ladies and gentlemen|signal an operator|pressing \*|touch-tone|need assistance during the conference|on behalf of [a-z ]{2,40} securities|welcome you all|we will begin (?:the|this) (?:call|conference)|begin the call with|please (?:mute|unmute)|you (?:may|can) press|office complex|sector-\d{1,3},|faridabad|@[\w.-]+\.(?:in|com)\b|pursuant to regulation|attached herewith|in reference to our (?:earlier|letter)|unpublished price sensitive|for your (?:information|records)/i.test(s);
 }
 
 function substance(s: string): number {
   let n = 0;
   if (/\d/.test(s)) n += 2;
   if (/%|\$|₹|\bbn\b|\bcrore\b|\bbps\b/i.test(s)) n += 2;
-  if (/guidan|outlook|margin|headwind|capex|pipeline|order book|demand|pricing|wage|attrition|volume|cash flow|dividend|deal/i.test(s)) n += 3;
+  if (/guidan|outlook|margin|headwind|capex|pipeline|order book|demand|pricing|wage|attrition|volume|cash flow|dividend|deal|revenue|\bpat\b|profit|ebitda/i.test(s)) n += 3;
   if (/\b(we will|we expect|we plan|we aim|we guide|guidance)\b/i.test(s)) n += 2;
   if (s.length > 240) n -= 1;
   return n;
@@ -183,8 +186,21 @@ function substance(s: string): number {
 function sentencesOf(text: string): string[] {
   return text
     .split(/\n+/)
-    .flatMap((block) => (isSpeaker(block) ? [] : block.split(/(?<=[.!])\s+(?=[A-Z])/)))
-    .map((s) => s.replace(/\s+/g, ' ').trim())
+    // PDF bullets (private-use glyphs / and •) sit between the full stop
+    // and the next capital, which would otherwise glue two sentences —
+    // and the length penalty that goes with it — into one chunk.
+    .flatMap((block) => (isSpeaker(block) ? [] : block.split(/(?<=[.!])\s*[\uF0B7\uF0D8•▪]?\s*(?=[A-Z])/)))
+    .map((s) => s
+      .replace(/^[\uF0B7\uF0D8•▪\s]+/, '')
+      .replace(/\s+/g, ' ')
+      // Inline speaker labels ("Saroj Kumar Roy: So last year also...") are
+      // not part of management's sentence.
+      .replace(/^(?:[A-Z][a-z]+(?:\s+[A-Z][a-z.]+){1,3}):\s+/, '')
+      // Filing headers glue their date into the next sentence ("...Tolvaptan, November 4, 2026 partially offset...").
+      .replace(/,\s+[A-Z][a-z]+\s+\d{1,2},\s+\d{4}(?=\s+[a-z])/g, '')
+      // Page headers do the same without the comma ("NHPC Limited November 05, 2026 happening in second half...").
+      .replace(/\s+[A-Z][A-Za-z ]{2,30}?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}(?=\s+[a-z])/g, '')
+      .trim())
     .filter((s) => s.length >= 36 && s.length <= 420 && !isQuestion(s) && !isBoilerplate(s) && !/editor.?s comment|\[inaudible\]|crosstalk/i.test(s));
 }
 
@@ -212,8 +228,8 @@ function toneOf(lines: string[]): Tone {
 }
 
 function eventDateFromText(text: string): string | null {
-  const head = text.slice(0, 3500);
-  const pref = head.match(/(?:held on|directors on|meeting on)\s+([A-Za-z]+ \d{1,2}, \d{4})/i);
+  const head = text.slice(0, 6000);
+  const pref = head.match(/(?:held on|directors on|meeting on)\s+(?:[A-Za-z]+,\s+)?([A-Za-z]+ \d{1,2}, \d{4})/i);
   if (pref) return parseLongDate(pref[1]);
   return parseLongDate(head);
 }
@@ -226,10 +242,26 @@ function pushUnique(bucket: string[], line: string, max: number): void {
 }
 
 /** Group filing sentences into a summary, highlights, and a management SWOT. */
+/**
+ * Where the Q&A actually starts. Moderators preview the format at the top
+ * ("we will begin with opening remarks, then take questions"), and some
+ * transcripts repeat the phrase before management has said anything
+ * substantive — taking the first match truncates the opening remarks
+ * (NHPC's results overview sat after an early preview mention). Require
+ * question-like content shortly after the marker.
+ */
+function qaCut(text: string): number {
+  const re = /open (?:the )?floor|forum is open|open for (?:q&a|questions)|question-and-answer|q\s*&\s*a(?:\s+session)?|we will now take questions|now (?:open|take) (?:the )?questions/gi;
+  for (const m of text.matchAll(re)) {
+    if (text.slice(m.index, m.index + 1000).includes('?')) return m.index;
+  }
+  return -1;
+}
+
 function mineProse(raw: string): MinedProse {
   const text = reflow(raw);
   const eventDate = eventDateFromText(text);
-  const openCut = text.search(/open the floor|question-and-answer|q\s*&\s*a session|we will now take questions/i);
+  const openCut = qaCut(text);
   const opening = openCut > 200 ? text.slice(0, openCut) : text;
   const ranked = (src: string, bonus: number) =>
     sentencesOf(src)
@@ -266,15 +298,91 @@ function mineProse(raw: string): MinedProse {
     if (g) pushUnique(swot.willDo, g, 3);
   }
 
+  // Categorised sections, mirroring how a call summary is read: the numbers
+  // first, then guidance, then what could go wrong. Opening-boosted lines
+  // first (management's own framing), then the whole call.
+  const financials: string[] = [];
+  const outlook: string[] = [];
+  const risks: string[] = [];
+  // The same results lines get repeated by two speakers; dedupe financials
+  // on their digit signature so a repeat does not spend a second slot.
+  const financialKeys = new Set<string>();
+  const pushFinancial = (s: string): void => {
+    if (financials.length >= 5) return;
+    const key = (s.match(/\d[\d,.%]*/g) ?? []).join('|');
+    if (key && financialKeys.has(key)) return;
+    financialKeys.add(key);
+    pushUnique(financials, s, 5);
+  };
+  for (const row of [...ranked(opening, 2), ...rankedAll]) {
+    const s = row.s;
+    // Results lines first: dividend/cash lines outscore them on raw
+    // substance (the word "dividend" itself scores), so take the
+    // revenue/PAT/generation lines in a first pass, then fill any
+    // remaining slots with the broader number-bearing sentences.
+    if (/\d/.test(s) && /\b(revenue|pat|ebitda|pbt|profit|generation|sales)\b/i.test(s)) {
+      pushFinancial(s);
+    }
+  }
+  for (const row of [...ranked(opening, 2), ...rankedAll]) {
+    const s = row.s;
+    if (
+      /\d/.test(s) &&
+      /\b(revenue|pat|profit|ebitda|pbt|sales|generation|income|margin|depreciation|finance cost|dividend|receivable|capacity|mw|mu)\b/i.test(s)
+    ) {
+      pushFinancial(s);
+    }
+    if (
+      /expect|target|guidan|capex|commissioning|commissioned|projected|will (?:invest|spend|complete|add|continue)|plans? to|\bby (?:fy|20\d\d|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(s)
+    ) {
+      pushUnique(outlook, s, 5);
+    }
+    const bucket = bucketOf(s);
+    if (
+      bucket === 'threats' ||
+      bucket === 'weaknesses' ||
+      /risk|delay|clearance|approval|provision|overdue|receivable|uncertain|hurdle|constraint|shortfall|pending/i.test(s)
+    ) {
+      pushUnique(risks, s, 4);
+    }
+  }
+  // Risk lines often carry no numbers ("commissioning has been delayed by
+  // grid constraints", "subject to clearances"), so the substance-ranked
+  // pool above can miss them entirely. Scan every sentence for them.
+  for (const s of sentencesOf(text)) {
+    if (risks.length >= 4) break;
+    if (/risk|delay|delayed|clearance|approval|provision|overdue|uncertain|hurdle|constraint|shortfall|pending|subject to/i.test(s)) {
+      pushUnique(risks, s, 4);
+    }
+  }
+
   const highlights = picked.slice(0, 5).map((s) => clip(s, 220));
-  const summary = clip(highlights.slice(0, 3).join(' '), 560);
-  return { eventDate, summary, highlights, swot, tone: toneOf(rankedAll.slice(0, 40).map((r) => r.s)) };
+  // Summary = management's opening overview in document order, not the
+  // top-ranked sentences: ranked picks surface whatever scores highest
+  // anywhere in the call and can open with call-script boilerplate.
+  const openingLead = sentencesOf(opening)
+    .filter((s) => substance(s) >= 4)
+    .slice(0, 3);
+  const summary = clip(
+    (openingLead.length ? openingLead : highlights.slice(0, 3)).join(' '),
+    560,
+  );
+  return {
+    eventDate,
+    summary,
+    highlights,
+    financials,
+    outlook,
+    risks,
+    swot,
+    tone: toneOf(rankedAll.slice(0, 40).map((r) => r.s)),
+  };
 }
 
 /** Management prose, short enough for a free reader. Questions and cover-page lines are left out. */
 function transcriptSlice(raw: string, max = 11000): string {
   const text = reflow(raw);
-  const openCut = text.search(/open the floor|question-and-answer|q\s*&\s*a session|we will now take questions/i);
+  const openCut = qaCut(text);
   const opening = (openCut > 400 ? text.slice(0, openCut) : text.slice(0, 5000))
     .split('\n')
     .filter((line) => !isSpeaker(line) && !isBoilerplate(line) && !isQuestion(line) && line.length > 24)
@@ -352,6 +460,9 @@ function isUsableSummary(summary: string): boolean {
   if (!summary || summary.trim().length < 40 || isFilingError(summary)) return false;
   const head = summary.slice(0, 200);
   if (/^transcript\b/i.test(head) || /moderator:/i.test(head) || /ladies and gentlemen/i.test(head)) return false;
+  // Operator/host script opening a "summary" means the miner picked the
+  // call's framing lines instead of management's overview (seen on NHPC).
+  if (/^(should you need assistance|on behalf of|welcome|good (morning|evening|afternoon)|operator\b|please signal)/i.test(head)) return false;
   return true;
 }
 
@@ -3021,6 +3132,9 @@ async function concallResponse(request: Request): Promise<Response> {
       eventDate: mined?.eventDate ?? null,
       summary,
       highlights: mined?.highlights ?? [],
+      ...(mined?.financials?.length ? { financials: mined.financials } : {}),
+      ...(mined?.outlook?.length ? { outlook: mined.outlook } : {}),
+      ...(mined?.risks?.length ? { risks: mined.risks } : {}),
       swot: mined?.swot ?? { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] },
       tone: mined?.tone ?? 'mixed',
       kind,

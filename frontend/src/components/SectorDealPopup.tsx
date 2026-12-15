@@ -40,7 +40,12 @@ function DealRows({
           <span className="deal-client" title={deal.client}>{deal.client}</span>
           {showCategory ? <span className={`named-cat ${deal.category.toLowerCase()}`}>{deal.category}</span> : null}
           <span className="deal-qty mono">{fmtQty(deal.qty)}</span>
-          <span className="deal-price mono">₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+          <span
+            className="deal-price mono"
+            title="NSE-reported trade / weighted-average price for that client, not the closing price"
+          >
+            ₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </span>
           <span className="deal-value mono">{fmtValue(deal.valueCr)}</span>
           {matched?.has(deal) ? <span className="deal-match">qty match</span> : null}
         </li>

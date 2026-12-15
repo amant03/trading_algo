@@ -53,6 +53,43 @@ const intro = mineProse(
 assert.ok(!/covering the results|15 minutes/i.test(intro.summary), intro.summary);
 assert.ok(/margin|invest/i.test(intro.summary), intro.summary);
 
+// NHPC-style call: operator/script boilerplate must not become the summary,
+// and the read should surface financial, outlook and risk sections.
+const nhpc = mineProse(`
+NHPC Limited Sub: Transcript of the conference call held on Thursday, November 05, 2026 with respect to financial results for the quarter ended on September 30, 2026.
+Moderator
+Should you need assistance during the conference call, please signal an operator by pressing "*" then "0" on your touch-tone phone.
+On behalf of Elara Securities, we welcome you all for the Q2 FY'27 conference call of NHPC. We will begin the call with a brief overview by the management followed by a Q&A session.
+CMD
+Good afternoon everyone. For Q2, generation increased 17% to 13,935 MUs and revenue rose 33% to INR 4,482 crore with PAT up 52% to INR 1,549 crore year on year.
+H1 PAT rose 27% to INR 2,645 crore, helped by Subansiri Lower commissioning and stronger Parbati-II generation through the quarter.
+We expect consolidated capex of INR 14,300 crore in FY2027 and Subansiri Lower will complete its final unit by June 2027 at the full 2,000 MW project size.
+Solar project commissioning has been delayed by grid connectivity constraints and Kamle remains subject to environmental clearances and land acquisition.
+`);
+assert.ok(!/operator|welcome|assistance|begin the call/i.test(nhpc.summary), `boilerplate in summary: ${nhpc.summary}`);
+assert.equal(nhpc.eventDate, '2026-11-05', `call date, not quarter-end: ${nhpc.eventDate}`);
+assert.ok(
+  nhpc.highlights.every((h) => !/operator|welcome you all|touch-tone/i.test(h)),
+  `boilerplate in highlights: ${JSON.stringify(nhpc.highlights)}`,
+);
+assert.ok(
+  nhpc.financials.some((s) => /PAT/.test(s) && /1,549|52%/.test(s)),
+  `financials missing the PAT line: ${JSON.stringify(nhpc.financials)}`,
+);
+assert.ok(
+  nhpc.outlook.some((s) => /capex|14,300/i.test(s)),
+  `outlook missing capex: ${JSON.stringify(nhpc.outlook)}`,
+);
+assert.ok(
+  nhpc.risks.some((s) => /delay|clearance/i.test(s)),
+  `risks missing delay/clearance: ${JSON.stringify(nhpc.risks)}`,
+);
+assert.equal(
+  isUsableSummary('Should you need assistance during the conference call, please signal an operator by pressing "*" then "0" on your touch-tone phone. On behalf of Elara Securities, we welcome you all.'),
+  false,
+  'operator-script summaries are not usable',
+);
+
 const rating = mineRating(
   'CRISIL has reaffirmed its CRISIL AAA stable rating on the long-term bank facilities of the company. The outlook remains stable on the back of a strong liquidity position.',
 );

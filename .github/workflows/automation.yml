@@ -74,6 +74,10 @@ jobs:
       # Screener's IPv6 address is unreachable from GitHub runners. Node 20
       # fetch prefers it and the page fetch fails in a few hundred ms.
       NODE_OPTIONS: '--dns-result-order=ipv4first'
+      # Optional. When set, scripts/ci/x-news.ts uses the official X API v2
+      # (pay-per-use); when empty it falls back to X's public syndication
+      # endpoints and RSS mirrors. Never a browser session or cookie.
+      X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
 
     steps:
       - name: Resolve run mode
@@ -119,6 +123,16 @@ jobs:
       - name: Chart events (earnings, revenue, dividends)
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/chart-events.ts
 
+      # Previous X-post window, staged before both news steps (market-hours
+      # and deep) so scripts/ci/news.ts merges into it instead of starting
+      # from the stale checkout copy. Must NOT join the pre-stage lists
+      # further down — those run after news.ts and would overwrite the
+      # freshly collected x-news.json.
+      - name: Pre-stage previous X news
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/x-news.json \
+            -o frontend/public/x-news.json || echo "no previous x-news — first run"
+
       # Ratio charts from the public company pages. The dedicated Finology
       # ratios workflow owns the refresh; this step only carries the latest
       # artifact through the run so the force-push below never drops it.
@@ -156,7 +170,7 @@ jobs:
             -o frontend/public/paper/agent-brain.json || echo "no agent brain yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -454,7 +468,7 @@ jobs:
           # chart-patterns.json is deliberately NOT pre-staged here: the scan step
           # above just regenerated it, and re-downloading the published copy
           # would overwrite the fresh feed before the pattern agents read it.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -472,6 +486,23 @@ jobs:
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper.ts
         env:
           LIVE_STOP_CHECK: '1'
+
+      # Symbol-to-sector map (TradingView scanner). Regenerated daily here,
+      # after the pre-stage curl above, so sectors.json refreshes every run
+      # and never depends on the weekly coverage workflow (whose gap-fill
+      # step sits in front of its sector-map step and can starve it).
+      - name: Sector map (daily)
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sectors.ts
+
+      # Company facts (sector, industry, CEO, exchange details, key
+      # executives) from StockAnalysis public company pages. Rotating
+      # batch: missing symbols first, then entries older than 30 days.
+      - name: Company facts (daily)
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/company-facts.ts
+        env:
+          COMPANY_FACTS_MAX: '250'
 
       # Sector rotation: equal-weight baskets vs NIFTY, RS/momentum/quadrants,
       # plus the forward-return evidence the Bot Brain's sector gate uses.
@@ -595,6 +626,7 @@ jobs:
           git add frontend/public/snapshot.json 2>/dev/null || true
           git add frontend/public/analysis.json 2>/dev/null || true
           git add frontend/public/news.json 2>/dev/null || true
+          git add frontend/public/x-news.json 2>/dev/null || true
           git add frontend/public/signals.json 2>/dev/null || true
           git add frontend/public/chart-patterns.json 2>/dev/null || true
           git add frontend/public/dependencies.json 2>/dev/null || true
@@ -610,6 +642,7 @@ jobs:
           git add frontend/public/data-health.json 2>/dev/null || true
           git add frontend/public/sector-news.json 2>/dev/null || true
           git add frontend/public/sectors.json 2>/dev/null || true
+          git add frontend/public/company-facts.json 2>/dev/null || true
           git add frontend/public/sector-analysis.json 2>/dev/null || true
           git add frontend/public/institutional-activity.json 2>/dev/null || true
           git add frontend/public/coverage.json 2>/dev/null || true
