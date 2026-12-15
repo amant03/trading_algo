@@ -1,11 +1,11 @@
-/** Dashboard anchors. The left rail and the mobile jump bar both use this list. */
+/** Dashboard anchors in page order. The jump bar below the mood panel uses this list. */
 export const DASH_SECTIONS = [
-  { id: 'insights', label: 'Top ideas' },
   { id: 'movers', label: 'Movers' },
   { id: 'flows', label: 'Big money' },
+  { id: 'insights', label: 'Top ideas' },
   { id: 'news', label: 'News' },
-  { id: 'global', label: 'Global' },
   { id: 'signals', label: 'Signals' },
+  { id: 'global', label: 'Global' },
   { id: 'macro', label: 'Commodities' },
 ] as const;
 

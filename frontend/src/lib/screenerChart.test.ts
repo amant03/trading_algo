@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { buildFundamentalSeries } from './fundamentalSeries.ts';
 import {
+  CHART_NPM,
+  CHART_OPM,
   chartFromFundamentalSeries,
   formatTooltipDate,
   formatTooltipNumber,
@@ -138,8 +140,8 @@ const sales = parseScreenerDatasets([
     ],
   },
 ]);
-assert.equal(sales.find((series) => series.metric === 'OPM')?.color, '#f08c00');
-assert.equal(sales.find((series) => series.metric === 'NPM')?.color, '#0ea5a0');
+assert.equal(sales.find((series) => series.metric === 'OPM')?.color, CHART_OPM);
+assert.equal(sales.find((series) => series.metric === 'NPM')?.color, CHART_NPM);
 const salesScale = scaleFor(sales, 'left');
 assert.equal(salesScale?.min, 0);
 assert.ok((salesScale?.max ?? 0) >= 73188);

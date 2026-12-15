@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import { fmt, cls } from '../format';
 import { GradeBadge } from './Badge';
+import SharedLivePrice from './LivePrice';
 import type { StockAnalysis } from '../types';
 
 type Preset = 'elite' | 'high' | 'solid';
@@ -38,8 +39,9 @@ function ScreenMark({ label, score, grade }: { label: string; score: number; gra
 const PAGE = 40;
 
 function LivePrice({ symbol, fallback }: { symbol: string; fallback: number }) {
-  const price = useLive((s) => s.snapshots[symbol]?.price);
-  return <>{fmt(price && price > 0 ? price : fallback)}</>;
+  const livePrice = useLive((s) => s.snapshots[symbol]?.price);
+  const live = livePrice != null && livePrice > 0 && Number.isFinite(livePrice);
+  return <SharedLivePrice quoteKey={symbol} price={live ? livePrice : fallback} live={live} />;
 }
 
 export default function TripleScreener({ onInspect, active }: { onInspect?: (symbol: string) => void; active?: string | null }) {

@@ -35,7 +35,6 @@ import {
   topReported,
   windowRange,
   type FlowWindow,
-  type FlowWindowId,
   type ReportedPeriod,
   type SectorFlowsArtifact,
 } from '../lib/sectorFlows';
@@ -52,6 +51,11 @@ const signCls = (n: number | null | undefined): string => (n == null ? '' : n > 
 function streakText(streak: FlowStreak): string {
   if (streak.days < 2 || streak.direction === 'flat') return 'No clear run';
   return `${streak.days} ${streak.direction === 'buy' ? 'buying' : 'selling'} sessions`;
+}
+
+function streakSentence(who: string, streak: FlowStreak): string {
+  if (streak.days < 2 || streak.direction === 'flat') return '';
+  return ` ${who} ${streak.direction === 'buy' ? 'has bought' : 'has sold'} for ${streak.days} sessions in a row.`;
 }
 
 function FlowChart({ days }: { days: FlowDay[] }) {
@@ -267,180 +271,97 @@ function ReportedList({ period, side }: { period: ReportedPeriod; side: 'buy' | 
   );
 }
 
-function SectorFlowSection({
+/** Every estimated-split window, stacked in scroll order with its FII and DII cards. */
+function SectorFlowWindows({
   flows,
   onOpenSector,
 }: {
   flows: SectorFlowsArtifact;
   onOpenSector: (target: SectorDealTarget) => void;
 }) {
-  const [window, setWindow] = useState<FlowWindowId>('1d');
-  const current = flows.windows.find((item) => item.id === window) ?? flows.windows[0];
-  if (!current) return null;
-  const maxFii = Math.max(1, ...current.sectors.map((sector) => Math.abs(sector.fiiCr)));
-  const maxDii = Math.max(1, ...current.sectors.map((sector) => Math.abs(sector.diiCr)));
-  const reported = flows.reported;
-
   return (
-    <section className="flow-sectors">
-      <div className="flow-where-head">
-        <div>
-          <h4>Which sectors they bought</h4>
-          <p className="hint">
-            Exact window below. Sector split is an estimate anchored to the reported market-wide FII/DII net.
-          </p>
-        </div>
-        <div className="flow-tabs" role="tablist" aria-label="Sector flow window">
-          {flows.windows.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={current.id === item.id}
-              className={current.id === item.id ? 'on' : ''}
-              onClick={() => setWindow(item.id)}
-            >
-              {item.id.toUpperCase()}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flow-window-strip">
-        <span className="flow-window-label">{current.label}</span>
-        <b>{windowRange(current)}</b>
-        <span className="flow-window-sessions">{current.sessions} {current.sessions === 1 ? 'session' : 'sessions'}</span>
-        <span className="flow-badge">Estimated split</span>
-      </div>
-
-      <div className="flow-inst-grid">
-        {(['fii', 'dii'] as Institution[]).map((institution) => {
-          const total = institution === 'fii' ? current.fiiTotalCr : current.diiTotalCr;
-          const max = institution === 'fii' ? maxFii : maxDii;
-          return (
-            <article className="flow-inst-card" key={institution}>
-              <header className="flow-inst-head">
-                <b>{institution.toUpperCase()}</b>
-                <span className={`mono ${signCls(total)}`}>{fmtCr(total)}</span>
-              </header>
-              <div className="flow-rank-grid">
-                <SectorRankList window={current} kind={institution} side="buy" max={max} onOpenSector={onOpenSector} />
-                <SectorRankList window={current} kind={institution} side="sell" max={max} onOpenSector={onOpenSector} />
-              </div>
-            </article>
-          );
-        })}
-      </div>
-
-      {reported ? (
-        <div className="flow-reported">
-          <div className="flow-reported-head">
-            <div>
-              <h5>Reported FPI by sector <span className="flow-actual">actual</span></h5>
-              <p className="hint">
-                NSDL fortnightly sector data · {reported.period.label} · {flowDate(reported.asOf)}
-              </p>
+    <>
+      {flows.windows.map((item) => {
+        const maxFii = Math.max(1, ...item.sectors.map((sector) => Math.abs(sector.fiiCr)));
+        const maxDii = Math.max(1, ...item.sectors.map((sector) => Math.abs(sector.diiCr)));
+        return (
+          <div className="flow-window-block" key={item.id}>
+            <div className="flow-window-strip">
+              <span className="flow-window-label">{item.label}</span>
+              <b>{windowRange(item)}</b>
+              <span className="flow-window-sessions">
+                {item.sessions} {item.sessions === 1 ? 'session' : 'sessions'}
+              </span>
+              <span className="flow-badge">Estimated split</span>
             </div>
-            <a className="flow-report-link" href={reported.url} target="_blank" rel="noreferrer">
-              NSDL report
-            </a>
+            <div className="flow-inst-grid">
+              {(['fii', 'dii'] as Institution[]).map((institution) => {
+                const total = institution === 'fii' ? item.fiiTotalCr : item.diiTotalCr;
+                const max = institution === 'fii' ? maxFii : maxDii;
+                return (
+                  <article className="flow-inst-card" key={institution}>
+                    <header className="flow-inst-head">
+                      <b>{institution.toUpperCase()}</b>
+                      <span className={`mono ${signCls(total)}`}>{fmtCr(total)}</span>
+                    </header>
+                    <div className="flow-rank-grid">
+                      <SectorRankList window={item} kind={institution} side="buy" max={max} onOpenSector={onOpenSector} />
+                      <SectorRankList window={item} kind={institution} side="sell" max={max} onOpenSector={onOpenSector} />
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
-          <div className="flow-window-strip">
-            <span className="flow-window-label">Fortnight</span>
-            <b>{reported.period.label}</b>
-            <span className={`mono ${signCls(reported.period.totalCr)}`}>{fmtCr(reported.period.totalCr)}</span>
-            <span className="flow-window-sessions">
-              Month {reported.month.label} · <b className={signCls(reported.month.totalCr)}>{fmtCr(reported.month.totalCr)}</b>
-            </span>
-          </div>
-          <div className="flow-rank-grid">
-            <ReportedList period={reported.period} side="buy" />
-            <ReportedList period={reported.period} side="sell" />
-          </div>
-        </div>
-      ) : null}
-
-      <p className="flow-note">
-        {flows.note} {flows.method}
-      </p>
-    </section>
+        );
+      })}
+    </>
   );
 }
 
-function SectorLeaders({ activity }: { activity: InstitutionalActivity }) {
-  const sectors = useMemo(() => activity.sectors.filter((sector) => sector.stocks > 0), [activity]);
-  const [slug, setSlug] = useState(sectors[0]?.slug ?? '');
-  const [kind, setKind] = useState<Institution>('fii');
-  const current = sectors.find((sector) => sector.slug === slug) ?? sectors[0];
-  const sectorSymbols = useMemo(
+/** Static drill-down for the three sectors with the largest combined FII+DII move. */
+function TopSectorDrillDown({ activity }: { activity: InstitutionalActivity }) {
+  const sectors = useMemo(
     () =>
-      current
-        ? activity.stocks.filter((stock) => stock.sector === current.slug).map((stock) => stock.symbol)
-        : [],
-    [activity, current],
+      activity.sectors
+        .filter((sector) => sector.stocks > 0)
+        .sort(
+          (a, b) =>
+            Math.abs(b.fiiValueCr ?? 0) + Math.abs(b.diiValueCr ?? 0) - (Math.abs(a.fiiValueCr ?? 0) + Math.abs(a.diiValueCr ?? 0)),
+        )
+        .slice(0, 3),
+    [activity],
   );
-  if (!current) return null;
-  const buys = topSectorStocks(activity, current.slug, kind, 'buy', 5);
-  const sells = topSectorStocks(activity, current.slug, kind, 'sell', 5);
-
+  if (!sectors.length) return null;
   return (
-    <section className="flow-leaders">
-      <div className="flow-where-head">
-        <div>
-          <h4>Stocks inside each sector</h4>
-          <p className="hint">
-            Largest estimated buys and sells for one sector · {activity.from ?? 'prior quarter'} →{' '}
-            {activity.asOf ?? 'latest quarter'} · quantities use the reported stake change × shares outstanding.
-          </p>
-        </div>
-        <div className="flow-leader-controls">
-          <select
-            className="flow-select"
-            aria-label="Sector"
-            value={current.slug}
-            onChange={(event) => setSlug(event.target.value)}
-          >
-            {sectors.map((sector) => (
-              <option key={sector.slug} value={sector.slug}>
-                {sector.name}
-              </option>
-            ))}
-          </select>
-          <div className="flow-tabs" role="tablist" aria-label="Institution">
-            {(['fii', 'dii'] as Institution[]).map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="tab"
-                aria-selected={kind === option}
-                className={kind === option ? 'on' : ''}
-                onClick={() => setKind(option)}
-              >
-                {option.toUpperCase()}
-              </button>
-            ))}
+    <div className="flow-drill">
+      <div className="flow-h">
+        <h4>Inside the three biggest sectors</h4>
+        <span className="flow-hint">largest combined FII + DII change · top 5 stocks per side</span>
+      </div>
+      {sectors.map((sector) => {
+        const sectorSymbols = activity.stocks.filter((stock) => stock.sector === sector.slug).map((stock) => stock.symbol);
+        return (
+          <div className="flow-leader-block" key={sector.slug}>
+            <div className="flow-leader-strip">
+              <b>{sector.name}</b>
+              <span>{sector.stocks} covered names</span>
+              <span>
+                FII <b className={signCls(sector.fiiValueCr)}>{fmtCr(sector.fiiValueCr)}</b> · DII{' '}
+                <b className={signCls(sector.diiValueCr)}>{fmtCr(sector.diiValueCr)}</b>
+              </span>
+            </div>
+            <div className="flow-move-grid">
+              <MoveColumn title="FII bought" note="top 5 in this sector" stocks={topSectorStocks(activity, sector.slug, 'fii', 'buy', 5)} kind="fii" side="buy" showSector={false} />
+              <MoveColumn title="FII sold" note="top 5 in this sector" stocks={topSectorStocks(activity, sector.slug, 'fii', 'sell', 5)} kind="fii" side="sell" showSector={false} />
+              <MoveColumn title="DII bought" note="top 5 in this sector" stocks={topSectorStocks(activity, sector.slug, 'dii', 'buy', 5)} kind="dii" side="buy" showSector={false} />
+              <MoveColumn title="DII sold" note="top 5 in this sector" stocks={topSectorStocks(activity, sector.slug, 'dii', 'sell', 5)} kind="dii" side="sell" showSector={false} />
+            </div>
+            <NamedDeals symbols={sectorSymbols} title={`Named FII/DII deals in ${sector.name}`} limit={5} bare />
           </div>
-        </div>
-      </div>
-      <div className="flow-leader-strip">
-        <b>{current.name}</b>
-        <span>{current.stocks} covered names</span>
-        <span>
-          FII <b className={signCls(current.fiiValueCr)}>{fmtCr(current.fiiValueCr)}</b> · DII{' '}
-          <b className={signCls(current.diiValueCr)}>{fmtCr(current.diiValueCr)}</b>
-        </span>
-      </div>
-      <div className="flow-move-grid">
-        <MoveColumn title="Bought" note="top 5 in this sector" stocks={buys} kind={kind} side="buy" showSector={false} />
-        <MoveColumn title="Sold" note="top 5 in this sector" stocks={sells} kind={kind} side="sell" showSector={false} />
-      </div>
-      <NamedDeals
-        symbols={sectorSymbols}
-        title={`Named FII/DII deals in ${current.name}`}
-        limit={8}
-        bare
-      />
-    </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -450,8 +371,6 @@ export default function FiiDiiPanel() {
   const [flows, setFlows] = useState<SectorFlowsArtifact | null>(null);
   const [dealTarget, setDealTarget] = useState<SectorDealTarget | null>(null);
   const [failed, setFailed] = useState(false);
-  const [kind, setKind] = useState<Institution>('fii');
-  const [showFno, setShowFno] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -473,13 +392,6 @@ export default function FiiDiiPanel() {
 
   const summary = useMemo(() => (file ? summarizeFlows(file) : null), [file]);
   const days = useMemo(() => (file ? cashDays(file.days).slice(-30) : []), [file]);
-  const buys = useMemo(() => (activity ? topStocks(activity, kind, 'buy', MOVE_LIMIT) : []), [activity, kind]);
-  const sells = useMemo(() => (activity ? topStocks(activity, kind, 'sell', MOVE_LIMIT) : []), [activity, kind]);
-  const sectorBuys = useMemo(() => (activity ? topSectors(activity, kind, 'buy', 4) : []), [activity, kind]);
-  const sectorSells = useMemo(() => (activity ? topSectors(activity, kind, 'sell', 4) : []), [activity, kind]);
-  const quarterContext = activity
-    ? `${activity.from ?? 'Prior quarter'} → ${activity.asOf ?? 'latest quarter'}`
-    : 'Latest quarterly filings';
 
   if (!file || !summary) {
     return (
@@ -499,12 +411,22 @@ export default function FiiDiiPanel() {
     );
   }
 
+  const fnoRows: { label: string; value: number | null }[] = [
+    { label: 'Index futures', value: latest.fiiIdxFut },
+    { label: 'Index options', value: latest.fiiIdxOpt },
+    { label: 'Stock futures', value: latest.fiiStkFut },
+    { label: 'Stock options', value: latest.fiiStkOpt },
+  ];
+  const quarterContext = activity
+    ? `${activity.from ?? 'Prior quarter'} → ${activity.asOf ?? 'latest quarter'}`
+    : 'Latest quarterly filings';
+
   return (
     <div className="panel flow-panel">
       <header className="flow-head">
         <div>
           <h3>{latest.date === todayIst() ? 'Today’s flows' : 'Latest session'}</h3>
-          <p className="hint">Cash-market and F&amp;O for this session. Adding and reducing use each company’s latest shareholding filings.</p>
+          <p className="hint">Cash-market and F&amp;O for this session. Adding and reducing below use each company’s latest shareholding filings.</p>
         </div>
         <div className="flow-stamp">
           <span className="flow-date">{latest.fDate}</span>
@@ -512,165 +434,201 @@ export default function FiiDiiPanel() {
         </div>
       </header>
 
-      <div className="flow-cards">
-        <article className="flow-card">
-          <span className="flow-card-k">FII cash · net</span>
-          <strong className={signCls(latest.fiiCash)}>{cr(latest.fiiCash)}</strong>
-          <span className="flow-card-sub">
-            5 sessions <b className={signCls(summary.fii5d)}>{cr(summary.fii5d)}</b>
-          </span>
-          <span className={`flow-tag ${summary.fiiStreak.direction}`}>{streakText(summary.fiiStreak)}</span>
-        </article>
-        <article className="flow-card">
-          <span className="flow-card-k">DII cash · net</span>
-          <strong className={signCls(latest.diiCash)}>{cr(latest.diiCash)}</strong>
-          <span className="flow-card-sub">
-            5 sessions <b className={signCls(summary.dii5d)}>{cr(summary.dii5d)}</b>
-          </span>
-          <span className={`flow-tag ${summary.diiStreak.direction}`}>{streakText(summary.diiStreak)}</span>
-        </article>
-        <article className="flow-card">
-          <span className="flow-card-k">FII F&amp;O · net</span>
-          <strong className={signCls(summary.fno)}>{cr(summary.fno)}</strong>
-          <span className="flow-card-sub">
-            index fut <b className={signCls(latest.fiiIdxFut)}>{cr(latest.fiiIdxFut)}</b>
-          </span>
-          <span className="flow-card-sub">
-            stock fut <b className={signCls(latest.fiiStkFut)}>{cr(latest.fiiStkFut)}</b>
-          </span>
-        </article>
-        <article className="flow-card">
-          <span className="flow-card-k">
-            FPI equity · NSDL{fpi && fpi.date !== latest.date ? ` · ${fpi.fDate}` : ''}
-          </span>
-          <strong className={signCls(fpi?.fpiEquityNet)}>{cr(fpi?.fpiEquityNet)}</strong>
-          <span className="flow-card-sub">
-            bought <b>{cr(fpi?.fpiEquityBuy)}</b>
-          </span>
-          <span className="flow-card-sub">
-            sold <b>{cr(fpi?.fpiEquitySell)}</b>
-          </span>
-        </article>
-      </div>
+      <p className="flow-takeaway">
+        Latest session: FII cash <b className={signCls(latest.fiiCash)}>{cr(latest.fiiCash)}</b>, DII cash{' '}
+        <b className={signCls(latest.diiCash)}>{cr(latest.diiCash)}</b>.
+        {streakSentence('FII', summary.fiiStreak)}
+        {streakSentence('DII', summary.diiStreak)}
+      </p>
 
-      <div className="flow-context">
-        <span>
-          <b className={signCls(summary.fii20d)}>{cr(summary.fii20d)}</b> FII over 20 sessions
-        </span>
-        <span>
-          <b className={signCls(summary.dii20d)}>{cr(summary.dii20d)}</b> DII over 20 sessions
-        </span>
-        <span className="dim">
-          They moved in opposite directions on {summary.divergenceDays} of the last 20 sessions.
-        </span>
-      </div>
+      <section className="flow-block">
+        <div className="flow-h">
+          <h4>Latest session in full</h4>
+          <span className="flow-hint">net ₹ crore</span>
+        </div>
+        <div className="flow-table-wrap">
+        <table className="flow-table">
+          <thead>
+            <tr>
+              <th>Flow</th>
+              <th>Latest</th>
+              <th>Last 5 sessions</th>
+              <th>Last 20 sessions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="flow-td-label">
+                FII cash, net
+                <small>{streakText(summary.fiiStreak)}</small>
+              </td>
+              <td className={`mono ${signCls(latest.fiiCash)}`}>{cr(latest.fiiCash)}</td>
+              <td className={`mono ${signCls(summary.fii5d)}`}>{cr(summary.fii5d)}</td>
+              <td className={`mono ${signCls(summary.fii20d)}`}>{cr(summary.fii20d)}</td>
+            </tr>
+            <tr>
+              <td className="flow-td-label">
+                DII cash, net
+                <small>{streakText(summary.diiStreak)}</small>
+              </td>
+              <td className={`mono ${signCls(latest.diiCash)}`}>{cr(latest.diiCash)}</td>
+              <td className={`mono ${signCls(summary.dii5d)}`}>{cr(summary.dii5d)}</td>
+              <td className={`mono ${signCls(summary.dii20d)}`}>{cr(summary.dii20d)}</td>
+            </tr>
+            <tr className="flow-td-group">
+              <td colSpan={4}>
+                FPI equity — NSDL{fpi && fpi.date !== latest.date ? ` · ${fpi.fDate}` : ''}
+              </td>
+            </tr>
+            <tr>
+              <td className="flow-td-label flow-td-sub">Net</td>
+              <td className={`mono ${signCls(fpi?.fpiEquityNet)}`}>{cr(fpi?.fpiEquityNet)}</td>
+              <td className="dim">—</td>
+              <td className="dim">—</td>
+            </tr>
+            <tr>
+              <td className="flow-td-label flow-td-sub">Bought</td>
+              <td className="mono">{cr(fpi?.fpiEquityBuy)}</td>
+              <td className="dim">—</td>
+              <td className="dim">—</td>
+            </tr>
+            <tr>
+              <td className="flow-td-label flow-td-sub">Sold</td>
+              <td className="mono">{cr(fpi?.fpiEquitySell)}</td>
+              <td className="dim">—</td>
+              <td className="dim">—</td>
+            </tr>
+            <tr className="flow-td-group">
+              <td colSpan={4}>FII derivatives (F&amp;O), net</td>
+            </tr>
+            <tr>
+              <td className="flow-td-label flow-td-sub">Total</td>
+              <td className={`mono ${signCls(summary.fno)}`}>{cr(summary.fno)}</td>
+              <td className="dim">—</td>
+              <td className="dim">—</td>
+            </tr>
+            {fnoRows.map((row) => (
+              <tr key={row.label}>
+                <td className="flow-td-label flow-td-sub">{row.label}</td>
+                <td className={`mono ${signCls(row.value)}`}>{cr(row.value)}</td>
+                <td className="dim">—</td>
+                <td className="dim">—</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+        <p className="flow-note">
+          FII and DII moved in opposite directions on {summary.divergenceDays} of the last 20 sessions.
+        </p>
+      </section>
 
-      <div className="flow-chart-card">
-        <div className="flow-chart-head">
+      <section className="flow-block">
+        <div className="flow-h">
           <h4>Daily net cash flow</h4>
-          <span className="hint">Last {days.length} sessions · ₹ crore</span>
+          <span className="flow-hint">last {days.length} sessions · ₹ crore</span>
         </div>
         <FlowChart days={days} />
-      </div>
+      </section>
 
-      <button type="button" className="flow-fno-toggle" onClick={() => setShowFno((value) => !value)}>
-        {showFno ? 'Hide F&O positioning' : 'Show F&O positioning'}
-        <span aria-hidden="true">{showFno ? '▴' : '▾'}</span>
-      </button>
-      {showFno && (
-        <div className="flow-fno-grid">
-          <div>
-            <span>Index futures</span>
-            <b className={signCls(latest.fiiIdxFut)}>{cr(latest.fiiIdxFut)}</b>
+      {flows ? (
+        <section className="flow-block">
+          <div className="flow-h">
+            <h4>Which sectors they bought or sold</h4>
+            <span className="flow-hint">estimated split · anchored to the reported market-wide net</span>
           </div>
-          <div>
-            <span>Index options</span>
-            <b className={signCls(latest.fiiIdxOpt)}>{cr(latest.fiiIdxOpt)}</b>
-          </div>
-          <div>
-            <span>Stock futures</span>
-            <b className={signCls(latest.fiiStkFut)}>{cr(latest.fiiStkFut)}</b>
-          </div>
-          <div>
-            <span>Stock options</span>
-            <b className={signCls(latest.fiiStkOpt)}>{cr(latest.fiiStkOpt)}</b>
-          </div>
+          <p className="hint flow-sec-note">
+            Each window below shows its exact dates. The sector split is an estimate anchored to the reported
+            market-wide FII/DII net; the NSDL block after the windows is the reported actual.
+          </p>
+          <SectorFlowWindows flows={flows} onOpenSector={setDealTarget} />
+
+          {flows.reported ? (
+            <div className="flow-reported">
+              <div className="flow-reported-head">
+                <div>
+                  <h5>
+                    Reported FPI by sector <span className="flow-actual">actual</span>
+                  </h5>
+                  <p className="hint">
+                    NSDL fortnightly sector data · {flows.reported.period.label} · {flowDate(flows.reported.asOf)}
+                  </p>
+                </div>
+                <a className="flow-report-link" href={flows.reported.url} target="_blank" rel="noreferrer">
+                  NSDL report
+                </a>
+              </div>
+              <div className="flow-window-strip">
+                <span className="flow-window-label">Fortnight</span>
+                <b>{flows.reported.period.label}</b>
+                <span className={`mono ${signCls(flows.reported.period.totalCr)}`}>{fmtCr(flows.reported.period.totalCr)}</span>
+                <span className="flow-window-sessions">
+                  Month {flows.reported.month.label} ·{' '}
+                  <b className={signCls(flows.reported.month.totalCr)}>{fmtCr(flows.reported.month.totalCr)}</b>
+                </span>
+              </div>
+              <div className="flow-rank-grid">
+                <ReportedList period={flows.reported.period} side="buy" />
+                <ReportedList period={flows.reported.period} side="sell" />
+              </div>
+            </div>
+          ) : null}
+
+          <p className="flow-note">
+            {flows.note} {flows.method}
+          </p>
+        </section>
+      ) : null}
+
+      <section className="flow-block">
+        <div className="flow-h">
+          <h4>Where they added or reduced holdings</h4>
+          <span className="flow-hint">{quarterContext}</span>
         </div>
-      )}
-
-      {flows ? <SectorFlowSection flows={flows} onOpenSector={setDealTarget} /> : null}
-
-      <section className="flow-where">
-        <div className="flow-where-head">
-          <div>
-            <h4>Where they moved</h4>
-            <p className="hint">
-              {activity
-                ? `${activity.from ?? 'Prior quarter'} → ${activity.asOf ?? 'latest quarter'} for most names · ${activity.coverage} covered · compiled ${formatIst(activity.generatedAt)} IST. Each row is that company’s own two latest filings.`
-                : 'Quarterly ownership detail is still building for the liquid universe.'}
-            </p>
-          </div>
-          <div className="flow-tabs" role="tablist" aria-label="Institution">
-            {(['fii', 'dii'] as Institution[]).map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="tab"
-                aria-selected={kind === option}
-                className={kind === option ? 'on' : ''}
-                onClick={() => setKind(option)}
-              >
-                {option.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
+        <p className="hint flow-sec-note">
+          {activity
+            ? `${activity.from ?? 'Prior quarter'} → ${activity.asOf ?? 'latest quarter'} for most names · ${activity.coverage} covered · compiled ${formatIst(activity.generatedAt)} IST. Each row compares that company’s two latest filings.`
+            : 'Quarterly ownership detail is still building for the liquid universe.'}
+        </p>
 
         {activity ? (
           <>
-            <div className="flow-move-grid">
-              <MoveColumn title="Adding" note={`top ${MOVE_LIMIT} estimated buys`} stocks={buys} kind={kind} side="buy" />
-              <MoveColumn title="Reducing" note={`top ${MOVE_LIMIT} estimated sells`} stocks={sells} kind={kind} side="sell" />
-            </div>
-
-            <div className="flow-sector-grid">
-              <div className="flow-move-column buy">
-                <div className="flow-move-head">
-                  <span>Sector inflows</span>
-                  <small>{kind.toUpperCase()} · by estimated ₹ value</small>
+            {(['fii', 'dii'] as Institution[]).map((institution) => (
+              <div className="flow-inst-block" key={institution}>
+                <div className="flow-inst-title">
+                  <b>{institution.toUpperCase()}</b>
+                  <span className="hint">largest estimated changes in holding value</span>
                 </div>
-                {sectorBuys.map((sector) => (
-                  <SectorRow
-                    key={sector.slug}
-                    sector={sector}
-                    kind={kind}
-                    side="buy"
-                    context={quarterContext}
-                    onOpen={setDealTarget}
-                  />
-                ))}
-                {sectorBuys.length === 0 && <p className="hint flow-move-empty">No sector inflows covered yet.</p>}
-              </div>
-              <div className="flow-move-column sell">
-                <div className="flow-move-head">
-                  <span>Sector outflows</span>
-                  <small>{kind.toUpperCase()} · by estimated ₹ value</small>
+                <div className="flow-move-grid">
+                  <MoveColumn title="Adding" note={`top ${MOVE_LIMIT} buys`} stocks={topStocks(activity, institution, 'buy', MOVE_LIMIT)} kind={institution} side="buy" />
+                  <MoveColumn title="Reducing" note={`top ${MOVE_LIMIT} sells`} stocks={topStocks(activity, institution, 'sell', MOVE_LIMIT)} kind={institution} side="sell" />
                 </div>
-                {sectorSells.map((sector) => (
-                  <SectorRow
-                    key={sector.slug}
-                    sector={sector}
-                    kind={kind}
-                    side="sell"
-                    context={quarterContext}
-                    onOpen={setDealTarget}
-                  />
-                ))}
-                {sectorSells.length === 0 && <p className="hint flow-move-empty">No sector outflows covered yet.</p>}
+                <div className="flow-sector-grid">
+                  <div className="flow-move-column buy">
+                    <div className="flow-move-head">
+                      <span>Sector inflows</span>
+                      <small>{institution.toUpperCase()} · by estimated value</small>
+                    </div>
+                    {topSectors(activity, institution, 'buy', 4).map((sector) => (
+                      <SectorRow key={sector.slug} sector={sector} kind={institution} side="buy" context={quarterContext} onOpen={setDealTarget} />
+                    ))}
+                    {topSectors(activity, institution, 'buy', 4).length === 0 && <p className="hint flow-move-empty">No sector inflows covered yet.</p>}
+                  </div>
+                  <div className="flow-move-column sell">
+                    <div className="flow-move-head">
+                      <span>Sector outflows</span>
+                      <small>{institution.toUpperCase()} · by estimated value</small>
+                    </div>
+                    {topSectors(activity, institution, 'sell', 4).map((sector) => (
+                      <SectorRow key={sector.slug} sector={sector} kind={institution} side="sell" context={quarterContext} onOpen={setDealTarget} />
+                    ))}
+                    {topSectors(activity, institution, 'sell', 4).length === 0 && <p className="hint flow-move-empty">No sector outflows covered yet.</p>}
+                  </div>
+                </div>
               </div>
-            </div>
+            ))}
 
-            <SectorLeaders activity={activity} />
+            <TopSectorDrillDown activity={activity} />
 
             <p className="flow-note">{activity.basis}</p>
           </>

@@ -16,7 +16,6 @@ import { useScreenData } from '../lib/screenData';
 import FiiDiiPanel from '../components/FiiDiiPanel';
 import MacroBoard from '../components/MacroBoard';
 import GlobalLens from '../components/GlobalLens';
-import WatchlistPeek from '../components/WatchlistPeek';
 import { DASH_SECTIONS } from '../lib/dashSections';
 import { openAndScrollToId } from '../lib/dashScroll';
 import { shortCompanyName } from '../lib/companyName';
@@ -168,8 +167,8 @@ function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] })
   );
 }
 
-/** Market context section — open on first load, collapsible if you want it shut. */
-function QuietSection({
+/** One plain section in the page's continuous scroll — no collapsibles. */
+function DashSection({
   id,
   title,
   note,
@@ -181,23 +180,15 @@ function QuietSection({
   children: React.ReactNode;
 }) {
   return (
-    <details id={id} className="dash-section dash-quiet" data-ux-disclosure data-tier="2" open>
-      <summary className="dash-head">
+    <section id={id} className="dash-section">
+      <header className="dash-head">
         <h2>{title}</h2>
         <p>{note}</p>
-      </summary>
+      </header>
       {children}
-    </details>
+    </section>
   );
 }
-
-type MoverView = 'gainers' | 'losers' | 'sectors';
-
-const MOVER_TABS: { id: MoverView; label: string }[] = [
-  { id: 'gainers', label: 'Gainers' },
-  { id: 'losers', label: 'Losers' },
-  { id: 'sectors', label: 'Sectors' },
-];
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -208,7 +199,6 @@ export default function Dashboard() {
   const overview = useLive((s) => s.overview);
   const storeInstruments = useLive((s) => s.instruments);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
-  const [moverView, setMoverView] = useState<MoverView>('gainers');
   const screen = useScreenData();
 
   useEffect(() => {
@@ -251,10 +241,7 @@ export default function Dashboard() {
 
   return (
     <div className="dash">
-      <header className="insights-head">
-        <h1 className="sr-only">Market insights</h1>
-        <WatchlistPeek />
-      </header>
+      <h1 className="sr-only">Market insights</h1>
 
       <MarketToday bothCount={bothCount} />
 
@@ -263,6 +250,46 @@ export default function Dashboard() {
           <button key={s.id} type="button" onClick={() => jump(s.id)}>{s.label}</button>
         ))}
       </nav>
+
+      <DashSection
+        id="movers"
+        title="Movers & sectors"
+        note={`${live.gainers.length} gainers · ${live.losers.length} losers · ${sectors.length} sectors from the live tape.`}
+      >
+        <div className="panel movers-panel">
+          <div className="movers-split">
+            <div>
+              <div className="movers-subhead">
+                <h3>Gainers</h3>
+                <span>{live.gainers.length}</span>
+              </div>
+              <MoverTable rows={live.gainers} instruments={instruments} onOpen={(s) => navigate(`/stock/${s}`)} />
+            </div>
+            <div>
+              <div className="movers-subhead">
+                <h3>Losers</h3>
+                <span>{live.losers.length}</span>
+              </div>
+              <MoverTable rows={live.losers} instruments={instruments} onOpen={(s) => navigate(`/stock/${s}`)} />
+            </div>
+          </div>
+          <div className="movers-sectors">
+            <div className="movers-subhead">
+              <h3>Sector performance today</h3>
+              <span>{sectors.length} sectors</span>
+            </div>
+            <SectorBars sectors={sectors} />
+          </div>
+        </div>
+      </DashSection>
+
+      <DashSection
+        id="flows"
+        title="What big investors did"
+        note="Two views: daily cash for FII and DII, and where their quarterly ownership moved."
+      >
+        <FiiDiiPanel />
+      </DashSection>
 
       <section id="insights" className="dash-section">
         <header className="dash-head">
@@ -277,56 +304,8 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <QuietSection
-        id="movers"
-        title="Movers & sectors"
-        note={`${live.gainers.length} gainers · ${live.losers.length} losers · ${sectors.length} sectors from the live tape.`}
-      >
-        <div className="panel movers-panel">
-          <div className="movers-tabs" role="tablist" aria-label="Movers view">
-            {MOVER_TABS.map((tab) => {
-              const count =
-                tab.id === 'gainers' ? live.gainers.length
-                  : tab.id === 'losers' ? live.losers.length
-                    : sectors.length;
-              return (
-                <button
-                  key={tab.id}
-                  id={`movers-tab-${tab.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={moverView === tab.id}
-                  aria-controls="movers-panel"
-                  className={cls('movers-tab', moverView === tab.id && 'on')}
-                  onClick={() => setMoverView(tab.id)}
-                >
-                  {tab.label} <span>{count}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div id="movers-panel" role="tabpanel" aria-labelledby={`movers-tab-${moverView}`}>
-            {moverView === 'gainers' && (
-              <MoverTable rows={live.gainers} instruments={instruments} onOpen={(s) => navigate(`/stock/${s}`)} />
-            )}
-            {moverView === 'losers' && (
-              <MoverTable rows={live.losers} instruments={instruments} onOpen={(s) => navigate(`/stock/${s}`)} />
-            )}
-            {moverView === 'sectors' && <SectorBars sectors={sectors} />}
-          </div>
-        </div>
-      </QuietSection>
-
-      <QuietSection
-        id="flows"
-        title="What big investors did"
-        note="Two views: daily cash for FII and DII, and where their quarterly ownership moved."
-      >
-        <FiiDiiPanel />
-      </QuietSection>
-
       <div className="dash-pair">
-        <QuietSection
+        <DashSection
           id="news"
           title="Today's news"
           note={news.length ? `${news.length} headlines and the overall mood of the feed.` : 'Headlines and the overall mood of the feed.'}
@@ -337,9 +316,9 @@ export default function Dashboard() {
               <NewsFeed items={news} limit={8} />
             </div>
           </div>
-        </QuietSection>
+        </DashSection>
 
-        <QuietSection
+        <DashSection
           id="signals"
           title="Strategy signals"
           note={signals.length ? `${signals.length} recent signals from eight strategies.` : 'Latest signals from eight strategies.'}
@@ -347,24 +326,24 @@ export default function Dashboard() {
           <div className="panel dash-signals">
             <SignalFeed signals={signals} limit={6} />
           </div>
-        </QuietSection>
+        </DashSection>
       </div>
 
-      <QuietSection
+      <DashSection
         id="global"
         title="Global backdrop"
         note="Three views: market uncertainty, official India forecasts and global-bank headlines."
       >
         <GlobalLens />
-      </QuietSection>
+      </DashSection>
 
-      <QuietSection
+      <DashSection
         id="macro"
         title="Commodities & correlation"
         note="Five benchmarks — Brent, gold, silver, copper and USD/INR — and how they usually land on India."
       >
         <MacroBoard niftyPct={index?.changePct ?? null} />
-      </QuietSection>
+      </DashSection>
     </div>
   );
 }

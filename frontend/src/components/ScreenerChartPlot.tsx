@@ -34,7 +34,8 @@ function barSlot(points: ChartPoint[], t0: number, t1: number, inner: number): n
 }
 
 function seriesColor(item: ChartSeries): string {
-  if (item.color) return item.color;
+  // Derive from the metric/kind with the frontend palette so cached or
+  // server payloads cannot bring back stale series colours.
   if (item.metric.startsWith('Median')) return CHART_MEDIAN;
   if (item.metric === 'OPM') return CHART_OPM;
   if (item.metric === 'NPM') return CHART_NPM;
@@ -163,7 +164,6 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
               ref={svgRef}
               className="sc-svg"
               viewBox={`0 0 ${W} ${H}`}
-              preserveAspectRatio="none"
               role="img"
               aria-label={series.map((item) => item.label).join(', ')}
               onPointerMove={onPointerMove}
@@ -262,7 +262,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                       cy={yOf(point.v, scale)}
                       r={5}
                       fill={seriesColor(item)}
-                      stroke="#fff"
+                      stroke="var(--panel)"
                       strokeWidth={1.5}
                     />
                   );
@@ -291,7 +291,14 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                 });
               }}
             >
-              <i style={{ background: seriesColor(item) }} />
+              <i
+                data-kind={item.kind}
+                style={
+                  item.kind === 'median'
+                    ? { borderTop: `2px dashed ${seriesColor(item)}`, background: 'transparent' }
+                    : { background: seriesColor(item) }
+                }
+              />
               {item.label}
             </button>
           );
