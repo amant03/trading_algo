@@ -1819,14 +1819,16 @@ async function main(): Promise<void> {
       name: names.get(sym) ?? sym,
       marketCap: 0,
     });
-  } else todo = todo.slice(0, PER_RUN);
-  // Matrix sharding: every runner sees the same sorted queue and takes its
-  // deterministic slice; targeted (ONLY) runs belong to shard 0 alone.
-  if (SHARD_TOTAL > 1) {
-    todo = ONLY.length
-      ? (SHARD_INDEX === 0 ? todo : [])
-      : todo.filter((_, i) => i % SHARD_TOTAL === SHARD_INDEX);
+  } else if (SHARD_TOTAL > 1) {
+    // Matrix sharding: every runner sees the same sorted queue and takes
+    // its deterministic slice FIRST, then its per-shard cap — slicing the
+    // cap before sharding would starve every shard to PER_RUN/TOTAL work.
+    todo = todo.filter((_, i) => i % SHARD_TOTAL === SHARD_INDEX).slice(0, PER_RUN);
+  } else {
+    todo = todo.slice(0, PER_RUN);
   }
+  // Targeted (ONLY) runs belong to shard 0 alone.
+  if (SHARD_TOTAL > 1 && ONLY.length && SHARD_INDEX > 0) todo = [];
   console.log(`deps: deep-reading ${todo.length} symbols (${ONLY.length ? 'targeted' : `unread/shallow first, then stale, cap ${PER_RUN}`}${SHARD_TOTAL > 1 ? ` · shard ${SHARD_INDEX + 1}/${SHARD_TOTAL}` : ''})`);
 
   // Watch queue: page-only re-checks for names NOT deep-read this run.
