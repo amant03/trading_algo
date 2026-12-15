@@ -13,19 +13,9 @@ function tone(score: number, rating?: string): 'up' | 'down' | 'amber' {
   return 'down';
 }
 
-/** A plain sentence a new investor can use without knowing the score maths. */
-function plainReason(p: Pick): string {
-  const chartStrong = p.techScore >= 58;
-  const businessStrong = p.fundaScore >= 58 || p.rating === 'Buy' || p.rating === 'Strong Buy';
-  if (chartStrong && businessStrong) return 'Chart and business both score well';
-  if (chartStrong) return 'Chart is stronger than the business score';
-  if (businessStrong) return 'Business is stronger than the chart score';
-  return 'Mixed signals — neither side is strong';
-}
-
 /**
- * Top blended ideas on the insights page. Overall score sits on the left of
- * each row; short-term (chart) and long-term (business) scores sit on the right.
+ * Compact top blended ideas: one slim row per name with its technical score,
+ * fundamental score, and their combined score side by side.
  */
 export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?: number }) {
   const navigate = useNavigate();
@@ -48,38 +38,30 @@ export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?
   return (
     <div className="pick-list">
       <div className="pick-toolbar">
-        <span className="hint">Top {Math.min(limit, combined.length)} by overall score. Short term is the chart, long term is the business.</span>
+        <span className="hint">Top {Math.min(limit, combined.length)} by combined score — 50% technical + 50% fundamental. Scores out of 100.</span>
       </div>
 
       {combined.slice(0, limit).map((p, i) => (
         <button key={p.symbol} type="button" className="pick-row" onClick={() => navigate(`/stock/${p.symbol}`)}>
           <span className="pick-rank mono dim">{i + 1}</span>
-          <span className="pick-overall">
-            <span className="dim">Overall score</span>
-            <b className={tone(p.combined)}>
-              {p.combined}
-              <span>/ 100</span>
-            </b>
-            <span className={cls('pick-verdict', tone(p.combined))}>{overallScoreLabel(p.combined)}</span>
-          </span>
           <span className="pick-id">
             <span className="sym">{p.symbol}</span>
             <span className="name-cell" title={p.name}>{p.name}</span>
-            <span className="pick-why">{plainReason(p)}</span>
           </span>
           <span className="pick-scores">
             <span className="pick-score">
-              <span className="dim">Short term</span>
-              <b className={tone(p.techScore)}>
-                {p.techScore}
-                <span>/ 100</span>
-              </b>
+              <span className="dim">Technical</span>
+              <b className={tone(p.techScore)}>{p.techScore}</b>
             </span>
             <span className="pick-score">
-              <span className="dim">Long term</span>
-              <b className={tone(p.fundaScore, p.rating)}>
-                {p.fundaScore}
-                <span>/ 100</span>
+              <span className="dim">Fundamental</span>
+              <b className={tone(p.fundaScore, p.rating)}>{p.fundaScore}</b>
+            </span>
+            <span className="pick-score pick-score-combined">
+              <span className="dim">Combined</span>
+              <b className={tone(p.combined)}>
+                {p.combined}
+                <small className={cls('pick-verdict-inline', tone(p.combined))}>{overallScoreLabel(p.combined)}</small>
               </b>
             </span>
           </span>
@@ -87,14 +69,10 @@ export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?
       ))}
 
       <div className="hint pick-foot">
-        Overall = 50% chart + 50% business. {bothCount} name{bothCount === 1 ? '' : 's'} currently score well on both.
-        <details className="disclosure pick-method" data-ux-disclosure data-tier="2" open>
-          <summary>How this is ranked</summary>
-          <p>
-            The chart score comes from the daily technical rating. The business score is the quality, growth and value
-            checklist. We average the two and sort. A high score is a prompt to investigate, not a recommendation.
-          </p>
-        </details>
+        Combined = 50% chart (technical) + 50% business (fundamental). {bothCount} name{bothCount === 1 ? '' : 's'} currently
+        score well on both. How this is ranked: the chart score comes from the daily technical rating, the business
+        score is the quality, growth and value checklist, and we average the two and sort. A high score is a prompt to
+        investigate, not a recommendation.
       </div>
     </div>
   );

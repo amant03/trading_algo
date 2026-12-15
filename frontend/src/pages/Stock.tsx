@@ -165,14 +165,18 @@ function VerdictBar({ mid, low, high, price }: { mid: number | null; low: number
   const pos = (v: number) => `${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`;
   return (
     <div style={{ margin: '10px 0 2px' }}>
-      <div style={{ position: 'relative', height: 10, borderRadius: 6, background: 'linear-gradient(90deg,#ff5c5c,#7aa2f7 40%,#00d68f 75%,#00d68f)' }}>
-        <div style={{ position: 'absolute', left: pos(low), top: -2, height: 14, width: 2, background: 'rgba(232,239,246,0.7)' }} title={`Fair low ${fmt(low)}`} />
-        <div style={{ position: 'absolute', left: pos(high), top: -2, height: 14, width: 2, background: 'rgba(232,239,246,0.7)' }} title={`Fair high ${fmt(high)}`} />
+      <div style={{ position: 'relative', height: 8, borderRadius: 4, background: 'var(--panel3)' }}>
         <div
-          style={{ position: 'absolute', left: `calc(${pos(price)} - 5px)`, top: -5, width: 10, height: 10, borderRadius: 10, background: '#fff', border: '2px solid #0b0f17' }}
+          style={{ position: 'absolute', left: pos(low), width: `calc(${pos(high)} - ${pos(low)})`, top: 0, bottom: 0, borderRadius: 4, background: 'color-mix(in srgb, var(--accent) 18%, transparent)' }}
+          title={`Fair range ${fmt(low)} - ${fmt(high)}`}
+        />
+        <div style={{ position: 'absolute', left: pos(low), top: -2, height: 12, width: 2, background: 'var(--text)', opacity: 0.55 }} title={`Fair low ${fmt(low)}`} />
+        <div style={{ position: 'absolute', left: pos(high), top: -2, height: 12, width: 2, background: 'var(--text)', opacity: 0.55 }} title={`Fair high ${fmt(high)}`} />
+        <div
+          style={{ position: 'absolute', left: `calc(${pos(price)} - 5px)`, top: -4, width: 10, height: 10, borderRadius: 10, background: 'var(--panel)', border: '2px solid var(--text)' }}
           title={`Current ${fmt(price)}`}
         />
-        <div style={{ position: 'absolute', left: pos(mid), top: -4, height: 18, width: 2, background: 'var(--accent2)', opacity: 0.8 }} title={`Fair mid ${fmt(mid)}`} />
+        <div style={{ position: 'absolute', left: pos(mid), top: -4, height: 16, width: 2, background: 'var(--accent)' }} title={`Fair mid ${fmt(mid)}`} />
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginTop: 4, color: '#8b98ab' }}>
         <span>Fair low {fmt(low)}</span>
@@ -280,6 +284,18 @@ function ManagementPanel({ mgmt }: { mgmt: MgmtAnalysis | null }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ManagementLegalRiskPanel({ mgmt }: { mgmt: MgmtAnalysis | null }) {
+  return (
+    <div className="panel">
+      <div className="panel-title">
+        <h3>Management &amp; legal risk</h3>
+        <span className="hint">officers + criminal/civil/regulatory scans</span>
+      </div>
+      <ManagementPanel mgmt={mgmt} />
     </div>
   );
 }
@@ -1264,11 +1280,8 @@ export default function Stock() {
                 </div>
               )}
             </div>
-            {!indexPage && (
-              <div className="overview-story-side">
-                <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />
-              </div>
-            )}
+            {!indexPage && <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />}
+            {!indexPage && <ManagementLegalRiskPanel mgmt={mgmt} />}
             </div>
           </div>
           {!indexPage && (
@@ -1350,24 +1363,18 @@ export default function Stock() {
                 </div>
                 <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
                   <svg width="150" height="150" className="gauge" style={{ width: 150, height: 150 }}>
-                    <defs>
-                      <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="#ff5c5c" />
-                        <stop offset="50%" stopColor="#7aa2f7" />
-                        <stop offset="100%" stopColor="#00d68f" />
-                      </linearGradient>
-                    </defs>
                     <circle className="ring-bg" cx="75" cy="75" r="62" fill="none" strokeWidth="12" />
                     <circle
                       className="ring-fg"
                       cx="75" cy="75" r="62" fill="none" strokeWidth="12"
+                      style={{ stroke: (verdict?.score ?? 0) >= 60 ? 'var(--up)' : (verdict?.score ?? 0) >= 40 ? 'var(--amber)' : 'var(--down)' }}
                       strokeDasharray={`${2 * Math.PI * 62}`}
                       strokeDashoffset={`${2 * Math.PI * 62 * (1 - Math.min(100, verdict?.score ?? 0) / 100)}`}
                     />
-                    <text x="75" y="86" textAnchor="middle" fill="var(--text)" style={{ font: '900 34px Archivo', letterSpacing: -1 }}>
+                    <text x="75" y="86" textAnchor="middle" fill="var(--text)" style={{ font: "600 34px 'IBM Plex Mono', monospace", letterSpacing: -1 }}>
                       {verdict?.score}
                     </text>
-                    <text x="75" y="104" textAnchor="middle" fill="var(--dim)" style={{ font: "700 10px 'IBM Plex Mono', monospace", letterSpacing: '0.1em' }}>
+                    <text x="75" y="104" textAnchor="middle" fill="var(--dim)" style={{ font: "600 11px Archivo, sans-serif" }}>
                       {verdict?.grade ?? '-'}
                     </text>
                   </svg>
@@ -1388,7 +1395,6 @@ export default function Stock() {
                 </div>
 
                 <KeyRatios analysis={analysis} />
-                <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
                 <div className="dim" style={{ fontSize: 11, lineHeight: 1.8, marginBottom: 4 }}>
                   {instrument?.isin && <span>ISIN <span className="mono">{instrument.isin}</span> - </span>}
                   {instrument?.exchange && <span>listed on {instrument.exchange}</span>}
@@ -1398,6 +1404,10 @@ export default function Stock() {
                   )}
                 </div>
               </div>
+
+              <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
+
+              <ManagementLegalRiskPanel mgmt={mgmt} />
 
               <FundamentalsFinancials symbol={upper} financials={analysis.financials ?? null} />
 
@@ -1419,13 +1429,6 @@ export default function Stock() {
                 <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
               </div>
 
-              <div className="panel">
-                <div className="panel-title">
-                  <h3>Management &amp; legal risk</h3>
-                  <span className="hint">officers + criminal/civil/regulatory scans</span>
-                </div>
-                <ManagementPanel mgmt={mgmt} />
-              </div>
             </div>
           ) : (
             <div className="panel">

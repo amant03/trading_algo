@@ -137,7 +137,7 @@ export default function KeyRatios({ analysis }: { analysis: StockAnalysis }) {
   const tiles = [...core, ...extras, ...sector];
 
   return (
-    <div className="ratio-grid" style={{ marginBottom: 14 }}>
+    <div className="ratio-grid ratio-grid-key" style={{ marginBottom: 14 }}>
       {tiles.map((t) => (
         <div className="ratio" key={t.k}>
           <div className="k">

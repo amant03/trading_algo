@@ -1,4 +1,6 @@
-/* FII / DII activity — daily market flows plus the quarterly stock/sector view. */
+/* FII / DII activity — daily market flows plus the quarterly stock/sector view.
+   Layout rules for the section rhythm and tables live in ui.css; this sheet
+   only carries the panel's own rows, bars and cards. */
 
 .flow-panel {
   padding: 20px 22px 18px;
@@ -9,13 +11,11 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .flow-head h3 {
-  font-size: 13.5px;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -29,18 +29,16 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: 4px;
 }
 
 .flow-date {
   font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-updated {
@@ -48,125 +46,18 @@
   font-size: 10.5px;
   color: var(--dim);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.flow-cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.flow-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 13px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel2);
-  min-width: 0;
-}
-
-.flow-card-k {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-
-.flow-card strong {
-  font-family: var(--font-mono);
-  font-size: 19px;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-
-.flow-card-sub {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.flow-card-sub b {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.flow-tag {
-  align-self: flex-start;
-  margin-top: 4px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dim);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 2px 7px;
-}
-
-.flow-tag.buy {
-  color: var(--up);
-  border-color: rgba(15, 157, 110, 0.35);
-  background: var(--up-soft);
-}
-
-.flow-tag.sell {
-  color: var(--down);
-  border-color: rgba(217, 45, 63, 0.35);
-  background: var(--down-soft);
-}
-
-.flow-context {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  margin: 12px 2px 0;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.flow-context b {
-  font-family: var(--font-mono);
-  font-weight: 600;
-}
-
-.flow-chart-card {
-  margin-top: 14px;
-  padding: 12px 14px 8px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(248, 250, 252, 0.7);
-}
-
-.flow-chart-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 4px;
-}
-
-.flow-chart-head h4,
-.flow-where h4 {
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-
-.flow-chart-head .hint {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--dim);
+.flow-chart {
+  margin-top: 2px;
 }
 
 .flow-chart-legend {
   display: flex;
   justify-content: flex-end;
   gap: 14px;
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--muted);
   margin-bottom: 2px;
 }
@@ -250,105 +141,7 @@
   font-size: 9px;
   color: var(--dim);
   white-space: nowrap;
-}
-
-.flow-fno-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 20px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.flow-fno-toggle:hover {
-  color: var(--text);
-}
-
-.flow-fno-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.flow-fno-grid > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel2);
-}
-
-.flow-fno-grid span {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-
-.flow-fno-grid b {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-}
-
-.flow-where {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
-.flow-where-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
-}
-
-.flow-where-head .hint {
-  margin-top: 3px;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.flow-tabs {
-  display: inline-flex;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
-  overflow: hidden;
-  flex: none;
-}
-
-.flow-tabs button {
-  border: 0;
-  background: var(--panel);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  padding: 5px 12px;
-  cursor: pointer;
-}
-
-.flow-tabs button + button {
-  border-left: 1px solid var(--line);
-}
-
-.flow-tabs button.on {
-  color: var(--accent);
-  background: var(--accent-soft);
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-move-grid,
@@ -364,7 +157,7 @@
 
 .flow-move-column {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel);
   overflow: hidden;
 }
@@ -376,15 +169,12 @@
   gap: 10px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
-  background: rgba(248, 250, 252, 0.7);
+  background: var(--panel2);
 }
 
 .flow-move-head span {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 650;
   color: var(--muted);
 }
 
@@ -397,7 +187,7 @@
 }
 
 .flow-move-head small {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--dim);
 }
 
@@ -414,11 +204,12 @@
 }
 
 .flow-move-rank {
-  font-size: 9px;
+  font-size: 10px;
   color: var(--dim);
   text-align: right;
   align-self: start;
   padding-top: 2px;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-move:first-of-type {
@@ -426,7 +217,7 @@
 }
 
 .flow-move:hover {
-  background: rgba(37, 99, 235, 0.05);
+  background: var(--accent-soft);
 }
 
 .flow-move-id {
@@ -443,7 +234,7 @@
 }
 
 .flow-move-id small {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -451,15 +242,10 @@
 }
 
 .flow-move-sector {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--muted);
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 2px 7px;
+  font-size: 11px;
+  color: var(--dim);
   white-space: nowrap;
-  max-width: 130px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -476,11 +262,13 @@
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-move-value small {
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-move-empty {
@@ -508,12 +296,12 @@
   transition: background 0.12s ease;
 }
 
-.flow-sector-row:first-of-type {
+.flow-move-column .flow-sector-row:first-of-type {
   border-top: 0;
 }
 
 .flow-sector-row:hover {
-  background: rgba(37, 99, 235, 0.05);
+  background: var(--accent-soft);
 }
 
 .flow-sector-name {
@@ -528,20 +316,22 @@
   font-size: 10.5px;
   text-align: right;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-sector-delta {
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--dim);
   text-align: right;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-sector-bar {
   display: block;
   height: 5px;
   border-radius: 3px;
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--panel3);
   overflow: hidden;
 }
 
@@ -552,34 +342,28 @@
 }
 
 .flow-sector-bar > .up {
-  background: linear-gradient(90deg, #00b877, var(--up));
+  background: var(--up);
 }
 
 .flow-sector-bar > .down {
-  background: linear-gradient(90deg, #e04343, var(--down));
+  background: var(--down);
 }
 
 .flow-note {
   margin: 12px 2px 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--dim);
 }
 
 .flow-sources {
-  margin-top: 10px;
-  font-family: var(--font-mono);
-  font-size: 10px;
+  margin-top: 14px;
+  font-size: 11px;
+  line-height: 1.5;
   color: var(--dim);
 }
 
 /* Sector-level flows: daily estimate + NSDL reported actuals. */
-.flow-sectors {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
 .flow-window-strip {
   display: flex;
   flex-wrap: wrap;
@@ -587,9 +371,9 @@
   gap: 6px 14px;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--panel2);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
@@ -597,31 +381,27 @@
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text);
-  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-window-label {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--dim);
 }
 
 .flow-window-sessions {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--dim);
 }
 
 .flow-badge {
   margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--amber);
-  border: 1px solid rgba(217, 119, 6, 0.3);
-  background: rgba(217, 119, 6, 0.08);
+  border: 1px solid var(--line2);
+  background: var(--panel);
   border-radius: 999px;
   padding: 2px 8px;
 }
@@ -635,7 +415,7 @@
 
 .flow-inst-card {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel);
   overflow: hidden;
 }
@@ -647,18 +427,18 @@
   gap: 10px;
   padding: 9px 12px;
   border-bottom: 1px solid var(--line);
-  background: rgba(248, 250, 252, 0.7);
+  background: var(--panel2);
 }
 
 .flow-inst-head b {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
+  font-size: 12.5px;
+  font-weight: 700;
 }
 
 .flow-inst-head span {
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-rank-grid {
@@ -676,10 +456,8 @@
 }
 
 .flow-rank-head {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 650;
   color: var(--dim);
   margin-bottom: 5px;
 }
@@ -698,7 +476,7 @@
   align-items: baseline;
   gap: 2px 8px;
   padding: 4px 0;
-  border-top: 1px solid rgba(15, 23, 42, 0.045);
+  border-top: 1px solid var(--line);
   border-right: 0;
   border-bottom: 0;
   border-left: 0;
@@ -710,7 +488,7 @@
 }
 
 .flow-rank-row:hover {
-  background: rgba(37, 99, 235, 0.04);
+  background: var(--accent-soft);
 }
 
 .flow-rank-row:first-of-type {
@@ -722,7 +500,7 @@
   align-items: baseline;
   gap: 5px;
   min-width: 0;
-  font-size: 10.8px;
+  font-size: 11.5px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -731,17 +509,19 @@
 
 .flow-rank-name small {
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-weight: 500;
   color: var(--dim);
   flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-rank-value {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
   text-align: right;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .flow-rank-bar {
@@ -749,7 +529,7 @@
   display: block;
   height: 3px;
   border-radius: 2px;
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--panel3);
   overflow: hidden;
 }
 
@@ -760,19 +540,19 @@
 }
 
 .flow-rank-bar > .up {
-  background: linear-gradient(90deg, #00b877, var(--up));
+  background: var(--up);
 }
 
 .flow-rank-bar > .down {
-  background: linear-gradient(90deg, #e04343, var(--down));
+  background: var(--down);
 }
 
 .flow-reported {
-  margin-top: 14px;
-  padding: 11px 12px 12px;
+  margin-top: 16px;
+  padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(248, 250, 252, 0.55);
+  border-radius: var(--radius);
+  background: var(--panel2);
 }
 
 .flow-reported-head {
@@ -787,32 +567,29 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 650;
 }
 
 .flow-reported-head .hint {
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--dim);
 }
 
 .flow-actual {
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.06em;
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--up);
-  border: 1px solid rgba(15, 157, 110, 0.3);
-  background: var(--up-soft);
+  border: 1px solid var(--line2);
+  background: var(--panel);
   border-radius: 999px;
-  padding: 1px 6px;
+  padding: 1px 7px;
 }
 
 .flow-report-link {
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--accent);
   text-decoration: none;
   white-space: nowrap;
@@ -825,34 +602,9 @@
 .flow-reported > .flow-rank-grid {
   margin-top: 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   overflow: hidden;
   background: var(--panel);
-}
-
-.flow-leaders {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
-.flow-leader-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
-.flow-select {
-  max-width: 190px;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  padding: 5px 9px;
-  cursor: pointer;
 }
 
 .flow-leader-strip {
@@ -863,15 +615,14 @@
   margin-bottom: 9px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--panel2);
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
 .flow-leader-strip b {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text);
 }
 
@@ -880,23 +631,13 @@
 }
 
 .flow-leader-strip > span b {
-  font-size: 10.5px;
-}
-
-@keyframes flow-fade {
-  from { opacity: 0; transform: translateY(2px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.flow-leaders .flow-move-grid {
-  animation: flow-fade 0.18s ease;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1100px) {
-  .flow-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .flow-sector-grid,
   .flow-inst-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -905,33 +646,25 @@
 
 @media (max-width: 820px) {
   .flow-move-grid,
-  .flow-sector-grid,
-  .flow-fno-grid {
+  .flow-sector-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .flow-where-head,
   .flow-head {
     flex-direction: column;
     gap: 8px;
   }
 
-  .flow-leader-controls {
-    flex-wrap: wrap;
-  }
-
-  .flow-stamp,
-  .flow-date {
+  .flow-stamp {
     align-items: flex-start;
-    align-self: flex-start;
-  }
-
-  .flow-move-sector {
-    display: none;
   }
 
   .flow-move {
     grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+
+  .flow-move-sector {
+    grid-column: 2;
   }
 
   .flow-sector-row {
@@ -944,10 +677,6 @@
 }
 
 @media (max-width: 560px) {
-  .flow-cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .flow-rank-grid {
     grid-template-columns: minmax(0, 1fr);
   }

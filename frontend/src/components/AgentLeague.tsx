@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
 import { rollupBook } from '../lib/paperBook';
+import { istToday, resolveTodayDay } from '../lib/agentLeagueDay';
 import Modal from './Modal';
 
 interface SetupFeatures {
@@ -284,15 +285,6 @@ const dateTime = (date: string, time: string): string => {
     : d.toLocaleDateString('en-IN', { weekday: 'short' });
   return time ? `${day} ${time}` : day;
 };
-
-function istToday(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-}
 
 function istMarketOpen(now = new Date()): boolean {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -1063,11 +1055,19 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   }, [scope]);
 
   const calendarToday = istToday();
-  const todayDay = useMemo(() => {
+  const todayResolved = useMemo(() => {
     if (!data) return null;
-    return data.days.find((d) => d.date === calendarToday)
-      ?? (data.today?.date === calendarToday ? data.today : null);
+    // data.today normally duplicates days[0]; include it so a file whose
+    // days[] lags its today card still resolves to that session. When no
+    // session for today is published yet, resolveTodayDay falls back to the
+    // newest published session so the section shows trades, not nothing.
+    const candidates = data.today && !data.days.some((d) => d.date === data.today?.date)
+      ? [data.today, ...data.days]
+      : data.days;
+    return resolveTodayDay(candidates, calendarToday);
   }, [data, calendarToday]);
+  const todayDay = todayResolved?.day ?? null;
+  const todayIsFallback = todayResolved?.isFallback ?? false;
   const sessionDays = useMemo(() => {
     if (!data) return [];
     return data.days.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -1187,6 +1187,12 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
 
   return (
     <div className="pt-page">
+      {scope === 'today' && todayIsFallback && (
+        <div className="pt-today-fallback" role="status">
+          {istMarketOpen() ? 'Market is open — no session for ' : 'No session for '}
+          {prettyDate(calendarToday)} has been published yet. Showing the latest published session ({prettyDate(day.date)}) instead; this page refreshes every minute.
+        </div>
+      )}
       {scope === 'history' && (
         <div className="pt-sessions">
           <div className="pt-sessions-tools">
@@ -1270,7 +1276,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
       <div className="pt-summary panel">
         <div className="pt-summary-main">
           <span className="section-kicker">
-            {scope === 'today' ? 'Today' : 'Selected session'} · {day.status === 'open' ? 'live' : 'closed'}
+            {scope === 'today' ? (todayIsFallback ? 'Latest published session' : 'Today') : 'Selected session'} · {day.status === 'open' ? 'live' : 'closed'}
           </span>
           <div className="pt-summary-date">{prettyDate(day.date)}</div>
           <div className={`pt-summary-pnl ${cls(totalPnl)}`}>
@@ -1280,7 +1286,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
           <div className="pt-summary-sub muted">
             {inr(totalEquity)} equity across {day.agents.length} bots · {tradedBots} traded ·{' '}
             {totalTrips} round trip{totalTrips === 1 ? '' : 's'} · {wins}W / {losses}L
-            {scope === 'history' && (
+            {(scope === 'history' || todayIsFallback) && (
               <>
                 {' · '}
                 <span className={`agent-feed-age${staleFeed ? ' stale' : ''}`}>
@@ -1333,7 +1339,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         <div className="pt-bots-head">
           <div>
             <span className="section-kicker">Bots</span>
-            <h3>{scope === 'today' ? 'Today’s bots' : `Bots · ${shortDate(day.date)}`}</h3>
+            <h3>{scope === 'today' && !todayIsFallback ? 'Today’s bots' : `Bots · ${shortDate(day.date)}`}</h3>
             <span className="hint">Sorted by this session’s P&amp;L. Open a bot to see every trade it made.</span>
           </div>
           <button

@@ -1,20 +1,12 @@
 /**
- * Open the disclosure that owns a dashboard anchor, then scroll to it.
+ * Scroll to a dashboard section by id.
  *
- * Sections on the Insights page are native <details> elements. A deep link
- * (`/insights#flows`) or a rail click must reveal the section before scrolling,
- * otherwise the browser scrolls to a hidden target.
+ * Insights sections are plain sections in one continuous scroll (no
+ * collapsible disclosures), so a deep link (`/insights#flows`) or a rail
+ * click only needs to scroll to the anchor.
  */
 export function openAndScrollToId(id: string, behavior: ScrollBehavior = 'smooth'): void {
   const target = document.getElementById(id);
   if (!target) return;
-
-  const owner = target.closest('details');
-  const justOpened = owner != null && !owner.open;
-  if (owner && justOpened) owner.open = true;
-
-  // When a deep link lands inside a closed section, scroll to the section
-  // header so the user sees what opened. Otherwise honour the exact anchor.
-  const scrollTarget = justOpened && owner ? owner : target;
-  scrollTarget.scrollIntoView({ behavior, block: 'start' });
+  target.scrollIntoView({ behavior, block: 'start' });
 }

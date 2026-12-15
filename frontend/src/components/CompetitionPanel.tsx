@@ -19,6 +19,7 @@ import {
   type ShownColumn,
 } from '../lib/peerRatios';
 import { loadShareholdingMap, type ShareholdingRow } from '../lib/shareholding';
+import LivePrice from './LivePrice';
 
 const PREF_KEY = 'peer-compare-cols-v1';
 
@@ -435,7 +436,13 @@ export default function CompetitionPanel({
                     </span>
                   </td>
                   {columns.map((c) => (
-                    <td key={c.id}>{textFor(r, c)}</td>
+                    <td key={c.id}>
+                      {c.ratioId === 'cmp' && r.symbol ? (
+                        <LivePrice quoteKey={r.symbol} price={numberFor(r, c)} live={snapshots[r.symbol]?.price != null} />
+                      ) : (
+                        textFor(r, c)
+                      )}
+                    </td>
                   ))}
                 </tr>
               ))}

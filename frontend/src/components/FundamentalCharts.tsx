@@ -12,7 +12,6 @@ import {
 import type { GlobalFinancials } from '../lib/globalAsset';
 import InfoTip from './InfoTip';
 import ScreenerChartPlot from './ScreenerChartPlot';
-import './FundamentalCharts.css';
 
 const INFO: Record<ScreenerChartId, string> = {
   pe: 'Price divided by trailing earnings per share. Bars are TTM EPS, the line is the P/E, and the dashed line is the median P/E over the range on screen. A rising P/E with flat EPS means the market is paying more for the same earnings.',
@@ -211,7 +210,7 @@ export default function FundamentalCharts({
       {series.length ? (
         <ScreenerChartPlot series={series} />
       ) : status === 'loading' || priceStatus === 'loading' ? (
-        <div className="sc-skeleton" role="status" aria-label="Loading chart" />
+        <div className="sc-skeleton" role="status">Loading chart…</div>
       ) : (
         <div className="fc-empty">Not enough history for this range.</div>
       )}

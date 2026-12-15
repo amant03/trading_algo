@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fmt, cls } from '../format';
 
 export interface QuoteTick {
@@ -54,15 +54,33 @@ export default function LivePrice({
   prefix?: string;
 }) {
   const tick = useQuoteTick(quoteKey, price, live);
+  const pxRef = useRef<HTMLSpanElement>(null);
+  const lastTickId = useRef(0);
+
+  // TradingView-style tick: a soft green/red background flash that fades out,
+  // applied by toggling a class on the existing element (no remount flicker,
+  // and the price colour eases instead of snapping). Restarting the CSS
+  // animation needs a reflow between removing and re-adding the class.
+  useEffect(() => {
+    if (!tick || tick.id === lastTickId.current) return;
+    lastTickId.current = tick.id;
+    const el = pxRef.current;
+    if (!el) return;
+    el.classList.remove('tick-up', 'tick-down');
+    void el.offsetWidth;
+    el.classList.add(`tick-${tick.dir}`);
+  }, [tick]);
+
   const text = price != null && price > 0 ? `${prefix}${fmt(price, digits)}` : '-';
   return (
     <span className="live-quote">
-      <span key={tick?.id ?? 'base'} className={cls('live-quote-px', className, tick && `tick-${tick.dir}`)}>
+      <span ref={pxRef} className={cls('live-quote-px', className)}>
         {text}
       </span>
       {showMove && tick && (
-        <span className={cls('live-move', tick.dir)} title="Change since the previous quote" aria-live="polite">
-          {tick.dir === 'up' ? '▲' : '▼'} {tick.delta > 0 ? '+' : ''}{fmt(tick.delta, digits)}
+        <span className={cls('live-move', tick.dir)} title="Change since the previous quote">
+          {tick.delta > 0 ? '+' : ''}
+          {fmt(tick.delta, digits)}
         </span>
       )}
     </span>
