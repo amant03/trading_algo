@@ -1,15 +1,50 @@
 name: Supply-chain dependencies
 
-# Dedicated weekly pass. Supplier/customer maps do not change overnight, so
-# this job is the source of truth for frontend/public/dependencies.json.
-# Daily automation still runs a smaller batch so coverage never stalls.
-# Commits onto the automation-data branch only — never force-resets it.
+# Three cadences, one engine (scripts/ci/dependencies.ts):
+#   * WEEKDAY WATCH (Mon-Fri 08:00 IST) — cheap Screener page re-checks only.
+#     Doc URLs are hashed and diffed against stored hashes; a NEW quarterly
+#     result or NEW annual report is detected the day it appears and read
+#     the same run (bounded upgrades). Nothing else is downloaded.
+#   * SUNDAY DEEP (07:30 IST) — 8 parallel matrix shards, each deep-reading
+#     its deterministic slice of the unread/shallow/stale queue (last 8
+#     quarterly results + 3 annual reports per name, largest first), then a
+#     merge job folds the shards back into one dependencies.json and
+#     rebuilds the reverse graph. One engine pass over the full doc set
+#     takes ~1 min/symbol, so sharding is what makes the 5k-name universe
+#     finish in weeks instead of a year.
+#   * Manual dispatch: mode=watch | deep | full (full = rebuild the 8Q+3AR
+#     doc set from scratch), optional symbol list. per_run is PER SHARD.
+# Commits only dependencies.json onto the automation-data branch.
 
 on:
   schedule:
-    # Sunday 07:30 IST — five hours after the daily 03:00 IST full run
+    # Weekday watch: Mon-Fri 08:00 IST (02:30 UTC)
+    - cron: '30 2 * * 1-5'
+    # Sunday deep batch: Sun 07:30 IST (02:00 UTC)
     - cron: '0 2 * * 0'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'auto = sharded deep (incl. watch slices) · watch = page checks + new-doc reads · deep = unread/shallow batch · full = rebuild 8Q+3AR from scratch'
+        type: choice
+        options: [auto, watch, deep, full]
+        default: auto
+      symbols:
+        description: 'Comma-separated symbols for a targeted run (empty = batch)'
+        type: string
+        default: ''
+      per_run:
+        description: 'Deep-read batch size PER SHARD (empty = deep 60, full 40)'
+        type: string
+        default: ''
+      q_read:
+        description: 'Quarterly result docs per symbol (empty = 8)'
+        type: string
+        default: ''
+      ar_read:
+        description: 'Annual reports per symbol (empty = 3)'
+        type: string
+        default: ''
 
 concurrency:
   group: backend-automation
@@ -19,36 +54,40 @@ permissions:
   contents: write
 
 jobs:
-  dependencies:
+  watch:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '30 2 * * 1-5') ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'watch')
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: npm
-
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
-
-      - name: Pre-stage analysis + dependencies
+      - name: Pre-stage analysis + universe + dependencies
         run: |
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json \
             -o frontend/public/analysis.json || echo "no analysis yet — engine will no-op"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json \
+            -o frontend/public/universe.json || echo "no staged universe — using committed copy"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/dependencies.json \
             -o frontend/public/dependencies.json || echo "no previous dependencies — first run"
-
-      - name: Generate supply-chain dependencies
+      - name: Watch for new quarterly results / annual reports
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
         env:
-          DEPS_PER_RUN: '80'
+          DEPS_PER_RUN: '15'
+          DEPS_WATCH_PER_RUN: '150'
+          DEPS_WATCH_MAX_UPGRADES: '25'
+          DEPS_ONLY: ${{ inputs.symbols }}
+          DEPS_Q_READ: ${{ inputs.q_read }}
+          DEPS_AR_READ: ${{ inputs.ar_read }}
           DEPS_STALE_DAYS: '7'
-
       - name: Validate artifacts before publish
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
-
       - name: Commit dependencies.json onto automation-data
         run: |
           git config user.name "automation-bot"
@@ -67,6 +106,110 @@ jobs:
             echo "Nothing new to commit"
             exit 0
           fi
-          git commit -m "chore(automation): weekly supply-chain dependencies #$GITHUB_RUN_NUMBER"
-          git push origin HEAD:automation-data
+          git commit -m "chore(automation): supply-chain watch updates #$GITHUB_RUN_NUMBER"
+          git push origin HEAD:automation-data || { git pull --rebase origin automation-data; git push origin HEAD:automation-data; }
 
+  deep:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 2 * * 0') ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode != 'watch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Pre-stage analysis + universe + dependencies
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json \
+            -o frontend/public/analysis.json || echo "no analysis yet — engine will no-op"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json \
+            -o frontend/public/universe.json || echo "no staged universe — using committed copy"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/dependencies.json \
+            -o frontend/public/dependencies.json || echo "no previous dependencies — first run"
+      - name: Deep-read shard ${{ matrix.shard }} of 8
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
+        env:
+          DEPS_PER_RUN: ${{ inputs.per_run || (inputs.mode == 'full' && '40' || '60') }}
+          DEPS_WATCH_PER_RUN: '150'
+          DEPS_WATCH_MAX_UPGRADES: '5'
+          DEPS_FULL: ${{ inputs.mode == 'full' && '1' || '0' }}
+          DEPS_SHARD_INDEX: ${{ matrix.shard }}
+          DEPS_SHARD_TOTAL: '8'
+          DEPS_IN_FILE: 'frontend/public/dependencies.json'
+          DEPS_OUT_FILE: 'frontend/public/dependencies-shard.json'
+          DEPS_ONLY: ${{ inputs.symbols }}
+          DEPS_Q_READ: ${{ inputs.q_read }}
+          DEPS_AR_READ: ${{ inputs.ar_read }}
+          DEPS_STALE_DAYS: '7'
+      - name: Upload shard store
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deps-shard-${{ matrix.shard }}
+          path: frontend/public/dependencies-shard.json
+          if-no-files-found: warn
+          retention-days: 3
+
+  merge:
+    needs: deep
+    if: ${{ !cancelled() && needs.deep.result != 'skipped' && needs.deep.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Pre-stage latest dependencies
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json \
+            -o frontend/public/analysis.json || echo "no analysis yet"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json \
+            -o frontend/public/universe.json || echo "no staged universe — using committed copy"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/dependencies.json \
+            -o frontend/public/dependencies.json || echo "no previous dependencies — first run"
+      - name: Download shard stores
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: deps-shard-*
+          path: shards
+          merge-multiple: true
+      - name: Merge shards and rebuild reverse graph
+        run: |
+          ls -la shards/ || echo "no shard artifacts"
+          node node_modules/tsx/dist/cli.mjs scripts/ci/merge-deps.ts \
+            frontend/public/dependencies.json frontend/public/dependencies.json shards/*.json
+          DEPS_PER_RUN=0 DEPS_WATCH_PER_RUN=0 node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+      - name: Commit dependencies.json onto automation-data
+        run: |
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          if [ ! -f frontend/public/dependencies.json ]; then
+            echo "no dependencies.json produced"
+            exit 0
+          fi
+          cp frontend/public/dependencies.json /tmp/dependencies.json
+          git fetch origin automation-data
+          git checkout -B automation-data origin/automation-data
+          mkdir -p frontend/public
+          cp /tmp/dependencies.json frontend/public/dependencies.json
+          git add frontend/public/dependencies.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore(automation): supply-chain deep shards merged #$GITHUB_RUN_NUMBER"
+          git push origin HEAD:automation-data || { git pull --rebase origin automation-data; git push origin HEAD:automation-data; }

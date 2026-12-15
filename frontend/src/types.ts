@@ -149,6 +149,9 @@ export interface NewsItem {
   tags: string[];
   publishedAt: number;
   url?: string | null;
+  /** Set when the post was collected from X (scripts/ci/x-news.ts). */
+  via?: 'x';
+  handle?: string;
 }
 
 export interface AlgorithmConfig {
@@ -490,6 +493,27 @@ export interface DepRow {
   amount?: number | null;
   share?: number | null;
   via?: { symbol: string; name: string } | null;
+  /** Distinct filings that named this counterparty. */
+  mentions?: number;
+  firstSeenAt?: string | null;
+  lastSeenAt?: string | null;
+}
+
+/** What the engine actually read for this name: available vs read docs. */
+export interface DepCoverage {
+  pageFound: boolean;
+  annualReportsRead: number;
+  annualReportsAvailable: number;
+  annualYears: number[];
+  quartersRead: number;
+  quartersAvailable: number;
+  quartersFrom: string | null;
+  quartersTo: string | null;
+  ratingsRead: number;
+  docsRead: number;
+  docsFailed: number;
+  complete: boolean;
+  readAt: string | null;
 }
 
 export interface DepEntry {
@@ -503,6 +527,10 @@ export interface DepEntry {
   costSplit?: { label: string; pct: number }[] | null;
   revenueGeo?: { label: string; pct: number }[] | null;
   factors?: { label: string; evidence: string; source: string }[] | null;
+  coverage?: DepCoverage | null;
+  watchCheckedAt?: string | null;
+  /** Engine doc-URL hashes already mined (seeds the on-demand deep read). */
+  readDocHashes?: string[];
 }
 
 export interface DepFile {
@@ -510,6 +538,8 @@ export interface DepFile {
   thresholdCr: number;
   universe: number;
   coverage: number;
+  /** Names whose full target doc set (quarters + annual reports) was read. */
+  deepCoverage?: number;
   engineVersion?: number;
   /** How many names, largest market cap first, the batch tries to cover. */
   topN?: number;
@@ -517,6 +547,8 @@ export interface DepFile {
 }
 
 // ---- Google-News-driven per-stock news (scripts/ci/news.ts -> news.json) ----
+// Items collected from X carry `via: 'x'` (scripts/ci/x-news.ts); the same
+// posts also appear standalone in x-news.json (see XNewsFile below).
 
 export interface NewsArticle {
   title: string;
@@ -525,6 +557,29 @@ export interface NewsArticle {
   url: string;
   publishedAt: string;
   symbol: string;
+  via?: 'x';
+  handle?: string;
+}
+
+/** Standalone X post feed (scripts/ci/x-news.ts -> x-news.json). */
+export interface XNewsItem {
+  id: string;
+  title: string;
+  source: string;
+  sourceUrl?: string;
+  expandedUrl?: string;
+  url: string;
+  publishedAt: string;
+  via?: 'x';
+  handle?: string;
+  symbols: string[];
+}
+
+export interface XNewsFile {
+  generatedAt?: string;
+  source?: string;
+  handles?: { handle: string; name: string }[];
+  items?: XNewsItem[];
 }
 
 // ---- Concall read (scripts/ci/concalls.ts -> cc/{SYMBOL}.json) ----
@@ -544,6 +599,12 @@ export interface ConcallBrief {
   eventDate: string | null;
   summary: string;
   highlights: string[];
+  /** Number-bearing results lines mined from the call (revenue, PAT, margins…). */
+  financials?: string[];
+  /** Guidance, capex and commissioning-target lines from the call. */
+  outlook?: string[];
+  /** Delay, clearance, provision and other risk lines from the call. */
+  risks?: string[];
   swot: ConcallSwot;
   tone: 'confident' | 'cautious' | 'mixed';
   /** presentation = the transcript file is not published; the read is the investor PPT */
@@ -576,6 +637,8 @@ export interface ConcallEntry {
   latest: ConcallBrief | null;
   prior: ConcallBrief | null;
   calls?: ConcallBrief[];
+  /** Quarterly investor presentation for the latest call (the deck behind "Read quarterly report"). */
+  quarterly?: { label: string; url: string; period: string | null } | null;
   annual: { label: string; url: string; year: string | null; summary: string; highlights: string[] } | null;
   rating: { label: string; url: string; date: string | null; action: string; summary: string } | null;
   announcements: { title: string; url: string; date: string | null; summary: string }[];

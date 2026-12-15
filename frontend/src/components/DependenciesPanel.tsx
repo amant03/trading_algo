@@ -76,6 +76,14 @@ function mergeEntry(base: DepEntry | null, next: DepEntry): DepEntry {
     costSplit: next.costSplit?.length ? next.costSplit : base.costSplit,
     revenueGeo: next.revenueGeo?.length ? next.revenueGeo : base.revenueGeo,
     factors: next.factors?.length ? next.factors : base.factors,
+    // Coverage: keep whichever read actually mined more docs — a partial
+    // on-demand round must not downgrade a complete batch read, and a
+    // fuller live read must not be hidden by a stale batch entry.
+    coverage: ((next.coverage?.docsRead ?? -1) >= (base.coverage?.docsRead ?? -1)
+      ? next.coverage
+      : base.coverage) ?? next.coverage ?? base.coverage,
+    watchCheckedAt: next.watchCheckedAt ?? base.watchCheckedAt,
+    readDocHashes: [...new Set([...(base.readDocHashes ?? []), ...(next.readDocHashes ?? [])])].slice(-80),
   };
 }
 
@@ -88,10 +96,11 @@ function inputsFromEvidence(text: string, source: string): DepRow[] {
   while ((m = re.exec(text)) && rows.length < 20) {
     const evidence = m[0].slice(0, 240);
     for (const raw of m[1].split(/\s*,\s*/)) {
-      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').trim();
+      let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
       p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
       if (p.length < 3 || p.length > 48) continue;
       if (/^(others|etc|other|including)$/i.test(p)) continue;
+      if (/\b(declined|increased|decreased|dropped|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in)\b/i.test(p)) continue;
       if (!/[a-z]/i.test(p)) continue;
       const name = p.replace(/[A-Za-z][A-Za-z]*/g, (w, offset: number) => {
         if (offset > 0 && /^(and|or|of|the|its|in)$/i.test(w)) return w.toLowerCase();
@@ -205,6 +214,25 @@ function originLabel(r: DepRow): string {  if (r.basis === 'inferred-reverse' &&
   return r.source;
 }
 
+/** One honest line about how many filings were actually read for this name. */
+function coverageLine(entry: DepEntry | null): string | null {
+  const c = entry?.coverage;
+  if (!c) return null;
+  if (!c.pageFound) {
+    return (entry?.suppliers.length || entry?.customers.length)
+      ? 'This company’s own filings could not be read (no Screener page found at the last check) — names below are inferred only from counterparties that named it. The pass retries monthly.'
+      : 'No Screener company page was found for this symbol at the last check — there are no filings to read yet. The weekly pass retries monthly.';
+  }
+  const range = c.quartersFrom && c.quartersTo && c.quartersFrom !== c.quartersTo
+    ? ` (${c.quartersTo} – ${c.quartersFrom})`
+    : c.quartersFrom ? ` (${c.quartersFrom})` : '';
+  const years = c.annualYears?.length ? ` (${c.annualYears.join(', ')})` : '';
+  const verdict = c.complete
+    ? 'Full read complete for this name.'
+    : 'The weekly pass is still reading the remaining filings for this name.';
+  return `Filings read: ${c.quartersRead} of ${c.quartersAvailable} quarterly results${range} · ${c.annualReportsRead} of ${c.annualReportsAvailable} annual reports${years} · ${c.ratingsRead} rating rationale${c.ratingsRead === 1 ? '' : 's'}. ${verdict}`;
+}
+
 function explainRow(self: string, w: WeightedRow): string {
   const r = w.row;
   const who = r.symbol ? `${r.name} (${r.symbol})` : r.name;
@@ -273,7 +301,7 @@ function DepCard({ self, w }: { self: string; w: WeightedRow }) {
       {showQuote && (
         <blockquote className="dep-quote">“{ev}”</blockquote>
       )}
-      <div className="dep-origin">{originLabel(r)}{clickable ? ' · click to open this stock' : ''}</div>
+      <div className="dep-origin">{originLabel(r)}{(r.mentions ?? 0) > 1 ? ` · named in ${r.mentions} filings` : ''}{clickable ? ' · click to open this stock' : ''}</div>
     </article>
   );
 }
@@ -394,24 +422,34 @@ function LoadDeps({
   symbol,
   busy,
   looked,
+  round,
+  complete,
   error,
   onLoad,
 }: {
   symbol: string;
   busy: boolean;
   looked: boolean;
+  round: number;
+  complete: boolean;
   error: string | null;
   onLoad: () => void;
 }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '8px 0 16px' }}>
       <button className="btn primary" type="button" disabled={busy} onClick={onLoad}>
-        {busy ? 'Reading filings…' : looked ? 'Load again' : `Load dependencies for ${symbol}`}
+        {busy
+          ? (round > 0 ? `Reading filings — round ${round}…` : 'Reading filings…')
+          : looked && !complete
+            ? 'Continue reading filings'
+            : looked ? 'Load again' : `Load dependencies for ${symbol}`}
       </button>
       <div className="hint">
-        {looked
-          ? 'The latest rating note did not add further counterparties. Cost, business and risk lines above are everything currently disclosed.'
-          : 'Reads the company profile and the latest credit-rating note, then shows every name it finds. Usually a few seconds.'}
+        {looked && !complete
+          ? 'Coverage is still partial — each round reads more of the last 8 quarterly results and 3 annual reports and keeps what it read. Press again to continue.'
+          : looked
+            ? 'Full read complete: every targeted quarterly result and annual report for this name has been read.'
+            : 'Reads up to 8 quarterly results, 3 annual reports and the rating notes live, in rounds inside the server time budget. Usually under a minute.'}
       </div>
       {error && (
         <div className="dim" style={{ color: 'var(--down)', fontSize: 11.5 }}>{error}</div>
@@ -440,6 +478,7 @@ export default function DependenciesPanel({
   });
   const [ready, setReady] = useState(Boolean(depFile));
   const [loadState, setLoadState] = useState<'idle' | 'busy'>('idle');
+  const [loadRound, setLoadRound] = useState(0);
   const [looked, setLooked] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const self = name?.trim() || symbol;
@@ -474,28 +513,63 @@ export default function DependenciesPanel({
     ? new Date(shown.checkedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     : null;
   const topN = file?.topN ?? 500;
+  const fullyRead = Boolean(shown?.coverage?.complete);
+  const supplierEmpty = onlyFact
+    ? 'No concentrated suppliers were disclosed. The cost book is not concentrated on a named vendor in the latest filings.'
+    : fullyRead
+      ? 'Read in full — the filings name no input counterparty.'
+      : 'No disclosed input counterparties yet — the weekly pass is still reading this name.';
+  const customerEmpty = onlyFact
+    ? 'The customer book is disclosed as diversified — no single offtaker is named as material.'
+    : fullyRead
+      ? 'Read in full — the filings name no customer / offtaker.'
+      : 'No disclosed offtake counterparties yet — the weekly pass is still reading this name.';
 
   const requestDeps = async () => {
     if (loadState === 'busy') return;
     setLoadState('busy');
     setLoadError(null);
+    setLoadRound(0);
+    // Deep read in rounds: each server round mines what fits its time
+    // budget and returns doc hashes; the next round resumes from there
+    // (hashes are the batch engine's, so a batch-read name continues
+    // exactly where the weekly pass left off).
+    let current: DepEntry | null = live ?? entry;
+    const have = new Set<string>([
+      ...(entry?.readDocHashes ?? []),
+      ...(live?.readDocHashes ?? []),
+    ]);
     try {
-      const res = await fetchWithTimeout(`/api/macro?deps=${encodeURIComponent(symbol)}`, { cache: 'no-store' }, 28000);
-      const j = (await res.json().catch(() => null)) as { entry?: DepEntry; error?: string } | null;
-      if (!res.ok || !j?.entry) {
-        setLoadState('idle');
-        setLoadError(j?.error ?? 'Could not read the filings. Try again in a moment.');
-        return;
+      for (let round = 1; round <= 6; round++) {
+        setLoadRound(round);
+        const haveQs = [...have].join(',');
+        const url = `/api/macro?deps=${encodeURIComponent(symbol)}&deep=1&budget=45000${haveQs ? `&have=${encodeURIComponent(haveQs)}` : ''}`;
+        const res = await fetchWithTimeout(url, { cache: 'no-store' }, 58000);
+        const j = (await res.json().catch(() => null)) as {
+          entry?: DepEntry;
+          deep?: { pending: number; complete: boolean };
+          error?: string;
+        } | null;
+        if (!res.ok || !j?.entry) {
+          setLoadError(j?.error ?? 'Could not read the filings. Try again in a moment.');
+          break;
+        }
+        const before = have.size;
+        for (const h of j.entry.readDocHashes ?? []) have.add(h);
+        current = current ? mergeEntry(current, j.entry) : j.entry;
+        current = { ...current, readDocHashes: [...have].slice(-80) };
+        setLive({ ...current });
+        setLooked(true);
+        try { sessionStorage.setItem(`${LIVE_KEY}:${symbol}`, JSON.stringify(current)); } catch { /* private mode */ }
+        if (j.deep?.complete || j.entry.coverage?.complete) break;
+        if (have.size <= before) break; // no progress this round (docs failing)
       }
-      const merged = mergeEntry(entry, j.entry);
-      setLive(merged);
-      setLooked(true);
-      try { sessionStorage.setItem(`${LIVE_KEY}:${symbol}`, JSON.stringify(merged)); } catch { /* private mode */ }
-      setLoadState('idle');
+      if (!current) setLoadError('Could not read the filings. Try again in a moment.');
     } catch {
-      setLoadState('idle');
-      setLoadError('The lookup timed out. Try again.');
+      setLoadError('The lookup timed out. Filings already read are kept — press again to continue.');
     }
+    setLoadState('idle');
+    setLoadRound(0);
   };
 
   const loader = (
@@ -503,6 +577,8 @@ export default function DependenciesPanel({
       symbol={symbol}
       busy={loadState === 'busy'}
       looked={looked}
+      round={loadRound}
+      complete={fullyRead}
       error={loadError}
       onLoad={() => { void requestDeps(); }}
     />
@@ -518,12 +594,18 @@ export default function DependenciesPanel({
       <p className="dep-intro">
         This page maps who <b>{self}</b> depends on for <b>inputs (cost / suppliers)</b> and who it depends on
         for <b>output (revenue / customers)</b>. Names are taken only from what the company (or a listed
-        counterparty) disclosed in an annual report, rating rationale, concall or investor presentation —
-        nothing is estimated from sector folklore. Where the filing states a percentage of revenue or
+        counterparty) disclosed across up to <b>8 quarterly results</b> (concall transcripts and investor
+        presentations) and <b>3 annual reports</b>, plus credit-rating rationales — nothing is estimated
+        from sector folklore. The line under the heading states how many filings were actually read
+        for this name. Where the filing states a percentage of revenue or
         purchases, that figure is shown as a share of the whole book. Where only related-party rupee
         amounts exist, the percentage is that name’s share of the <i>disclosed named counterparties</i> on
         that side, not of total turnover or total COGS. Every disclosed name is listed — none are trimmed.
       </p>
+
+      {coverageLine(shown) && (
+        <p className="dep-note">{coverageLine(shown)}</p>
+      )}
 
       {!ready && !shown ? (
         <div className="empty">Loading supply-chain map…</div>
@@ -539,20 +621,20 @@ export default function DependenciesPanel({
               kicker="who it buys from"
               self={self}
               rows={shown.suppliers}
-              empty={onlyFact ? 'No concentrated suppliers were disclosed. The cost book is not concentrated on a named vendor in the latest filings.' : 'No disclosed input counterparties yet.'}
+              empty={supplierEmpty}
             />
             <DepColumn
               title="Revenue — customers & offtake"
               kicker="who it sells to"
               self={self}
               rows={shown.customers}
-              empty={onlyFact ? 'The customer book is disclosed as diversified — no single offtaker is named as material.' : 'No disclosed offtake counterparties yet.'}
+              empty={customerEmpty}
             />
           </div>
-          {!hasRows && loader}
+          {(!hasRows || (shown?.coverage && !shown.coverage.complete)) && loader}
           <div className="dep-foot">
             {checked && <>Filings last read on {checked}. </>}
-            {file ? <>Published map covers {file.coverage}/{file.universe} names. </> : null}
+            {file ? <>Published map covers {file.coverage}/{file.universe} names{file.deepCoverage != null ? `, ${file.deepCoverage} fully read (8 quarters + 3 annual reports where listed)` : ''}. New quarterly results and annual reports are picked up by a daily watch pass. </> : null}
             Percentages labelled “of disclosed purchases/sales” are the mix among named related-party counterparties in the annual report; they are not claimed as a share of total COGS or total revenue unless the filing itself says so.
             {shown.sources?.length ? (
               <>
@@ -569,7 +651,9 @@ export default function DependenciesPanel({
         </>
       ) : (
         <div className="empty">
-          {self} has no saved dependency map yet. The weekly pass covers the top {topN} companies by market cap, largest first.
+          {shown?.coverage && !shown.coverage.pageFound
+            ? `${self} has no Screener company page to read filings from (checked ${checked ?? 'recently'}). The pass retries monthly and on demand below.`
+            : `${self} has no saved dependency map yet. The pass works largest-first across ${topN} names, reading up to 8 quarterly results and 3 annual reports each.`}
           {loader}
         </div>
       )}
