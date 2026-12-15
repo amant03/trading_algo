@@ -2594,3 +2594,291 @@ body .cc-status {
   overflow-y: auto;
   min-height: 0;
 }
+
+/* Today's trades before today's session is published: the section shows the
+   latest published session (labelled in AgentLeague) instead of nothing. */
+body .pt-today-fallback {
+  border: 1px solid var(--line2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 10px 14px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+/* ---------- Insights: continuous scroll, no collapsibles ----------
+   Plain sections stacked in order; every view on the page is visible in the
+   scroll (movers lists, sector-flow windows, FII and DII blocks). */
+body .movers-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  align-items: start;
+}
+body .movers-subhead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+body .movers-subhead h3 { font-size: 13px; font-weight: 650; margin: 0; }
+body .movers-subhead span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+body .movers-sectors {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 900px) {
+  body .movers-split { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* MarketToday "how this read is built" is always visible now. */
+body .mks-more-body {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+body .mks-more-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+/* ---------- Insights top: top news under the gauge, condensed movers ----------
+   The gauge column carries the five most major headlines; gainers/losers show
+   three compact rows each; sectors show only the top 3 trending and lagging. */
+body .mks-topnews {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  width: 100%;
+}
+body .mks-news-item {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+body .mks-news-item:first-of-type {
+  border-top: 0;
+  padding-top: 8px;
+}
+body .mks-news-item a,
+body .mks-news-item > span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  text-decoration: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+body .mks-news-item a:hover { color: var(--accent); text-decoration: underline; }
+body .mks-news-item small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+
+body .mks-movers { margin-top: 14px; padding-top: 12px; }
+body .mks-sub-head { margin-bottom: 4px; }
+body .mks-mover { padding: 4px 2px; gap: 10px; }
+body .mks-mover-id { flex-basis: 118px; }
+body .mks-mover-id b { font-size: 12px; }
+body .mks-mover-id small { font-size: 10px; }
+body .mks-mover-bar { height: 5px; }
+
+body .mks-sectors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 24px;
+  margin-top: 14px;
+}
+body .mks-sector-col { min-width: 0; }
+body .mks-sector-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+body .mks-sector-row:first-of-type { border-top: 0; }
+body .mks-sector-row b {
+  font-weight: 600;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body .mks-sector-row .mono { font-size: 11.5px; font-weight: 650; flex: none; }
+@media (max-width: 640px) {
+  body .mks-sectors { grid-template-columns: 1fr; }
+}
+
+/* ---------- Top ideas: compact rows with Technical / Fundamental / Combined ---------- */
+body .pick-row { padding: 7px 10px; gap: 10px; }
+body .pick-id .sym { font-size: 12.5px; }
+body .pick-id .name-cell { font-size: 11px; }
+body .pick-score > span {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--dim);
+}
+body .pick-score b { font-size: 15px; font-weight: 650; }
+body .pick-score-combined b { font-size: 16px; }
+body .pick-verdict-inline {
+  font-size: 10px;
+  font-weight: 600;
+  margin-left: 6px;
+  font-family: var(--font-display);
+}
+
+/* ---------- What big investors did: one linear read ----------
+   Takeaway sentence, one latest-session table, the 30-session chart, every
+   sector-flow window in turn, then quarterly moves for FII and DII. */
+body .flow-takeaway {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 0 0 4px;
+  max-width: 78ch;
+}
+body .flow-takeaway b { font-family: var(--font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+body .flow-block {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+body .flow-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+body .flow-h h4 { font-size: 13.5px; font-weight: 650; margin: 0; }
+body .flow-hint { font-size: 11.5px; color: var(--dim); }
+body .flow-sec-note { margin: 0 0 12px; max-width: 82ch; }
+
+body .flow-table-wrap { overflow-x: auto; }
+body .flow-table { width: 100%; border-collapse: collapse; min-width: 520px; }
+body .flow-table th {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--dim);
+  text-align: right;
+  padding: 0 10px 7px;
+  border-bottom: 1px solid var(--line2);
+  white-space: nowrap;
+}
+body .flow-table th:first-child { text-align: left; padding-left: 0; }
+body .flow-table td {
+  font-size: 12.5px;
+  text-align: right;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+body .flow-table td.flow-td-label { text-align: left; font-weight: 600; color: var(--text); padding-left: 0; }
+body .flow-table td.flow-td-label small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dim);
+  margin-top: 1px;
+}
+body .flow-table td.flow-td-sub { padding-left: 22px; font-weight: 500; color: var(--muted); }
+body .flow-table tr.flow-td-group td {
+  background: var(--panel2);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  text-align: left;
+  padding-left: 10px;
+  border-top: 1px solid var(--line2);
+  border-bottom: 1px solid var(--line2);
+}
+
+body .flow-window-block { margin-top: 16px; }
+body .flow-window-block:first-of-type { margin-top: 0; }
+body .flow-inst-block { margin-top: 20px; }
+body .flow-inst-block:first-of-type { margin-top: 4px; }
+body .flow-inst-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+body .flow-inst-title b { font-size: 13.5px; font-weight: 700; }
+body .flow-drill {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+body .flow-leader-block { margin-top: 14px; }
+body .flow-leader-block > * + * { margin-top: 10px; }
+
+/* Sentence-case labels inside the flows panel (no mono eyebrows). */
+body .flow-head h3 { text-transform: none; letter-spacing: 0; font-size: 14px; }
+body .flow-move-head span,
+body .flow-rank-head,
+body .flow-window-label,
+body .flow-inst-head b,
+body .flow-reported-head h5 {
+  font-family: var(--font-display);
+  text-transform: none;
+  letter-spacing: 0;
+}
+body .flow-move-head span { font-size: 12px; font-weight: 650; }
+body .flow-rank-head { font-size: 11.5px; font-weight: 650; }
+body .flow-window-label { font-size: 11px; font-weight: 600; }
+body .flow-inst-head b { font-size: 12.5px; }
+body .flow-reported-head h5 { font-size: 12.5px; }
+body .flow-chart-legend,
+body .flow-sources {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+}
+body .flow-sources { line-height: 1.5; }
+body .flow-date {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+body .flow-move-sector {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: 11px;
+  color: var(--dim);
+}
+body .flow-badge,
+body .flow-actual {
+  font-family: var(--font-display);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+}

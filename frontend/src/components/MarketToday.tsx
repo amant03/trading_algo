@@ -96,8 +96,8 @@ function MoodGauge({ score }: { score: number | null }) {
       <text className="mks-gauge-score" x="60" y="52" textAnchor="middle">
         {shown ?? '—'}
       </text>
-      <text className="mks-gauge-end" x="12" y="76" textAnchor="middle">Cautious</text>
-      <text className="mks-gauge-end" x="108" y="76" textAnchor="middle">Positive</text>
+      <text className="mks-gauge-end" x="8" y="76" textAnchor="start">Cautious</text>
+      <text className="mks-gauge-end" x="112" y="76" textAnchor="end">Positive</text>
     </svg>
   );
 }
