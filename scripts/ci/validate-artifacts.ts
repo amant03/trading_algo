@@ -1083,7 +1083,7 @@ interface Spec {
   validate: Validator;
 }
 
-const SPECS: Spec[] = [
+export const SPECS: Spec[] = [
   { file: 'snapshot.json', core: true, validate: validateSnapshot },
   { file: 'analysis.json', core: true, validate: validateAnalysis },
   { file: 'news.json', core: true, validate: validateNews },

@@ -71,7 +71,10 @@ Service lifecycle: `scripts/restart.ps1 -Name api,frontend`, `scripts/stop-all.p
 
 Quality gates: `npm run lint`, `npm run typecheck:all`, `npm test` (15 suites),
 `npm run test:coverage`, `npm run validate:artifacts`. CI runs the same commands
-on every pull request.
+on every pull request. The **Daily Agent** (`.github/workflows/daily-agent.yml`,
+07:30 IST daily) additionally tests the deployed site end to end with Playwright
+— every route, stock tab, flow, published artifact and relay — and emails the
+report; see `docs/devops/DAILY-AGENT.md`. Run it locally with `npm run daily:test`.
 
 ## Production containers
 
