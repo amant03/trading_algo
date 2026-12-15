@@ -1102,10 +1102,13 @@ async function fetchCostSchedule(companyId: string): Promise<{ label: string; pc
 function mineInputs(text: string, source: string): Row[] {
   const rows: Row[] = [];
   const seen = new Set<string>();
+  // PDF lists break lines mid-phrase ("acts\nof god"); flatten first so
+  // phrase filters and dedupe keys see ordinary spaces.
+  const flat = text.replace(/\s+/g, ' ');
   const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) && rows.length < 20) {
-    const before = text.slice(Math.max(0, m.index - 140), m.index);
+  while ((m = re.exec(flat)) && rows.length < 20) {
+    const before = flat.slice(Math.max(0, m.index - 140), m.index);
     if (/\brisk|uncertain|adverse|may (?:affect|impact)|could (?:affect|impact)/i.test(before)) continue;
     const evidence = m[0].slice(0, 240);
     for (const raw of m[1].split(/\s*,\s*/)) {
@@ -1556,7 +1559,8 @@ async function buildDeepEntry(
   const byKey = new Map<string, { row: Row; sources: Set<string> }>();
   const addRows = (rows: Row[]) => {
     for (const r of rows) {
-      const k = `${r.side}|${(r.symbol ?? r.name).toLowerCase()}`;
+      const cleanName = r.name.replace(/\s+/g, ' ').trim();
+      const k = `${r.side}|${(r.symbol ?? cleanName).toLowerCase()}`;
       const ex = byKey.get(k);
       if (ex) {
         ex.sources.add(r.source);
@@ -1564,7 +1568,7 @@ async function buildDeepEntry(
         if (ex.row.share == null && r.share != null) ex.row.share = r.share;
         if (ex.row.amount == null && r.amount != null) ex.row.amount = r.amount;
       } else {
-        byKey.set(k, { row: { ...r, mentions: 1 }, sources: new Set([r.source]) });
+        byKey.set(k, { row: { ...r, name: cleanName, mentions: 1 }, sources: new Set([r.source]) });
       }
     }
   };
