@@ -98,6 +98,7 @@ What it does end-to-end:
 |---|---|---|
 | **Yahoo Finance (free, no key)** | `query1/2.finance.yahoo.com/v8/chart`, `/.NS` with `.BO` fallback, pool 6, 5–9s timeout, UA header | Free NSE data; used in `market-data/real-data.ts`, Vercel relays (`frontend/api/*`), `src/lib/nse.ts` |
 | **Google News RSS** | `scripts/ci/news.ts` (40 market-hours / 150 deep) | Free news feed for static `news.json` |
+| **X (Twitter)** | `scripts/ci/x-news.ts` inside `news.ts`: official API v2 when `X_BEARER_TOKEN` is set, else X public syndication endpoints → RSS mirrors; never a logged-in session (see `docs/devops/SCRAPING-POLICY.md`) | Business channels break stories on X first; matched posts merge into `news.json`, all market posts also publish to `x-news.json` |
 
 ---
 

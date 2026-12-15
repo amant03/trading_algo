@@ -1,5 +1,3 @@
-import { fetchWithTimeout } from '../api';
-
 export type Quadrant = 'leading' | 'improving' | 'weakening' | 'lagging';
 
 export interface MemberDetail {
@@ -129,26 +127,56 @@ export interface SectorAnalysis {
 }
 
 const URLS = [
-  '/sector-analysis.json',
   'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/sector-analysis.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sector-analysis.json',
+  '/sector-analysis.json',
 ];
 
-export async function loadSectorAnalysis(): Promise<SectorAnalysis | null> {
-  for (const url of URLS) {
-    try {
-      const res = await fetchWithTimeout(url, { cache: 'no-store' }, 12_000);
-      if (!res.ok) continue;
-      const ct = res.headers.get('content-type') ?? '';
-      if (ct.includes('text/html')) continue;
-      const data = (await res.json()) as SectorAnalysis;
-      if (!data || !Array.isArray(data.sectors) || !data.sectors.length) continue;
-      return data;
-    } catch {
-      // mirror down or blocked — try the next source
+/**
+ * Freshest copy wins, regardless of source order. The bundle's same-origin
+ * copy only changes on deploy, while automation-data refreshes daily — a
+ * first-success loader pinned the Sectors pages to the stale bundle copy
+ * (asOf stuck at the deploy date) even though the CDN copy was current.
+ */
+export function pickSectorAnalysis(
+  files: Array<SectorAnalysis | null | undefined>,
+): SectorAnalysis | null {
+  let best: SectorAnalysis | null = null;
+  let bestAt = '';
+  for (const file of files) {
+    if (!file || !Array.isArray(file.sectors) || !file.sectors.length) continue;
+    const at = file.generatedAt ?? file.asOf ?? '';
+    if (!best || at > bestAt) {
+      best = file;
+      bestAt = at;
     }
   }
-  return null;
+  return best;
+}
+
+async function readSectorAnalysis(url: string): Promise<SectorAnalysis | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') ?? '';
+    if (ct.includes('text/html')) return null;
+    return (await res.json()) as SectorAnalysis;
+  } catch {
+    return null;
+  }
+}
+
+let cached: Promise<SectorAnalysis | null> | null = null;
+
+export function loadSectorAnalysis(): Promise<SectorAnalysis | null> {
+  if (!cached) {
+    cached = Promise.all(URLS.map(readSectorAnalysis)).then((files) => {
+      const best = pickSectorAnalysis(files);
+      if (!best) cached = null; // let a later mount retry instead of caching a miss
+      return best;
+    });
+  }
+  return cached;
 }
 
 export const QUADRANTS: {

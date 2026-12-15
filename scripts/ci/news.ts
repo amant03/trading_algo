@@ -1,4 +1,6 @@
-// Per-stock news via Google News RSS.
+// Per-stock news via Google News RSS, plus breaking posts from major
+// business channels on X (scripts/ci/x-news.ts -> x-news.json, matched posts
+// merged into the per-symbol buckets below).
 //
 // Every automation run this pulls the latest headlines for each NSE symbol,
 // merges them with whatever is already in `frontend/public/news.json`, prunes
@@ -18,8 +20,19 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { INSTRUMENTS as SEED } from '../../services/shared/src/instruments-data.js';
 import { isStockArticleTitle } from '../../frontend/src/lib/newsRelevance.js';
+import {
+  buildSymbolIndex,
+  configuredHandles,
+  fetchXPosts,
+  isMarketPost,
+  matchSymbolsForText,
+  mergeXItems,
+  postToCoreItem,
+  type XNewsItem,
+} from './x-news.js';
 
 const NEWS_FILE = join(process.cwd(), 'frontend', 'public', 'news.json');
+const X_NEWS_FILE = join(process.cwd(), 'frontend', 'public', 'x-news.json');
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 const KEEP_DAYS = 7;
 const PER_SYMBOL = 12;
@@ -31,9 +44,13 @@ const US_UA =
 interface Article {
   title: string;
   source: string;
+  sourceUrl?: string;
   url: string;
   publishedAt: string; // ISO
   symbol: string;
+  /** Set for posts collected from X (scripts/ci/x-news.ts). */
+  via?: 'x';
+  handle?: string;
 }
 
 function decode(s: string): string {
@@ -184,6 +201,66 @@ async function main(): Promise<void> {
   };
   await Promise.all(Array.from({ length: Math.min(POOL_SIZE, tasks.length) }, worker));
 
+  // ---- X (Twitter) breaking posts -----------------------------------------
+  // Major business channels post on X first; Google News often never carries
+  // X-only items (video clips, ticker updates). Best-effort: any failure
+  // keeps the Google-only feed and the previous x-news.json window intact.
+  let xFetched = 0;
+  let xMatched = 0;
+  if (process.env.X_NEWS !== '0') {
+    try {
+      const previousX: XNewsItem[] = [];
+      try {
+        const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
+        if (Array.isArray(prev.items)) previousX.push(...prev.items);
+      } catch {
+        // missing or corrupt previous file — start from an empty window
+      }
+      const index = buildSymbolIndex(wanted);
+      // Recompute carried-over matches so matcher fixes apply immediately
+      // instead of lingering for the rest of the 7-day window.
+      if (wanted.size) {
+        for (const item of previousX) item.symbols = matchSymbolsForText(item.title, wanted, index);
+      }
+      const posts = (await fetchXPosts()).filter(
+        (p) => Date.parse(p.publishedAt) >= cutoff,
+      );
+      xFetched = posts.length;
+      const freshX: XNewsItem[] = [];
+      for (const post of posts) {
+        const symbols = matchSymbolsForText(post.text, wanted, index);
+        const item = postToCoreItem(post, symbols);
+        if (!isMarketPost(item.title, item.symbols, item.handle)) continue;
+        freshX.push(item);
+        for (const sym of symbols) {
+          pushTo(sym, {
+            title: item.title,
+            source: item.source,
+            ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}),
+            url: item.url,
+            publishedAt: item.publishedAt,
+            symbol: sym,
+            via: 'x',
+            handle: item.handle,
+          });
+          xMatched += 1;
+        }
+      }
+      const xItems = mergeXItems(previousX, freshX);
+      writeFileSync(
+        X_NEWS_FILE,
+        JSON.stringify({
+          generatedAt: new Date().toISOString(),
+          source: 'x',
+          handles: configuredHandles(),
+          items: xItems,
+        }),
+      );
+    } catch (err) {
+      console.warn(`x-news: collection failed, keeping Google-only feed (${err instanceof Error ? err.message : err})`);
+    }
+  }
+
   const items: Record<string, Article[]> = {};
   for (const sym of Object.keys(merged)) {
     // Final gate: also drops polluted articles carried forward from the
@@ -204,7 +281,7 @@ async function main(): Promise<void> {
     JSON.stringify({ generatedAt: new Date().toISOString(), symbols: Object.keys(items).length, items }, null, 0),
   );
 
-  console.log(`news: ${Object.keys(items).length} symbols with news (live fetched=${fetched}/${tasks.length}), 7-day window, max ${PER_SYMBOL}/symbol`);
+  console.log(`news: ${Object.keys(items).length} symbols with news (live fetched=${fetched}/${tasks.length}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`);
 }
 
 main().catch((e) => {

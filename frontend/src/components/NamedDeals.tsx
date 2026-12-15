@@ -5,6 +5,8 @@ import {
   fmtQty,
   fmtValue,
   loadNamedDeals,
+  priceGroupKey,
+  sharedPriceGroups,
   type NamedDealsArtifact,
 } from '../lib/namedDeals';
 import './NamedDeals.css';
@@ -45,11 +47,17 @@ export default function NamedDeals({
     };
   }, []);
 
-  const rows = useMemo(() => {
+  const { rows, sharedPrices } = useMemo(() => {
     const all = dealsFor(data, keys, 5000);
     const visible = includeOther ? all : all.filter((deal) => deal.category !== 'Other');
-    return visible.slice(0, limit);
+    return { rows: visible.slice(0, limit), sharedPrices: sharedPriceGroups(visible) };
   }, [data, keys, limit, includeOther]);
+
+  // Only annotate price groups that actually appear in the rows on screen.
+  const shownSharedPrices = sharedPrices.filter((group) =>
+    rows.some((deal) => priceGroupKey(deal.symbol, deal.date) === priceGroupKey(group.symbol, group.date)),
+  );
+  const sharedKeys = new Set(shownSharedPrices.map((group) => priceGroupKey(group.symbol, group.date)));
 
   if (hideWhenEmpty && (loading || !data || rows.length === 0)) return null;
 
@@ -83,45 +91,77 @@ export default function NamedDeals({
           {data.window.days} days.
         </p>
       ) : (
-        <div className="named-table-wrap">
-          <table className="named-table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                {showSymbol ? <th>Stock</th> : null}
-                <th>Client</th>
-                <th>Type</th>
-                <th>Side</th>
-                <th className="num">Quantity</th>
-                <th className="num">Price</th>
-                <th className="num">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((deal, index) => (
-                <tr key={`${deal.symbol}-${deal.date}-${deal.client}-${deal.side}-${index}`}>
-                  <td className="named-date">{dealDate(deal.date)}</td>
-                  {showSymbol ? <td className="named-symbol">{deal.symbol}</td> : null}
-                  <td className="named-client" title={deal.client}>{deal.client}</td>
-                  <td>
-                    <span className={`named-cat ${deal.category.toLowerCase()}`}>{deal.category}</span>
-                  </td>
-                  <td>
-                    <span className={deal.side === 'BUY' ? 'up' : 'down'}>{deal.side === 'BUY' ? 'Buy' : 'Sell'}</span>
-                  </td>
-                  <td className="num mono">{fmtQty(deal.qty)}</td>
-                  <td className="num mono">₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
-                  <td className="num mono">{fmtValue(deal.valueCr)}</td>
+        <>
+          {shownSharedPrices.map((group) => (
+            <p key={priceGroupKey(group.symbol, group.date)} className="named-price-note">
+              <b>
+                {dealDate(group.date)}
+                {showSymbol ? ` · ${group.symbol}` : ''}
+              </b>{' '}
+              — all {group.count} disclosed deals shown here carry one price, ₹
+              {group.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}:{' '}
+              {group.types.length === 1 && group.types[0] === 'block'
+                ? 'a single negotiated block price split across the clients'
+                : 'one executed price applied across the clients'}
+              , not separate trades struck at that price through the day. It is not the closing price.
+            </p>
+          ))}
+          <div className="named-table-wrap">
+            <table className="named-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  {showSymbol ? <th>Stock</th> : null}
+                  <th>Client</th>
+                  <th>Investor</th>
+                  <th>Deal</th>
+                  <th>Side</th>
+                  <th className="num">Quantity</th>
+                  <th className="num">
+                    Price
+                    <span
+                      className="named-info"
+                      title="NSE-reported price for that client: the weighted-average price they traded at for a bulk deal, the single executed trade price for a block deal. It is not the closing price."
+                      aria-label="About the price column"
+                    >
+                      i
+                    </span>
+                  </th>
+                  <th className="num">Value</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((deal, index) => (
+                  <tr key={`${deal.symbol}-${deal.date}-${deal.client}-${deal.side}-${index}`}>
+                    <td className="named-date">{dealDate(deal.date)}</td>
+                    {showSymbol ? <td className="named-symbol">{deal.symbol}</td> : null}
+                    <td className="named-client" title={deal.client}>{deal.client}</td>
+                    <td>
+                      <span className={`named-cat ${deal.category.toLowerCase()}`}>{deal.category}</span>
+                    </td>
+                    <td className="named-deal-type">{deal.type === 'block' ? 'Block' : 'Bulk'}</td>
+                    <td>
+                      <span className={deal.side === 'BUY' ? 'up' : 'down'}>{deal.side === 'BUY' ? 'Buy' : 'Sell'}</span>
+                    </td>
+                    <td className="num mono">{fmtQty(deal.qty)}</td>
+                    <td className="num mono">
+                      ₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                      {sharedKeys.has(priceGroupKey(deal.symbol, deal.date)) ? (
+                        <sup className="named-price-flag">*</sup>
+                      ) : null}
+                    </td>
+                    <td className="num mono">{fmtValue(deal.valueCr)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <p className="named-note">
         {data?.note ??
-          'NSE publishes a client name only for bulk and block deals. The FII/DII label is inferred from that name.'}{' '}
+          'NSE publishes a client name only for bulk and block deals. The FII/DII label is inferred from that name. Price is NSE\u2019s reported trade / weighted-average price for that client that day, not the closing price.'}{' '}
         A missing row does not mean the institution did nothing.
       </p>
     </section>

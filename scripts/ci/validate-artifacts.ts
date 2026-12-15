@@ -501,6 +501,41 @@ function validateSectorNews(data: unknown, file: string, issues: Issue[]): numbe
   return records;
 }
 
+function validateXNews(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'x-news must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const items = Array.isArray(data.items) ? data.items : null;
+  if (!items) {
+    issues.push(error(file, 'items', 'items array is missing'));
+    return null;
+  }
+  for (const [index, item] of items.entries()) {
+    if (!isRecord(item)) {
+      issues.push(error(file, `items[${index}]`, 'item must be an object'));
+      continue;
+    }
+    if (!isStr(item.title)) issues.push(error(file, `items[${index}].title`, 'title required'));
+    if (!isStr(item.source)) issues.push(error(file, `items[${index}].source`, 'source required'));
+    if (!isHttpUrl(item.url)) issues.push(error(file, `items[${index}].url`, 'url must be http(s)'));
+    if (item.via !== undefined && item.via !== 'x') {
+      issues.push(error(file, `items[${index}].via`, "via must be 'x' when present"));
+    }
+    if (item.expandedUrl !== undefined && !isHttpUrl(item.expandedUrl)) {
+      issues.push(error(file, `items[${index}].expandedUrl`, 'expandedUrl must be http(s)'));
+    }
+    const published = toEpoch(item.publishedAt);
+    if (published === null) {
+      issues.push(error(file, `items[${index}].publishedAt`, 'publishedAt must be a date'));
+    } else if (published > NOW + 2 * DAY_MS) {
+      issues.push(error(file, `items[${index}].publishedAt`, 'publishedAt is in the future'));
+    }
+  }
+  return items.length;
+}
+
 function validateTechScreen(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'tech-screen must be an object'));
@@ -890,6 +925,34 @@ function validateNamedDeals(data: unknown, file: string, issues: Issue[]): numbe
   return rows;
 }
 
+function validateCompanyFacts(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'company-facts must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const facts = isRecord(data.facts) ? data.facts : null;
+  if (!facts) {
+    issues.push(error(file, 'facts', 'facts map is required'));
+    return null;
+  }
+  let rows = 0;
+  for (const [symbol, entry] of Object.entries(facts)) {
+    if (!isRecord(entry)) {
+      issues.push(error(file, `facts.${symbol}`, 'entry must be an object'));
+      continue;
+    }
+    if (entry.website !== undefined && !isHttpUrl(entry.website)) {
+      issues.push(error(file, `facts.${symbol}.website`, 'website must be http(s)'));
+    }
+    if (entry.executives !== undefined && !Array.isArray(entry.executives)) {
+      issues.push(error(file, `facts.${symbol}.executives`, 'executives must be an array'));
+    }
+    rows += 1;
+  }
+  return rows;
+}
+
 function validateGlobalContext(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'global-context must be an object'));
@@ -1087,6 +1150,7 @@ export const SPECS: Spec[] = [
   { file: 'snapshot.json', core: true, validate: validateSnapshot },
   { file: 'analysis.json', core: true, validate: validateAnalysis },
   { file: 'news.json', core: true, validate: validateNews },
+  { file: 'x-news.json', core: false, validate: validateXNews },
   { file: 'signals.json', core: true, validate: validateSignals },
   { file: 'universe.json', core: true, validate: validateUniverse },
   { file: 'coverage.json', core: false, validate: validateCoverage },
@@ -1102,6 +1166,7 @@ export const SPECS: Spec[] = [
   { file: 'fii-dii.json', core: false, validate: validateFiiDii },
   { file: 'sector-flows.json', core: false, validate: validateSectorFlows },
   { file: 'named-deals.json', core: false, validate: validateNamedDeals },
+  { file: 'company-facts.json', core: false, validate: validateCompanyFacts },
   { file: 'global-context.json', core: false, validate: validateGlobalContext },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },

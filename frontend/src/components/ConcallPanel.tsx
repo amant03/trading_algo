@@ -146,6 +146,22 @@ function sideOf(symbol: string, call: ConcallBrief, ai: AiBrief | undefined): Co
   return { symbol, period: shown.period, summary: shown.summary, points };
 }
 
+/** Categorised lines mined from the call (financials, outlook, risks). */
+function BriefSection({ title, hint, lines }: { title: string; hint: string; lines?: string[] }) {
+  if (!lines?.length) return null;
+  return (
+    <>
+      <div className="cc-section-head" style={{ marginTop: 14 }}>
+        <h4>{title}</h4>
+        <span className="hint">{hint}</span>
+      </div>
+      <ul className="cc-highlights">
+        {lines.map((line) => <li key={line} className="cc-li">{line}</li>)}
+      </ul>
+    </>
+  );
+}
+
 function SwotGrid({ swot }: { swot: ConcallSwot }) {
   return (
     <div className="cc-swot">
@@ -575,6 +591,13 @@ export default function ConcallPanel({
             <ul style={{ margin: '0 0 8px', paddingLeft: 18 }}>
               {shown.highlights.map((h) => <li key={h} className="cc-li">{h}</li>)}
             </ul>
+          )}
+          {isUsableSummary(shown.summary) && (
+            <>
+              <BriefSection title="Financial highlights" hint="from the call" lines={shown.financials} />
+              <BriefSection title="Outlook and guidance" hint="from the call" lines={shown.outlook} />
+              <BriefSection title="Risks and watch-outs" hint="from the call" lines={shown.risks} />
+            </>
           )}
           <div className="cc-actions">
             <button className="btn slim" type="button" onClick={() => setSwotOpen((open) => !open)} disabled={!shown.swot}>

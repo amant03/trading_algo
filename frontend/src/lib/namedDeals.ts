@@ -92,6 +92,58 @@ export function dealsFor(
   return rows.slice(0, limit);
 }
 
+export interface SharedPriceGroup {
+  symbol: string;
+  date: string;
+  price: number;
+  count: number;
+  buys: number;
+  sells: number;
+  qty: number;
+  types: DealType[];
+}
+
+export function priceGroupKey(symbol: string, date: string): string {
+  return `${symbol}|${date}`;
+}
+
+/**
+ * NSE reports one price per client row: the weighted-average price for a
+ * bulk deal, the executed trade price for a block deal. When three or more
+ * disclosed rows for the same stock and date all carry the identical price,
+ * that is one negotiated price applied across every client — e.g. a block
+ * transfer split between many buyers — not each client separately trading
+ * at that price through the session. Detect those groups so the UI can
+ * say so instead of implying many independent trades at one price.
+ */
+export function sharedPriceGroups(deals: NamedDeal[], minCount = 3): SharedPriceGroup[] {
+  const byKey = new Map<string, NamedDeal[]>();
+  for (const deal of deals) {
+    const key = priceGroupKey(deal.symbol, deal.date);
+    const rows = byKey.get(key) ?? [];
+    rows.push(deal);
+    byKey.set(key, rows);
+  }
+  const groups: SharedPriceGroup[] = [];
+  for (const rows of byKey.values()) {
+    if (rows.length < minCount) continue;
+    const prices = new Set(rows.map((deal) => Math.round(deal.price * 100) / 100));
+    if (prices.size !== 1) continue;
+    groups.push({
+      symbol: rows[0].symbol,
+      date: rows[0].date,
+      price: [...prices][0],
+      count: rows.length,
+      buys: rows.filter((deal) => deal.side === 'BUY').length,
+      sells: rows.filter((deal) => deal.side === 'SELL').length,
+      qty: rows.reduce((sum, deal) => sum + deal.qty, 0),
+      types: [...new Set(rows.map((deal) => deal.type))],
+    });
+  }
+  groups.sort((a, b) => (a.date === b.date ? b.count - a.count : a.date < b.date ? 1 : -1));
+  return groups;
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function dealDate(iso: string): string {

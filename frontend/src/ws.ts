@@ -4,7 +4,7 @@ import { sessionDailyPoints } from './lib/dailySeries';
 import { mergeAnalysisEntry } from './lib/insightScore';
 import { filterRelevantNews } from './lib/newsRelevance';
 import { NSE_UNIVERSE } from './lib/nse';
-import type { Snapshot, Signal, NewsItem, NewsArticle, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
+import type { Snapshot, Signal, NewsItem, NewsArticle, XNewsFile, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
 
 export interface LiveCandle {
   instrumentId: number;
@@ -378,8 +378,12 @@ export const CAP_LABEL: Record<string, string> = { large: 'Large cap', mid: 'Mid
 // using the cap band in the sector slot made every sector filter compare
 // market-cap buckets instead of industries - which is how a large-cap IT stock
 // ended up with large-cap banks as its peers. sectors.json is the TradingView
-// scanner map, refreshed weekly by CI.
+// scanner map, refreshed daily by CI.
+// Automation-data first: it is republished daily by CI, while the bundle's
+// same-origin copy only changes when main is promoted/deployed.
 const SECTOR_URLS = [
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/sectors.json',
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sectors.json',
   '/sectors.json',
   'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/sectors.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/sectors.json',
@@ -598,6 +602,15 @@ const NEWS_URLS = [
   '/news.json',
 ];
 
+// Breaking posts from major business channels on X (scripts/ci/x-news.ts).
+// Symbol-matched posts also live in news.json; this file additionally
+// carries macro posts that belong to no single symbol.
+const X_NEWS_URLS = [
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/x-news.json',
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/x-news.json',
+  '/x-news.json',
+];
+
 async function loadJson<T>(urls: string[]): Promise<T | null> {
   for (const url of urls) {
     try {
@@ -636,8 +649,50 @@ async function loadNewsOnce(): Promise<boolean> {
     }
     applyNewsFeed(articlesToFeed(flat));
   }
+  void loadXNews();
   void fetchRelayNews();
   return Boolean(data?.items);
+}
+
+let xNewsInflight: Promise<boolean> | null = null;
+
+function loadXNews(): Promise<boolean> {
+  if (xNewsInflight) return xNewsInflight;
+  xNewsInflight = loadXNewsOnce().finally(() => {
+    xNewsInflight = null;
+  });
+  return xNewsInflight;
+}
+
+async function loadXNewsOnce(): Promise<boolean> {
+  const data = await loadJson<XNewsFile>(X_NEWS_URLS);
+  const items = data?.items ?? [];
+  if (!items.length) return false;
+  const flat: NewsArticle[] = [];
+  const bySymbol: Record<string, NewsArticle[]> = {};
+  for (const item of items) {
+    if (!item.title || !item.url) continue;
+    const base: NewsArticle = {
+      title: item.title,
+      source: item.source || 'X',
+      sourceUrl: item.sourceUrl || item.expandedUrl || undefined,
+      url: item.url,
+      publishedAt: item.publishedAt || new Date().toISOString(),
+      symbol: item.symbols?.[0] ?? '',
+      via: 'x',
+      handle: item.handle,
+    };
+    flat.push(base);
+    for (const sym of item.symbols ?? []) {
+      const rows = bySymbol[sym] ?? (bySymbol[sym] = [...(useLive.getState().newsBySymbol[sym] ?? [])]);
+      if (!rows.some((r) => r.url === base.url)) rows.push({ ...base, symbol: sym });
+    }
+  }
+  if (Object.keys(bySymbol).length) useLive.getState().setNewsBySymbol(bySymbol);
+  // Merges with (and dedupes against) the news.json feed by headline in
+  // applyNewsFeed, so X breaking posts surface on the dashboard too.
+  applyNewsFeed(articlesToFeed(flat));
+  return true;
 }
 
 function articlesToFeed(articles: NewsArticle[]): NewsItem[] {
@@ -656,6 +711,7 @@ function articlesToFeed(articles: NewsArticle[]): NewsItem[] {
       tags: [],
       publishedAt: Date.parse(a.publishedAt) || Date.now(),
       url: a.url,
+      ...(a.via === 'x' ? { via: 'x' as const, handle: a.handle } : {}),
     }));
 }
 
@@ -676,7 +732,7 @@ export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
       : '/api/news?limit=48';
     const res = await fetchWithTimeout(path, { cache: 'no-store' });
     if (!res.ok) return [];
-    const data = (await res.json()) as { hits?: Array<{ title?: string; source?: string; sourceUrl?: string; url?: string; publishedAt?: string; symbol?: string | null }> };
+    const data = (await res.json()) as { hits?: Array<{ title?: string; source?: string; sourceUrl?: string; url?: string; publishedAt?: string; symbol?: string | null; via?: string; handle?: string }> };
     const hits: NewsArticle[] = (data.hits ?? [])
       .filter((h) => h.title && h.url)
       .map((h) => ({
@@ -686,6 +742,7 @@ export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
         url: String(h.url),
         publishedAt: h.publishedAt || new Date().toISOString(),
         symbol: h.symbol || symbol || '',
+        ...(h.via === 'x' ? { via: 'x' as const, handle: h.handle } : {}),
       }));
     if (symbol && hits.length) useLive.getState().setNewsBySymbol({ [symbol]: hits });
     applyNewsFeed(articlesToFeed(hits));

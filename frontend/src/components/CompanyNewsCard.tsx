@@ -364,7 +364,9 @@ export default function CompanyNewsCard({
                       </span>
                     </span>
                     <span className="company-news-story-thumb">
-                      <NewsImage url={article.url} source={article.source} />
+                      {/* X posts link out to the article for its thumbnail;
+                          the headline still opens the X post itself. */}
+                      <NewsImage url={article.sourceUrl || article.url} source={article.source} />
                     </span>
                   </a>
                 </li>

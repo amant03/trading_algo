@@ -3,6 +3,11 @@
  *
  * Every bulk deal (>= 0.5% of listed equity in a session) and block deal is
  * published after the close with the client name, side, quantity and price.
+ * The price column is NSE's "Trade Price / Wght. Avg. Price": a client's
+ * weighted-average price for a bulk deal, the single executed trade price
+ * for a block deal. It is never the closing price, and when many rows for
+ * one stock and date carry the identical price it is one negotiated price
+ * split across clients (e.g. a block transfer), not separate trades.
  * This is the only free, official feed that names the counterparty. It does
  * not cover normal market purchases, so it is a *large-deal* view, not the
  * full quarterly change in holdings.
@@ -364,7 +369,7 @@ export function buildArtifact(
     window: { from, to, days: DAYS },
     stats: { deals: kept.length, symbols: Object.keys(out).length, fii, dii, other },
     note:
-      'Only bulk (>=0.5% of listed equity in a session) and block deals are published with a client name. FII/DII labels are classified from that name; Other covers brokers, prop desks, individuals and ambiguous names. NSE does not pair a buy row with a sell row, so opposite-side rows are disclosed deals in the same stock, not confirmed matches.',
+      'Only bulk (>=0.5% of listed equity in a session) and block deals are published with a client name. FII/DII labels are classified from that name; Other covers brokers, prop desks, individuals and ambiguous names. Price is the NSE-reported trade / weighted-average price for that client — the single executed price for a block — not the closing price; when many rows for one stock and date show the same price, it is one negotiated price split across clients. NSE does not pair a buy row with a sell row, so opposite-side rows are disclosed deals in the same stock, not confirmed matches.',
     deals: out,
   };
 }

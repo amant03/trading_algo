@@ -4,7 +4,7 @@
 //
 // Writes: frontend/public/sectors.json { updatedAt, sectors: { SYM: { sector, industry } } }
 //
-// Run: npx tsx scripts/ci/sectors.ts (weekly; TV data barely moves)
+// Run: npx tsx scripts/ci/sectors.ts (daily in automation.yml full runs)
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
