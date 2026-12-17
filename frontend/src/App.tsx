@@ -7,6 +7,7 @@ import Footer from './components/Footer';
 import RequireAuth from './components/RequireAuth';
 import Seo from './components/Seo';
 import { Toasts } from './components/Toasts';
+import AskChat from './components/AskChat';
 import Home from './pages/Home';
 import './learn.css';
 import './insights.css';
@@ -113,6 +114,7 @@ export default function App() {
       </div>
       <Footer />
       <Toasts />
+      <AskChat />
     </div>
   );
 }
