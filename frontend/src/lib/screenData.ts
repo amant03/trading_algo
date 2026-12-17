@@ -25,18 +25,40 @@ const TECH_URLS = [
   '/tech-screen.json',
 ];
 
+async function fetchTech(url: string): Promise<TechFile | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') ?? '';
+    if (ct.includes('text/html')) return null;
+    const data = (await res.json()) as TechFile;
+    return data.rows?.length ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function techFreshness(file: TechFile): number {
+  const t = Date.parse(file.asOf ?? '');
+  return Number.isFinite(t) ? t : 0;
+}
+
 export async function loadTech(): Promise<TechFile> {
-  for (const url of TECH_URLS) {
-    try {
-      const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      if (!res.ok) continue;
-      const ct = res.headers.get('content-type') ?? '';
-      if (ct.includes('text/html')) continue;
-      const data = (await res.json()) as TechFile;
-      if (data.rows?.length) return data;
-    } catch {
-      continue;
-    }
+  // Prefer the freshest published file: automation-data (no redeploy) or the
+  // copy shipped with this build. This keeps an old automation-data artifact
+  // from hiding a newer, wider technical file deployed with the app.
+  const [automation, shipped] = await Promise.all([
+    fetchTech(TECH_URLS[1]),
+    fetchTech(TECH_URLS[4]),
+  ]);
+  const found = [automation, shipped].filter((f): f is TechFile => f !== null);
+  if (found.length) {
+    found.sort((a, b) => techFreshness(b) - techFreshness(a) || (b.rows?.length ?? 0) - (a.rows?.length ?? 0));
+    return found[0];
+  }
+  for (const url of [TECH_URLS[0], TECH_URLS[2], TECH_URLS[3]]) {
+    const data = await fetchTech(url);
+    if (data) return data;
   }
   try {
     const res = await fetch('/api/techscreen?limit=200', { cache: 'no-store' });
