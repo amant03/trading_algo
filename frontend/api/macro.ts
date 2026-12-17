@@ -4489,6 +4489,7 @@ interface AiProvider {
   url: string;
   model: string;
   key?: string;
+  label: string;
 }
 
 // Read through globalThis so this file stays type-checkable without Node
@@ -4498,14 +4499,14 @@ const AI_ENV = (globalThis as { process?: { env?: Record<string, string | undefi
 
 function aiProviders(): AiProvider[] {
   const out: AiProvider[] = [
-    { kind: 'openai', url: 'https://text.pollinations.ai/openai', model: 'openai-fast' },
+    { kind: 'openai', url: 'https://text.pollinations.ai/openai', model: 'openai', label: 'Free reader' },
   ];
   const openai = AI_ENV.OPENAI_API_KEY;
-  if (openai) out.push({ kind: 'openai', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', key: openai });
+  if (openai) out.push({ kind: 'openai', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', key: openai, label: 'OpenAI' });
   const openrouter = AI_ENV.OPENROUTER_API_KEY;
-  if (openrouter) out.push({ kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini', key: openrouter });
+  if (openrouter) out.push({ kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini', key: openrouter, label: 'OpenRouter' });
   const gemini = AI_ENV.GEMINI_API_KEY;
-  if (gemini) out.push({ kind: 'gemini', url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${gemini}`, model: 'gemini-2.0-flash' });
+  if (gemini) out.push({ kind: 'gemini', url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${gemini}`, model: 'gemini-2.0-flash', label: 'Gemini' });
   return out;
 }
 
@@ -4545,11 +4546,12 @@ function retrySeconds(res: Response): number {
   return 45;
 }
 
-async function callAiProvider(p: AiProvider, system: string, user: string): Promise<{ text: string } | { retrySec: number } | null> {
+async function callAiProvider(p: AiProvider, system: string, user: string, timeoutMs = 18_000): Promise<{ text: string; via: string } | { retrySec: number } | null> {
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (p.key) headers.Authorization = `Bearer ${p.key}`;
-    const prompt = user.slice(0, 14000);
+    if (p.kind === 'openai' && p.url.includes('openrouter')) headers['X-Title'] = 'TradeAlgo';
+    const prompt = user.slice(0, 18000);
     const body = p.kind === 'gemini'
       ? { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }] }
       : { model: p.model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], stream: false };
@@ -4557,7 +4559,7 @@ async function callAiProvider(p: AiProvider, system: string, user: string): Prom
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(18_000),
+      signal: AbortSignal.timeout(Math.max(1000, timeoutMs)),
     });
     if (res.status === 402 || res.status === 429) return { retrySec: retrySeconds(res) };
     if (!res.ok) return null;
@@ -4568,16 +4570,19 @@ async function callAiProvider(p: AiProvider, system: string, user: string): Prom
     const content = p.kind === 'gemini'
       ? json.candidates?.[0]?.content?.parts?.[0]?.text
       : json.choices?.[0]?.message?.content;
-    return typeof content === 'string' && content.trim() ? { text: content } : null;
+    return typeof content === 'string' && content.trim() ? { text: content, via: p.label } : null;
   } catch {
     return null;
   }
 }
 
-async function freeAi(system: string, user: string): Promise<{ text: string } | { retrySec: number } | null> {
+async function freeAi(system: string, user: string, budgetMs = 28_000): Promise<{ text: string; via: string } | { retrySec: number } | null> {
   let cooling: { retrySec: number } | null = null;
+  const deadline = Date.now() + budgetMs;
   for (const provider of aiProviders()) {
-    const out = await callAiProvider(provider, system, user);
+    const remaining = deadline - Date.now();
+    if (remaining < 1200) break;
+    const out = await callAiProvider(provider, system, user, Math.min(18_000, remaining));
     if (out && 'text' in out) return out;
     if (out && 'retrySec' in out) {
       cooling = cooling ? { retrySec: Math.min(cooling.retrySec, out.retrySec) } : out;
@@ -4663,10 +4668,1202 @@ async function compareAi(request: Request): Promise<Response> {
   return aiJson(compared);
 }
 
+// ---- Ask: site assistant grounded in this site's own data -------------------
+//
+// POST /api/macro?concallAi=chat { messages: [{role, content}], symbol?, path? }
+//
+// Answers company questions from the nightly artifacts (analysis.json for
+// verdict/ratios/peers/financials, cc/{SYM}.json for concall reads,
+// shareholding.json, dependencies.json, news.json), market questions from the
+// Insights/Sectors artifacts, and concept questions from the Learn curriculum
+// index. Every citation is restricted to a server-built link map of this
+// site's own pages and sections, so a reader can always open the exact section
+// the fact came from. When the free AI reader is unavailable, factual digests
+// built from the same data still answer with the same internal citations.
+
+const CHAT_SYSTEM = [
+  'You are Ask, the assistant inside TradeAlgo, a research terminal for Indian equities.',
+  'Reply with JSON only, no markdown fences: {"answer":"...","sources":[{"label":"...","path":"..."}]}.',
+  'Facts must come only from SITE DATA. Never invent numbers, dates, names or URLs.',
+  'If SITE DATA is missing or partial, say what is not on file and point to the LINK MAP section where it appears.',
+  'Use only paths from LINK MAP, copied exactly. Cite facts inline like [Earnings calls](/stock/LUPIN?tab=explore&section=concalls).',
+  'Simple questions: 2 to 5 plain sentences. Detailed questions: short structured bullets with - lines.',
+  'answer may use **bold**, - bullet lines and internal markdown links. Keep it under 2000 characters.',
+  'sources: 1 to 4 entries copied from LINK MAP that support the answer.',
+  'Describe what the site shows; never present a verdict or stance as personal advice.',
+].join(' ');
+
+export interface ChatSource {
+  label: string;
+  path: string;
+}
+
+export function chatStockLinks(symbol: string): ChatSource[] {
+  const sym = symbol.trim().toUpperCase();
+  return [
+    { label: 'Overview', path: `/stock/${sym}` },
+    { label: 'Stock Insights', path: `/stock/${sym}?tab=insights` },
+    { label: 'Fundamentals', path: `/stock/${sym}?tab=explore&section=fundamentals` },
+    { label: 'Technical', path: `/stock/${sym}?tab=explore&section=technical` },
+    { label: 'Sector news', path: `/stock/${sym}?tab=explore&section=news` },
+    { label: 'Supply chain', path: `/stock/${sym}?tab=explore&section=dependencies` },
+    { label: 'Earnings calls', path: `/stock/${sym}?tab=explore&section=concalls` },
+    { label: 'AI Analyst', path: `/stock/${sym}?tab=explore&section=ai` },
+  ];
+}
+
+/** The site's own top-level and section pages, used as the assistant's link map. */
+const CHAT_GENERIC_LINKS: ChatSource[] = [
+  { label: 'Market Insights', path: '/insights' },
+  { label: 'Movers and sectors', path: '/insights#movers' },
+  { label: 'Big money flows', path: '/insights#flows' },
+  { label: 'Top ideas', path: '/insights#insights' },
+  { label: 'Market news', path: '/insights#news' },
+  { label: 'Strategy signals', path: '/insights#signals' },
+  { label: 'Global backdrop', path: '/insights#global' },
+  { label: 'Commodities', path: '/insights#macro' },
+  { label: 'Screener', path: '/screener' },
+  { label: 'Sectors', path: '/sectors' },
+  { label: 'Compare companies', path: '/compare' },
+  { label: 'Technical Charts', path: '/technical-charts' },
+  { label: 'Paper Trades', path: '/paper' },
+  { label: 'Learn', path: '/learn' },
+];
+
+export const CHAT_LEARN_TOPICS: { match: RegExp; label: string; path: string }[] = [
+  { match: /\bconcalls?\b|earnings calls?|transcript/i, label: 'Anatomy of a stock page', path: '/learn/terminal/stock-page' },
+  { match: /\brsi\b/i, label: 'RSI without the superstition', path: '/learn/charts/rsi' },
+  { match: /\bmacd\b|\bbollinger\b/i, label: 'MACD and Bollinger Bands', path: '/learn/charts/macd-and-bands' },
+  { match: /moving average|\bsma\b|\bema\b/i, label: 'Moving averages', path: '/learn/charts/moving-averages' },
+  { match: /support|resistance/i, label: 'Trend, support and resistance', path: '/learn/charts/trend-and-levels' },
+  { match: /candles?|candlestick/i, label: 'How a candle is built', path: '/learn/charts/candles' },
+  { match: /\bvolume\b|\bvwap\b|relative volume/i, label: 'Volume, relative volume and VWAP', path: '/learn/charts/volume' },
+  { match: /cash flow/i, label: 'Cash flow', path: '/learn/business/cash-flow' },
+  { match: /annual report/i, label: 'Reading an annual report', path: '/learn/business/annual-report-reading' },
+  { match: /balance sheet|three statements|p&l|profit and loss|income statement/i, label: 'Three statements, one company', path: '/learn/business/three-statements' },
+  { match: /pe ratio|p\/e|\broe\b|\broce\b|ratios?|margin/i, label: 'Ratio families', path: '/learn/business/ratios' },
+  { match: /valuation|intrinsic|fair value/i, label: 'Value is a range', path: '/learn/business/value-is-a-range' },
+  { match: /peer|competitor/i, label: 'Peers', path: '/learn/business/peers' },
+  { match: /\bfii\b|\bdii\b|foreign investor|flows/i, label: 'Evidence: grade the source', path: '/learn/terminal/evidence' },
+  { match: /screener|screening/i, label: 'The screener', path: '/learn/terminal/screener' },
+  { match: /fundamental/i, label: 'Fundamentals on this site', path: '/learn/terminal/fundamentals' },
+  { match: /stop loss|stops/i, label: 'A stop is an instruction', path: '/learn/risk/stops' },
+  { match: /position siz|how much.*(stock|invest)/i, label: 'Size from the loss', path: '/learn/risk/size' },
+  { match: /drawdown/i, label: 'Drawdown', path: '/learn/risk/drawdown' },
+  { match: /greeks?|delta|theta|vega/i, label: 'Greeks', path: '/learn/options/greeks' },
+  { match: /options?|option strateg/i, label: 'An option is a right', path: '/learn/options/a-right' },
+  { match: /futures?/i, label: 'Margin is a deposit', path: '/learn/futures/margin' },
+  { match: /mutual fund|\bsip\b/i, label: 'Funds: pooled and priced daily', path: '/learn/money/funds' },
+  { match: /compound/i, label: 'Compounding and returns', path: '/learn/money/compounding-and-returns' },
+  { match: /order book/i, label: 'The order book, spread and depth', path: '/learn/market/the-order-book' },
+  { match: /dividend/i, label: 'Corporate actions', path: '/learn/market/corporate-actions' },
+  { match: /\bipo\b|listing/i, label: 'IPOs and listings', path: '/learn/market/ipos-and-listings' },
+  { match: /demat|broker|exchange/i, label: 'Exchanges, brokers and depositaries', path: '/learn/market/exchanges-and-brokers' },
+  { match: /backtest/i, label: 'How backtests lie', path: '/learn/systems/backtests-lie' },
+];
+
+/** Learn chapters matched by the question's topic vocabulary (no fallback). */
+export function chatLearnMatches(text: string): ChatSource[] {
+  const out: ChatSource[] = [];
+  const seen = new Set<string>();
+  for (const topic of CHAT_LEARN_TOPICS) {
+    if (!topic.match.test(text) || seen.has(topic.path)) continue;
+    seen.add(topic.path);
+    out.push({ label: topic.label, path: topic.path });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+export function chatLearnLinks(text: string): ChatSource[] {
+  const out = chatLearnMatches(text);
+  if (!out.length) out.push({ label: 'Glossary', path: '/learn/glossary' });
+  return out;
+}
+
+const CHAT_STOPWORDS = new Set([
+  'PE', 'ROE', 'ROCE', 'EPS', 'FII', 'DII', 'NSE', 'BSE', 'IPO', 'RSI', 'MACD', 'EMA', 'SMA', 'WMA',
+  'GDP', 'RBI', 'SEBI', 'USA', 'USD', 'INR', 'FY', 'Q1', 'Q2', 'Q3', 'Q4', 'PAT', 'EBITDA', 'EBIT',
+  'API', 'AI', 'IT', 'FMCG', 'PSU', 'ETF', 'WHAT', 'WHEN', 'WHERE', 'WHICH', 'THIS', 'THAT', 'THE',
+  'AND', 'FOR', 'ARE', 'YOU', 'HOW', 'CAN', 'ITS', 'IT', 'IN', 'ON', 'OF', 'IS', 'DO', 'ME',
+  'SIP', 'EMI', 'NAV', 'AUM', 'CAGR', 'XIRR', 'LTCG', 'STCG', 'TDS', 'GST', 'PB', 'ROA', 'DCF',
+  'YOY', 'QOQ', 'FUT', 'OPT', 'CE', 'DIV',
+]);
+
+/** Candidate tickers before validation: the page context first, then ALL-CAPS tokens. */
+export function chatSymbolsIn(text: string, contextSymbol: string | null | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (raw: string) => {
+    const sym = raw.trim().toUpperCase();
+    if (!sym || seen.has(sym) || CHAT_STOPWORDS.has(sym) || !PEERS_SYM.test(sym)) return;
+    seen.add(sym);
+    out.push(sym);
+  };
+  if (contextSymbol) push(contextSymbol);
+  for (const m of text.matchAll(/\b[A-Z][A-Z0-9&-]{1,19}\b/g)) push(m[0]);
+  return out.slice(0, 4);
+}
+
+/** Tokens that are also tickers in the universe; skip lowercase matching for them. */
+const CHAT_AMBIGUOUS_SYMBOLS = new Set([
+  'IDEA', 'OIL', 'GOOD', 'OPEN', 'HIGH', 'LOW', 'BUY', 'SELL', 'HOLD', 'RISK', 'GAIN', 'LOSS',
+  'FUND', 'STOCK', 'SHARE', 'MARKET', 'NEWS', 'CASH', 'DEBT', 'RATE', 'BOND', 'GOLD', 'SILVER',
+  'POWER', 'STEEL', 'AUTO', 'BANK', 'TECH', 'REAL', 'TRUE', 'BLUE', 'STAR', 'SUN', 'JUST', 'DIAL',
+  'YES', 'NOW', 'ALL', 'ONE', 'TWO', 'TOP', 'BEST', 'SAFE', 'GROW', 'LIFE', 'HOME', 'CARE', 'MIND',
+  'WORK', 'TIME', 'NEXT', 'FAST', 'EASY', 'FINE', 'PURE', 'CORE', 'EDGE', 'NOVA', 'ZERO', 'MAX',
+  'ACE', 'ALPHA', 'OMEGA', 'DELTA', 'GAMMA', 'SIGMA', 'BETA', 'KITE', 'AURA', 'VIBE', 'WAVE', 'LINK',
+  'GRID', 'NEST', 'TREE', 'ROOT', 'SEED', 'DATA', 'GAS', 'EMS',
+]);
+
+function escapeChatRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeChatName(value: string): string {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(limited|ltd|inc|incorporated|corp|corporation|company|co|plc)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Resolve tickers from the current question using the page context, explicit
+ * caps tokens, lowercase symbols and the on-file company names. This is what
+ * lets "summarise lupin" work from any page, not only /stock/LUPIN.
+ */
+export function resolveChatSymbols(
+  text: string,
+  contextSymbol: string | null | undefined,
+  stocks: Record<string, unknown> | null | undefined,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (raw: string) => {
+    const sym = String(raw ?? '').trim().toUpperCase();
+    if (!sym || seen.has(sym) || !PEERS_SYM.test(sym) || out.length >= 4) return;
+    seen.add(sym);
+    out.push(sym);
+  };
+
+  if (contextSymbol) push(contextSymbol);
+  const known = stocks && typeof stocks === 'object' ? stocks : null;
+  const explicit = chatSymbolsIn(text, null);
+  if (!known) {
+    for (const sym of explicit) push(sym);
+    return out;
+  }
+
+  const qNorm = ` ${normalizeChatName(text)} `;
+  const qTokens = new Set(qNorm.trim().split(/\s+/).filter(Boolean));
+  const hits: { sym: string; score: number; pos: number }[] = [];
+  const consider = (symRaw: string, score: number, pos: number) => {
+    const sym = symRaw.toUpperCase();
+    if (seen.has(sym)) return;
+    const existing = hits.find((hit) => hit.sym === sym);
+    if (existing) {
+      existing.score = Math.max(existing.score, score);
+      existing.pos = Math.min(existing.pos, pos);
+    } else {
+      hits.push({ sym, score, pos });
+    }
+  };
+
+  for (const sym of explicit) {
+    if (!Object.prototype.hasOwnProperty.call(known, sym)) continue;
+    const at = qNorm.indexOf(` ${sym.toLowerCase()} `);
+    consider(sym, 200 + sym.length, at >= 0 ? at : Number.MAX_SAFE_INTEGER);
+  }
+  for (const [symRaw, rawRow] of Object.entries(known)) {
+    const sym = symRaw.toUpperCase();
+    if (seen.has(sym)) continue;
+    const row = rawRow && typeof rawRow === 'object' ? rawRow as Record<string, unknown> : {};
+    const name = typeof row.name === 'string' ? row.name : '';
+    const base = normalizeChatName(name);
+    if (base.length >= 4) {
+      const match = qNorm.match(new RegExp(`(?:^| )${escapeChatRegex(base)}(?: |$)`));
+      if (match && match.index != null) consider(sym, 100 + base.length, match.index);
+    }
+    const lower = sym.toLowerCase();
+    if (lower.length >= 3 && !CHAT_AMBIGUOUS_SYMBOLS.has(sym) && qTokens.has(lower)) {
+      const at = qNorm.indexOf(` ${lower} `);
+      consider(sym, 60 + lower.length, at >= 0 ? at : Number.MAX_SAFE_INTEGER);
+    }
+  }
+  // Mention order reads better than score order ("compare TCS and INFY").
+  hits.sort((a, b) => a.pos - b.pos || b.score - a.score);
+  for (const hit of hits) {
+    if (out.length >= 4) break;
+    push(hit.sym);
+  }
+  return out;
+}
+
+function chatNum(value: unknown, digits = 1): string | null {
+  if (value == null || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Number.isInteger(n) ? String(n) : n.toFixed(digits).replace(/\.0$/, '');
+}
+
+function chatCrore(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return `${Math.round(n / 1e7).toLocaleString('en-IN')} Cr`;
+}
+
+function chatCr(value: unknown): string | null {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return null;
+  const abs = Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  return `Rs ${n < 0 ? '-' : ''}${abs} Cr`;
+}
+
+function chatPct(value: unknown, digits = 1): string | null {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return null;
+  return `${n >= 0 ? '+' : ''}${n.toFixed(digits)}%`;
+}
+
+function chatObj(value: unknown): Record<string, any> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, any>
+    : {};
+}
+
+function chatCap(s: string): string {
+  return s ? `${s[0].toUpperCase()}${s.slice(1)}` : s;
+}
+
+export interface ChatStockExtras {
+  shareholding?: unknown;
+  dependencies?: unknown;
+  news?: unknown;
+}
+
+/** Compact factual sheet for one company, assembled only from site artifacts. */
+export function digestStockForChat(analysis: unknown, concall: unknown, extras: ChatStockExtras = {}): string {
+  const a = chatObj(analysis);
+  const c = chatObj(concall);
+  const ex = chatObj(extras);
+  const sym = String(a.symbol ?? c.symbol ?? '');
+  const name = String(a.name ?? c.name ?? sym);
+  const lines: string[] = [];
+  const head: string[] = [`${name} (${sym})`];
+  if (a.sector || a.industry) head.push([a.sector, a.industry].filter(Boolean).join(' · '));
+  const price = chatNum(a.price);
+  const cap = chatCrore(a.marketCap);
+  if (price) head.push(`Price Rs ${price}`);
+  if (cap) head.push(`Market cap Rs ${cap}`);
+  lines.push(head.join(' — '));
+
+  const verdict = chatObj(a.verdict);
+  if (verdict.rating) {
+    const bits = [`Site verdict: ${verdict.rating}`];
+    if (verdict.score != null) bits.push(`score ${verdict.score}/100`);
+    if (verdict.grade) bits.push(`grade ${verdict.grade}`);
+    const fair = chatNum(verdict.fairValueMid, 0);
+    if (fair) bits.push(`fair value mid Rs ${fair}`);
+    if (verdict.marginOfSafety != null) bits.push(`margin of safety ${chatNum(verdict.marginOfSafety, 0)}%`);
+    lines.push(bits.join(' · '));
+    if (typeof verdict.summary === 'string' && verdict.summary.trim()) lines.push(clip(verdict.summary, 280));
+  }
+  const opinion = chatObj(a.opinion);
+  if (opinion.stance) {
+    lines.push(`Long-term stance: ${opinion.stance}${opinion.conviction != null ? ` (${opinion.conviction}% conviction)` : ''}${typeof opinion.thesis === 'string' ? ` — ${clip(opinion.thesis, 300)}` : ''}`);
+    const risks = Array.isArray(opinion.risks) ? opinion.risks.filter((r: unknown): r is string => typeof r === 'string' && r.trim().length > 0).slice(0, 3) : [];
+    if (risks.length) lines.push(`Stated risks: ${risks.map((r: string) => clip(r, 150)).join('; ')}`);
+  }
+  const m = chatObj(a.metrics);
+  const metricBits = [
+    m.pe != null ? `PE ${chatNum(m.pe)}` : null,
+    m.pb != null ? `PB ${chatNum(m.pb)}` : null,
+    m.roe != null ? `ROE ${chatNum(m.roe)}%` : null,
+    m.roce != null ? `ROCE ${chatNum(m.roce)}%` : null,
+    m.netMargin != null ? `Net margin ${chatNum(m.netMargin)}%` : null,
+    m.debtToEquity != null ? `Debt/Eq ${chatNum(m.debtToEquity, 2)}` : null,
+    m.dividendYield != null ? `Dividend yield ${chatNum(m.dividendYield)}%` : null,
+    m.promoterHolding != null ? `Promoter ${chatNum(m.promoterHolding)}%` : null,
+    m.fiiHolding != null ? `FII ${chatNum(m.fiiHolding)}%` : null,
+    m.fiftyTwoWeekLow != null && m.fiftyTwoWeekHigh != null ? `52w ${chatNum(m.fiftyTwoWeekLow, 0)}-${chatNum(m.fiftyTwoWeekHigh, 0)}` : null,
+  ].filter(Boolean);
+  if (metricBits.length) lines.push(`Metrics: ${metricBits.join(' · ')}`);
+
+  const screens = chatObj(a.screens);
+  const screenBits: string[] = [];
+  for (const key of ['buffett', 'lynch', 'graham'] as const) {
+    const row = chatObj(screens[key]);
+    if (typeof row.grade !== 'string' || !row.grade.trim()) continue;
+    screenBits.push(`${chatCap(key)} ${row.grade}${row.score != null ? ` (${row.score})` : ''}${typeof row.thesis === 'string' ? `: ${clip(row.thesis, 110)}` : ''}`);
+  }
+  if (screenBits.length) lines.push(`Model checks: ${screenBits.join(' · ')}`);
+
+  const fin = chatObj(a.financials);
+  const views = chatObj(fin.views);
+  const view = chatObj(views[String(fin.defaultView ?? '')] || views.standalone || views.consolidated);
+  const derived = chatObj(view.derived);
+  const finBits: string[] = [];
+  if (derived.latestYear) finBits.push(`FY ${String(derived.latestYear).slice(0, 4)}`);
+  if (derived.sales != null) finBits.push(`sales Rs ${chatNum(derived.sales, 0)} Cr`);
+  if (derived.netProfit != null) finBits.push(`net profit Rs ${chatNum(derived.netProfit, 0)} Cr`);
+  if (derived.operatingMargin != null) finBits.push(`OPM ${chatNum(derived.operatingMargin)}%`);
+  if (derived.totalDebt != null) finBits.push(`total debt Rs ${chatNum(derived.totalDebt, 0)} Cr`);
+  if (derived.interestCoverage != null) finBits.push(`interest cover ${chatNum(derived.interestCoverage)}x`);
+  if (finBits.length) lines.push(`Annual financials: ${finBits.join(' · ')}`);
+
+  const management = chatObj(a.management);
+  if (management.score != null || management.grade) {
+    const mgmtBits = [`Management check${management.grade ? ` ${management.grade}` : ''}${management.score != null ? ` (${management.score}/100)` : ''}`];
+    if (typeof management.thesis === 'string' && management.thesis.trim()) mgmtBits.push(clip(management.thesis, 180));
+    const warns = Array.isArray(management.checks)
+      ? management.checks.map(chatObj).filter((row: Record<string, any>) => row.severity === 'warn' && typeof row.label === 'string').slice(0, 2)
+      : [];
+    if (warns.length) mgmtBits.push(`Flags: ${warns.map((row: Record<string, any>) => clip(String(row.label), 110)).join('; ')}`);
+    lines.push(mgmtBits.join(' — '));
+  }
+
+  const peers = Array.isArray(a.peers)
+    ? a.peers.map((p: any) => String(p?.symbol ?? '')).filter(Boolean).slice(0, 6)
+    : [];
+  if (peers.length) lines.push(`Peers on file: ${peers.join(', ')}`);
+  if (typeof a.description === 'string' && a.description.trim()) lines.push(clip(a.description, 280));
+
+  const calls = Array.isArray(c.calls) ? c.calls.map(chatObj) : [];
+  const latest = [chatObj(c.latest), ...calls].find((row) => typeof row.summary === 'string' && row.summary.trim()) ?? null;
+  if (latest) {
+    const summary = typeof latest.summary === 'string' ? latest.summary : '';
+    lines.push(`Latest concall ${latest.period ?? ''} tone ${latest.tone ?? 'mixed'}: ${clip(summary, 420)}`);
+    const highlights = Array.isArray(latest.highlights) ? latest.highlights.slice(0, 2) : [];
+    for (const h of highlights) if (typeof h === 'string') lines.push(`- ${clip(h, 180)}`);
+    const swot = chatObj(latest.swot);
+    const swotBits: string[] = [];
+    for (const key of ['willDo', 'willEndure', 'strengths', 'weaknesses', 'opportunities', 'threats'] as const) {
+      const cells = Array.isArray(swot[key]) ? swot[key].slice(0, 2).map((s: unknown) => clip(String(s), 140)) : [];
+      if (cells.length) swotBits.push(`${key}: ${cells.join(' / ')}`);
+    }
+    if (swotBits.length) lines.push(`SWOT stated: ${swotBits.join(' · ')}`);
+    const extraCallBits = [
+      Array.isArray(latest.financials) && latest.financials.length ? `Financials: ${latest.financials.slice(0, 2).map((s: unknown) => clip(String(s), 170)).join(' / ')}` : '',
+      Array.isArray(latest.outlook) && latest.outlook.length ? `Outlook: ${latest.outlook.slice(0, 2).map((s: unknown) => clip(String(s), 170)).join(' / ')}` : '',
+      Array.isArray(latest.risks) && latest.risks.length ? `Risks: ${latest.risks.slice(0, 2).map((s: unknown) => clip(String(s), 170)).join(' / ')}` : '',
+    ].filter(Boolean);
+    if (extraCallBits.length) lines.push(extraCallBits.join(' · '));
+    if (calls.length > 1) lines.push(`Calls on file: ${calls.length}`);
+    if (c.quarterly) lines.push('A quarterly report deck is linked for this call on the Earnings calls section.');
+  }
+  const annual = chatObj(c.annual);
+  if (annual.label) lines.push(`Annual report: ${annual.label}${typeof annual.summary === 'string' && annual.summary.trim() ? ` — ${clip(annual.summary, 240)}` : ''}`);
+  const rating = chatObj(c.rating);
+  if (rating.label) lines.push(`Credit rating: ${rating.label}${typeof rating.action === 'string' && rating.action ? ` (${rating.action})` : ''}${typeof rating.summary === 'string' && rating.summary.trim() ? ` — ${clip(rating.summary, 240)}` : ''}`);
+
+  const sh = chatObj(ex.shareholding);
+  if (Object.keys(sh).length) {
+    const shBits = [
+      sh.asOf ? `as of ${sh.asOf}` : null,
+      sh.promoter != null ? `promoter ${chatNum(sh.promoter)}%` : null,
+      sh.fii != null ? `FII ${chatNum(sh.fii)}%` : null,
+      sh.dii != null ? `DII ${chatNum(sh.dii)}%` : null,
+      sh.public != null ? `public ${chatNum(sh.public)}%` : null,
+      sh.pledge != null ? `pledge ${chatNum(sh.pledge)}%` : null,
+    ].filter(Boolean);
+    if (shBits.length) lines.push(`Shareholding: ${shBits.join(' · ')}`);
+  }
+
+  const dep = chatObj(ex.dependencies);
+  const party = (row: unknown): string => {
+    const r = chatObj(row);
+    const n = typeof r.name === 'string' ? r.name : '';
+    if (!n) return '';
+    return `${clip(n, 70)}${r.symbol ? ` (${r.symbol})` : ''}${r.source ? `, ${r.source}` : ''}`;
+  };
+  const suppliers = Array.isArray(dep.suppliers) ? dep.suppliers.map(party).filter(Boolean).slice(0, 3) : [];
+  const customers = Array.isArray(dep.customers) ? dep.customers.map(party).filter(Boolean).slice(0, 3) : [];
+  if (suppliers.length || customers.length) {
+    lines.push(`Supply-chain disclosures: suppliers: ${suppliers.length ? suppliers.join('; ') : 'none on file'}; customers: ${customers.length ? customers.join('; ') : 'none on file'}`);
+  }
+
+  const newsRows = Array.isArray(ex.news) ? ex.news.map(chatObj).filter((row: Record<string, any>) => typeof row.title === 'string' && row.title.trim()).slice(0, 3) : [];
+  if (newsRows.length) {
+    lines.push(`Recent headlines on file: ${newsRows.map((row: Record<string, any>) => `${clip(String(row.title), 120)}${row.source ? ` (${row.source})` : ''}${row.publishedAt ? ` ${String(row.publishedAt).slice(0, 10)}` : ''}`).join('; ')}`);
+  }
+
+  // Extras are loaded only when the question asks about ownership, supply
+  // chain or news: keep those lines near the top so the answer (and the
+  // fallback slice) reaches them before the long concall block.
+  const extraLines = lines.filter((line) => /^(Shareholding:|Supply-chain disclosures:|Recent headlines on file:)/.test(line));
+  const ordered = extraLines.length ? (() => {
+    const rest = lines.filter((line) => !extraLines.includes(line));
+    const anchor = rest.findIndex((line) => line.startsWith('Model checks:'));
+    const at = anchor >= 0 ? anchor + 1 : Math.min(rest.length, 3);
+    rest.splice(at, 0, ...extraLines);
+    return rest;
+  })() : lines;
+  return ordered.filter(Boolean).join('\n');
+}
+
+/* ---------- Market and Learn digests ---------- */
+
+function chatDate(value: unknown): string {
+  if (typeof value === 'string' && value.trim()) return value.slice(0, 10);
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const d = new Date(value);
+    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  }
+  return '';
+}
+
+export function digestMarketMoodForChat(snapshot: unknown): string | null {
+  const snap = chatObj(snapshot);
+  const overview = chatObj(snap.overview);
+  const index = chatObj(overview.index);
+  const market = chatObj(overview.market);
+  const indexChange = typeof index.changePct === 'number' && Number.isFinite(index.changePct) ? index.changePct : null;
+  const adv = typeof market.advancers === 'number' && Number.isFinite(market.advancers) ? Math.max(0, market.advancers) : null;
+  const dec = typeof market.decliners === 'number' && Number.isFinite(market.decliners) ? Math.max(0, market.decliners) : null;
+  let pos = 0;
+  let neg = 0;
+  let neu = 0;
+  const news = Array.isArray(snap.news) ? snap.news : [];
+  for (const item of news) {
+    const tone = String(chatObj(item).sentiment ?? '').toUpperCase();
+    if (tone === 'BULLISH') pos += 1;
+    else if (tone === 'BEARISH') neg += 1;
+    else neu += 1;
+  }
+  const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+  const factors: { weight: number; score: number }[] = [];
+  if (indexChange != null) factors.push({ weight: 0.35, score: clamp(50 + 50 * Math.tanh(indexChange / 0.9), 0, 100) });
+  if (adv != null && dec != null && adv + dec > 0) factors.push({ weight: 0.45, score: clamp((adv / (adv + dec)) * 100, 0, 100) });
+  if (pos + neg + neu > 0) factors.push({ weight: 0.2, score: clamp(50 + 50 * ((pos - neg) / (pos + neg + neu)), 0, 100) });
+  const weightUsed = factors.reduce((sum, f) => sum + f.weight, 0);
+  if (!weightUsed) return null;
+  const score = Math.round(factors.reduce((sum, f) => sum + f.score * f.weight, 0) / weightUsed);
+  const label = score >= 65 ? 'Positive' : score >= 56 ? 'Leaning positive' : score >= 44 ? 'Mixed' : score >= 36 ? 'Leaning cautious' : 'Cautious';
+  const asOf = chatDate(overview.updatedAt) || chatDate(snap.generatedAt) || chatDate(chatObj(snap.report).timestamp);
+  const lines = [`Market read${asOf ? ` (${asOf})` : ''}: ${label} (${score}/100).`];
+  const quoteBits = [
+    index.price != null ? `Nifty 50 ${chatNum(index.price, 2)}` : null,
+    indexChange != null ? `(${indexChange >= 0 ? '+' : ''}${indexChange.toFixed(2)}%)` : null,
+  ].filter(Boolean);
+  if (quoteBits.length) lines.push(`- Index: ${quoteBits.join(' ')}`);
+  if (adv != null && dec != null) lines.push(`- Breadth: ${adv} up / ${dec} down`);
+  if (pos + neg + neu > 0) lines.push(`- News tone: ${pos} positive / ${neg} negative / ${neu} neutral`);
+  return lines.join('\n');
+}
+
+export function digestSectorFlowsForChat(sectorAnalysis: unknown, sectorFlows: unknown): string | null {
+  const sa = chatObj(sectorAnalysis);
+  const sectors = (Array.isArray(sa.sectors) ? sa.sectors : [])
+    .map(chatObj)
+    .filter((row: Record<string, any>) => typeof row.name === 'string' && typeof row.rotationScore === 'number' && Number.isFinite(row.rotationScore));
+  const lines: string[] = [];
+  if (sectors.length) {
+    const sorted = [...sectors].sort((a, b) => b.rotationScore - a.rotationScore);
+    const header = chatObj(sa.header);
+    const bits = [
+      `${sectors.length} sectors`,
+      header.marketBreadth != null ? `${chatNum(header.marketBreadth, 0)}% breadth` : null,
+      header.strongestSector ? `strongest ${header.strongestSector}` : null,
+      header.weakestSector ? `weakest ${header.weakestSector}` : null,
+    ].filter(Boolean);
+    lines.push(`Sector rotation${sa.asOf ? ` (as of ${chatDate(sa.asOf)})` : ''}: ${bits.join('; ')}.`);
+    const lead = sorted.slice(0, 5).map((s) => `${s.name} (${s.quadrant ?? 'n/a'}, score ${chatNum(s.rotationScore)}, 1M ${chatPct(s.monthlyReturn) ?? 'n/a'})`);
+    lines.push(`Leading by rotation score: ${lead.join('; ')}.`);
+    const lag = sorted.slice(-3).reverse().map((s) => `${s.name} (${s.quadrant ?? 'n/a'}, score ${chatNum(s.rotationScore)}, 1M ${chatPct(s.monthlyReturn) ?? 'n/a'})`);
+    lines.push(`Weakest by rotation score: ${lag.join('; ')}.`);
+  }
+  const flows = chatObj(sectorFlows);
+  const windows = (Array.isArray(flows.windows) ? flows.windows : []).map(chatObj);
+  const w = windows.find((row: Record<string, any>) => row.id === '1d') ?? windows[0];
+  if (w) {
+    const flowBits = [
+      w.fiiTotalCr != null ? `FII net ${chatCr(w.fiiTotalCr)}` : null,
+      w.diiTotalCr != null ? `DII net ${chatCr(w.diiTotalCr)}` : null,
+    ].filter(Boolean);
+    if (flowBits.length) {
+      const when = [w.label, w.from && w.to ? `${w.from} to ${w.to}` : null].filter(Boolean).join(', ');
+      lines.push(`Institutional cash flows${when ? ` (${when})` : ''}: ${flowBits.join('; ')}.`);
+    }
+    const fs = (Array.isArray(w.sectors) ? w.sectors : [])
+      .map(chatObj)
+      .filter((row: Record<string, any>) => typeof row.name === 'string');
+    const byFii = fs.filter((row: Record<string, any>) => typeof row.fiiCr === 'number' && Number.isFinite(row.fiiCr));
+    if (byFii.length) {
+      const buy = [...byFii].sort((a, b) => b.fiiCr - a.fiiCr).slice(0, 2).map((row) => `${row.name} ${chatCr(row.fiiCr)}`);
+      const sell = [...byFii].sort((a, b) => a.fiiCr - b.fiiCr).slice(0, 2).map((row) => `${row.name} ${chatCr(row.fiiCr)}`);
+      lines.push(`FII sector flows in this window: buying ${buy.join(', ')}; selling ${sell.join(', ')}.`);
+    }
+    const byDii = fs.filter((row: Record<string, any>) => typeof row.diiCr === 'number' && Number.isFinite(row.diiCr));
+    if (byDii.length) {
+      const buy = [...byDii].sort((a, b) => b.diiCr - a.diiCr).slice(0, 2).map((row) => `${row.name} ${chatCr(row.diiCr)}`);
+      lines.push(`DII sector flows in this window: buying ${buy.join(', ')}.`);
+    }
+  }
+  return lines.length ? lines.join('\n') : null;
+}
+
+export function digestGlobalForChat(globalContext: unknown): string | null {
+  const g = chatObj(globalContext);
+  const uncertainty = chatObj(g.uncertainty);
+  const market = chatObj(g.market);
+  const lines: string[] = [];
+  if (uncertainty.label || uncertainty.score != null) {
+    lines.push(`Global uncertainty${chatDate(uncertainty.asOf) ? ` (${chatDate(uncertainty.asOf)})` : ''}: ${uncertainty.label ?? 'n/a'}${uncertainty.score != null ? ` (${uncertainty.score}/100)` : ''}.`);
+  }
+  if (typeof market.short === 'string' && market.short.trim()) lines.push(`Market context: ${clip(market.short, 320)}`);
+  if (typeof market.long === 'string' && market.long.trim()) lines.push(`Longer view: ${clip(market.long, 320)}`);
+  return lines.length ? lines.join('\n') : null;
+}
+
+export function digestMarketNewsForChat(snapshot: unknown): string | null {
+  const snap = chatObj(snapshot);
+  const news = (Array.isArray(snap.news) ? snap.news : [])
+    .map(chatObj)
+    .filter((row: Record<string, any>) => typeof row.headline === 'string' && row.headline.trim());
+  if (!news.length) return null;
+  const rows = news.slice(0, 5).map((row: Record<string, any>) => `${clip(String(row.headline), 130)}${row.symbol ? ` (${row.symbol})` : ''}${row.sentiment ? ` [${row.sentiment}]` : ''}`);
+  return `Recent market headlines on file: ${rows.join('; ')}.`;
+}
+
+export function digestTopIdeasForChat(stocks: unknown): string | null {
+  const map = chatObj(stocks);
+  const rows = Object.entries(map)
+    .map(([sym, raw]) => {
+      const row = chatObj(raw);
+      const verdict = chatObj(row.verdict);
+      return { sym, name: typeof row.name === 'string' ? row.name : sym, score: verdict.score, rating: verdict.rating, grade: verdict.grade };
+    })
+    .filter((row) => typeof row.score === 'number' && Number.isFinite(row.score))
+    .sort((a, b) => (b.score as number) - (a.score as number))
+    .slice(0, 6);
+  if (!rows.length) return null;
+  return `Top ideas by site verdict score (from analysis.json): ${rows.map((r) => `${r.sym} ${r.name} (${r.rating ?? 'n/a'}, ${r.score}/100, ${r.grade ?? 'n/a'})`).join('; ')}.`;
+}
+
+export function digestMentionedSectorsForChat(sectorAnalysis: unknown, question: string): { digest: string | null; links: ChatSource[] } {
+  const sa = chatObj(sectorAnalysis);
+  const sectors = (Array.isArray(sa.sectors) ? sa.sectors : [])
+    .map(chatObj)
+    .filter((row: Record<string, any>) => typeof row.name === 'string' && typeof row.slug === 'string');
+  if (!sectors.length) return { digest: null, links: [] };
+  const q = question.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const hits = sectors.filter((row) => {
+    const name = String(row.name);
+    const words = [name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), String(row.slug).replace(/-/g, ' ')];
+    return words.some((word) => {
+      if (!word) return false;
+      if (word.length <= 3) {
+        return new RegExp(`\\b${escapeChatRegex(word)}\\b`).test(question) && question.includes(name);
+      }
+      return new RegExp(`(?:^| )${escapeChatRegex(word)}(?: |$)`, 'i').test(q);
+    });
+  });
+  if (!hits.length) return { digest: null, links: [] };
+  const picked = hits.sort((a, b) => Number(b.rotationScore ?? -999) - Number(a.rotationScore ?? -999)).slice(0, 2);
+  const lines = picked.map((row) => {
+    const top = chatObj(row.topStock);
+    return `${row.name}: ${row.quadrant ?? 'n/a'} quadrant, rotation score ${chatNum(row.rotationScore) ?? 'n/a'}, 1M ${chatPct(row.monthlyReturn) ?? 'n/a'}, 3M ${chatPct(row.threeMonthReturn) ?? 'n/a'}, breadth ${row.breadth != null ? `${chatNum(row.breadth, 0)}%` : 'n/a'}${top.symbol ? `, top stock ${top.symbol} (${chatPct(top.return) ?? 'n/a'})` : ''}.`;
+  });
+  return {
+    digest: `Sector detail: ${lines.join(' ')}`,
+    links: picked.map((row) => ({ label: `Sector: ${row.name}`, path: `/sector/${row.slug}` })),
+  };
+}
+
+interface ChatLearnRow {
+  path: string;
+  title: string;
+  strap: string;
+  terms: { term: string; definition: string }[];
+  text: string;
+}
+
+function chatQueryTokens(text: string): string[] {
+  const stop = new Set([
+    'what', 'when', 'where', 'which', 'who', 'why', 'how', 'does', 'did', 'are', 'is', 'was', 'were',
+    'the', 'and', 'for', 'with', 'from', 'that', 'this', 'these', 'those', 'into', 'about', 'can',
+    'could', 'should', 'would', 'please', 'explain', 'simply', 'tell', 'give', 'show', 'find', 'use',
+    'used', 'using', 'means', 'mean', 'meaning', 'define', 'definition', 'difference', 'between',
+    'you', 'your', 'its', 'it', 'they', 'them', 'their', 'some', 'any', 'much', 'many', 'more', 'most',
+    'have', 'has', 'had', 'will', 'just', 'like', 'want', 'need', 'know', 'read', 'reading', 'work',
+    'works', 'site', 'page', 'section', 'stock', 'stocks', 'company', 'companies', 'market', 'india',
+    'indian', 'today', 'now',
+  ]);
+  return [...new Set(
+    String(text ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .split(' ')
+      .filter((word) => word.length >= 2 && !stop.has(word)),
+  )].slice(0, 16);
+}
+
+export interface ChatLearnHit {
+  path: string;
+  title: string;
+  excerpt: string;
+  score: number;
+}
+
+function learnExcerpt(row: ChatLearnRow, tokens: string[], max = 760): string {
+  const chunks = row.text
+    .split(/\n+|(?<=[.!?])\s+/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length >= 30);
+  if (!chunks.length) return clip(row.text, max);
+  const scored = chunks.map((text, index) => ({
+    text,
+    index,
+    score: tokens.reduce((sum, token) => sum + (text.toLowerCase().includes(token) ? 1 : 0), 0),
+  }));
+  const picked = scored
+    .filter((row) => row.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 4)
+    .sort((a, b) => a.index - b.index)
+    .map((row) => row.text);
+  return clip(picked.length ? picked.join(' ') : chunks.slice(0, 3).join(' '), max);
+}
+
+function chatIncludes(text: string, token: string): boolean {
+  if (text.includes(token)) return true;
+  return token.length > 3 && token.endsWith('s') && text.includes(token.slice(0, -1));
+}
+
+/** Retrieve the Learn chapters that best match a concept question. */
+export function searchLearnForChat(index: unknown, text: string, preferredPaths: string[] = []): ChatLearnHit[] {
+  const rowsRaw = chatObj(index).chapters;
+  if (!Array.isArray(rowsRaw)) return [];
+  const rows: ChatLearnRow[] = rowsRaw
+    .map((raw) => {
+      const row = chatObj(raw);
+      return {
+        path: typeof row.path === 'string' ? row.path : '',
+        title: typeof row.title === 'string' ? row.title : '',
+        strap: typeof row.strap === 'string' ? row.strap : '',
+        terms: Array.isArray(row.terms)
+          ? row.terms
+              .map(chatObj)
+              .filter((term: Record<string, any>) => typeof term.term === 'string' && typeof term.definition === 'string')
+              .map((term: Record<string, any>) => ({ term: String(term.term), definition: String(term.definition) }))
+          : [],
+        text: typeof row.text === 'string' ? row.text : '',
+      };
+    })
+    .filter((row) => row.path.startsWith('/learn/') && row.title && row.text);
+  const tokens = chatQueryTokens(text);
+  if (!rows.length || !tokens.length) return [];
+  const phrase = tokens.join(' ');
+  const preferred = new Set(preferredPaths);
+  const scored = rows.map((row) => {
+    const title = row.title.toLowerCase();
+    const strap = row.strap.toLowerCase();
+    const termText = row.terms.map((term) => `${term.term} ${term.definition}`).join(' ').toLowerCase();
+    const body = row.text.toLowerCase();
+    let score = preferred.has(row.path) ? 48 : 0;
+    if (phrase.length >= 4 && phrase.length <= 80) {
+      if (chatIncludes(title, phrase)) score += 80;
+      if (chatIncludes(strap, phrase)) score += 25;
+    }
+    for (const token of tokens) {
+      if (chatIncludes(title, token)) score += 12;
+      if (chatIncludes(strap, token)) score += 5;
+      if (chatIncludes(termText, token)) score += 4;
+      if (chatIncludes(body, token)) score += 1;
+    }
+    for (const term of row.terms) {
+      const t = term.term.toLowerCase().trim();
+      if (t.length >= 2 && new RegExp(`(?:^| )${escapeChatRegex(t)}(?: |$)`).test(phrase)) score += 18 + Math.min(12, t.length);
+    }
+    for (let i = 0; i < tokens.length - 1; i++) {
+      const bigram = `${tokens[i]} ${tokens[i + 1]}`;
+      if (chatIncludes(title, bigram)) score += 10;
+      else if (chatIncludes(termText, bigram)) score += 6;
+      else if (chatIncludes(body, bigram)) score += 2;
+    }
+    return { row, score };
+  }).filter((hit) => hit.score >= 8);
+  scored.sort((a, b) => b.score - a.score || a.row.path.localeCompare(b.row.path));
+  const picked = scored.slice(0, 3);
+  const top = preferred.size
+    ? [...scored.filter((hit) => preferred.has(hit.row.path)).slice(0, 2), ...picked]
+    : picked;
+  const seen = new Set<string>();
+  return top
+    .filter(({ row }) => {
+      if (seen.has(row.path)) return false;
+      seen.add(row.path);
+      return true;
+    })
+    .slice(0, 3)
+    .map(({ row, score }) => ({
+      path: row.path,
+      title: row.title,
+      excerpt: learnExcerpt(row, tokens),
+      score,
+    }));
+}
+
+/* ---------- Answer sanitising, source ranking and prompt building ---------- */
+
+/** Only paths that were in the server link map may stay as markdown links. */
+export function sanitizeChatAnswer(raw: string, allowed: ReadonlySet<string>): string {
+  return String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_whole, label: string, path: string) => (allowed.has(path) ? `[${label}](${path})` : label))
+    .replace(/^#{1,6}\s+/gm, '')
+    .trim()
+    .slice(0, 3200);
+}
+
+export function rankChatSources(links: ChatSource[], question: string, symbols: string[] = []): ChatSource[] {
+  const q = String(question ?? '').toLowerCase();
+  const rankStop = new Set([
+    'the', 'and', 'for', 'with', 'from', 'what', 'how', 'why', 'when', 'where', 'which', 'who',
+    'does', 'did', 'are', 'was', 'were', 'can', 'could', 'should', 'would', 'please', 'explain',
+    'simply', 'tell', 'about', 'into', 'this', 'that', 'these', 'those', 'its', 'you', 'your',
+    'give', 'show', 'find', 'use', 'used', 'using',
+  ]);
+  const qTokens = [...new Set(
+    q.replace(/[^a-z0-9]+/g, ' ').split(' ').filter((word) => word.length >= 3 && !rankStop.has(word)),
+  )];
+  const mentions = (re: RegExp) => re.test(q);
+  const scoreOf = (link: ChatSource): number => {
+    const path = link.path.toLowerCase();
+    const label = link.label.toLowerCase();
+    let score = 0;
+    if (mentions(/concall|earnings call|transcript|swot|guidance|management commentary/)) {
+      if (path.includes('section=concalls')) score += 55;
+      if (path === '/learn/terminal/stock-page') score += 25;
+    }
+    if (mentions(/ratio|\broe\b|\broce\b|\bpe\b|p\/e|margin|fundamental|balance sheet|cash flow|revenue|profit|debt|valuation|fair value|financial|growth/)) {
+      if (path.includes('section=fundamentals')) score += 45;
+      if (path.startsWith('/learn/business/')) score += 12;
+    }
+    if (mentions(/peer|competitor|compare|\bvs\b|versus/)) {
+      if (path.includes('tab=insights')) score += 32;
+      if (path === '/compare') score += 32;
+      if (/^\/stock\/[^?]+$/.test(path)) score += 14;
+    }
+    if (mentions(/verdict|view on|outlook|thesis|insight|summary|overview|about the company|what does/)) {
+      if (path.includes('tab=insights')) score += 36;
+      if (/^\/stock\/[^?]+$/.test(path)) score += 30;
+    }
+    if (mentions(/rsi|macd|bollinger|moving average|\bsma\b|\bema\b|candle|support|resistance|technical|trend|chart/)) {
+      if (path.includes('section=technical')) score += 45;
+      if (path === '/technical-charts') score += 24;
+    }
+    if (mentions(/news|headline|announcement|article/)) {
+      if (path.includes('section=news')) score += 45;
+      if (path === '/insights#news') score += 30;
+    }
+    if (mentions(/supply chain|depend|supplier|customer|vendor|buyer/)) {
+      if (path.includes('section=dependencies')) score += 55;
+    }
+    if (mentions(/holding|shareholding|promoter|pledge|ownership/)) {
+      if (path.includes('tab=insights')) score += 30;
+    }
+    if (mentions(/fii|dii|big money|institutional flow|flows/)) {
+      if (path === '/insights#flows') score += 42;
+      if (path === '/learn/terminal/evidence') score += 20;
+    }
+    if (mentions(/market mood|market read|breadth|nifty|sensex|market today|market doing|how is the market/)) {
+      if (path === '/insights') score += 42;
+      if (path === '/insights#movers') score += 24;
+    }
+    if (mentions(/sector|rotation/)) {
+      if (path === '/sectors') score += 35;
+      if (path.startsWith('/sector/')) score += 48;
+      if (path === '/insights#movers') score += 24;
+    }
+    if (mentions(/top ideas|top picks|best stock|strong on both|screener|rank|attractive/)) {
+      if (path === '/insights#insights') score += 40;
+      if (path === '/screener') score += 40;
+    }
+    if (mentions(/global|vix|crude|gold|silver|rupee|usd|bond|yield|commodit/)) {
+      if (path === '/insights#global') score += 35;
+      if (path === '/insights#macro') score += 35;
+    }
+    if (mentions(/signal|strategy/) && path === '/insights#signals') score += 30;
+    if (/^\/learn\/[a-z0-9-]+\/[a-z0-9-]+$/.test(path)) {
+      score += 14;
+      if (qTokens.some((token) => label.includes(token) || (token.endsWith('s') && label.includes(token.slice(0, -1))))) score += 46;
+    } else if (path.startsWith('/learn/')) {
+      score += 4;
+    }
+    for (const token of qTokens) {
+      if (label.includes(token)) score += 5;
+    }
+    if (symbols.some((sym) => path.includes(`/stock/${sym.toLowerCase()}`))) score += 8;
+    return score;
+  };
+  return links
+    .map((link, index) => ({ link, index, score: scoreOf(link) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((row) => row.link);
+}
+
+function pickChatSources(rawSources: unknown, links: ChatSource[], question: string, symbols: string[], min = 2): ChatSource[] {
+  const allowed = new Map(links.map((link) => [link.path, link]));
+  const out: ChatSource[] = [];
+  const seen = new Set<string>();
+  const add = (link: ChatSource, label?: string) => {
+    if (seen.has(link.path) || out.length >= 4) return;
+    seen.add(link.path);
+    out.push({ label: clip(label && label.trim() ? label : link.label, 80), path: link.path });
+  };
+  if (Array.isArray(rawSources)) {
+    for (const raw of rawSources) {
+      const row = chatObj(raw);
+      const path = typeof row.path === 'string' ? row.path : '';
+      const link = allowed.get(path);
+      if (!link) continue;
+      add(link, typeof row.label === 'string' ? row.label : undefined);
+      if (out.length >= 4) break;
+    }
+  }
+  if (out.length < min) {
+    for (const link of rankChatSources(links, question, symbols)) {
+      if (out.length >= min) break;
+      add(link);
+    }
+  }
+  if (!out.length && links.length) add(links[0]);
+  return out;
+}
+
+function dedupeChatLinks(links: ChatSource[]): ChatSource[] {
+  const out: ChatSource[] = [];
+  const seen = new Set<string>();
+  for (const link of links) {
+    if (!link || !link.path || seen.has(link.path)) continue;
+    seen.add(link.path);
+    out.push(link);
+  }
+  return out;
+}
+
+export function buildChatUserPrompt(
+  question: string,
+  messages: { role: 'user' | 'assistant'; content: string }[],
+  dataSections: string[],
+  links: ChatSource[],
+): string {
+  const prior = messages.slice(0, -1).slice(-4);
+  const historyLines: string[] = [];
+  let historyChars = 0;
+  for (const msg of prior.reverse()) {
+    const line = `${msg.role === 'user' ? 'User' : 'Assistant'}: ${clip(msg.content, 420)}`;
+    if (historyChars + line.length > 1900) break;
+    historyLines.unshift(line);
+    historyChars += line.length + 1;
+  }
+  const MAX_PROMPT = 17400;
+  const questionBlock = `CURRENT QUESTION:\n${String(question ?? '').slice(0, 2000)}`;
+  const linkLines = links.map((link) => `- ${link.label}: ${link.path}`).join('\n').slice(0, 3400);
+  const linkBlock = `LINK MAP (only these paths may be used; copy them exactly):\n${linkLines}`;
+  const historyBlock = historyLines.length ? `RECENT CONVERSATION:\n${historyLines.join('\n')}` : '';
+  const dataHeader = 'SITE DATA:\n';
+  const fixedSize = questionBlock.length + linkBlock.length + historyBlock.length + dataHeader.length + 32;
+  const dataLimit = Math.max(1600, MAX_PROMPT - fixedSize);
+  const dataText = dataSections.map((part) => String(part ?? '').trim()).filter(Boolean).join('\n\n').slice(0, dataLimit);
+  const blocks = [questionBlock];
+  if (historyBlock) blocks.push(historyBlock);
+  blocks.push(`${dataHeader}${dataText || 'No company, market or Learn data matched this question.'}`);
+  blocks.push(linkBlock);
+  return blocks.join('\n\n').slice(0, MAX_PROMPT);
+}
+
+/* ---------- Site artifact fetching ---------- */
+
+const CHAT_TTL = 10 * 60 * 1000;
+const CHAT_FAIL_TTL = 60 * 1000;
+const CHAT_ARTIFACT_CDN = 'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public';
+const CHAT_ARTIFACT_RAW = 'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public';
+const CHAT_MAIN_CDN = 'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public';
+const CHAT_MAIN_RAW = 'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public';
+const chatFileCache = new Map<string, { at: number; body: unknown }>();
+
+function chatIsLocalOrigin(origin?: string): boolean {
+  if (!origin) return false;
+  try {
+    const host = new URL(origin).hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+function chatUrlCandidates(path: string, origin: string | undefined, mode: 'artifact' | 'code'): string[] {
+  const base = origin ? origin.replace(/\/$/, '') : '';
+  const local = base ? [`${base}/${path}`] : [];
+  const artifact = [`${CHAT_ARTIFACT_CDN}/${path}`, `${CHAT_ARTIFACT_RAW}/${path}`];
+  const code = [`${CHAT_MAIN_CDN}/${path}`, `${CHAT_MAIN_RAW}/${path}`, ...artifact];
+  if (mode === 'code') return [...local, ...code];
+  return chatIsLocalOrigin(origin) ? [...local, ...artifact] : [...artifact, ...local];
+}
+
+async function chatFetchJson(url: string, ms: number): Promise<unknown | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'tradealgo-assistant' },
+      signal: AbortSignal.timeout(ms),
+    });
+    if (!res.ok) return null;
+    return await res.json() as unknown;
+  } catch {
+    return null;
+  }
+}
+
+async function siteJson(path: string, origin: string | undefined, mode: 'artifact' | 'code' = 'artifact'): Promise<unknown | null> {
+  const key = `${mode}:${path}`;
+  const hit = chatFileCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.body == null ? CHAT_FAIL_TTL : CHAT_TTL)) return hit.body;
+  for (const url of chatUrlCandidates(path, origin, mode)) {
+    const body = await chatFetchJson(url, 8000);
+    if (body != null) {
+      chatFileCache.set(key, { at: Date.now(), body });
+      capCache(chatFileCache, 80);
+      return body;
+    }
+  }
+  chatFileCache.set(key, { at: Date.now(), body: null });
+  capCache(chatFileCache, 80);
+  return null;
+}
+
+async function siteAnalysisStocks(origin?: string): Promise<Record<string, Record<string, unknown>> | null> {
+  const data = await siteJson('analysis.json', origin, 'artifact');
+  const rows = chatObj(data).stocks;
+  return rows && typeof rows === 'object' ? rows as Record<string, Record<string, unknown>> : null;
+}
+
+async function siteCc(sym: string, origin?: string): Promise<Record<string, unknown> | null> {
+  const data = await siteJson(`cc/${encodeURIComponent(sym)}.json`, origin, 'artifact');
+  const row = chatObj(data);
+  return row.symbol === sym ? row : null;
+}
+
 export async function POST(request: Request): Promise<Response> {
   const mode = new URL(request.url).searchParams.get('concallAi');
   if (mode === 'read') return readAi(request);
   if (mode === 'compare') return compareAi(request);
+  if (mode === 'chat') return chatAsk(request);
   return aiJson({ error: 'unsupported' }, 404);
 }
 
+async function chatAsk(request: Request): Promise<Response> {
+  let body: { messages?: unknown; symbol?: unknown; path?: unknown };
+  try {
+    body = await request.json() as { messages?: unknown; symbol?: unknown; path?: unknown };
+  } catch {
+    return aiJson({ error: 'invalid body' }, 400);
+  }
+  if (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > 8) {
+    return aiJson({ error: 'messages required' }, 400);
+  }
+  const messages: { role: 'user' | 'assistant'; content: string }[] = [];
+  for (const raw of body.messages) {
+    const row = chatObj(raw);
+    const content = typeof row.content === 'string' ? row.content.trim() : '';
+    if ((row.role !== 'user' && row.role !== 'assistant') || content.length < 1 || content.length > 2000) {
+      return aiJson({ error: 'invalid message' }, 400);
+    }
+    messages.push({ role: row.role, content });
+  }
+  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+  if (!lastUser) return aiJson({ error: 'a question is required' }, 400);
+  const question = lastUser.content;
+
+  let contextSymbol: string | null = null;
+  const ctxRaw = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
+  if (ctxRaw && PEERS_SYM.test(ctxRaw)) contextSymbol = ctxRaw;
+  if (!contextSymbol && typeof body.path === 'string') {
+    const fromPath = body.path.match(/\/stock\/([A-Z0-9&-]{1,20})/i);
+    if (fromPath) contextSymbol = fromPath[1].toUpperCase();
+  }
+
+  const origin = (() => { try { return new URL(request.url).origin; } catch { return undefined; } })();
+  const learnTopicHits = chatLearnMatches(question);
+  const conceptIntent = /\b(what is|what are|what about|explain|define|meaning of|how (?:do|does|to)|why (?:does|do|is|are)|difference between|should i)\b/i.test(question);
+  const marketNeeds = {
+    mood: /\b(market mood|market read|market today|market now|market doing|market outlook|market update|breadth|nifty|sensex|how is the market|what(?:'s| is) happening in the market)\b/i.test(question),
+    sectors: /\b(sector|sectors|sector rotation|industry rotation|leading sector|lagging sector)\b/i.test(question),
+    flows: /\b(fii|dii)\b.*\b(flow|flows|buying|selling|net)\b|\bbig money\b|\binstitutional flows?\b|\bsector flows?\b/i.test(question)
+      || (!contextSymbol && !chatSymbolsIn(question, null).length && /\b(fii|dii|foreign institutional|domestic institutional)\b/i.test(question)),
+    global: /\b(global|vix|crude|gold|silver|rupee|usd\/inr|bond yields?|commodit)/i.test(question),
+    news: /\b(market news|today'?s news|news today|top headlines|market headlines)\b/i.test(question),
+    ideas: /\b(top ideas?|top picks?|best stocks?|best ideas?|strong on both|attractive stocks?|screener|rank(?:ed|ing)? stocks?)\b/i.test(question),
+  };
+  const marketAny = Object.values(marketNeeds).some(Boolean);
+  const rawSeeds = chatSymbolsIn(question, contextSymbol);
+  const followUpHint = messages.length > 1 && /\b(it|its|they|them|their|this company|that company|the stock|the company|compare|vs|versus|peer|peers)\b/i.test(question);
+  const pureConcept = !contextSymbol && rawSeeds.length === 0 && !followUpHint && !marketAny
+    && learnTopicHits.length > 0 && conceptIntent;
+  const skipStocks = pureConcept;
+
+  const stocks = skipStocks ? null : await siteAnalysisStocks(origin);
+  let candidates = resolveChatSymbols(question, contextSymbol, stocks);
+  if (!candidates.length && messages.length > 1) {
+    const priorUsers = messages.filter((m) => m.role === 'user').slice(0, -1).slice(-3).reverse();
+    for (const prior of priorUsers) {
+      const prev = resolveChatSymbols(prior.content, null, stocks);
+      if (prev.length) {
+        candidates = prev;
+        break;
+      }
+    }
+  }
+  const candidateSlice = candidates.slice(0, 3);
+
+  const ownershipAsk = candidateSlice.length > 0 && /\b(holding|holdings|shareholding|promoter|pledge|ownership|institutional)\b/i.test(question);
+  const depsAsk = candidateSlice.length > 0 && /\bsupply chain|\bdependenc|\bsupplier|\bcustomer|\bvendor|\bbuyer/i.test(question);
+  const stockNewsAsk = candidateSlice.length > 0 && /\bnews\b|\bheadline|\bannouncement|\barticle/i.test(question) && !marketNeeds.news;
+  const wantLearn = conceptIntent && (
+    candidates.length === 0
+    || learnTopicHits.length > 0
+    || /\b(meaning|define|definition|difference|how do i|how to|why does|why do|explain)\b/i.test(question)
+  );
+
+  const needSectorsFile = marketNeeds.sectors || marketNeeds.flows;
+  const [ccRows, shareFile, depFile, newsFile, snapshot, sectorAnalysis, sectorFlows, globalCtx, learnIndex] = await Promise.all([
+    Promise.all(candidateSlice.map((sym) => siteCc(sym, origin))),
+    ownershipAsk ? siteJson('shareholding.json', origin, 'artifact') : Promise.resolve(null),
+    depsAsk ? siteJson('dependencies.json', origin, 'artifact') : Promise.resolve(null),
+    stockNewsAsk ? siteJson('news.json', origin, 'artifact') : Promise.resolve(null),
+    marketNeeds.mood || marketNeeds.news ? siteJson('snapshot.json', origin, 'artifact') : Promise.resolve(null),
+    needSectorsFile ? siteJson('sector-analysis.json', origin, 'artifact') : Promise.resolve(null),
+    marketNeeds.flows ? siteJson('sector-flows.json', origin, 'artifact') : Promise.resolve(null),
+    marketNeeds.global ? siteJson('global-context.json', origin, 'artifact') : Promise.resolve(null),
+    wantLearn ? siteJson('learn-index.json', origin, 'code') : Promise.resolve(null),
+  ]);
+
+  const ccBySymbol = new Map<string, Record<string, unknown> | null>();
+  candidateSlice.forEach((sym, index) => ccBySymbol.set(sym, ccRows[index] ?? null));
+  const symbols: string[] = [];
+  for (const sym of candidateSlice) {
+    if (stocks?.[sym] || ccBySymbol.get(sym)) symbols.push(sym);
+  }
+
+  const shareMap = chatObj(chatObj(shareFile).data);
+  const depMap = chatObj(chatObj(depFile).data);
+  const newsMap = chatObj(chatObj(newsFile).items);
+  const stockDigests: string[] = [];
+  for (const sym of symbols) {
+    stockDigests.push(digestStockForChat(stocks?.[sym] ?? null, ccBySymbol.get(sym) ?? null, {
+      shareholding: shareMap[sym],
+      dependencies: depMap[sym],
+      news: newsMap[sym],
+    }));
+  }
+
+  const learnHits = wantLearn && learnIndex
+    ? searchLearnForChat(learnIndex, question, learnTopicHits.map((hit) => hit.path))
+    : [];
+  const learnLinks = dedupeChatLinks([
+    ...learnHits.map((hit) => ({ label: hit.title, path: hit.path })),
+    ...learnTopicHits,
+  ]);
+  if (!learnLinks.length && wantLearn) learnLinks.push({ label: 'Glossary', path: '/learn/glossary' });
+
+  const marketParts: string[] = [];
+  if (snapshot) {
+    const mood = digestMarketMoodForChat(snapshot);
+    if (mood && (marketNeeds.mood || marketNeeds.news || !marketNeeds.ideas)) marketParts.push(mood);
+    if (marketNeeds.news) {
+      const newsDigest = digestMarketNewsForChat(snapshot);
+      if (newsDigest) marketParts.push(newsDigest);
+    }
+  }
+  if (sectorAnalysis || sectorFlows) {
+    const sectorDigest = digestSectorFlowsForChat(sectorAnalysis, sectorFlows);
+    if (sectorDigest) marketParts.push(sectorDigest);
+  }
+  const mentioned = digestMentionedSectorsForChat(sectorAnalysis, question);
+  if (mentioned.digest) marketParts.push(mentioned.digest);
+  if (globalCtx) {
+    const globalDigest = digestGlobalForChat(globalCtx);
+    if (globalDigest) marketParts.push(globalDigest);
+  }
+  if (marketNeeds.ideas && stocks) {
+    const ideas = digestTopIdeasForChat(stocks);
+    if (ideas) marketParts.push(ideas);
+  }
+
+  const learnDigest = learnHits.length
+    ? learnHits.map((hit) => `${hit.title} (${hit.path}):\n${hit.excerpt}`).join('\n\n')
+    : '';
+
+  const links = dedupeChatLinks([
+    ...symbols.flatMap((sym) => chatStockLinks(sym)),
+    ...mentioned.links,
+    ...learnLinks,
+    ...CHAT_GENERIC_LINKS,
+  ]);
+  const dataSections = [
+    stockDigests.length ? `COMPANY DATA:\n${stockDigests.join('\n\n')}` : '',
+    marketParts.length ? `MARKET DATA:\n${marketParts.join('\n\n')}` : '',
+    learnDigest ? `LEARN EXCERPTS:\n${learnDigest}` : '',
+  ].filter(Boolean);
+
+  const userPrompt = buildChatUserPrompt(question, messages, dataSections, links);
+  let reply: { text: string; via: string } | { retrySec: number } | null = null;
+  try {
+    reply = await freeAi(CHAT_SYSTEM, userPrompt, 24000);
+  } catch {
+    reply = null;
+  }
+  if (reply && 'text' in reply) {
+    const parsed = parseModelJson(reply.text) as Record<string, unknown> | null;
+    const rawAnswer = typeof parsed?.answer === 'string' ? parsed.answer.trim() : '';
+    if (rawAnswer.length >= 40) {
+      const allowed = new Set(links.map((link) => link.path));
+      const answer = sanitizeChatAnswer(rawAnswer, allowed);
+      const sources = pickChatSources(parsed?.sources, links, question, symbols);
+      if (answer.length >= 20) return aiJson({ answer, sources, via: reply.via }, 200, false);
+    }
+  }
+
+  // Reader unavailable or returned nothing usable: answer from the same site
+  // data, still with internal links only.
+  const allowed = new Set(links.map((link) => link.path));
+  const mentionsSymbol = symbols.some((sym) => new RegExp(`\\b${escapeChatRegex(sym)}\\b`, 'i').test(question));
+  const stockCue = /concall|verdict|peer|price|margin|dividend|ratios?|fundamental|quarter|result|swot|guidance|view on|opinion|company|stock|holding|shareholding|promoter|supply chain|supplier|customer|financial|balance sheet|cash flow|screen|valuation|risk|thesis|target|fair value|outlook|news/i.test(question);
+  const conceptOnly = !mentionsSymbol && learnHits.length > 0 && conceptIntent && !/\b(price|verdict|concall|results?|quarter|holding|shareholding|supply chain|news|peers?)\b/i.test(question);
+  const preferStock = stockDigests.length > 0 && (mentionsSymbol || stockCue) && !conceptOnly;
+
+  let fallbackSources: ChatSource[];
+  let answer: string;
+  const useLearnFallback = learnHits.length > 0 && (pureConcept || !marketParts.length);
+  if (preferStock) {
+    fallbackSources = pickChatSources(null, links.filter((link) => link.path.startsWith('/stock/') || learnLinks.some((l) => l.path === link.path) || link.path === '/screener'), question, symbols, 3);
+    const fallbackLinks = fallbackSources.map((link) => `[${link.label}](${link.path})`).join(' · ');
+    answer = `Here is what this site has on file:\n\n${stockDigests.join('\n\n')}\n\nOpen ${fallbackLinks} for the full read.`;
+  } else if (marketAny && marketParts.length && !useLearnFallback) {
+    const marketLinks = links.filter((link) => link.path.startsWith('/sector/') || link.path.startsWith('/insights') || link.path === '/sectors' || link.path === '/screener' || link.path === '/technical-charts');
+    fallbackSources = pickChatSources(null, marketLinks.length ? marketLinks : links, question, symbols, Math.min(3, links.length));
+    const fallbackLinks = fallbackSources.map((link) => `[${link.label}](${link.path})`).join(' · ');
+    answer = `Here is what this site shows right now:\n\n${marketParts.join('\n\n')}\n\nOpen ${fallbackLinks} for the live sections.`;
+  } else if (learnHits.length) {
+    const top = learnHits.slice(0, 2);
+    fallbackSources = pickChatSources(top.map((hit) => ({ label: hit.title, path: hit.path })), links, question, symbols, Math.min(2, links.length));
+    const fallbackLinks = fallbackSources.map((link) => `[${link.label}](${link.path})`).join(' · ');
+    answer = `${top[0].title}: ${top[0].excerpt}\n\n${top.length > 1 ? `Related reading: ${top.slice(1).map((hit) => `[${hit.title}](${hit.path})`).join(' · ')}\n\n` : ''}Read the full chapter: ${fallbackLinks}`;
+  } else if (marketParts.length) {
+    const marketLinks = links.filter((link) => link.path.startsWith('/sector/') || link.path.startsWith('/insights') || link.path === '/sectors' || link.path === '/screener');
+    fallbackSources = pickChatSources(null, marketLinks.length ? marketLinks : links, question, symbols, Math.min(3, links.length));
+    const fallbackLinks = fallbackSources.map((link) => `[${link.label}](${link.path})`).join(' · ');
+    answer = `Here is what this site shows right now:\n\n${marketParts.join('\n\n')}\n\nOpen ${fallbackLinks} for the live sections.`;
+  } else {
+    fallbackSources = pickChatSources(null, links, question, symbols, Math.min(2, links.length));
+    const fallbackLinks = fallbackSources.map((link) => `[${link.label}](${link.path})`).join(' · ');
+    answer = `The AI reader is unavailable right now, so I cannot answer that from live data. The site covers related ground here: ${fallbackLinks}`;
+  }
+  const cleaned = sanitizeChatAnswer(answer, allowed);
+  return aiJson({ answer: cleaned.slice(0, 3200), sources: fallbackSources, via: 'site data' }, 200, false);
+}

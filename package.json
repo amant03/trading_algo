@@ -32,6 +32,7 @@
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:e2e:install": "playwright install chromium",
     "validate:artifacts": "tsx scripts/ci/validate-artifacts.ts",
+    "learn:index": "tsx scripts/ci/learn-index.ts",
     "shareholding": "tsx scripts/ci/shareholding.ts",
     "x-news": "tsx scripts/ci/x-news.ts",
     "institutional": "tsx scripts/ci/institutional-activity.ts",
