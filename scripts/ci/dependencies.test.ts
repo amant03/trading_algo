@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import {
   cleanAmountToken,
   docHash,
+  explicitShare,
+  isEquitySecurity,
   isIntraGroupUnlisted,
+  isPlausibleCounterpartyName,
   parseAmount,
   parseAnnualReports,
+  parseRptAmountAfterName,
   planQuarterDocs,
   planTargetDocs,
   rankDedupe,
@@ -104,5 +108,38 @@ assert.ok(oil, 'OIL row present');
 assert.equal(oil.mentions, 2, `named in 2 filings: ${oil.mentions}`);
 assert.equal(merged.customers.length, 1, 'customer side separate');
 assert.equal(merged.suppliers[0].mentions !== undefined, true, 'mentions stamped on ranked rows');
+
+// ---- counterparty quality: prose and policy phrases are not companies -------
+assert.equal(isPlausibleCounterpartyName('AI initiatives focused on cost efficiency'), false, 'prose rejected');
+assert.equal(isPlausibleCounterpartyName('AI-led productivity initiatives'), false, 'prose initiative rejected');
+assert.equal(isPlausibleCounterpartyName('Environment (HSE) requirements for contractors'), false, 'policy phrase rejected');
+assert.equal(isPlausibleCounterpartyName('VU Clients include Samsung'), false, 'glued prose rejected');
+assert.equal(isPlausibleCounterpartyName('Employee State Insurance etc'), false, 'lowercase tail rejected');
+assert.equal(isPlausibleCounterpartyName('Public Sector Undertakings'), false, 'blocklist rejected');
+assert.equal(isPlausibleCounterpartyName('Bosch Limited'), true, 'listed-style company name kept');
+assert.equal(isPlausibleCounterpartyName('Samsung'), true, 'brand customer kept');
+assert.equal(isPlausibleCounterpartyName('Gold'), true, 'commodity input kept when flagged');
+assert.equal(isPlausibleCounterpartyName('Gold and Diamonds', true), true, 'commodity phrase kept');
+
+// ---- RPT amounts: row serial numbers / Nil columns are not rupees ------------
+assert.equal(parseRptAmountAfterName('Sale of electricity * Nil Customer 188 Siddhivinayak Enterprises Private Limited'), null, 'Nil row serial not an amount');
+assert.equal(parseRptAmountAfterName(' 188 Siddhivinayak Enterprises Private Limited'), null, 'next-row serial not an amount');
+assert.equal(parseRptAmountAfterName(' 45.24 crore'), 45.24, 'decimal amount parsed');
+assert.equal(parseRptAmountAfterName(' Purchase of goods 1,250.50 980.00'), 1250.5, 'grouped amount parsed');
+assert.equal(parseRptAmountAfterName(' Sale of electricity 0.02 0.02 Customer'), 0.02, 'sub-crore decimal amount parsed');
+
+// ---- share only when explicitly tied to revenue / purchases -------------------
+assert.equal(explicitShare('12.5% of revenue comes from this customer'), 12.5, 'explicit revenue share parsed');
+assert.equal(explicitShare('accounts for 15% of its total purchases'), 15, 'explicit purchase share parsed');
+assert.equal(explicitShare('40% of wheat sourced through FPOs'), null, 'stray sourcing % not a dependency share');
+assert.equal(explicitShare('89.26% shareholding'), null, 'shareholding % not a dependency share');
+
+// ---- universe filter: operating equities only --------------------------------
+assert.equal(isEquitySecurity('Nippon India Mutual Fund', '08ABB'), false, 'mutual fund unit excluded');
+assert.equal(isEquitySecurity('Bharat Bond ETF', 'BHARATBOND'), false, 'ETF excluded');
+assert.equal(isEquitySecurity('8.50% NCD 2027', '850NCD27'), false, 'NCD excluded');
+assert.equal(isEquitySecurity('Bombay Cycle & Motor Agency Ltd.', 'BOMBCYC'), true, 'BSE equity kept');
+assert.equal(isEquitySecurity('20 Microns Limited', '20MICRONS'), true, 'numeric-prefixed equity kept');
+assert.equal(isEquitySecurity('Bajaj Finance Limited', 'BAJFINANCE'), true, 'NSE equity kept');
 
 console.log('dependencies.test: all assertions passed');

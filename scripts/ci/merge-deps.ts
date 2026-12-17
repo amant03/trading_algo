@@ -32,11 +32,22 @@ function rowKey(r: DepRow): string {
   return `${r.side}|${r.symbol ?? ''}|${normName(r.name)}`;
 }
 
-function winnerScore(e: DepEntry): number {
-  const docs = e.coverage?.docsRead ?? e.readDocHashes?.length ?? 0;
-  const complete = e.coverage?.complete ? 1 : 0;
-  const t = Date.parse(e.checkedAt ?? '');
-  return (complete * 1e6 + docs) * 1e13 + (Number.isFinite(t) ? t : 0);
+function compareWinner(a: DepEntry, b: DepEntry): number {
+  // Current engine version always wins first: a rebuilt v8 entry with fewer
+  // stored hashes (e.g. a doc that moved) must beat a legacy v7 entry with
+  // more hashes, otherwise old junk rows would survive every merge.
+  const va = a.engineVersion ?? 0;
+  const vb = b.engineVersion ?? 0;
+  if (va !== vb) return vb - va;
+  const ca = a.coverage?.complete ? 1 : 0;
+  const cb = b.coverage?.complete ? 1 : 0;
+  if (ca !== cb) return cb - ca;
+  const da = a.coverage?.docsRead ?? a.readDocHashes?.length ?? 0;
+  const db = b.coverage?.docsRead ?? b.readDocHashes?.length ?? 0;
+  if (da !== db) return db - da;
+  const ta = Date.parse(a.checkedAt ?? '');
+  const tb = Date.parse(b.checkedAt ?? '');
+  return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
 }
 
 export function mergeDepStores(base: StoreFile, shards: StoreFile[]): StoreFile {
@@ -53,7 +64,7 @@ export function mergeDepStores(base: StoreFile, shards: StoreFile[]): StoreFile 
       ...fromShards.map((entry) => ({ entry, source: 'shard' as const })),
     ];
     if (!candidates.length) continue;
-    candidates.sort((a, b) => winnerScore(b.entry) - winnerScore(a.entry));
+    candidates.sort((a, b) => compareWinner(a.entry, b.entry));
     const winner = candidates[0];
 
     const hashes = new Set<string>();
@@ -73,7 +84,11 @@ export function mergeDepStores(base: StoreFile, shards: StoreFile[]): StoreFile 
     const rows: DepRow[] = [...winner.entry.suppliers, ...winner.entry.customers];
     const seen = new Set(rows.map(rowKey));
     for (const c of candidates.slice(1)) {
-      if (c.source === 'base' && winner.source === 'shard' && (winner.entry.engineVersion ?? 0) >= 7) continue;
+      if (
+        c.source === 'base' && winner.source === 'shard'
+        && (winner.entry.engineVersion ?? 0) >= 7
+        && (winner.entry.engineVersion ?? 0) >= (c.entry.engineVersion ?? 0)
+      ) continue;
       for (const r of [...c.entry.suppliers, ...c.entry.customers]) {
         const k = rowKey(r);
         if (seen.has(k)) continue;

@@ -101,15 +101,20 @@ function inputsFromEvidence(text: string, source: string): DepRow[] {
   const rows: DepRow[] = [];
   const seen = new Set<string>();
   const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
+  const riskList = /\b(?:risk|uncertain|adverse|laws?|regulations?|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|foreign exchange|currency|exchange rate|interest rates?|geopolitical|supply chain disruptions?|changes in)\b/i;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) && rows.length < 20) {
     const evidence = m[0].slice(0, 240);
-    for (const raw of m[1].split(/\s*,\s*/)) {
+    if (riskList.test(text.slice(Math.max(0, m.index - 140), m.index)) || riskList.test(m[1])) continue;
+    for (const raw of m[1].split(/\s*,\s*|\s+and\s+/)) {
       let p = raw.replace(/\s+/g, ' ').replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
       p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
-      if (p.length < 3 || p.length > 48) continue;
+      if (p.length < 3 || p.length > 40) continue;
+      if (p.split(/\s+/).length > 4) continue;
       if (/^(others|etc|other|including)$/i.test(p)) continue;
-      if (/\b(declined|increased|decreased|dropped|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in)\b/i.test(p)) continue;
+      if (/\b(declined|increased|decreased|dropped|surges?|prices? (?:of|declined|increased|rose|fell)|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in|laws?|regulations?|foreign exchange|currency|interest rates?|geopolitical)\b/i.test(p)) continue;
+      if (/\b(?:initiatives?|efficiency|productivity|stewardship|environmental?|environment|operations?|benefits?|requirements?|contractors?|cost-effective)\b/i.test(p)) continue;
+      if (/\b(?:cost|labour|labor|efficient|operations?|benefits?|customers?|suppliers?|vendors?|products?|services?|standards?|policies|conditions?|demand|supply|markets?)\b/i.test(p)) continue;
       if (!/[a-z]/i.test(p)) continue;
       const name = p.replace(/[A-Za-z][A-Za-z]*/g, (w, offset: number) => {
         if (offset > 0 && /^(and|or|of|the|its|in)$/i.test(w)) return w.toLowerCase();
@@ -217,7 +222,8 @@ function isQuoteSoup(ev: string): boolean {
   return false;
 }
 
-function originLabel(r: DepRow): string {  if (r.basis === 'inferred-reverse' && r.via?.symbol) return `Inferred from ${r.via.symbol} filings`;
+function originLabel(r: DepRow): string {
+  if (r.basis === 'inferred-reverse' && r.via?.symbol) return `Inferred from ${r.via.symbol} filings`;
   if (r.basis === 'disclosed-rpt') return 'Related-party note in the annual report';
   if (r.basis === 'disclosed-report') return r.source;
   return r.source;

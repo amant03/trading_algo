@@ -407,12 +407,13 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
         env:
-          # Deep reads now mine up to 8 quarters + 3 annual reports (~1 min
-          # per symbol) inside a 60-minute job — a small nightly slice plus
-          # watch upgrades; the sharded Sunday workflow carries the bulk.
-          DEPS_PER_RUN: '12'
-          DEPS_WATCH_PER_RUN: '120'
-          DEPS_WATCH_MAX_UPGRADES: '15'
+          # Deep reads mine up to 8 quarters + 3 annual reports (~1 min per
+          # symbol) inside the nightly job: a small top-of-market slice plus
+          # hourly-parallel watch upgrades; the sharded Sunday workflow
+          # carries the full-equity-universe bulk.
+          DEPS_PER_RUN: '30'
+          DEPS_WATCH_PER_RUN: '400'
+          DEPS_WATCH_MAX_UPGRADES: '30'
           DEPS_STALE_DAYS: '7'
 
       # Concall read: download the latest transcript, annual report, credit
