@@ -1,12 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
-import { get } from '../api';
 import LivePrice from '../components/LivePrice';
 import { fmtPct, cls } from '../format';
 import type { Instrument, Snapshot } from '../types';
-import { Sparkline } from '../components/Sparkline';
-import { sessionDailyCloses } from '../lib/dailySeries';
 import SignalFeed from '../components/SignalFeed';
 import NewsFeed from '../components/NewsFeed';
 import NewsSentimentSummary from '../components/NewsSentimentSummary';
@@ -20,16 +17,6 @@ import { DASH_SECTIONS } from '../lib/dashSections';
 import { openAndScrollToId } from '../lib/dashScroll';
 import { shortCompanyName } from '../lib/companyName';
 
-/** Same rule NewsFeed uses: Google News headlines get classified, backend rows carry their own. */
-function SparkHistory({ symbol, extra, up }: { symbol: string; extra?: number[]; up: boolean }) {
-  // Prefer today's intraday path fetched for this row. The stored sparkline
-  // is only a short session stub, and many movers have none at all.
-  const stored = useLive((s) => s.sparklines[symbol]);
-  const fromStore = sessionDailyCloses(stored);
-  const closes = extra && extra.length >= 2 ? extra : fromStore;
-  return <Sparkline points={closes} up={up} fluid />;
-}
-
 function MoverTable({
   rows,
   instruments,
@@ -39,53 +26,14 @@ function MoverTable({
   instruments: Instrument[];
   onOpen: (symbol: string) => void;
 }) {
-  const symbolKey = rows.map((r) => r.symbol).join(',');
-  const [series, setSeries] = useState<Record<string, number[]>>({});
-  const started = useRef(new Set<string>());
-
-  useEffect(() => {
-    const symbols = symbolKey ? symbolKey.split(',') : [];
-    const missing = symbols.filter((sym) => {
-      if (started.current.has(sym)) return false;
-      // The store often already carries a usable daily sparkline — only pay
-      // for a full 6-month chart fetch when it doesn't (issues.md E4).
-      const has = sessionDailyCloses(useLive.getState().sparklines[sym]).length >= 2;
-      if (has) started.current.add(sym);
-      return !has;
-    });
-    if (!missing.length) return;
-    for (const sym of missing) started.current.add(sym);
-    let cancel = false;
-    Promise.all(missing.map(async (sym) => {
-      try {
-        const body = await get<{ rows?: { c: number }[] }>(`/api/chart?symbol=${encodeURIComponent(sym)}&range=1d`);
-        const closes = (body.rows ?? []).map((row) => row.c).filter((c) => typeof c === 'number' && c > 0);
-        return [sym, closes] as const;
-      } catch {
-        return [sym, [] as number[]] as const;
-      }
-    })).then((pairs) => {
-      if (cancel) return;
-      setSeries((prev) => {
-        const next = { ...prev };
-        for (const [sym, closes] of pairs) next[sym] = closes;
-        return next;
-      });
-    });
-    return () => {
-      cancel = true;
-    };
-  }, [symbolKey]);
-
   return (
     <div className="table-wrap mover-table">
       <table>
         <thead>
           <tr>
-            <th>Symbol</th>
-            <th>Last</th>
-            <th title="Today's intraday close">Today</th>
-            <th>Chg %</th>
+            <th>Company</th>
+            <th className="mover-num">Last</th>
+            <th className="mover-num">Change</th>
           </tr>
         </thead>
         <tbody>
@@ -93,8 +41,6 @@ function MoverTable({
             const inst = instruments.find((i) => i.symbol === s.symbol);
             const full = inst?.name ?? '';
             const name = full ? shortCompanyName(full) : '';
-            const path = series[s.symbol];
-            const livePath = path?.length && s.price > 0 && path[path.length - 1] !== s.price ? [...path, s.price] : path;
             return (
               <tr
                 key={s.symbol}
@@ -113,19 +59,18 @@ function MoverTable({
                   <div className="sym-cell">{s.symbol}</div>
                   <div className="name-cell" title={full}>{name}</div>
                 </td>
-                <td className="mono">
+                <td className="mono mover-num">
                   <LivePrice quoteKey={s.symbol} price={s.price} className={s.changePct >= 0 ? 'up' : 'down'} />
                 </td>
-                <td className="spark-cell">
-                  <SparkHistory symbol={s.symbol} extra={livePath} up={s.changePct >= 0} />
+                <td className="mono mover-num">
+                  <span className={s.changePct >= 0 ? 'up' : 'down'}>{fmtPct(s.changePct)}</span>
                 </td>
-                <td className="mono"><span className={s.changePct >= 0 ? 'up' : 'down'}>{fmtPct(s.changePct)}</span></td>
               </tr>
             );
           })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={4} className="dim">Waiting for market data.</td>
+              <td colSpan={3} className="dim">Waiting for market data.</td>
             </tr>
           )}
         </tbody>
@@ -135,29 +80,27 @@ function MoverTable({
 }
 
 function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] }) {
-  const min = sectors.length ? Math.min(...sectors.map((s) => s.pct)) : 0;
-  const max = sectors.length ? Math.max(...sectors.map((s) => s.pct)) : 0;
+  const maxAbs = Math.max(1, ...sectors.map((s) => Math.abs(s.pct)));
   return (
     <>
       <div className="sector-grid">
-        {sectors.map((s) => (
-          <div key={s.sector}>
-            <div className="sector-row-head">
-              <span className="muted">{s.sector}</span>
-              <span className={cls('mono', s.pct >= 0 ? 'up' : 'down')}>{fmtPct(s.pct)}</span>
+        {sectors.map((s) => {
+          const width = Math.min(50, (Math.abs(s.pct) / maxAbs) * 50);
+          return (
+            <div key={s.sector}>
+              <div className="sector-row-head">
+                <span className="muted">{s.sector}</span>
+                <span className={cls('mono', s.pct >= 0 ? 'up' : 'down')}>{fmtPct(s.pct)}</span>
+              </div>
+              <div className="sector-row-track" aria-hidden="true">
+                <span
+                  className={s.pct >= 0 ? 'pos' : 'neg'}
+                  style={{ width: `${width}%`, left: s.pct >= 0 ? '50%' : `${50 - width}%` }}
+                />
+              </div>
             </div>
-            <div className="sector-row-track">
-              <span
-                style={{
-                  width: `${max !== min ? ((s.pct - min) / (max - min)) * 100 : 50}%`,
-                  background: s.pct >= 0
-                    ? 'var(--up)'
-                    : 'var(--down)',
-                }}
-              />
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {sectors.length === 0 && <div className="empty">No sector data.</div>}
       </div>
       <div className="movers-foot">
@@ -238,12 +181,19 @@ export default function Dashboard() {
   const jump = (id: string) => {
     openAndScrollToId(id);
   };
+  const topPick = screen.combined[0] ?? null;
+  const latestSignal = signals[0] ? { symbol: signals[0].symbol, direction: signals[0].direction } : null;
 
   return (
     <div className="dash">
       <h1 className="sr-only">Market insights</h1>
 
-      <MarketToday bothCount={bothCount} />
+      <MarketToday
+        bothCount={bothCount}
+        topPick={topPick ? { symbol: topPick.symbol, combined: topPick.combined } : null}
+        signalCount={signals.length}
+        latestSignal={latestSignal}
+      />
 
       <nav className="dash-jump" aria-label="On this page">
         {DASH_SECTIONS.map((s) => (
@@ -254,7 +204,7 @@ export default function Dashboard() {
       <DashSection
         id="movers"
         title="Movers & sectors"
-        note={`${live.gainers.length} gainers · ${live.losers.length} losers · ${sectors.length} sectors from the live tape.`}
+        note={`Top five gainers and losers plus ${sectors.length} tracked sectors from the live tape.`}
       >
         <div className="panel movers-panel">
           <div className="movers-split">
@@ -286,7 +236,7 @@ export default function Dashboard() {
       <DashSection
         id="flows"
         title="What big investors did"
-        note="Two views: daily cash for FII and DII, and where their quarterly ownership moved."
+        note="Latest session cash for FII and DII, the sectors they bought and sold, and their top five stock adds and cuts from the latest quarterly filings."
       >
         <FiiDiiPanel />
       </DashSection>
@@ -332,7 +282,7 @@ export default function Dashboard() {
       <DashSection
         id="global"
         title="Global backdrop"
-        note="Three views: market uncertainty, official India forecasts and global-bank headlines."
+        note="Market uncertainty and short/long-term reads. Read more for components, forecasts and global-bank headlines."
       >
         <GlobalLens />
       </DashSection>
@@ -340,7 +290,7 @@ export default function Dashboard() {
       <DashSection
         id="macro"
         title="Commodities & correlation"
-        note="Five benchmarks — Brent, gold, silver, copper and USD/INR — and how they usually land on India."
+        note="Benchmark quotes and how they move India. Read more for every quote and the full driver rules."
       >
         <MacroBoard niftyPct={index?.changePct ?? null} />
       </DashSection>

@@ -548,7 +548,6 @@ table {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mover-table td svg.spark { max-width: none; width: 100%; height: 32px; }
 
 thead th {
   text-align: right;
@@ -2824,59 +2823,6 @@ label {
   column-gap: 28px;
 }
 .dash-signals .feed-item { padding: 8px 0; }
-.macro-group { margin-bottom: 14px; }
-.macro-group h3 {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--dim);
-  margin-bottom: 8px;
-}
-.macro-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
-}
-.macro-card {
-  background: linear-gradient(180deg, #ffffff, #f8fafc);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 14px 16px 12px;
-}
-.macro-px { font-size: 22px; font-weight: 750; letter-spacing: -0.02em; }
-.corr-summary {
-  font-size: 14.5px;
-  line-height: 1.5;
-  margin-bottom: 12px;
-}
-.corr-rupee {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
-  margin-bottom: 4px;
-}
-.corr-row {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
-  gap: 14px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-.corr-row p { font-size: 13px; line-height: 1.45; margin-top: 3px; }
-.corr-title { font-weight: 700; font-size: 13.5px; }
-.corr-bias {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-weight: 700;
-}
-.corr-bias.headwind { color: var(--down); }
-.corr-bias.tailwind { color: var(--up); }
-.corr-bias.quiet { color: var(--amber); }
-.corr-move { font-size: 13px; margin-top: 4px; color: var(--muted); }
 .lens-modal-back {
   position: fixed;
   inset: 0;
@@ -2898,7 +2844,7 @@ label {
   .dash-head { flex-direction: column; align-items: flex-start; gap: 4px; }
   .dash-head h2 { white-space: normal; }
   .dash-head p { text-align: left; }
-  .sector-grid, .dash-signals .feed, .corr-row { grid-template-columns: 1fr; }
+  .sector-grid, .dash-signals .feed { grid-template-columns: 1fr; }
 }
 
 /* ---------- SEO: skip link, crumbs, product tour ---------- */
