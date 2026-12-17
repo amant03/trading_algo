@@ -5,13 +5,13 @@ name: Supply-chain dependencies
 #     Doc URLs are hashed and diffed against stored hashes; a NEW quarterly
 #     result or NEW annual report is detected the day it appears and read
 #     the same run (bounded upgrades). Nothing else is downloaded.
-#   * SUNDAY DEEP (07:30 IST) — 8 parallel matrix shards, each deep-reading
+#   * SUNDAY DEEP (07:30 IST) — 16 parallel matrix shards, each deep-reading
 #     its deterministic slice of the unread/shallow/stale queue (last 8
 #     quarterly results + 3 annual reports per name, largest first), then a
 #     merge job folds the shards back into one dependencies.json and
 #     rebuilds the reverse graph. One engine pass over the full doc set
-#     takes ~1 min/symbol, so sharding is what makes the 5k-name universe
-#     finish in weeks instead of a year.
+#     takes ~1 min/symbol, so sharding is what makes the ~4.8k-equity
+#     universe finish in weeks instead of a year.
 #   * Manual dispatch: mode=watch | deep | full (full = rebuild the 8Q+3AR
 #     doc set from scratch), optional symbol list. per_run is PER SHARD.
 # Commits only dependencies.json onto the automation-data branch.
@@ -79,9 +79,9 @@ jobs:
       - name: Watch for new quarterly results / annual reports
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
         env:
-          DEPS_PER_RUN: '15'
-          DEPS_WATCH_PER_RUN: '150'
-          DEPS_WATCH_MAX_UPGRADES: '25'
+          DEPS_PER_RUN: '30'
+          DEPS_WATCH_PER_RUN: '600'
+          DEPS_WATCH_MAX_UPGRADES: '40'
           DEPS_ONLY: ${{ inputs.symbols }}
           DEPS_Q_READ: ${{ inputs.q_read }}
           DEPS_AR_READ: ${{ inputs.ar_read }}
@@ -120,7 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -137,15 +137,15 @@ jobs:
             -o frontend/public/universe.json || echo "no staged universe — using committed copy"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/dependencies.json \
             -o frontend/public/dependencies.json || echo "no previous dependencies — first run"
-      - name: Deep-read shard ${{ matrix.shard }} of 8
+      - name: Deep-read shard ${{ matrix.shard }} of 16
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
         env:
-          DEPS_PER_RUN: ${{ inputs.per_run || (inputs.mode == 'full' && '40' || '60') }}
-          DEPS_WATCH_PER_RUN: '150'
-          DEPS_WATCH_MAX_UPGRADES: '5'
+          DEPS_PER_RUN: ${{ inputs.per_run || (inputs.mode == 'full' && '80' || '100') }}
+          DEPS_WATCH_PER_RUN: '400'
+          DEPS_WATCH_MAX_UPGRADES: '10'
           DEPS_FULL: ${{ inputs.mode == 'full' && '1' || '0' }}
           DEPS_SHARD_INDEX: ${{ matrix.shard }}
-          DEPS_SHARD_TOTAL: '8'
+          DEPS_SHARD_TOTAL: '16'
           DEPS_IN_FILE: 'frontend/public/dependencies.json'
           DEPS_OUT_FILE: 'frontend/public/dependencies-shard-${{ matrix.shard }}.json'
           DEPS_ONLY: ${{ inputs.symbols }}

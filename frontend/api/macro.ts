@@ -1099,6 +1099,29 @@ function requestText(url: string, timeoutMs: number, headers: Record<string, str
 
 const HTML_HEADERS = { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml' };
 
+/** Screener page with BSE/numeric-slug fallback through its public search API. */
+async function fetchScreenerPage(symbol: string): Promise<{ ok: boolean; status: number; text: string; url: string }> {
+  const directUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
+  const direct = await requestText(directUrl, 12000, HTML_HEADERS);
+  if (direct.ok || direct.status !== 404) return { ...direct, url: directUrl };
+  try {
+    const search = await requestText(
+      `https://www.screener.in/api/company/search/?q=${encodeURIComponent(symbol)}`,
+      8000,
+      { 'User-Agent': UA, Accept: 'application/json' },
+    );
+    if (!search.ok) return { ...direct, url: directUrl };
+    const hits = JSON.parse(search.text) as { url?: string }[];
+    const path = Array.isArray(hits) ? hits.find((h) => typeof h.url === 'string' && h.url.startsWith('/company/'))?.url : undefined;
+    if (!path) return { ...direct, url: directUrl };
+    const url = `https://www.screener.in${path}`;
+    const page = await requestText(url, 12000, HTML_HEADERS);
+    return { ...page, url };
+  } catch {
+    return { ...direct, url: directUrl };
+  }
+}
+
 function cleanHtml(t: string): string {
   return t
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -1210,6 +1233,31 @@ async function fetchCostSchedule(companyId: string): Promise<{ label: string; pc
   return null;
 }
 
+const DEEP_PROSE_RE = /\b(?:initiatives?|efficiency|productivity|prioritiz\w*|modernization|rationalization|transformation|requirements?|contractors?|benefits?|stewardship|environmental?|environment|stakeholders?|compliance|governance|sustainability|operations?|operational|augmented|focused|deliver(?:ing|ed)?|providing|supporting|expected|abide|grievances?|resolutions?|surveys?|feedback|spending|takeouts?|consolidation|discipline|declarations?|aspects?|manual|protection)\b/i;
+const DEEP_GOV_RE = /\b(?:directorship|committee membership|chairmanship|board of directors|audit committee|nomination|remuneration committee|ministry of|government of|representatives? from|corporate social responsibility|\bcsr\b|secretarial standards?|code of conduct|supplier code|human rights|esg standards?|environmental product declaration|\besic\b|provident fund|employee state insurance|gratuity|statutory dues)\b/i;
+const DEEP_BLOCK_RE = /^(?:public sector undertakings?|central government(?: departments?)?|state governments?|original equipment manufacturers?(?:\s*\(oems?\))?|supplier code of conduct|nil(?:\s+c\.?\s*impact)?|i would say|india private)$/i;
+
+function plausibleDeepName(raw: string): boolean {
+  const name = raw.replace(/\s+/g, ' ').trim();
+  if (name.length < 3 || name.length > 90) return false;
+  if (DEEP_PROSE_RE.test(name) || DEEP_GOV_RE.test(name) || DEEP_BLOCK_RE.test(name)) return false;
+  if (/[?!:;]/.test(name)) return false;
+  if (/\d/.test(name) && !/\b(3m|63)\b/i.test(name)) return false;
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words.length > 8) return false;
+  const suffix = /\b(?:limited|ltd|private|pvt|plc|inc|corp|corporation|llc)\b\.?/i.test(name);
+  if (!suffix) {
+    if (words.length > 5) return false;
+    for (const w of words) {
+      if (/^(?:and|of|the|for|&|\(|\)|-)$/i.test(w)) continue;
+      if (!/^[A-Z0-9]/.test(w)) return false;
+    }
+  } else if (!/^[A-Z]/.test(name) || words.length < 2) {
+    return false;
+  }
+  return true;
+}
+
 function mineInputs(text: string, source: string): Row[] {
   const rows: Row[] = [];
   const seen = new Set<string>();
@@ -1217,17 +1265,21 @@ function mineInputs(text: string, source: string): Row[] {
   // phrase filters and dedupe keys see ordinary spaces.
   const flat = text.replace(/\s+/g, ' ');
   const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
+  const riskList = /\b(?:risk|uncertain|adverse|may (?:affect|impact)|could (?:affect|impact)|laws?|regulations?|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|foreign exchange|currency|exchange rate|interest rates?|geopolitical|supply chain disruptions?|changes in)\b/i;
   let m: RegExpExecArray | null;
   while ((m = re.exec(flat)) && rows.length < 20) {
     const before = flat.slice(Math.max(0, m.index - 140), m.index);
-    if (/\brisk|uncertain|adverse|may (?:affect|impact)|could (?:affect|impact)/i.test(before)) continue;
+    if (riskList.test(before) || riskList.test(m[1])) continue;
     const evidence = m[0].slice(0, 240);
-    for (const raw of m[1].split(/\s*,\s*/)) {
+    for (const raw of m[1].split(/\s*,\s*|\s+and\s+/)) {
       let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
       p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
-      if (p.length < 3 || p.length > 48) continue;
+      if (p.length < 3 || p.length > 40) continue;
+      if (p.split(/\s+/).length > 4) continue;
       if (/^(others|etc|other|including)$/i.test(p)) continue;
-      if (/\b(declined|increased|decreased|dropped|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in)\b/i.test(p)) continue;
+      if (/\b(declined|increased|decreased|dropped|surges?|prices? (?:of|declined|increased|rose|fell)|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in|laws?|regulations?|foreign exchange|currency|interest rates?|geopolitical)\b/i.test(p)) continue;
+      if (DEEP_PROSE_RE.test(p)) continue;
+      if (/\b(?:cost|labour|labor|efficient|efficiency|operations?|benefits?|customers?|suppliers?|vendors?|products?|services?|standards?|policies|conditions?|demand|supply|markets?)\b/i.test(p)) continue;
       if (!/[a-z]/i.test(p)) continue;
       const name = titleCase(p);
       const k = name.toLowerCase();
@@ -1285,11 +1337,13 @@ function mineCounterparties(text: string, source: string, selfSym: string, selfP
   const seen = new Set<string>();
   const cos = listed.filter((c) => c.symbol !== selfSym && c.phrase !== selfPhrase);
   const flat = text.replace(/\s+/g, ' ');
-  const listRe = /(?:major\s+)?(?:customers?|clients?|buyers?|offtakers?|suppliers?|vendors?)\s+(?:include|includes|are|comprise|such as|:)\s+(.{8,240}?)(?:\.|$)/gi;
+  const listRe = /(?:major\s+)?(?:customers?|clients?|buyers?|offtakers?|suppliers?|vendors?)\s+(?:include|includes|comprise|comprises|such as|:)\s+(.{8,240}?)(?:\.|$)/gi;
   let m: RegExpExecArray | null;
   while ((m = listRe.exec(flat))) {
-    const side: 'supplier' | 'customer' = /supplier|vendor/.test(m[0].toLowerCase()) ? 'supplier' : 'customer';
     const chunk = m[1];
+    if (DEEP_PROSE_RE.test(chunk) || DEEP_GOV_RE.test(chunk)) continue;
+    if (/^[^.?!]{0,80}\b(?:are|is|will|would|can|could|should|may|might|must|have|has|had|deliver|delivering|provide|providing|support|supporting|enable|maintain|achieve|expand|launch|offer|reduce|increase|improve|manage|monitor|leverage|focus)\b/i.test(chunk)) continue;
+    const side: 'supplier' | 'customer' = /supplier|vendor/.test(m[0].toLowerCase()) ? 'supplier' : 'customer';
     const evidence = m[0].slice(0, 240);
     for (const co of cos) {
       const re = new RegExp(`\\b${co.phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
@@ -1299,9 +1353,10 @@ function mineCounterparties(text: string, source: string, selfSym: string, selfP
         basis: 'disclosed-report', amount: null, share: null,
       });
     }
-    for (const em of chunk.matchAll(/([A-Z][A-Za-z0-9&.'\- ]{2,50}?(?:Ltd|Limited|Private))/g)) {
+    for (const em of chunk.matchAll(/([A-Z][A-Za-z0-9&.'\- ]{2,50}?(?:Limited|Ltd|Private Limited|Private))/g)) {
       const name = em[1].replace(/\s+/g, ' ').trim();
       if (selfPhrase && phraseOf(name) === selfPhrase) continue;
+      if (!plausibleDeepName(name)) continue;
       pushRow(rows, seen, {
         name, symbol: null, side, evidence, source,
         basis: 'disclosed-report', amount: null, share: null,
@@ -1348,7 +1403,7 @@ function mineFactors(text: string, source: string): { label: string; evidence: s
 }
 
 async function buildEntry(symbol: string, origin: string): Promise<Entry> {
-  const page = await requestText(`https://www.screener.in/company/${encodeURIComponent(symbol)}/`, 12000, HTML_HEADERS);
+  const page = await fetchScreenerPage(symbol);
   if (!page.ok) throw new Error(`Screener returned ${page.status}`);
   const html = page.text;
   const about = mineAbout(html);
@@ -1356,7 +1411,7 @@ async function buildEntry(symbol: string, origin: string): Promise<Entry> {
   const selfPhrase = phraseOf(selfName);
   const companyId = (html.match(/data-company-id="(\d+)"/) ?? [])[1] ?? null;
   const sources: { label: string; url: string }[] = [
-    { label: 'Screener company page', url: `https://www.screener.in/company/${symbol}/` },
+    { label: 'Screener company page', url: page.url },
   ];
   const ratingUrl = [...html.matchAll(/href="(https:\/\/(?:www\.crisil\.com|www\.icra\.in|www\.careratings\.com|www\.indiaratings\.co\.in)[^"]+)"/g)]
     .map((m) => m[1].replace(/ /g, '%20'))
@@ -1533,6 +1588,7 @@ function mineSentencesDeep(text: string, source: string, selfSym: string, selfPh
   const flat = text.replace(/\s+/g, ' ');
   for (const sent of flat.split(/(?<=[.!?;])\s+(?=[A-Z0-9("])/g)) {
     if (sent.length < 60 || sent.length > 900 || DEEP_BOILER.test(sent)) continue;
+    if (DEEP_GOV_RE.test(sent)) continue;
     if (!DEEP_REL.test(sent)) continue;
     const l = sent.toLowerCase();
     const fromSup = /(sourced from|procured from|purchased from|purchases from)/.test(l);
@@ -1629,7 +1685,7 @@ async function buildDeepEntry(
 ): Promise<{ entry: Entry; pending: number }> {
   const started = Date.now();
   const deadline = started + budgetMs;
-  const page = await requestText(`https://www.screener.in/company/${encodeURIComponent(symbol)}/`, 10000, HTML_HEADERS);
+  const page = await fetchScreenerPage(symbol);
   if (!page.ok) throw new Error(`Screener returned ${page.status}`);
   const html = page.text;
   const about = mineAbout(html);
@@ -1727,7 +1783,7 @@ async function buildDeepEntry(
 
   const sourceSeen = new Set<string>();
   const sources = [
-    { label: 'Screener company page', url: `https://www.screener.in/company/${symbol}/` },
+    { label: 'Screener company page', url: page.url },
     ...hashed.map((t) => ({ label: t.label, url: t.url })),
   ].filter((s) => {
     if (sourceSeen.has(s.url)) return false;

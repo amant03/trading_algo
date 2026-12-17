@@ -109,7 +109,7 @@ const SHARD_TOTAL = Math.max(1, Math.floor(envNum('DEPS_SHARD_TOTAL', 1)));
 const SHARD_INDEX = Math.min(SHARD_TOTAL - 1, Math.max(0, Math.floor(envNum('DEPS_SHARD_INDEX', 0))));
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 const UNIVERSE_FILE = join(process.cwd(), 'frontend', 'public', 'universe.json');
-const ENGINE_VERSION = 7;
+const ENGINE_VERSION = 8;
 
 /** Rank position that gets the frequent watch slots (result-season names). */
 const WATCH_TOP_TIER = 500;
@@ -160,6 +160,8 @@ export interface DepEntry {
   suppliers: DepRow[];
   customers: DepRow[];
   sources: { label: string; url: string }[];
+  /** Resolved Screener company page (numeric URL for BSE-only names). */
+  pageUrl?: string | null;
   checkedAt: string;
   note?: string | null;
   engineVersion?: number;
@@ -178,6 +180,8 @@ export interface TargetDoc {
   kind: 'annual-report' | 'quarter-transcript' | 'quarter-ppt' | 'rating';
   label: string;
   url: string;
+  /** Same-quarter companion (BSE presentation) tried when the primary fails. */
+  fallbackUrl?: string | null;
   period?: string | null;
   year?: number | null;
 }
@@ -238,11 +242,119 @@ async function fetchText(url: string, timeoutMs = 25000): Promise<string> {
   return await res.text();
 }
 
+interface FetchPageResult {
+  ok: boolean;
+  status: number;
+  html: string;
+  pageUrl: string;
+}
+
+/** Fetch a Screener company page, preserving HTTP status so callers can
+ *  distinguish a real 404 from a rate-limit / network failure. */
+async function fetchCompanyPageDirect(url: string, timeoutMs = 25000): Promise<FetchPageResult> {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return { ok: false, status: res.status, html: '', pageUrl: url };
+    return { ok: true, status: res.status, html: await res.text(), pageUrl: url };
+  } catch {
+    return { ok: false, status: 0, html: '', pageUrl: url };
+  }
+}
+
+/** Screener's own search endpoint resolves BSE tickers / renamed symbols to
+ *  their canonical company URL (/company/501430/consolidated/). */
+async function searchScreenerPage(query: string): Promise<{ url: string; name: string } | null> {
+  const q = query.trim();
+  if (!q) return null;
+  try {
+    const res = await fetch(`https://www.screener.in/api/company/search/?q=${encodeURIComponent(q)}`, {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return null;
+    const raw = (await res.json()) as unknown;
+    if (!Array.isArray(raw) || !raw.length) return null;
+    const hits = raw
+      .filter((x): x is { name?: string; url?: string } => Boolean(x && typeof x === 'object'))
+      .map((x) => ({ name: String(x.name ?? ''), url: String(x.url ?? '') }))
+      .filter((x) => x.url.startsWith('/company/'));
+    if (!hits.length) return null;
+    return { url: `https://www.screener.in${hits[0].url}`, name: hits[0].name };
+  } catch {
+    return null;
+  }
+}
+
+function overlapTokens(a: string, b: string): number {
+  const stop = new Set(['ltd', 'limited', 'private', 'pvt', 'the', 'and', 'of', 'co', 'company', 'corporation', 'india', 'indian']);
+  const left = new Set(coreTokens(a).filter((t) => !stop.has(t)));
+  const right = new Set(coreTokens(b).filter((t) => !stop.has(t)));
+  let n = 0;
+  for (const t of left) if (right.has(t)) n += 1;
+  return n;
+}
+
+/**
+ * Resolve a listed company to a Screener page. NSE symbols work directly.
+ * BSE-only equities live under numeric slugs, so a 404 falls back to the
+ * public Screener search API (by ticker, then by company name). Renamed
+ * tickers (TATAMOTORS -> TMCV) resolve by name when the ticker search is empty.
+ * Only a definitive 404/410 becomes `pageFound: false`; transient failures
+ * return `transient: true` so a stock is retried instead of parked for 30 days.
+ */
+async function fetchCompanyPage(
+  symbol: string,
+  selfName: string,
+  knownUrl?: string | null,
+): Promise<{ ok: true; html: string; pageUrl: string } | { ok: false; pageFound: boolean }> {
+  const directUrls = [
+    knownUrl,
+    `https://www.screener.in/company/${encodeURIComponent(symbol)}/`,
+  ].filter((u): u is string => Boolean(u));
+  const seen = new Set<string>();
+  let transient = false;
+  for (const url of directUrls) {
+    if (seen.has(url)) continue;
+    seen.add(url);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 1200 * attempt));
+      const res = await fetchCompanyPageDirect(url);
+      if (res.ok) return { ok: true, html: res.html, pageUrl: res.pageUrl };
+      if (res.status !== 404 && res.status !== 410) {
+        transient = true;
+        continue;
+      }
+      break;
+    }
+  }
+  const queries = [symbol, selfName.replace(/\b(?:limited|ltd\.?)\b/gi, '').trim()].filter(Boolean);
+  for (const q of queries) {
+    const hit = await searchScreenerPage(q);
+    if (!hit) continue;
+    // Guard against resolving a search miss to an unrelated company.
+    if (selfName && selfName.trim() && hit.name && overlapTokens(selfName, hit.name) === 0) {
+      // Still accept when the ticker itself matched and has no better token
+      // overlap only for very short brand names; otherwise skip.
+      if (!new RegExp(`\\b${symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(hit.name)) continue;
+    }
+    if (seen.has(hit.url)) continue;
+    seen.add(hit.url);
+    const res = await fetchCompanyPageDirect(hit.url);
+    if (res.ok) return { ok: true, html: res.html, pageUrl: res.pageUrl };
+    if (res.status !== 404 && res.status !== 410) transient = true;
+  }
+  return { ok: false, pageFound: !transient };
+}
+
 async function fetchPdfText(url: string): Promise<{ text: string; pages: number }> {
   const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(60000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > PDF_MAX_BYTES) throw new Error('PDF too large');
+  if (buf.length < 10 || buf.subarray(0, 4).toString() !== '%PDF') throw new Error('not a PDF');
   const d = await pdfParse(buf);
   // normalize ligature/control artifacts from embedded subset fonts
   // ("beneﬁts", "Pro¤it") so keyword matchers see real words
@@ -310,14 +422,6 @@ function amountTokens(text: string): number[] {
   return out;
 }
 
-/** The amount belonging to a counterparty sits AFTER its name on the row. */
-function parseAmountAfter(text: string, fromIndex: number): number | null {
-  const after = amountTokens(text.slice(Math.max(0, fromIndex)));
-  if (after.length) return after[0];
-  const all = amountTokens(text);
-  return all.length ? Math.max(...all) : null;
-}
-
 export function parseAmount(text: string): number | null {
   const all = amountTokens(text);
   return all.length ? Math.max(...all) : null;
@@ -365,6 +469,74 @@ function normName(s: string): string {
     .replace(/\b(ltd|limited|pvt|private|plc|inc|llc|the|co|corp|corporation)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// ---- quality filters ------------------------------------------------------------
+// A supply-chain dependency must be a real counterparty, not a sentence
+// fragment ("Clients are prioritizing…"), a governance policy ("Supplier Code
+// of Conduct"), or a sub-tiny related-party row with no amount. These filters
+// run both at extraction time and in the sanitiser, so legacy rows stored by
+// older engines are cleaned without waiting for a re-read.
+
+const PROSE_WORD_RE = /\b(?:initiatives?|efficiency|productivity|prioritiz\w*|prioritising|modernization|modernisation|rationalization|rationalisation|transformation|requirements?|contractors?|benefits?|stewardship|environmental?|environmentally?|environment|stakeholders?|compliance|governance|sustainability|operations?|operational|augmented|focused|focusing|deliver(?:ing|ed)?|providing|supported|supporting|expected|abide|cost-effective|grievances?|post-resolution|resolutions?|surveys?|feedback|spending|takeouts?|rationalizations?|consolidation|discipline|declarations?|aspects?|manual|protection|appealing|conscious|buyers?|innovation|expansion|ensuring|contributing|reducing|improving|driving|enhancing|lowering)\b/i;
+const INPUT_NAME_JUNK_RE = /\b(?:to|at|the|for|with|from|by|of|is|are|was|were|be|has|have|had|will|would|can|could|should|may|might|which|that|this|these|those)\b/i;
+const GOV_SENTENCE_RE = /\b(?:directorship|committee membership|chairmanship|board of directors|audit committee|nomination and remuneration|remuneration committee|ministry of|government of|representatives? from|corporate social responsibility|\bcsr\b|secretarial standards?|code of conduct|supplier code|human rights|esg standards?|environmental product declaration|\besic\b|provident fund|employee state insurance|gratuity|statutory dues)\b/i;
+const PROSE_PART_RE = /\b(?:clients?|customers?|suppliers?|vendors?|buyers?|offtakers?)\s+(?:include|includes|are|is|comprise|prioritiz\w*|expected|to abide|shall|must)\b/i;
+const NAME_BLOCKLIST_RE = /^(?:public sector undertakings?|central government(?: departments?)?|state governments?|original equipment manufacturers?(?:\s*\(oems?\))?|supplier code of conduct|nil(?:\s+c\.?\s*impact)?|i would say|india private|environment(?:al)?.*|employees? state insurance.*|gst|gstin|pan|tan|cin)$/i;
+
+const ABSTRACT_BRAND_RE = /\b(?:services?|products?|solutions?|platforms?|capabilities|digital|transformation|technologies|systems?|processes|practices?|standards?|policies|programs?|strategies?|strategy|outcomes?|sectors?|markets?|regions?|countries|economy|industry|business|growth|costs?|prices?|margins?)\b/i;
+const LEGAL_SUFFIX_RE = /\b(?:limited|ltd|pvt|private|plc|inc|corp|corporation|llc|llp|gmbh|pte|b\.v\.|s\.a\.s\.|sdn|bhd|pty|spa)\b\.?/i;
+const CONNECTOR_WORD = /^(?:and|of|the|for|in|on|&|\(|\)|-|\+|\/)$/i;
+
+/** True when a name is a plausible counterparty (company or brand), not prose. */
+export function isPlausibleCounterpartyName(raw: string, commodity = false): boolean {
+  const name = raw.replace(/\s+/g, ' ').trim();
+  if (name.length < 3 || name.length > 90) return false;
+  if (PROSE_WORD_RE.test(name)) return false;
+  if (PROSE_PART_RE.test(name)) return false;
+  if (GOV_SENTENCE_RE.test(name)) return false;
+  if (NAME_BLOCKLIST_RE.test(name)) return false;
+  if (/^\d/.test(name)) return false;
+  if (/[?!:;]/.test(name)) return false;
+  if (/\d/.test(name) && !/\b(3m|63)\b/i.test(name)) return false;
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words.length > 8) return false;
+  const hasSuffix = LEGAL_SUFFIX_RE.test(name);
+  if (commodity) {
+    if (words.length > 4) return false;
+    if (INPUT_NAME_JUNK_RE.test(name)) return false;
+    if (ABSTRACT_BRAND_RE.test(name)) return false;
+    return true;
+  }
+  if (!hasSuffix) {
+    if (ABSTRACT_BRAND_RE.test(name)) return false;
+    if (words.length > 5) return false;
+    // Brand / proper-noun lists: each token must start uppercase (or be an
+    // acronym / connector). This alone rejects "AI initiatives focused on…"
+    // and "VU Clients include Samsung".
+    for (const w of words) {
+      if (CONNECTOR_WORD.test(w)) continue;
+      if (!/^[A-Z0-9]/.test(w)) return false;
+    }
+    // A lone generic word is not enough.
+    if (words.length === 1 && /^(?:supplier|customer|client|vendor|other|others|etc|including)$/i.test(words[0])) return false;
+  } else {
+    if (!/^[A-Z]/.test(name)) return false;
+    if (words.length < 2) return false;
+  }
+  return true;
+}
+
+/** Equity securities only — mutual-fund units, ETFs, bonds and NCDs are not
+ *  operating companies with supply chains and have no Screener company page. */
+export function isEquitySecurity(name: string, symbol: string): boolean {
+  const n = (name ?? '').trim();
+  const s = (symbol ?? '').trim();
+  if (!n || !s) return false;
+  if (/mutual fund|exchange traded|\betf\b|index fund|gold fund|silver fund|liquid fund|overnight fund|gilt fund|money market|treasury|government of india|sovereign gold|\bsgb\b|non-convertible|debenture|\bncd\b|commercial paper|corporate bond|bond series|partly paid|warrants?|rights entitlement|securit|\bscheme\b|\bunits?\b|\breit\b|\binvit\b/i.test(n)) return false;
+  if (/^[\d.,% ]+$/.test(n) || /^[\d.]+\s*%/.test(n)) return false;
+  if (/^(?:ncd|bond|debenture|sgb|etf|mf)\b/i.test(s)) return false;
+  return true;
 }
 
 let UNIVERSE: LiteCo[] = [];
@@ -593,31 +765,41 @@ function sideFromSentence(l: string, selfSym?: string): 'supplier' | 'customer' 
 
 function mineIncludeLists(text: string, source: string, selfSym: string): DepRow[] {
   const rows: DepRow[] = [];
+  // "Customers include X, Y" is a list; "Customers are prioritizing X" is
+  // prose. Never trigger on "are/is" and require proper-noun shaped parts.
   const re =
-    /(?:major\s+)?(?:customers?|clients?|buyers?|offtakers?|suppliers?|vendors?)\s+(?:include|are|comprise|:)\s+(.{8,220}?)(?:\.|$)/gi;
+    /(?:major\s+)?(?:customers?|clients?|buyers?|offtakers?|suppliers?|vendors?)\s+(?:include|includes|comprise|comprises|such as|:)\s+(.{8,220}?)(?:\.|$)/gi;
   let m: RegExpExecArray | null;
   const flat = text.replace(/\s+/g, ' ');
   while ((m = re.exec(flat))) {
     const chunk = m[1];
     const l = (m[0] + ' ' + chunk).toLowerCase();
-    // "Suppliers are governed by…", "customers are based in…" are prose, not
-    // name lists; and a list introduced right after a related-party/group
-    // heading in an AR is a group-entity table, not a customer book.
-    if (/\b(governed by|aligned with|based in|located in|headquartered|incorporated in|listed on|engaged in|spread across|statutory dues|not applicable|family run)\b/i.test(chunk)) continue;
+    // Prose sentences that merely start with a heading-like phrase.
+    if (/external document|©|prioritiz|focused|focusing|expected to|abide by|comply with|governed by|aligned with|based in|located in|headquartered|incorporated in|listed on|engaged in|spread across|statutory dues|not applicable|family run/i.test(chunk)) continue;
+    if (PROSE_WORD_RE.test(chunk) || GOV_SENTENCE_RE.test(chunk)) continue;
+    if (/^[^.?!]{0,80}\b(?:are|is|will|would|can|could|should|may|might|must|have|has|had|deliver|delivering|provide|providing|support|supporting|enable|maintain|achieve|expand|launch|offer|reduce|increase|improve|manage|monitor|leverage|focus)\b/i.test(chunk)) continue;
     const beforeCtx = flat.slice(Math.max(0, m.index - 90), m.index);
     if (/related part|subsidiar|associate compan|joint venture|group entit|directorship/i.test(`${beforeCtx} ${m[0].slice(0, 40)}`)) continue;
     const side: 'supplier' | 'customer' = /supplier|vendor/.test(l) ? 'supplier' : 'customer';
-    const parts = chunk.split(/\s*(?:,|&| and |\band\b)\s*/).map((p) => p.trim()).filter((p) => p.length >= 3);
+    const parts = chunk.split(/\s*(?:,|;|&|\band\b)\s*/).map((p) => p.trim()).filter((p) => p.length >= 3);
+    if (parts.length > 20) continue;
     const share = parseShare(m[0]);
     for (const part of parts) {
+      const cleanedPart = part
+        .replace(/^(?:including|includes|and|or)\s+/i, '')
+        .replace(/\s+(?:etc\.?|and others|among others)\.?$/i, '')
+        .trim();
       // Table fragments ("Tejas Networks Limited 1 -") carry column numbers
       // inside the would-be name; real company names almost never do.
-      if (/\d/.test(part) && !/\b(3m|63)\b/i.test(part)) continue;
-      if (/\(esg\)/i.test(part)) continue;
-      const resolved = resolveByName(part, selfSym) ?? findListedInText(part, selfSym)[0];
-      const co = resolved && evidenceSupports(resolved, `${m[0]} ${part}`) ? resolved : null;
-      const fallback = co ? null : cleanDisplayName(part);
-      if (!co && (!fallback || isGarbageName(fallback))) continue;
+      if (/\d/.test(cleanedPart) && !/\b(3m|63)\b/i.test(cleanedPart)) continue;
+      if (/\(esg\)/i.test(cleanedPart)) continue;
+      if (PROSE_PART_RE.test(cleanedPart)) continue;
+      const resolved = resolveByName(cleanedPart, selfSym) ?? findListedInText(cleanedPart, selfSym)[0];
+      const co = resolved && evidenceSupports(resolved, `${m[0]} ${cleanedPart}`) ? resolved : null;
+      const fallback = co ? null : cleanDisplayName(cleanedPart);
+      if (!co) {
+        if (!fallback || isGarbageName(fallback) || !isPlausibleCounterpartyName(fallback)) continue;
+      }
       rows.push({
         name: co ? co.name : fallback!,
         symbol: co ? co.symbol : null,
@@ -651,9 +833,19 @@ function mineSentences(text: string, source: string, selfSym: string): DepRow[] 
       });
       continue;
     }
-    const kws = [...CUST_WORDS, ...SUP_WORDS, 'supplies to', 'sourced from', 'sold to'].filter((w) => l.includes(w));
-    if (!kws.length && !REL_VERBS.some((v) => l.includes(v)) && !REL_FRAMES.some((re) => re.test(sent))) continue;
-    if (!REL_VERBS.some((v) => l.includes(v)) && !REL_FRAMES.some((re) => re.test(sent))) continue;
+    // Governance / committee / board sentences name directors, not
+    // suppliers or customers. Drop them before any relation match.
+    if (GOV_SENTENCE_RE.test(sent)) continue;
+    const relPositions: number[] = [];
+    for (const v of REL_VERBS) {
+      const at = l.indexOf(v);
+      if (at >= 0) relPositions.push(at);
+    }
+    for (const re of REL_FRAMES) {
+      const m = re.exec(sent);
+      if (m && m.index != null) relPositions.push(m.index);
+    }
+    if (!relPositions.length) continue;
     const side = sideFromSentence(l, selfSym);
     if (!side) continue;
     const cos = findListedInText(sent, selfSym).filter((co) => evidenceSupports(co, sent));
@@ -662,6 +854,11 @@ function mineSentences(text: string, source: string, selfSym: string): DepRow[] 
     for (const co of cos) {
       const probe = co.core.find((t) => t.length >= 4 && l.includes(t)) ?? co.core[0] ?? '';
       const idx = l.indexOf(probe);
+      if (idx < 0) continue;
+      // The relationship phrase must sit near this counterparty — a name
+      // merely appearing elsewhere in a long sentence is not a dependency.
+      const nearest = Math.min(...relPositions.map((p) => Math.abs(p - idx)));
+      if (nearest > 150) continue;
       // Table fragments ("…Limited 1 7 Titan Company Limited 1 - …") are
       // entity lists from governance/RPT tables, not relational sentences:
       // require a relationship verb actually near this name.
@@ -698,21 +895,27 @@ function mineInputs(text: string, source: string): DepRow[] {
   const flat = text.replace(/\s+/g, ' ');
   const re = /raw materials?\s+(?:such as|like|including)\s+([^.]{5,240})/gi;
   let m: RegExpExecArray | null;
+  const RISK_LIST = /\b(?:risk|uncertain|adverse|may (?:affect|impact)|could (?:affect|impact)|laws?|regulations?|acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|foreign exchange|currency|exchange rate|interest rates?|geopolitical|supply chain disruptions?|changes in)\b/i;
   while ((m = re.exec(flat)) && rows.length < 20) {
     // Risk-factor lists ("changes in raw material prices, acts of god, tax
     // and accounting regulations…") split into fake inputs — skip matches
-    // introduced from a risk/uncertainty context.
+    // introduced from a risk/uncertainty context, or where the captured list
+    // itself is a boilerplate risk list.
     const before = flat.slice(Math.max(0, m.index - 140), m.index);
-    if (/\brisk|uncertain|adverse|may (?:affect|impact)|could (?:affect|impact)/i.test(before)) continue;
+    if (RISK_LIST.test(before)) continue;
+    if (RISK_LIST.test(m[1])) continue;
     const evidence = m[0].slice(0, 240);
-    for (const raw of m[1].split(/\s*,\s*/)) {
+    for (const raw of m[1].split(/\s*,\s*|\s+and\s+/)) {
       let p = raw.replace(/\b(?:amongst|among)\s+others\b/gi, '').replace(/[.;]+$/g, '').replace(/\s+etc\.?$/i, '').trim();
       p = p.split(/\b(?:which|that)\b/i)[0].replace(/^(?:and|or)\s+/i, '').trim();
-      if (p.length < 3 || p.length > 48) continue;
+      if (p.length < 3 || p.length > 40) continue;
       if (/^(others|etc|other|including)$/i.test(p)) continue;
+      if (p.split(/\s+/).length > 4) continue;
       // Price-move sentences ("the iron ore prices declined by 4") are not inputs.
-      if (/\b(declined|increased|decreased|dropped|surges?|prices? (of|declined|increased|rose|fell))\b/i.test(p)) continue;
-      if (/\b(acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in)\b/i.test(p)) continue;
+      if (/\b(declined|increased|decreased|dropped|surges?|prices? (?:of|declined|increased|rose|fell))\b/i.test(p)) continue;
+      if (/\b(acts of|terrorism|pandemics?|tax and accounting|pricing environment|rates or prices|foreign laws|changes in|laws?|regulations?|foreign exchange|currency|interest rates?|geopolitical)\b/i.test(p)) continue;
+      if (PROSE_WORD_RE.test(p)) continue;
+      if (/\b(?:cost|labour|labor|efficient|efficiency|operations?|benefits?|customers?|suppliers?|vendors?|products?|services?|standards?|policies|conditions?|demand|supply|markets?)\b/i.test(p)) continue;
       if (!/[a-z]/i.test(p)) continue;
       const name = titleCase(p);
       const k = name.toLowerCase();
@@ -737,7 +940,7 @@ function mineInputs(text: string, source: string): DepRow[] {
 // ---- RPT note miner (annual report) -----------------------------------------------
 
 const TOC_DENY = /overview|contents|performance|approach|value creation|report|annexure|notice|directors report|management discussion|corporate governance|business responsibility|joint ventures|subsidiaries|associates|key management|board of directors|related parties|amount paid|advances/i;
-const ENTITY_RE = /([A-Z][A-Za-z0-9&.,'()\- ]{3,60}?(?:Ltd|Limited|Private|GmbH|LLC|Pte|B\.V\.|S\.A\.S\.|Sdn|Bhd|Pty|K\.K\.|SpA|Corp|Holdings|Ventures))\b/g;
+const ENTITY_RE = /([A-Z][A-Za-z0-9&.,'()\- ]{2,60}?(?:Private Limited|Pvt\.? Limited|Pvt\.? Ltd\.?|Public Limited|Limited|Ltd\.?|GmbH|LLC|Pte\.?|B\.V\.|S\.A\.S\.|Sdn|Bhd|Pty|K\.K\.|SpA|Corp|Holdings|Ventures))\b/g;
 const LEAD_STRIP = /^(?:vendor|m\/s|ms\.?|shri|smt\.?)\s+/i;
 
 const EXACT_DENY = new Set([
@@ -766,11 +969,41 @@ function cleanRPTName(raw: string): string | null {
   if (['limited', 'ltd', 'private', 'pvt', 'corporation', 'company', 'enterprises'].includes(first)) return null;
   if (/ltd|limited|private|^pvt/i.test(first)) return null;
   if (/dividend|interest|remuneration/i.test(n)) return null;
-  if (/^(operation|formerly|details|detail|statement|total|balance|amount|nature|particulars|name of|sr\.?|s\.?\s?no)\b/i.test(n)) return null;
+  if (/^(operation|formerly|details|detail|statement|total|balance|amount|nature|particulars|name of|sr\.?|s\.?\s?no|customer|vendor|supplier|nil)\b/i.test(n)) return null;
   if (/-JV\b|\bJV of\b/i.test(n)) return null;
   if (TOC_DENY.test(n)) return null;
   if (EXACT_DENY.has(n.toLowerCase())) return null;
+  if (!isPlausibleCounterpartyName(n)) return null;
   return n;
+}
+
+/**
+ * First real rupee amount after a counterparty name on a related-party row.
+ * Row serial numbers ("188 Siddhikrupa…") and the "… Nil Customer 188 …"
+ * column sequence are not amounts; treating them as money made no-transaction
+ * rows look material.
+ */
+export function parseRptAmountAfterName(afterName: string): number | null {
+  const after = afterName.replace(/^[\s.:)\-–—*]+/, '');
+  for (const tok of after.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+    const at = tok.index ?? 0;
+    if (at > 150) break;
+    const before = after.slice(Math.max(0, at - 26), at);
+    const afterTok = after.slice(at + tok[0].length, at + tok[0].length + 36);
+    if (/\bNil\b/i.test(before)) continue;
+    const v = cleanAmountToken(tok[0]);
+    if (v == null || v <= 0 || v > AMOUNT_CAP) continue;
+    if (Number.isInteger(v) && v >= 1900 && v <= 2100) continue;
+    const bareSmall = !/[.,]/.test(tok[0]) && v < 1000;
+    if (bareSmall) {
+      // Next row's serial number or a table column label, not rupees.
+      if (/^\s*[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,4}\s+(?:Limited|Ltd\.?|Private|Pvt\.?)\b/.test(afterTok)) continue;
+      if (/^\s*(?:Customer|Vendor|Supplier|Sale of|Purchase of)\b/i.test(afterTok)) continue;
+      if (/\b(?:Customer|Vendor|Supplier|Nil|Sr\.?|S\.?\s?No)\b/i.test(before)) continue;
+    }
+    return v;
+  }
+  return null;
 }
 
 const SECTION_HEAD = /^\s*(?:[A-Z]\.|\(?[a-z]\)|\(?[ivx]+\)|\d{1,2}\.)?\s*(purchase of|sale of|sales|services received|services rendered|rendering of services|purchase|sale)\b/i;
@@ -820,12 +1053,30 @@ function nearbySentence(lines: string[], i: number, name: string): string | null
   return null;
 }
 
-function mineRPT(text: string, source: string, selfSym: string, selfName: string): DepRow[] {  const rows: DepRow[] = [];
+const RPT_TOP_HEAD = /related party (?:transactions|disclosures)/i;
+const GROUP_CONTEXT_HEAD = /(?:transactions?\s+with\s+)?(?:subsidiar(?:y|ies)|associate(?:s| companies)?|joint ventures?|key managerial personnel|promoters?|enterprises? owned|group entities|holding company|fellow subsidiar)/i;
+const GROUP_ROW_LABEL = /\b(?:subsidiary|associate|joint venture|fellow subsidiary|promoter|group entity|holding company|kmp|key managerial)\b/i;
+
+function mineRPT(text: string, source: string, selfSym: string, selfName: string): DepRow[] {
+  const rows: DepRow[] = [];
   const selfN = selfName.toLowerCase().replace(/[^a-z]/g, '').replace(/(ltd|limited|private|pvt)$/, '');
   const lines = text.split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l.length > 0);
   const seen = new Set<string>();
+  // Track the annual-report section we are in: group / subsidiary tables
+  // (AOC-1, "transactions with subsidiaries", promoter rows) are related-party
+  // disclosures, not market supply-chain counterparties. Listed group names
+  // still survive as real listed links.
+  let groupVeto = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (line.length <= 320) {
+      if (RPT_TOP_HEAD.test(line) && !GROUP_CONTEXT_HEAD.test(line)) groupVeto = false;
+      else if (GROUP_CONTEXT_HEAD.test(line) && !/(?:sale of|purchase of|rendering of)/i.test(line)) groupVeto = true;
+      if (/^(?:annexure|notes?\s+to|standalone|consolidated)\b/i.test(line)) {
+        // A new annexure/statement starts fresh; AOC-1 itself re-arms the veto.
+        if (!GROUP_CONTEXT_HEAD.test(line)) groupVeto = false;
+      }
+    }
     if (line.length > 600) continue;
     const short = line.length < 60;
     const window = short
@@ -838,11 +1089,14 @@ function mineRPT(text: string, source: string, selfSym: string, selfName: string
       if (!name) continue;
       const own = name.toLowerCase().replace(/[^a-z]/g, '').replace(/(ltd|limited|private|pvt)$/, '');
       if (own.includes(selfN) || selfN.includes(own)) continue;
-      const wide = `${lines[i - 1] ?? ''} ${window} ${lines[i + 1] ?? ''}`;
+      const listed = resolveByName(name, selfSym, true);
+      if (isIntraGroupUnlisted(name, selfName, listed, selfSym)) continue;
+      const wide = `${lines[i - 2] ?? ''} ${lines[i - 1] ?? ''} ${line} ${lines[i + 1] ?? ''}`;
       if (MNA_SKIP.test(wide)) continue;
       const above = headerSide(lines[i - 1]);
       const above2 = headerSide(lines[i - 2]);
       if (above === 'veto' || above2 === 'veto') continue;
+      if (!listed && groupVeto) continue;
       let side: 'supplier' | 'customer' | null = null;
       if (above === 'supplier' || above === 'customer') side = above;
       else if (above2 === 'supplier' || above2 === 'customer') side = above2;
@@ -854,8 +1108,11 @@ function mineRPT(text: string, source: string, selfSym: string, selfName: string
       // The counterparty's own amount sits right after its name on the row.
       // Searching the whole window borrows the NEXT entity's amount in dense
       // RPT tables (JSW Cement credited with Jindal Saw's figure, etc.).
-      const seg = window.slice(em.index, em.index + em[0].length + 130);
-      const amount = parseAmountAfter(seg, em[0].length);
+      const afterRaw = window.slice(em.index + em[0].length, em.index + em[0].length + 180);
+      // "… Sale of electricity Nil * Customer…" is a Nil transaction row;
+      // never let the next row's serial number become its amount.
+      const nilRow = /Nil\b/.test(afterRaw.slice(0, 120));
+      const amount = nilRow ? null : parseRptAmountAfterName(afterRaw);
       if (amount == null) {
         const before = window.slice(0, Math.max(0, em.index)).slice(-80);
         if (!/(sale of|sales to|supplied to|supplies to|purchase of|purchases from)[^.]{0,60}$/i.test(before)) continue;
@@ -877,16 +1134,16 @@ function mineRPT(text: string, source: string, selfSym: string, selfName: string
       if (/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2},? \d{4}|\b\d{1,2}-\d{1,2}-\d{2,4}|\b\d{1,2}\/\d{1,2}\/\d{2,4}/.test(window)
         && !SAME_LINE_SUP.test(window) && !SAME_LINE_CUST.test(window)) continue;
       if (amount === 0) continue;
-      const listed = resolveByName(name, selfSym, true);
-      if (isIntraGroupUnlisted(name, selfName, listed, selfSym)) continue;
       // Unlisted group entities tagged in the RPT table itself ("…Limited
       // Associate 4.33", "…Subsidiary", promoter/group-entity rows) are the
       // company's own group, not market counterparties. Listed names stay.
       if (!listed) {
-        const afterName = window.slice(em.index + em[0].length, em.index + em[0].length + 70);
-        const beforeName = window.slice(Math.max(0, em.index - 70), em.index);
-        if (/^\s*[-—:)]?\s*(subsidiary|associate|joint venture|fellow subsidiary|promoter|group entity|holding company)\b/i.test(afterName)
-          || /\b(subsidiary|associate|joint venture|fellow subsidiary|promoter|group entity)\s*[-—:]?\s*$/i.test(beforeName)) continue;
+        const afterName = window.slice(em.index + em[0].length, em.index + em[0].length + 90);
+        const beforeName = window.slice(Math.max(0, em.index - 80), em.index);
+        if (GROUP_ROW_LABEL.test(afterName) || GROUP_ROW_LABEL.test(beforeName)) continue;
+        if (/\b(?:subsidiar|associate compan|joint venture|aoc\s*-?\s*1|salient features of the financial statements of subsid)/i.test(wide)) continue;
+        // A "Nil" row has no transaction amount — not a supply dependency.
+        if (nilRow) continue;
         // Digit-soup evidence with no readable amount phrase: table exhaust.
         if (amount == null && isSoupEvidence(window)) continue;
       }
@@ -1233,8 +1490,15 @@ export function planQuarterDocs(rows: ConcallDoc[], qRead = Q_READ, pptCompanion
   rows.slice(0, Math.max(0, qRead)).forEach((row, i) => {
     const period = row.period ?? undefined;
     if (row.kind === 'transcript') {
-      push({ kind: 'quarter-transcript', label: period ? `Concall transcript ${period}` : 'Concall transcript', url: row.url, period: row.period });
-      if (i < pptCompanions && row.pptUrl) {
+      const hasCompanionTarget = i < pptCompanions && Boolean(row.pptUrl);
+      push({
+        kind: 'quarter-transcript',
+        label: period ? `Concall transcript ${period}` : 'Concall transcript',
+        url: row.url,
+        fallbackUrl: !hasCompanionTarget && row.pptUrl ? row.pptUrl : null,
+        period: row.period,
+      });
+      if (hasCompanionTarget && row.pptUrl) {
         push({ kind: 'quarter-ppt', label: period ? `Investor presentation ${period}` : 'Investor presentation', url: row.pptUrl, period: row.period });
       }
     } else {
@@ -1245,6 +1509,39 @@ export function planQuarterDocs(rows: ConcallDoc[], qRead = Q_READ, pptCompanion
 }
 
 /** The full target doc set for the deep read: ARs + quarters + ratings. */
+/** Concrete URLs to try for one target: primary, unwrapped PDF-viewer link,
+ *  then the same-quarter presentation companion (also unwrapped). */
+function docCandidates(doc: TargetDoc): { url: string; label: string }[] {
+  const out: { url: string; label: string }[] = [];
+  const seen = new Set<string>();
+  const push = (url: string | null | undefined, label: string) => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    out.push({ url, label });
+  };
+  const pushWithViewer = (url: string | null | undefined, label: string) => {
+    if (!url) return;
+    try {
+      const parsed = new URL(url);
+      const inner = parsed.searchParams.get('pdf');
+      if (inner) {
+        const abs = /^https?:\/\//i.test(inner) ? inner : new URL(inner, parsed.origin).href;
+        // Prefer the real PDF over the HTML viewer.
+        push(abs, label);
+        push(url, label);
+        return;
+      }
+    } catch { /* keep raw url */ }
+    push(url, label);
+  };
+  const fallbackLabel = doc.label.includes('presentation')
+    ? doc.label
+    : `${doc.label} (presentation)`;
+  pushWithViewer(doc.url, doc.label);
+  if (doc.fallbackUrl && doc.fallbackUrl !== doc.url) pushWithViewer(doc.fallbackUrl, fallbackLabel);
+  return out;
+}
+
 export function planTargetDocs(docs: Docs, arRead = AR_READ, qRead = Q_READ): TargetDoc[] {
   const ars: TargetDoc[] = docs.annualReports.slice(0, Math.max(0, arRead)).map((a) => ({
     kind: 'annual-report' as const, label: a.label, url: a.url, year: a.year,
@@ -1283,12 +1580,6 @@ function discoverDocsFromHtml(html: string): Docs {
     companyId: (html.match(/data-company-id="(\d+)"/) ?? [])[1] ?? null,
   };
 }
-
-async function fetchCompanyHtml(symbol: string): Promise<string> {
-  return fetchText(`https://www.screener.in/company/${encodeURIComponent(symbol)}/`);
-}
-
-
 
 // ---- rank / sanitize / reverse graph -----------------------------------------
 
@@ -1339,6 +1630,28 @@ export function rankDedupe(rows: DepRow[], note: string | null): { suppliers: De
   return { suppliers: pick('supplier'), customers: pick('customer'), note: pickedNote };
 }
 
+/** Only a stated concentration ("12% of revenue", "accounts for 15% of
+ *  purchases") is a share. A stray percentage elsewhere in a sentence
+ *  ("40% of wheat sourced", a shareholding %) is NOT a dependency weight. */
+export function explicitShare(evidence: string): number | null {
+  const ev = (evidence ?? '').replace(/\s+/g, ' ');
+  const m = ev.match(
+    /(\d{1,2}(?:\.\d+)?)\s*%\s+of\s+(?:the\s+)?(?:group'?s?\s+)?(?:consolidated\s+|standalone\s+)?(?:total\s+)?(?:revenue|sales|turnover|income|purchases|procurement|cost|raw materials?|material cost)/i,
+  );
+  if (m) {
+    const n = Number(m[1]);
+    if (n > 0 && n <= 100) return n;
+  }
+  const m2 = ev.match(
+    /(?:accounts?\s+for|contributes?|constitutes?|comprises?)\s+(?:about\s+|around\s+|nearly\s+)?(\d{1,2}(?:\.\d+)?)\s*%\s+of\s+(?:its\s+|the\s+)?(?:total\s+)?(?:revenue|sales|turnover|income|purchases|procurement|cost|raw materials?)/i,
+  );
+  if (m2) {
+    const n = Number(m2[1]);
+    if (n > 0 && n <= 100) return n;
+  }
+  return null;
+}
+
 function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | null {
   if (r.basis === 'disclosed-fact' || /diversified customer/i.test(r.name)) {
     return {
@@ -1353,19 +1666,21 @@ function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | nul
   if (r.basis === 'inferred-reverse') {
     if (!r.symbol || r.symbol === selfSym) return null;
     const co = BY_SYM.get(r.symbol);
+    const share = explicitShare(r.evidence ?? '');
     return {
       ...r,
       name: co?.name ?? r.name,
       symbol: r.symbol,
-      amount: r.amount ?? parseAmount(r.evidence),
-      share: r.share ?? parseShare(r.evidence),
+      amount: r.amount ?? null,
+      share,
     };
   }
   if (r.basis === 'disclosed-report' && r.evidence) {
     const inferred = sideFromSentence(r.evidence.toLowerCase(), selfSym);
     if (inferred) r = { ...r, side: inferred };
   }
-  const commodity = r.side === 'supplier' && /raw material/i.test(r.evidence ?? '');
+  const evidence = r.evidence ?? '';
+  const commodity = r.side === 'supplier' && /raw material/i.test(evidence);
   const name = cleanDisplayName(r.name) ?? (commodity ? titleCase(r.name.replace(/\s+/g, ' ').trim()) : null);
   if (!name || name.length < 3 || name.length > 90) return null;
   let listed = commodity
@@ -1373,20 +1688,43 @@ function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | nul
     : (r.basis === 'disclosed-rpt' ? resolveByName(name, selfSym, true) : resolveByName(name, selfSym))
     ?? (r.symbol && r.basis !== 'disclosed-report' ? BY_SYM.get(r.symbol) ?? null : null);
   if (listed && listed.symbol === selfSym) return null;
-  if (listed && !evidenceSupports(listed, r.evidence)) {
+  if (listed && !evidenceSupports(listed, evidence)) {
     if (r.basis === 'disclosed-report') return null;
     listed = null;
   }
   if (isIntraGroupUnlisted(name, selfName, listed, selfSym)) return null;
   if (!listed && !commodity && isGarbageName(name)) return null;
-  const rawAmount = commodity ? null : (r.amount ?? parseAmount(r.evidence));
+  // Real counterparties only: prose fragments and governance/policy phrases
+  // ("Supplier Code of Conduct", "Environment (HSE) requirements") are not
+  // companies, and unlisted group/promoter rows are not market links.
+  if (!listed && !commodity) {
+    if (r.basis === 'disclosed-report' && GOV_SENTENCE_RE.test(evidence)) return null;
+    if (r.basis === 'disclosed-rpt' && GROUP_ROW_LABEL.test(evidence)) return null;
+    if (r.basis === 'disclosed-rpt' && /Nil\b\s*\*?\s*(?:Customer|Vendor|Supplier)\b/i.test(evidence)) return null;
+    // Legacy bug: the next row's serial was stored as this row's amount
+    // ("… Nil * Customer 188 Siddhi…"). Such rows are table exhaust.
+    if (r.basis === 'disclosed-rpt' && /\b(?:Customer|Vendor|Supplier)\s+\d{1,4}\s*[A-Z][a-z]/.test(evidence)) return null;
+    if (!isPlausibleCounterpartyName(name, false)) return null;
+    if (r.basis === 'disclosed-rpt' && /\bNil\b/.test(evidence) && !r.amount) return null;
+  }
+  if (commodity) {
+    if (!isPlausibleCounterpartyName(name, true)) return null;
+    if (/\b(?:rates? or prices|laws? and regulations|acts of god|terrorism|pandemics?|pricing environment|changes in)\b/i.test(evidence)) return null;
+  }
+  if (!commodity && r.basis === 'disclosed-report' && GOV_SENTENCE_RE.test(evidence)) return null;
+  if (/independent reasonable assurance|statutory audit|assurance provider/i.test(evidence)) return null;
+  // Only related-party rows carry a rupee amount. Sentence rows otherwise
+  // picked up contract years / shareholding % as if they were money.
+  const rawAmount = commodity ? null
+    : r.basis === 'disclosed-rpt'
+      ? (r.amount ?? parseAmount(evidence))
+      : null;
   // Stored rows from older engines can carry glued digit-run amounts
   // (1.9e15) — outside the plausible cap they count as no amount at all.
   const amount = rawAmount != null && rawAmount > 0 && rawAmount <= AMOUNT_CAP ? rawAmount : null;
   // Unlisted RPT row whose only evidence is digit soup is table exhaust.
-  if (!listed && !commodity && r.basis === 'disclosed-rpt' && amount == null && isSoupEvidence(r.evidence ?? '')) return null;
-  if (/independent reasonable assurance|statutory audit|assurance provider/i.test(r.evidence ?? '')) return null;
-  const share = commodity ? null : (r.share ?? parseShare(r.evidence));
+  if (!listed && !commodity && r.basis === 'disclosed-rpt' && amount == null && isSoupEvidence(evidence)) return null;
+  const share = commodity ? null : explicitShare(evidence);
   return {
     ...r,
     name: listed ? listed.name : name,
@@ -1414,22 +1752,28 @@ function sanitizeEntry(entry: DepEntry, selfSym: string, selfName: string): DepE
 function applyReverseGraph(data: Record<string, DepEntry>, names: Map<string, string>): void {
   const additions: { sym: string; row: DepRow }[] = [];
   for (const [sym, entry] of Object.entries(data)) {
-    const selfName = names.get(sym) ?? entry.suppliers[0]?.via?.name ?? sym;
+    const selfName = names.get(sym)
+      ?? (entry as DepEntry & { name?: string }).name
+      ?? entry.suppliers[0]?.via?.name
+      ?? sym;
     for (const r of [...entry.suppliers, ...entry.customers]) {
       if (!r.symbol || r.symbol === sym) continue;
       if (r.basis === 'disclosed-fact' || r.basis === 'inferred-reverse') continue;
       const opposite: 'supplier' | 'customer' = r.side === 'customer' ? 'supplier' : 'customer';
+      const quote = (r.evidence ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
       additions.push({
         sym: r.symbol,
         row: {
           name: selfName,
           symbol: sym,
           side: opposite,
-          evidence: `Named as ${r.side} in ${sym}'s ${r.source}`,
+          evidence: quote
+            ? `Named as ${r.side} in ${sym}'s ${r.source} — “${quote}”`
+            : `Named as ${r.side} in ${sym}'s ${r.source}`,
           source: `${sym} · ${r.source}`,
           basis: 'inferred-reverse',
-          amount: r.amount ?? null,
-          share: r.share ?? null,
+          amount: r.basis === 'disclosed-rpt' ? (r.amount ?? null) : null,
+          share: explicitShare(r.evidence ?? ''),
           via: { symbol: sym, name: selfName },
         },
       });
@@ -1487,13 +1831,22 @@ function rowKey(r: DepRow): string {
  * fetched, and their rows merge into the previous entry. `html` lets the
  * watch pass hand over the page it already downloaded.
  */
-async function processSymbol(symbol: string, selfName: string, prev: DepEntry | null, html?: string): Promise<DepEntry> {
+async function processSymbol(symbol: string, selfName: string, prev: DepEntry | null, html?: string, pageUrlHint?: string | null): Promise<DepEntry | null> {
   const now = new Date().toISOString();
   let docs: Docs;
-  try {
-    docs = discoverDocsFromHtml(html ?? (await fetchCompanyHtml(symbol)));
-  } catch {
-    return prev ? { ...prev, watchCheckedAt: now } : slimNoPageEntry(now);
+  let resolvedUrl: string | null = pageUrlHint ?? prev?.pageUrl ?? null;
+  if (html) {
+    docs = discoverDocsFromHtml(html);
+  } else {
+    const page = await fetchCompanyPage(symbol, selfName, prev?.pageUrl ?? null);
+    if (!page.ok) {
+      if (!page.pageFound) return prev ? { ...prev, watchCheckedAt: now } : slimNoPageEntry(now);
+      // Transient failure (timeout/5xx/rate limit): never park the stock on
+      // the no-page fuse; keep the previous entry and retry next run.
+      return prev ? { ...prev, watchCheckedAt: now } : null;
+    }
+    resolvedUrl = page.pageUrl;
+    docs = discoverDocsFromHtml(page.html);
   }
 
   const targets = planTargetDocs(docs);
@@ -1520,19 +1873,36 @@ async function processSymbol(symbol: string, selfName: string, prev: DepEntry | 
         push(mineSentences(clean, doc.label, symbol));
         push(mineInputs(clean, doc.label));
         factors.push(...mineFactors(clean, doc.label));
+        readHashes.add(docHash(doc.url));
+        newSources.push({ label: doc.label, url: doc.url });
       } else {
-        const pdf = await tryOnce(() => fetchPdfText(doc.url));
+        let usedUrl = doc.url;
+        let label = doc.label;
+        let pdf: { text: string; pages: number } | null = null;
+        // Many companies host transcripts behind a site PDF viewer
+        // (?pdf=/path/file.pdf) or a flaky CDN, while BSE lists the same
+        // quarter's presentation as a clean PDF. Try the unwrapped PDF link
+        // first, then the companion instead of losing the quarter.
+        for (const cand of docCandidates(doc)) {
+          pdf = await tryOnce(() => fetchPdfText(cand.url));
+          if (pdf) {
+            usedUrl = cand.url;
+            label = cand.label;
+            break;
+          }
+        }
         if (!pdf) { docsFailed += 1; continue; }
         if (doc.kind === 'annual-report') {
-          push(mineRPT(pdf.text, doc.label, symbol, selfName));
+          push(mineRPT(pdf.text, label, symbol, selfName));
           if (!geoCandidate) geoCandidate = mineRevenueGeo(pdf.text);
         }
-        push(mineSentences(pdf.text, doc.label, symbol));
-        push(mineInputs(pdf.text, doc.label));
-        factors.push(...mineFactors(pdf.text, doc.label));
+        push(mineSentences(pdf.text, label, symbol));
+        push(mineInputs(pdf.text, label));
+        factors.push(...mineFactors(pdf.text, label));
+        readHashes.add(docHash(doc.url));
+        if (usedUrl !== doc.url) readHashes.add(docHash(usedUrl));
+        newSources.push({ label, url: usedUrl });
       }
-      readHashes.add(docHash(doc.url));
-      newSources.push({ label: doc.label, url: doc.url });
     } catch {
       docsFailed += 1;
     }
@@ -1602,6 +1972,7 @@ async function processSymbol(symbol: string, selfName: string, prev: DepEntry | 
     suppliers: ranked.suppliers,
     customers: ranked.customers,
     sources,
+    pageUrl: resolvedUrl,
     checkedAt: now,
     note: ranked.note,
     engineVersion: ENGINE_VERSION,
@@ -1718,7 +2089,7 @@ async function main(): Promise<void> {
   }));
 
   const analysisSyms = new Set(analysisEntries.map((e) => e.symbol));
-  const uni = loadUniverseFile();
+  const uni = loadUniverseFile().filter((u) => isEquitySecurity(u.name, u.symbol));
   const merged = new Map<string, { symbol: string; name: string }>();
   for (const u of uni) merged.set(u.symbol, { symbol: u.symbol, name: u.name });
   for (const e of analysisEntries) merged.set(e.symbol, { symbol: e.symbol, name: e.name });
@@ -1765,6 +2136,12 @@ async function main(): Promise<void> {
 
   const prev = loadStore();
   const data: Record<string, DepEntry> = { ...(prev?.data ?? {}) };
+  // Keep only operating equities in scope (drop legacy mutual-fund units /
+  // bonds that had no company page and inflated the coverage denominator).
+  const allowed = new Set(covered.map((e) => e.symbol));
+  for (const sym of Object.keys(data)) {
+    if (!allowed.has(sym)) delete data[sym];
+  }
 
   // Drop previous reverse edges and rebuild from cleaned disclosed rows so
   // a side-correction never compounds an inverted link.
@@ -1793,12 +2170,13 @@ async function main(): Promise<void> {
     return false;
   };
 
-  // Deep tiers: never-read first, then shallow (target docs unread),
-  // then complete-but-stale oldest-first. Within unread/shallow tiers the
-  // largest market caps go first so value lands before breadth.
+  // Deep tiers: never-read OR engine-old entries first (largest market cap
+  // first, so quality upgrades land on the names people actually open),
+  // then shallow (target docs unread), then complete-but-stale oldest-first.
   const deepTier = (sym: string): number => {
     const e = data[sym];
     if (!e) return 0;
+    if ((e.engineVersion ?? 0) < ENGINE_VERSION) return 0;
     if (e.coverage?.pageFound && !e.coverage.complete) return 1;
     if (e.coverage?.pageFound === false) return 3;
     return 2;
@@ -1813,7 +2191,10 @@ async function main(): Promise<void> {
       const db = Date.parse(data[b.symbol]?.checkedAt ?? '') || 0;
       if (da !== db) return da - db;
     }
-    return b.marketCap - a.marketCap;
+    const ma = a.marketCap || capBySym.get(a.symbol)?.marketCap || 0;
+    const mb = b.marketCap || capBySym.get(b.symbol)?.marketCap || 0;
+    if (ma !== mb) return mb - ma;
+    return a.symbol.localeCompare(b.symbol);
   });
   if (ONLY.length) {
     todo = ONLY.map((sym) => capBySym.get(sym) ?? {
@@ -1863,10 +2244,14 @@ async function main(): Promise<void> {
       try {
         const prevEntry = data[c.symbol] ?? null;
         const entry = await processSymbol(c.symbol, c.name, prevEntry);
+        if (!entry) {
+          console.log(`deps: ${c.symbol} transient fetch failure — will retry`);
+          continue;
+        }
         const n = entry.suppliers.length + entry.customers.length;
         // A no-page slim entry is stored deliberately: it parks the symbol
         // on the 30-day retry fuse instead of re-burning a slot every run.
-        // A failed page re-check over a real previous entry keeps that entry
+        // A transient failure over a real previous entry keeps that entry
         // (processSymbol returns it with only watchCheckedAt bumped).
         data[c.symbol] = sanitizeEntry(entry, c.symbol, c.name);
         if (n > 0) withRows += 1;
@@ -1887,24 +2272,55 @@ async function main(): Promise<void> {
   }
 
   // ---- watch pass: detect NEW quarterly results / annual reports ----
-  // Page-only checks; a changed doc set (new hash) is read immediately
-  // while upgrade budget remains, otherwise the symbol keeps its old
+  // Page-only checks (parallel, no PDFs); a changed doc set (new hash on a
+  // newly listed quarterly result / annual report) is read immediately while
+  // upgrade budget remains, otherwise the symbol keeps its old
   // watchCheckedAt and stays at the front of the next watch queue.
+  interface WatchCheck {
+    c: { symbol: string; name: string };
+    html: string;
+    pageUrl: string;
+    docs: Docs;
+    targets: TargetDoc[];
+    fresh: TargetDoc[];
+  }
+  const checks: (WatchCheck | null)[] = new Array(watchList.length).fill(null);
+  let watchCursor = 0;
+  const watchWorker = async () => {
+    while (true) {
+      const idx = watchCursor;
+      watchCursor += 1;
+      if (idx >= watchList.length) return;
+      const c = watchList[idx];
+      const prevEntry = data[c.symbol];
+      if (!prevEntry) continue;
+      try {
+        const page = await fetchCompanyPage(c.symbol, c.name, prevEntry.pageUrl ?? null);
+        if (!page.ok) continue;
+        const docs = discoverDocsFromHtml(page.html);
+        const targets = planTargetDocs(docs);
+        const stored = new Set(prevEntry.readDocHashes ?? []);
+        const fresh = targets.filter((t) => !stored.has(docHash(t.url)));
+        checks[idx] = { c, html: page.html, pageUrl: page.pageUrl, docs, targets, fresh };
+      } catch { /* retried next run */ }
+    }
+  };
+  if (watchList.length) {
+    await Promise.all(Array.from({ length: Math.min(6, watchList.length) }, watchWorker));
+  }
   let watchUpgrades = 0;
   let watchDeferred = 0;
-  for (const c of watchList) {
+  for (const chk of checks) {
+    if (!chk) continue;
+    const { c, html, pageUrl, docs, targets, fresh } = chk;
     const prevEntry = data[c.symbol];
     if (!prevEntry) continue;
     try {
-      const html = await tryOnce(() => fetchCompanyHtml(c.symbol));
-      if (!html) continue;
-      const docs = discoverDocsFromHtml(html);
-      const targets = planTargetDocs(docs);
-      const stored = new Set(prevEntry.readDocHashes ?? []);
-      const fresh = targets.filter((t) => !stored.has(docHash(t.url)));
+      if (pageUrl && prevEntry.pageUrl !== pageUrl) prevEntry.pageUrl = pageUrl;
       if (!fresh.length) {
         prevEntry.watchCheckedAt = new Date().toISOString();
         if (prevEntry.coverage) {
+          const stored = new Set(prevEntry.readDocHashes ?? []);
           prevEntry.coverage = {
             ...prevEntry.coverage,
             quartersAvailable: Math.min(docs.concallRows.length, Q_READ),
@@ -1919,7 +2335,8 @@ async function main(): Promise<void> {
         continue;
       }
       watchUpgrades += 1;
-      const entry = await processSymbol(c.symbol, c.name, prevEntry, html);
+      const entry = await processSymbol(c.symbol, c.name, prevEntry, html, pageUrl);
+      if (!entry) continue;
       data[c.symbol] = sanitizeEntry(entry, c.symbol, c.name);
       console.log(`deps: watch ${c.symbol} NEW ${fresh.map((f) => f.label).join(', ')} → read (${data[c.symbol].suppliers.length}S/${data[c.symbol].customers.length}C)`);
     } catch (e) {
