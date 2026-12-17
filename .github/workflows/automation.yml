@@ -599,11 +599,13 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-      # Carry concurrent work (e.g. a user-triggered Import Symbol run that
-      # landed on automation-data after this run's pre-stage) into our output,
-      # so the force-push below never orphans it.
+      # Carry concurrent work (e.g. a user-triggered Import Symbol run, or the
+      # 2-hourly concalls / stockanalysis / dependencies jobs that landed on
+      # automation-data after this run's pre-stage) into our output, so the
+      # force-push below never orphans it. Runs for EVERY mode: market-hours
+      # news runs used to skip this step and force-push a main-based tree that
+      # wiped the concalls book and cc/ files on automation-data.
       - name: Merge concurrent imports (artifacts union)
-        if: env.MODE == 'full'
         run: node scripts/ci/persist-artifacts.mjs
 
       # Data-release gate: a malformed or impossible artifact must never reach

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ConcallBrief, ConcallEntry, ConcallImpact, ConcallSwot, PeerInfo } from '../types';
+import type { ConcallBrief, ConcallEntry, ConcallImpact, ConcallSection, ConcallSwot, PeerInfo } from '../types';
 import { fetchWithTimeout } from '../api';
 import { isUsableSummary } from '../lib/concallMine';
 import type { AiBrief, CompareResult, CompareSide } from '../lib/concallAi';
@@ -138,6 +138,27 @@ function withRead(call: ConcallBrief, ai: AiBrief | undefined): ConcallBrief {
   };
 }
 
+/** Short chip label: the fiscal quarter when known, otherwise the call month. */
+function callLabel(call: ConcallBrief): string {
+  return call.quarter?.trim() || call.period || '—';
+}
+
+function isStructuredCall(call: ConcallBrief | null | undefined): call is ConcallBrief & { sections: ConcallSection[] } {
+  return Boolean(call?.sections?.length);
+}
+
+/** Honest source label + link for a concall read, when it came from StockAnalysis or AI. */
+function sourceBadgeOf(call: ConcallBrief): { label: string; href: string | null; kind: 'stockanalysis' | 'ai' | 'other' } | null {
+  const origin = call.origin ?? call.source;
+  if (origin === 'stockanalysis') {
+    return { label: call.sourceLabel || 'StockAnalysis · Quartr summary', href: call.sourceUrl || call.url, kind: 'stockanalysis' };
+  }
+  if (origin === 'openrouter' || origin === 'ai') {
+    return { label: call.sourceLabel || (origin === 'ai' ? 'Free AI summary' : 'OpenRouter AI summary'), href: call.url, kind: 'ai' };
+  }
+  return null;
+}
+
 function sideOf(symbol: string, call: ConcallBrief, ai: AiBrief | undefined): CompareSide {
   const shown = withRead(call, ai);
   const points = [
@@ -176,6 +197,46 @@ function SwotGrid({ swot }: { swot: ConcallSwot }) {
           )) : <p className="cc-li">Not stated in this call.</p>}
         </div>
       ))}
+    </div>
+  );
+}
+
+function SectionCard({ section }: { section: ConcallSection }) {
+  const [expanded, setExpanded] = useState(false);
+  const LIMIT = 4;
+  const points = expanded ? section.points : section.points.slice(0, LIMIT);
+  const hidden = section.points.length - points.length;
+  return (
+    <article className="cc-sec">
+      <h4 className="cc-sec-h">{section.heading}</h4>
+      <ul className="cc-sec-list">
+        {points.map((p) => <li key={p}>{p}</li>)}
+      </ul>
+      {hidden > 0 && (
+        <button type="button" className="cc-sec-more" onClick={() => setExpanded(true)}>
+          Show {hidden} more
+        </button>
+      )}
+    </article>
+  );
+}
+
+/** Structured summary blocks (StockAnalysis/Quartr or OpenRouter fallback). */
+function StructuredSections({ sections }: { sections: ConcallSection[] }) {
+  const exec = sections.filter((s) => /executive\s+summary/i.test(s.heading));
+  const rest = sections.filter((s) => !/executive\s+summary/i.test(s.heading));
+  return (
+    <div className="cc-sec-wrap">
+      {exec.map((s) => (
+        <ul key={s.heading} className="cc-highlights cc-exec-list">
+          {s.points.map((p) => <li key={p} className="cc-li">{p}</li>)}
+        </ul>
+      ))}
+      {rest.length > 0 && (
+        <div className="cc-sec-grid">
+          {rest.map((s) => <SectionCard key={s.heading} section={s} />)}
+        </div>
+      )}
     </div>
   );
 }
@@ -224,7 +285,7 @@ function CallSelect({ label, value, onChange, calls }: {
       <span>{label}</span>
       <select className="ts-select" value={value} onChange={(e) => onChange(Number(e.target.value))}>
         {calls.map((c, i) => (
-          <option key={`${c.url}-${i}`} value={i}>{c.period ?? `Call ${i + 1}`}</option>
+          <option key={`${c.url}-${i}`} value={i}>{callLabel(c)}</option>
         ))}
       </select>
     </label>
@@ -341,7 +402,7 @@ function Versus({
         <label className="cc-field">
           <span>Their call</span>
           <select className="ts-select" value={c1.length ? Math.min(q1, c1.length - 1) : 0} onChange={(e) => setQ1(Number(e.target.value))} disabled={!c1.length}>
-            {c1.length ? c1.map((c, i) => <option key={c.url} value={i}>{c.period ?? `Call ${i + 1}`}</option>) : <option value={0}>{loadingPeers ? 'Loading…' : 'No read yet'}</option>}
+            {c1.length ? c1.map((c, i) => <option key={c.url} value={i}>{callLabel(c)}</option>) : <option value={0}>{loadingPeers ? 'Loading…' : 'No read yet'}</option>}
           </select>
         </label>
         <label className="cc-field">
@@ -353,7 +414,7 @@ function Versus({
         <label className="cc-field">
           <span>Their call</span>
           <select className="ts-select" value={c2.length ? Math.min(q2, c2.length - 1) : 0} onChange={(e) => setQ2(Number(e.target.value))} disabled={!c2.length}>
-            {c2.length ? c2.map((c, i) => <option key={c.url} value={i}>{c.period ?? `Call ${i + 1}`}</option>) : <option value={0}>{loadingPeers ? 'Loading…' : 'No read yet'}</option>}
+            {c2.length ? c2.map((c, i) => <option key={c.url} value={i}>{callLabel(c)}</option>) : <option value={0}>{loadingPeers ? 'Loading…' : 'No read yet'}</option>}
           </select>
         </label>
       </div>
@@ -440,9 +501,11 @@ export default function ConcallPanel({
   const ai = call?.url ? reads[call.url] ?? cachedRead(call.url) ?? undefined : undefined;
   const shown = call ? withRead(call, ai) : null;
   const phaseNow = call?.url ? phase[call.url] : undefined;
+  const structured = isStructuredCall(shown);
+  const sourceBadge = shown ? sourceBadgeOf(shown) : null;
   // Where the tone chip's value came from: the stored nightly keyword score,
-  // or a free-AI read made this session (withRead swaps the tone in).
-  const toneSource = ai ? 'AI read' : 'keyword heuristic';
+  // a StockAnalysis/OpenRouter summary, or a free-AI read made this session.
+  const toneSource = ai ? 'AI read' : structured ? (sourceBadge?.kind === 'stockanalysis' ? 'Quartr summary' : 'AI summary') : 'keyword heuristic';
 
   // Reading is opt-in. Firing this on render burned the free provider's quota
   // before anyone had asked for a summary, and left a cooldown notice on
@@ -513,7 +576,7 @@ export default function ConcallPanel({
       return (
         <div className="panel reveal" style={{ marginBottom: 16 }}>
           <div className="panel-title">
-            <h3>Concall · {shown.period ?? 'latest'}</h3>
+            <h3>Concall · {callLabel(shown)}</h3>
           </div>
           <div className="empty cc-empty-fetch">
             <div>This call is listed. The transcript has not been read yet.</div>
@@ -529,9 +592,10 @@ export default function ConcallPanel({
     return (
       <div className="panel reveal" style={{ marginBottom: 16 }}>
         <div className="panel-title">
-          <h3>Concall · {shown.period ?? 'latest'}</h3>
-          <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span>
+          <h3>Concall · {callLabel(shown)}</h3>
+          <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={structured ? 'Tone of the structured summary.' : ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span>
         </div>
+        {sourceBadge && <div className="hint cc-meta"><span className={`cc-badge ${sourceBadge.kind}`} title={sourceBadge.kind === 'stockanalysis' ? 'AI-generated summary by Quartr, via StockAnalysis.com' : 'AI-generated summary from the earnings call transcript'}>{sourceBadge.label}</span></div>}
         <p className="cc-lead">{lead}</p>
         {status && <div className="cc-status" style={{ marginTop: -4, marginBottom: 8 }}>{status}</div>}
         {onOpen && <button className="btn slim" type="button" onClick={onOpen}>Open concalls</button>}
@@ -568,14 +632,29 @@ export default function ConcallPanel({
         <div className="panel">
           <div className="cc-quarters">
             {calls.map((c, i) => (
-              <button key={`${c.url}-${i}`} type="button" className={i === safePick ? 'on' : ''} onClick={() => setPick(i)}>
-                {c.period ?? `Call ${i + 1}`}
+              <button
+                key={`${c.url}-${i}`}
+                type="button"
+                className={i === safePick ? 'on' : ''}
+                title={c.eventDate ? when(c.eventDate) : c.period ?? undefined}
+                onClick={() => setPick(i)}
+              >
+                {callLabel(c)}
               </button>
             ))}
           </div>
           <div className="panel-title">
-            <h3>Concall · {shown.period ?? symbol}</h3>
-            {isUsableSummary(shown.summary) ? <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span> : null}
+            <h3>Concall · {callLabel(shown)}</h3>
+            {isUsableSummary(shown.summary) ? <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={structured ? 'Tone of the structured summary.' : ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span> : null}
+          </div>
+          <div className="hint cc-meta">
+            {shown.eventDate && <span>Call {when(shown.eventDate)}</span>}
+            {shown.quarter && shown.period && <span>{shown.period}</span>}
+            {sourceBadge && (
+              <span className={`cc-badge ${sourceBadge.kind}`} title={sourceBadge.kind === 'stockanalysis' ? 'AI-generated summary by Quartr, via StockAnalysis.com' : 'AI-generated summary from the earnings call transcript'}>{sourceBadge.label}</span>
+            )}
+            {shown.kind === 'presentation' && <span>Read from the investor presentation — transcript not filed</span>}
+            {entry.readAt && <span>Updated {when(entry.readAt)}</span>}
           </div>
           {isUsableSummary(shown.summary) ? <p className="cc-lead">{shown.summary}</p> : (
             <div className="empty cc-empty-fetch">
@@ -587,33 +666,52 @@ export default function ConcallPanel({
               )}
             </div>
           )}
-          {shown.eventDate ? <div className="hint" style={{ marginBottom: 8 }}>Call {when(shown.eventDate)}</div> : null}
-          {shown.kind === 'presentation' ? <div className="hint" style={{ marginBottom: 8 }}>The transcript is not published as a file. This is read from the investor presentation.</div> : null}
           {status && <div className="cc-status" style={{ marginBottom: 10 }}>{status}</div>}
-          {shown.highlights.length > 0 && isUsableSummary(shown.summary) && (
-            <ul style={{ margin: '0 0 8px', paddingLeft: 18 }}>
-              {shown.highlights.map((h) => <li key={h} className="cc-li">{h}</li>)}
-            </ul>
-          )}
-          {isUsableSummary(shown.summary) && (
+          {structured && isUsableSummary(shown.summary) ? (
+            <StructuredSections sections={shown.sections} />
+          ) : (
             <>
-              <BriefSection title="Financial highlights" hint="from the call" lines={shown.financials} />
-              <BriefSection title="Outlook and guidance" hint="from the call" lines={shown.outlook} />
-              <BriefSection title="Risks and watch-outs" hint="from the call" lines={shown.risks} />
+              {shown.highlights.length > 0 && isUsableSummary(shown.summary) && (
+                <ul style={{ margin: '0 0 8px', paddingLeft: 18 }}>
+                  {shown.highlights.map((h) => <li key={h} className="cc-li">{h}</li>)}
+                </ul>
+              )}
+              {isUsableSummary(shown.summary) && (
+                <>
+                  <BriefSection title="Financial highlights" hint="from the call" lines={shown.financials} />
+                  <BriefSection title="Outlook and guidance" hint="from the call" lines={shown.outlook} />
+                  <BriefSection title="Risks and watch-outs" hint="from the call" lines={shown.risks} />
+                </>
+              )}
             </>
           )}
           <div className="cc-actions">
-            <button className="btn slim" type="button" onClick={() => setSwotOpen((open) => !open)} disabled={!shown.swot}>
-              {swotOpen ? 'Hide SWOT' : 'Show SWOT'}
-            </button>
-            {isUsableSummary(shown.summary) && !ai && phaseNow !== 'reading' && (
+            {!structured && (
+              <button className="btn slim" type="button" onClick={() => setSwotOpen((open) => !open)} disabled={!shown.swot}>
+                {swotOpen ? 'Hide SWOT' : 'Show SWOT'}
+              </button>
+            )}
+            {!structured && isUsableSummary(shown.summary) && !ai && phaseNow !== 'reading' && (
               <button className="btn slim" type="button" onClick={() => runRead(call.url, excerptOf(call))}>AI Summary</button>
             )}
-            <a className="btn slim" href={shown.url} target="_blank" rel="noopener noreferrer">
-              {shown.kind === 'presentation' ? 'Presentation' : 'Transcript'}
-            </a>
+            {structured && sourceBadge?.href && (
+              <a className="btn slim" href={sourceBadge.href} target="_blank" rel="noopener noreferrer">
+                {sourceBadge.kind === 'stockanalysis' ? 'Summary on StockAnalysis' : 'Transcript'}
+              </a>
+            )}
+            {shown.slidesUrl && (
+              <a className="btn slim" href={shown.slidesUrl} target="_blank" rel="noopener noreferrer">Slides</a>
+            )}
+            {shown.reportUrl && (
+              <a className="btn slim" href={shown.reportUrl} target="_blank" rel="noopener noreferrer">Quarterly report</a>
+            )}
+            {!(structured && sourceBadge?.href === shown.url) && (
+              <a className="btn slim" href={shown.url} target="_blank" rel="noopener noreferrer">
+                {structured ? 'Full transcript' : shown.kind === 'presentation' ? 'Presentation' : 'Transcript'}
+              </a>
+            )}
           </div>
-          {swotOpen && shown.swot && <SwotGrid swot={shown.swot} />}
+          {!structured && swotOpen && shown.swot && <SwotGrid swot={shown.swot} />}
         </div>
       ) : (
         <div className="panel">
@@ -748,12 +846,20 @@ export default function ConcallPanel({
                       const isPpt = c.kind === 'presentation';
                       return (
                         <tr key={`${c.url}-${i}`}>
-                          <td>{c.period ?? `Call ${i + 1}`}</td>
+                          <td>{callLabel(c)}</td>
                           <td className="mono">{when(c.eventDate)}</td>
                           <td>
-                            <a href={c.url} target="_blank" rel="noopener noreferrer">{isPpt ? 'PPT' : 'Transcript'}</a>
+                            <a href={c.url} target="_blank" rel="noopener noreferrer">
+                              {isPpt ? 'PPT' : c.source === 'stockanalysis' || c.origin === 'stockanalysis' ? 'Summary' : 'Transcript'}
+                            </a>
                             {c.pptUrl && !isPpt && (
                               <> · <a href={c.pptUrl} target="_blank" rel="noopener noreferrer">PPT</a></>
+                            )}
+                            {c.slidesUrl && (
+                              <> · <a href={c.slidesUrl} target="_blank" rel="noopener noreferrer">Slides</a></>
+                            )}
+                            {c.reportUrl && (
+                              <> · <a href={c.reportUrl} target="_blank" rel="noopener noreferrer">Report</a></>
                             )}
                             {c.recUrl && (
                               <> · <a href={c.recUrl} target="_blank" rel="noopener noreferrer">REC</a></>

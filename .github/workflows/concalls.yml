@@ -8,7 +8,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: concall-read
+  # Shares the pipeline lock with automation.yml / dependencies.yml: the
+  # nightly automation force-pushes automation-data, so concall pushes must
+  # never race it (the union now preserves them, the lock keeps ordering).
+  group: backend-automation
   cancel-in-progress: false
 
 permissions:
@@ -76,8 +79,8 @@ jobs:
           git checkout --force --detach origin/automation-data
           mkdir -p frontend/public
           cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
-          rm -rf frontend/public/cc
-          cp -a /tmp/cc-publish/cc frontend/public/cc
+          mkdir -p frontend/public/cc
+          cp -a /tmp/cc-publish/cc/. frontend/public/cc/
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
           git add frontend/public/concalls.json frontend/public/cc
@@ -92,8 +95,8 @@ jobs:
             rm -rf frontend/public/cc
             git checkout --force --detach origin/automation-data
             cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
-            rm -rf frontend/public/cc
-            cp -a /tmp/cc-publish/cc frontend/public/cc
+            mkdir -p frontend/public/cc
+            cp -a /tmp/cc-publish/cc/. frontend/public/cc/
             git add frontend/public/concalls.json frontend/public/cc
             git commit -m "chore(concalls): batch read #$GITHUB_RUN_NUMBER"
             git push origin HEAD:automation-data

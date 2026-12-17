@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { mergeCalls, mergeConcallEntries, type ConcallBriefLike } from './concall-merge.ts';
+
+const saCall: ConcallBriefLike = {
+  period: 'Oct 2026',
+  url: 'https://stockanalysis.com/quote/nse/RELIANCE/transcripts/707594-q2-26-27/',
+  eventDate: '2026-10-30',
+  summary: 'Record quarterly consolidated EBITDA of INR 62,409 crore, up 24% YoY, and PAT up 34%.',
+  highlights: ['Revenue increased 28% YoY'],
+  sections: [
+    { heading: 'Executive summary', points: ['Record EBITDA'] },
+    { heading: 'Financial highlights', points: ['Revenue up 28%'] },
+  ],
+  origin: 'stockanalysis',
+  source: 'stockanalysis',
+  saId: '707594',
+  quarter: 'Q2 FY27',
+  tone: 'confident',
+  swot: { willDo: ['Capex guidance'], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] },
+};
+
+const screenerCall: ConcallBriefLike = {
+  period: 'Nov 2026',
+  url: 'https://www.bseindia.com/transcript.pdf',
+  eventDate: '2026-10-30',
+  summary: 'EBITDA margin improved, showed a fairly healthy margin expansion over almost 200 basis points.',
+  highlights: ['EBITDA margin improved'],
+  origin: 'screener',
+  tone: 'mixed',
+  swot: { willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [] },
+};
+
+// Same quarter from two sources: richer StockAnalysis read wins, Screener links kept.
+const merged = mergeCalls([screenerCall], [saCall]);
+assert.equal(merged.length, 1, 'same-quarter calls from two sources collapse to one');
+assert.equal(merged[0].origin, 'stockanalysis', 'StockAnalysis read wins over Screener extract');
+assert.equal(merged[0].quarter, 'Q2 FY27');
+assert.ok(merged[0].sections?.length === 2);
+
+// Different quarters stay separate and sort newest-first.
+const olderScreener = { ...screenerCall, period: 'Jul 2026', eventDate: '2026-07-18', url: 'https://www.bseindia.com/older.pdf' };
+const both = mergeCalls([saCall], [olderScreener]);
+assert.equal(both.length, 2);
+assert.equal(both[0].quarter, 'Q2 FY27');
+
+// Entry merge keeps annual/rating metadata and preserves SA calls when a
+// Screener pass brings only its own call.
+const prev = {
+  symbol: 'RELIANCE',
+  name: 'Reliance Industries Ltd',
+  checkedAt: '2026-12-01T00:00:00.000Z',
+  readAt: '2026-12-01T00:00:00.000Z',
+  engineVersion: 9,
+  calls: [saCall],
+  latest: saCall,
+  prior: null,
+  annual: { label: 'Annual Report 2026' },
+  rating: { label: 'ICRA rating' },
+  announcements: [{ title: 'Outcome of board meeting' }],
+  impacts: [],
+  newsMatches: [],
+  transcriptUrl: null,
+};
+const next = {
+  symbol: 'RELIANCE',
+  name: 'Reliance Industries Ltd',
+  checkedAt: '2026-12-02T00:00:00.000Z',
+  readAt: null,
+  engineVersion: 9,
+  calls: [{ ...screenerCall, period: 'Jan 2026', eventDate: '2026-01-17', url: 'https://www.bseindia.com/jan.pdf' }],
+  latest: null,
+  prior: null,
+  annual: null,
+  rating: null,
+  announcements: [],
+  impacts: [],
+  newsMatches: [],
+  transcriptUrl: null,
+};
+const entry = mergeConcallEntries(prev, next);
+assert.equal(entry.calls?.length, 2, 'calls from both passes are unioned');
+assert.equal(entry.calls?.[0].origin, 'stockanalysis', 'StockAnalysis call stays newest');
+assert.equal(entry.origin, 'stockanalysis', 'entry origin remembers StockAnalysis');
+assert.ok(entry.annual, 'annual report metadata survives a Screener pass');
+assert.ok(entry.rating, 'rating metadata survives a Screener pass');
+
+// OpenRouter fallback outranks a bare Screener extract for the same quarter.
+const aiCall: ConcallBriefLike = {
+  ...saCall,
+  origin: 'openrouter',
+  source: 'openrouter',
+  sourceLabel: 'OpenRouter summary (openai/gpt-4o-mini)',
+  sections: [{ heading: 'Executive summary', points: ['OpenRouter summary bullet'] }],
+  saId: null,
+  url: 'https://www.bseindia.com/transcript.pdf',
+  sourceUrl: null,
+};
+const aiMerged = mergeCalls([screenerCall], [aiCall]);
+assert.equal(aiMerged.length, 1);
+assert.equal(aiMerged[0].origin, 'openrouter', 'OpenRouter summary wins over Screener extract');
+
+console.log('concall-merge.test: all assertions passed');
