@@ -127,6 +127,9 @@ export default function LensBoard() {
   const [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const userPick = useRef(false);
+  const [liveTech, setLiveTech] = useState<Record<string, TechRow>>({});
+  const [techLookup, setTechLookup] = useState<Record<string, 'loading' | 'missing'>>({});
+  const techRequested = useRef<Set<string>>(new Set());
   const [lens, setLens] = useState<Lens>('combined');
   const [onlyBoth, setOnlyBoth] = useState(false);
   const [q, setQ] = useState('');
@@ -163,7 +166,7 @@ export default function LensBoard() {
     return m;
   }, [fundamentals]);
 
-  const techBySym = useMemo(() => new Map(techRows.map((r) => [r.symbol, r])), [techRows]);
+  const techBySym = useMemo(() => new Map(techRows.map((r) => [r.symbol.toUpperCase(), r])), [techRows]);
 
   const techChart = useMemo(
     () => techRows
@@ -228,8 +231,42 @@ export default function LensBoard() {
     if (first && first !== picked) setPicked(first);
   }, [picked, combinedChart, techChart, fundaChart]);
 
-  const selectedTech = picked ? techBySym.get(picked) ?? null : null;
-  const selectedFunda = picked ? fundaBySym.get(picked) ?? null : null;
+  // Symbols outside the published technical file are looked up live from the
+  // TradingView scanner when their detail panel opens, so every fundamental
+  // row can still show its technical reading and blended score.
+  useEffect(() => {
+    if (!open || !picked) return;
+    const sym = picked.toUpperCase();
+    if (techBySym.has(sym) || liveTech[sym] || techRequested.current.has(sym)) return;
+    techRequested.current.add(sym);
+    setTechLookup((s) => ({ ...s, [sym]: 'loading' }));
+    fetch(`/api/techscreen?symbols=${encodeURIComponent(sym)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`http ${res.status}`);
+        return (await res.json()) as { rows?: TechRow[] };
+      })
+      .then((data) => {
+        const row = (data.rows ?? []).find((r) => r.symbol.toUpperCase() === sym) ?? null;
+        if (row) {
+          setLiveTech((s) => ({ ...s, [sym]: row }));
+          setTechLookup((s) => {
+            const next = { ...s };
+            delete next[sym];
+            return next;
+          });
+        } else {
+          setTechLookup((s) => ({ ...s, [sym]: 'missing' }));
+        }
+      })
+      .catch(() => {
+        setTechLookup((s) => ({ ...s, [sym]: 'missing' }));
+      });
+  }, [open, picked, techBySym, liveTech]);
+
+  const pickedKey = picked ? picked.toUpperCase() : null;
+  const selectedTech = pickedKey ? techBySym.get(pickedKey) ?? liveTech[pickedKey] ?? null : null;
+  const techStatus = pickedKey ? techLookup[pickedKey] : undefined;
+  const selectedFunda = pickedKey ? fundaBySym.get(pickedKey) ?? null : null;
   const selectedCombined = selectedTech?.techScore != null && selectedFunda
     ? combineScores(selectedTech.techScore, selectedFunda.verdict.score)
     : null;
@@ -332,7 +369,9 @@ export default function LensBoard() {
                 {selectedTech?.techScore ?? '—'}
                 <span>/100</span>
               </div>
-              <div className="dim">{selectedTech?.rating ?? 'Not in the NSE market-cap scan'} · oscillators {selectedTech?.osc?.toFixed(2) ?? '—'} · averages {selectedTech?.ma?.toFixed(2) ?? '—'}</div>
+              <div className="dim">
+                {selectedTech?.rating ?? (techStatus === 'loading' ? 'Loading daily rating…' : 'No TradingView daily rating')} · oscillators {selectedTech?.osc?.toFixed(2) ?? '—'} · averages {selectedTech?.ma?.toFixed(2) ?? '—'}
+              </div>
             </div>
             <div className="lens-op">× {COMBINED_HALF}</div>
             <div>
@@ -357,7 +396,9 @@ export default function LensBoard() {
               <div className="dim">
                 {selectedTech?.techScore != null && selectedFunda
                   ? `${selectedTech.techScore} × 0.5 + ${selectedFunda.verdict.score} × 0.5`
-                  : 'Needs both scores'}
+                  : selectedFunda && techStatus === 'loading'
+                    ? 'Loading technical score…'
+                    : 'Needs both scores'}
               </div>
             </div>
           </div>
@@ -381,8 +422,12 @@ export default function LensBoard() {
                 Oscillator and moving-average scores are TradingView’s own averages.
               </div>
             </>
+          ) : techStatus === 'loading' ? (
+            <div className="dim" style={{ marginTop: 12 }}>Loading TradingView daily rating for {picked}…</div>
           ) : (
-            <div className="empty" style={{ marginTop: 12 }}>No TradingView daily rating for {picked}. The technical scan covers the largest NSE names.</div>
+            <div className="empty" style={{ marginTop: 12 }}>
+              No TradingView NSE daily rating for {picked}. Fundamental details are shown below.
+            </div>
           )}
 
           <div style={{ marginTop: 16 }}>

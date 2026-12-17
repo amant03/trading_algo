@@ -5,23 +5,59 @@
 // Each row carries all 26 technical points (11 oscillators, equal weight,
 // and 15 moving averages, equal weight; the two groups then count 50/50).
 //
-// Writes frontend/public/tech-screen.json. If both scrapes fail and a
-// previous file is already on disk (the workflow pre-stages it), that file
-// is left in place so a bad run does not blank the charts.
+// Coverage follows frontend/public/analysis.json: every symbol with a
+// fundamental file gets a technical row when TradingView has one, so the
+// Technical and Blended lenses cover the whole fundamental screener instead
+// of only the top 220 market-cap names. Without analysis.json it falls back
+// to the top market-cap names.
+//
+// Writes frontend/public/tech-screen.json. If the scrape fails or comes back
+// thin and a previous file is already on disk (the workflow pre-stages it),
+// that file is left in place so a bad run does not blank the charts.
 //
 // Run: npx tsx scripts/ci/tech-screen.ts
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TECH_COLUMNS, parseScanRows, type TechRow } from '../../frontend/src/lib/lenses.ts';
+import { TECH_COLUMNS, nseTickerMap, parseScanRows, type TechRow } from '../../frontend/src/lib/lenses.ts';
 
 const OUT = join(process.cwd(), 'frontend', 'public', 'tech-screen.json');
+const ANALYSIS = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 const LIMIT = 220;
+const FULL_RANGE = 6000;
 const MIN_ROWS = 40;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36';
 
 interface ScanBody { data?: { s: string; d: unknown[] }[] }
 
-async function scan(url: string, body: unknown, label: string): Promise<TechRow[]> {
+function analysisSymbols(): string[] {
+  if (!existsSync(ANALYSIS)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(ANALYSIS, 'utf8')) as { stocks?: Record<string, unknown> };
+    return Object.keys(parsed.stocks ?? {}).map((s) => s.toUpperCase());
+  } catch {
+    return [];
+  }
+}
+
+function remapToAnalysis(rows: TechRow[], byTicker: Map<string, string>): TechRow[] {
+  const seen = new Set<string>();
+  const out: TechRow[] = [];
+  for (const row of rows) {
+    const symbol = byTicker.get(row.tv) ?? row.symbol;
+    if (seen.has(symbol)) continue;
+    seen.add(symbol);
+    out.push({ ...row, symbol });
+  }
+  out.sort((a, b) => (b.techScore ?? -1) - (a.techScore ?? -1));
+  return out;
+}
+
+async function scan(
+  url: string,
+  body: unknown,
+  label: string,
+  alias?: { byTicker: Map<string, string> },
+): Promise<TechRow[]> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const res = await fetch(url, {
@@ -46,7 +82,13 @@ async function scan(url: string, body: unknown, label: string): Promise<TechRow[
         continue;
       }
       const json = (await res.json()) as ScanBody;
-      const rows = parseScanRows(json.data ?? []);
+      let hits = json.data ?? [];
+      if (alias) {
+        const wanted = new Set([...alias.byTicker.keys()].map((t) => t.split(':').pop() ?? t));
+        hits = hits.filter((hit) => wanted.has((String(hit.s).split(':').pop() ?? '').toUpperCase()));
+      }
+      let rows = parseScanRows(hits);
+      if (alias) rows = remapToAnalysis(rows, alias.byTicker);
       console.log(`tech-screen: ${label} returned ${rows.length} names`);
       return rows;
     } catch (err) {
@@ -57,25 +99,25 @@ async function scan(url: string, body: unknown, label: string): Promise<TechRow[
   return [];
 }
 
-function indiaBody() {
+function indiaBody(limit: number) {
   return {
     filter: [{ left: 'exchange', operation: 'equal', right: 'NSE' }],
     options: { lang: 'en' },
     symbols: { query: { types: [] }, tickers: [] },
     sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
-    range: [0, LIMIT],
+    range: [0, limit],
     columns: [...TECH_COLUMNS],
     markets: ['india'],
   };
 }
 
-function globalBody() {
+function globalBody(limit: number) {
   return {
     filter: [{ left: 'exchange', operation: 'equal', right: 'NSE' }],
     options: { lang: 'en' },
     symbols: { query: { types: [] }, tickers: [] },
     sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
-    range: [0, LIMIT],
+    range: [0, limit],
     columns: [...TECH_COLUMNS],
     markets: ['india'],
   };
@@ -92,24 +134,30 @@ function previousCount(): number {
 }
 
 async function main(): Promise<void> {
-  let rows = await scan('https://scanner.tradingview.com/india/scan', indiaBody(), 'in.tradingview.com');
+  const symbols = analysisSymbols();
+  const alias = symbols.length ? nseTickerMap(symbols) : undefined;
+  const range = alias ? FULL_RANGE : LIMIT;
+  let rows = await scan('https://scanner.tradingview.com/india/scan', indiaBody(range), 'in.tradingview.com', alias);
   let source = 'in.tradingview.com';
-  if (rows.length < MIN_ROWS) {
-    const global = await scan('https://scanner.tradingview.com/global/scan', globalBody(), 'tradingview.com global');
+  const minExpected = alias ? Math.max(MIN_ROWS, Math.round(symbols.length * 0.7)) : MIN_ROWS;
+  if (rows.length < minExpected) {
+    const global = await scan('https://scanner.tradingview.com/global/scan', globalBody(range), 'tradingview.com global', alias);
     if (global.length > rows.length) {
       rows = global;
       source = 'tradingview.com';
     }
   }
-  if (rows.length < MIN_ROWS) {
+  if (rows.length < MIN_ROWS || rows.length < minExpected) {
     const kept = previousCount();
-    if (kept > 0) {
-      console.log(`tech-screen: scrape thin (${rows.length}); keeping previous file (${kept} names)`);
+    if (kept > rows.length) {
+      console.log(`tech-screen: scrape thin (${rows.length} names, expected ~${alias ? symbols.length : MIN_ROWS}); keeping previous file (${kept} names)`);
       return;
     }
-    console.error('tech-screen: no rows and no previous file');
-    process.exitCode = 1;
-    return;
+    if (rows.length < MIN_ROWS) {
+      console.error('tech-screen: no rows and no previous file');
+      process.exitCode = 1;
+      return;
+    }
   }
   const payload = {
     asOf: new Date().toISOString(),
@@ -120,7 +168,8 @@ async function main(): Promise<void> {
   };
   writeFileSync(OUT, JSON.stringify(payload));
   const top = rows[0];
-  console.log(`tech-screen: wrote ${rows.length} names from ${source}; top ${top?.symbol} ${top?.techScore} ${top?.rating}`);
+  const coverage = symbols.length ? ` (${rows.length}/${symbols.length} analysed names)` : '';
+  console.log(`tech-screen: wrote ${rows.length} names${coverage} from ${source}; top ${top?.symbol} ${top?.techScore} ${top?.rating}`);
 }
 
 main().catch((err) => {
