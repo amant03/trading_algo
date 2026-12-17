@@ -535,6 +535,7 @@ async function main(): Promise<void> {
   let done = 0;
   let lastSave = Date.now();
   let cursor = 0;
+  let dirty = false;
   const state = { orDisabled: false, failures: {} as Record<string, number> };
 
   async function worker(): Promise<void> {
@@ -549,6 +550,7 @@ async function main(): Promise<void> {
         const html = await screenerPage(stock.symbol);
         const docs = html ? parseConcallDocs(html).filter((d) => d.kind === 'transcript').slice(0, QUARTERS) : [];
         const created: ConcallBriefLike[] = [];
+        const hadUnsummarized = docs.some((doc) => !prev?.calls?.some((c) => isAiCall(c) && (c.url === doc.url || (doc.period && c.period === doc.period))));
         if (docs.length) {
           for (const doc of docs) {
             const existing = prev?.calls?.some((c) => isAiCall(c) && (c.url === doc.url || (doc.period && c.period === doc.period)));
@@ -563,7 +565,13 @@ async function main(): Promise<void> {
             aiCalls += 1;
           }
         }
-        aiChecked[stock.symbol] = nowIso;
+        // Mark checked only when the symbol needed nothing (no transcripts, or
+        // all already summarised) or at least one summary was written. A
+        // provider outage must not park top symbols for OR_STALE_DAYS.
+        if (created.length || !hadUnsummarized) {
+          aiChecked[stock.symbol] = nowIso;
+          dirty = true;
+        }
         if (created.length) {
           const mergedCalls = mergeCalls(prev?.calls, created);
           const base = prev ?? blankEntry(stock.symbol, stock.name, ENGINE_VERSION, nowIso);
@@ -589,9 +597,10 @@ async function main(): Promise<void> {
         console.log(`concalls-ai: ${stock.symbol} FAILED ${err instanceof Error ? err.message.slice(0, 100) : err}`);
       }
       done += 1;
-      if (done % 4 === 0 || Date.now() - lastSave > 45_000) {
+      if (dirty && (done % 4 === 0 || Date.now() - lastSave > 45_000)) {
         saveStore(store);
         lastSave = Date.now();
+        dirty = false;
         console.log(`concalls-ai: ${done}/${selected.length} · ${aiCalls} AI summaries · ${failed} failed · coverage ${store.coverage}`);
       }
     }
@@ -599,7 +608,8 @@ async function main(): Promise<void> {
 
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(selected.length, 1)) }, () => worker()));
   store.universe = Math.max(store.universe || 0, stocks.length || Object.keys(store.data).length);
-  saveStore(store);
+  store.coverage = Object.values(store.data).filter((d) => Boolean(d?.latest)).length;
+  if (dirty) saveStore(store);
   const failSummary = Object.entries(state.failures).map(([k, n]) => `${k}=${n}`).join(' ');
   console.log(`concalls-ai: done · ${done} stocks · ${aiCalls} summaries · ${failed} failed · coverage ${store.coverage}/${store.universe}${failSummary ? ` · provider failures: ${failSummary}` : ''}`);
 }

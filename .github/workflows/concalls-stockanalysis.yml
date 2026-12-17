@@ -21,7 +21,7 @@ on:
         type: string
         default: ''
       per_run:
-        description: 'Max symbols this run (empty = 120)'
+        description: 'Max symbols this run (empty = 60)'
         type: string
         default: ''
 
@@ -59,7 +59,7 @@ jobs:
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls-stockanalysis.ts
         env:
           SA_ONLY: ${{ inputs.symbols }}
-          SA_PER_RUN: ${{ inputs.per_run || '120' }}
+          SA_PER_RUN: ${{ inputs.per_run || '60' }}
           SA_STALE_DAYS: '7'
           SA_CONCURRENCY: '1'
           SA_DELAY_MS: '1800'
