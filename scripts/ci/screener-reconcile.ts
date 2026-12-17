@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syncManagementPromoter, type MgmtAnalysis } from './management.ts';
 
 interface Ratios {
   pe: number | null;
@@ -38,6 +39,8 @@ interface Stock {
   symbol?: string;
   price?: number | null;
   metrics?: Record<string, number | null>;
+  opinion?: { risks?: string[] };
+  management?: MgmtAnalysis | null;
   screener?: { asOf: string; source: string };
 }
 
@@ -73,6 +76,25 @@ function setHolding(metrics: Record<string, number | null>, key: string, value: 
   return true;
 }
 
+/**
+ * The opinion risk line is built at fundamentals time from whatever promoter
+ * figure was on the entry then (for years: the Yahoo insiders proxy, e.g.
+ * "Promoter holding only 1%" for BAJAJHLDNG at a real 51.46%). Rebuild that
+ * one line from the Screener figure so the two never disagree on screen.
+ */
+function syncPromoterRisk(stock: Stock, promoter: number | null | undefined): boolean {
+  if (promoter === undefined || !stock.opinion || !Array.isArray(stock.opinion.risks)) return false;
+  const kept = stock.opinion.risks.filter((r) => !/^Promoter holding only /i.test(r));
+  if (promoter != null && promoter > 0 && promoter < 40) {
+    kept.push(`Promoter holding only ${Math.round(promoter)}%`);
+  }
+  const unchanged = kept.length === stock.opinion.risks.length
+    && kept.every((r, i) => r === stock.opinion!.risks![i]);
+  if (unchanged) return false;
+  stock.opinion.risks = kept;
+  return true;
+}
+
 export function applyScreenerRatios(
   analysis: Analysis,
   shareholding: ShareArtifact,
@@ -92,6 +114,12 @@ export function applyScreenerRatios(
     // "0%" peer cell next to a correct pattern panel. Screener wins.
     touched = setHolding(metrics, 'promoterHolding', row.promoter) || touched;
     touched = setHolding(metrics, 'fiiHolding', row.fii) || touched;
+    if (row.promoter !== undefined) {
+      touched = syncPromoterRisk(stock, metrics.promoterHolding) || touched;
+      // Keep the management panel's promoter check/score on the same figure
+      // as the shareholding pattern (it used to carry a stale Yahoo 1%).
+      touched = syncManagementPromoter(stock.management, metrics.promoterHolding ?? null) || touched;
+    }
 
     if (row.ratios) {
       touched = setIfNumber(metrics, 'pe', row.ratios.pe) || touched;

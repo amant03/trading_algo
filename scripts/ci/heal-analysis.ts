@@ -12,12 +12,15 @@
 // stale derived values (peg, growth, screens, verdict, opinion) heal.
 // No DB, no network — pure recompute. Idempotent.
 //
-// Preserved verbatim: management (management.ts step), peers, reports,
-// financials, description, analyst targets, price, marketCap.
+// Preserved: management (management.ts step), except its promoter check is
+// re-synced to metrics.promoterHolding so it can never disagree with the
+// shareholding pattern; peers, reports, financials, description, analyst
+// targets, price, marketCap.
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { emptyMetrics, buildEntry, type Metrics } from '../../frontend/src/lib/funda.js';
+import { syncManagementPromoter } from './management.ts';
 
 const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
 const quarantine: string[] = [];
@@ -80,6 +83,7 @@ async function main(): Promise<void> {
   let healed = 0;
   let pegFixed = 0;
   let screensChanged = 0;
+  let mgmtSynced = 0;
   for (const sym of syms) {
     const e = stocks[sym];
     if (!e || typeof e !== 'object') continue;
@@ -101,8 +105,12 @@ async function main(): Promise<void> {
     for (const removed of sanitizeMargins(rebuilt.metrics as unknown as Record<string, unknown>)) {
       quarantine.push(`${sym}.${removed}`);
     }
-    // buildEntry nulls management — restore the management.ts product
+    // buildEntry nulls management — restore the management.ts product, then
+    // align its promoter check with the authoritative metrics figure.
     (rebuilt as any).management = e.management ?? null;
+    if (syncManagementPromoter((rebuilt as any).management, rebuilt.metrics.promoterHolding ?? null)) {
+      mgmtSynced += 1;
+    }
     if ((rebuilt.metrics.peg ?? null) !== (beforePeg ?? null)) {
       pegFixed += 1;
       if (beforePeg == null) healed += 1;
@@ -114,7 +122,7 @@ async function main(): Promise<void> {
   raw.generatedAt = new Date().toISOString();
   writeFileSync(ANALYSIS_FILE, JSON.stringify(raw));
   console.log(
-    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged} · margins quarantined ${quarantine.length}`,
+    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged} · management promoter checks synced ${mgmtSynced} · margins quarantined ${quarantine.length}`,
   );
   if (quarantine.length) console.log(`  quarantined: ${quarantine.slice(0, 20).join(', ')}`);
 }

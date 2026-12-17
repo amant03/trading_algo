@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { applyScreenerRatios } from './screener-reconcile.ts';
+import type { MgmtAnalysis } from './management.ts';
 
 const analysis = {
   stocks: {
@@ -48,12 +49,21 @@ const lupinAnalysis = {
       symbol: 'LUPIN',
       price: 2100,
       metrics: { pe: 15.8, promoterHolding: 0, fiiHolding: 0 } as Record<string, number | null>,
+      opinion: { risks: ['Promoter holding only 1%', 'Elevated leverage (D/E 2.50)'] },
       screener: undefined as { asOf: string; source: string } | undefined,
     },
     HDFCBANK: {
       symbol: 'HDFCBANK',
       price: 900,
       metrics: { pe: 20, promoterHolding: 1, fiiHolding: 5 } as Record<string, number | null>,
+      opinion: { risks: ['Promoter holding only 1%'] },
+      screener: undefined as { asOf: string; source: string } | undefined,
+    },
+    BAJAJHLDNG: {
+      symbol: 'BAJAJHLDNG',
+      price: 11078,
+      metrics: { pe: 14.4, promoterHolding: 1, fiiHolding: 18 } as Record<string, number | null>,
+      opinion: { risks: ['Promoter holding only 1%'] },
       screener: undefined as { asOf: string; source: string } | undefined,
     },
   },
@@ -62,13 +72,67 @@ const lupinShareholding = {
   data: {
     LUPIN: { asOf: 'Sep 2026', promoter: 46.84, fii: 23.28, ratios: null },
     HDFCBANK: { asOf: 'Sep 2026', promoter: null, fii: 14.5, ratios: null },
+    // Bajaj Holdings: Yahoo insiders said 1%, the shareholding pattern says 51.46%.
+    BAJAJHLDNG: { asOf: 'Sep 2026', promoter: 51.46, fii: 9.57, ratios: null },
   },
 };
 const lupinResult = applyScreenerRatios(lupinAnalysis, lupinShareholding);
-assert.equal(lupinResult.updated, 2, 'holding-only rows still count as updated');
+assert.equal(lupinResult.updated, 3, 'holding-only rows still count as updated');
 assert.equal(lupinAnalysis.stocks.LUPIN.metrics?.promoterHolding, 46.84, 'Lupin promoter comes from Screener, not Yahoo 0');
 assert.equal(lupinAnalysis.stocks.LUPIN.metrics?.fiiHolding, 23.28);
 assert.equal(lupinAnalysis.stocks.HDFCBANK.metrics?.promoterHolding, null, 'genuine zero promoter becomes null, never a fabricated 0%');
 assert.equal(lupinAnalysis.stocks.HDFCBANK.metrics?.fiiHolding, 14.5);
+
+// The opinion risk line follows the reconciled figure, not the proxy it was built from.
+assert.deepEqual(lupinAnalysis.stocks.LUPIN.opinion?.risks, ['Elevated leverage (D/E 2.50)'], 'stale promoter risk removed at 46.84%');
+assert.deepEqual(lupinAnalysis.stocks.HDFCBANK.opinion?.risks, [], 'promoter risk removed when promoter is null');
+assert.deepEqual(lupinAnalysis.stocks.BAJAJHLDNG.opinion?.risks, [], 'BAJAJHLDNG risk removed at 51.46%');
+
+// A genuinely low promoter holding gets the risk line exactly once.
+const lowAnalysis = {
+  stocks: {
+    XYZ: {
+      symbol: 'XYZ',
+      price: 100,
+      metrics: { pe: 10, promoterHolding: 1, fiiHolding: 5 } as Record<string, number | null>,
+      opinion: { risks: [] as string[] },
+      screener: undefined as { asOf: string; source: string } | undefined,
+    },
+  },
+};
+applyScreenerRatios(lowAnalysis, { data: { XYZ: { asOf: 'Sep 2026', promoter: 12.4, fii: 30, ratios: null } } });
+assert.deepEqual(lowAnalysis.stocks.XYZ.opinion?.risks, ['Promoter holding only 12%']);
+applyScreenerRatios(lowAnalysis, { data: { XYZ: { asOf: 'Dec 2026', promoter: 12.4, fii: 30, ratios: null } } });
+assert.deepEqual(lowAnalysis.stocks.XYZ.opinion?.risks, ['Promoter holding only 12%'], 'risk line is not duplicated on re-run');
+
+// The management panel's promoter check and score follow the reconciled
+// pattern too, not the stale Yahoo 1% carried in older analysis.json builds.
+const mgmtAnalysis = {
+  stocks: {
+    POWERGRID: {
+      symbol: 'POWERGRID',
+      price: 262,
+      metrics: { promoterHolding: 1, fiiHolding: 1 } as Record<string, number | null>,
+      management: {
+        score: 78,
+        grade: 'A',
+        thesis: 'Management appears clean: no material litigation in public news, aligned promoter holdings.',
+        founders: [],
+        checks: [
+          { key: 'no-litigation', label: 'No criminal/civil/regulatory action found in public news (45-day window)', severity: 'good' },
+          { key: 'promoter', label: 'Promoter holding just 1% — weak insider alignment', severity: 'warn' },
+        ],
+        cases: [],
+        updatedAt: '2026-12-05T07:47:18.679Z',
+      } as MgmtAnalysis,
+      screener: undefined as { asOf: string; source: string } | undefined,
+    },
+  },
+};
+applyScreenerRatios(mgmtAnalysis, { data: { POWERGRID: { asOf: 'Sep 2026', promoter: 51.34, fii: 24.03, ratios: null } } });
+assert.equal(mgmtAnalysis.stocks.POWERGRID.metrics?.promoterHolding, 51.34);
+assert.equal(mgmtAnalysis.stocks.POWERGRID.management?.checks[1]?.label, 'Promoter holding 51.34% — majority skin in the game');
+assert.equal(mgmtAnalysis.stocks.POWERGRID.management?.score, 90);
+assert.equal(mgmtAnalysis.stocks.POWERGRID.management?.grade, 'A+');
 
 console.log('screener-reconcile: ok');
