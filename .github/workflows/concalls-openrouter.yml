@@ -1,0 +1,126 @@
+name: OpenRouter concall summaries
+
+# Fallback concall summarisation for companies StockAnalysis.com does not
+# cover (or has no transcripts for): reads the Screener.in transcript PDFs
+# and asks OpenRouter (or the free reader when no key) for a structured
+# summary in the same section shape StockAnalysis uses. Incremental, small
+# batch per run (largest market caps first where StockAnalysis is absent).
+
+on:
+  schedule:
+    # Every 4 hours at :10 UTC
+    - cron: '10 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Comma-separated symbols for a targeted run (empty = batch)'
+        type: string
+        default: ''
+      per_run:
+        description: 'Max symbols this run (empty = 8)'
+        type: string
+        default: ''
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  openrouter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Pre-stage concall store, universe and analysis
+        run: |
+          for f in concalls.json analysis.json universe.json; do
+            tmp=$(mktemp)
+            if curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" -o "$tmp"; then
+              mv "$tmp" "frontend/public/$f"
+            else
+              rm -f "$tmp"
+              echo "no $f on automation-data — using checkout copy"
+            fi
+          done
+      - name: Resolve OpenRouter key (repo secret first, then Vercel project env)
+        env:
+          OR_SECRET: ${{ secrets.OPENROUTER_API_KEY }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -n "$OR_SECRET" ]; then
+            echo "::add-mask::$OR_SECRET"
+            echo "OPENROUTER_API_KEY=$OR_SECRET" >> "$GITHUB_ENV"
+            echo "OpenRouter key: repo secret"
+            exit 0
+          fi
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "OpenRouter key: not configured (free fallback will be used)"
+            exit 0
+          fi
+          curl -s "https://api.vercel.com/v9/projects/prj_ADQhdcMbS0rOdLTsznQcbW6Ht7dd/env?teamId=team_oOhpBKL5kXIqTy5qsX1TR1k1&decrypt=true" \
+            -H "Authorization: Bearer $VERCEL_TOKEN" -o /tmp/vercel-env.json || true
+          KEY=$(node -e "try{const j=require('/tmp/vercel-env.json');const e=(j.envs||[]).find(x=>x.key==='OPENROUTER_API_KEY'&&(x.target||[]).includes('production'));process.stdout.write(e?.value||'')}catch{}")
+          rm -f /tmp/vercel-env.json
+          if [ -n "$KEY" ]; then
+            echo "::add-mask::$KEY"
+            echo "OPENROUTER_API_KEY=$KEY" >> "$GITHUB_ENV"
+            echo "OpenRouter key: Vercel production env"
+          else
+            echo "OpenRouter key: not configured (free fallback will be used)"
+          fi
+      - name: Summarise Screener transcripts with OpenRouter
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls-ai.ts
+        env:
+          OR_ONLY: ${{ inputs.symbols }}
+          OR_PER_RUN: ${{ inputs.per_run || '8' }}
+          OR_QUARTERS: '2'
+          OR_STALE_DAYS: '14'
+          OR_CONCURRENCY: '1'
+          CONCALL_READER: '1'
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+      - name: Publish concalls.json and cc files onto automation-data
+        run: |
+          set -euo pipefail
+          git fetch origin automation-data
+          mkdir -p /tmp/cc-publish
+          cp frontend/public/concalls.json /tmp/cc-publish/concalls.json
+          rm -rf /tmp/cc-publish/cc
+          cp -a frontend/public/cc /tmp/cc-publish/cc
+          rm -rf frontend/public/cc
+          git checkout --force --detach origin/automation-data
+          mkdir -p frontend/public
+          cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
+          mkdir -p frontend/public/cc
+          cp -a /tmp/cc-publish/cc/. frontend/public/cc/
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git add frontend/public/concalls.json frontend/public/cc
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore(concalls): openrouter summaries #$GITHUB_RUN_NUMBER"
+          if ! git push origin HEAD:automation-data; then
+            echo "automation-data moved — rebasing concall files onto it"
+            git fetch origin automation-data
+            rm -rf frontend/public/cc
+            git checkout --force --detach origin/automation-data
+            cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
+            mkdir -p frontend/public/cc
+            cp -a /tmp/cc-publish/cc/. frontend/public/cc/
+            git add frontend/public/concalls.json frontend/public/cc
+            git commit -m "chore(concalls): openrouter summaries #$GITHUB_RUN_NUMBER"
+            git push origin HEAD:automation-data
+          fi

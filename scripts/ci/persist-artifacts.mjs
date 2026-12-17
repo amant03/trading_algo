@@ -187,6 +187,127 @@ function writeConcallFiles(store) {
   }
 }
 
+// ---- concall merge (mirrors scripts/ci/concall-merge.ts) -------------------
+// StockAnalysis (Quartr) and OpenRouter reads outrank Screener extracts when
+// two sides name the same quarter; calls from both sides are unioned so a
+// nightly force-push never drops the richer read.
+
+const CONCALL_ORIGIN_RANK = { stockanalysis: 3, openrouter: 2, ai: 2, screener: 1 };
+
+function concallPeriodTime(period) {
+  if (!period) return 0;
+  const m = String(period).match(/([A-Za-z]{3})[a-z]*\s+(\d{4})/);
+  if (!m) return 0;
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const month = months.indexOf(m[1].toLowerCase());
+  if (month < 0) return 0;
+  return Date.UTC(Number(m[2]), month, 15);
+}
+
+function concallCallTime(c) {
+  const event = c?.eventDate ? Date.parse(c.eventDate) : NaN;
+  return Number.isFinite(event) ? event : concallPeriodTime(c?.period);
+}
+
+function concallCallRank(c) {
+  let score = (CONCALL_ORIGIN_RANK[c?.origin ?? c?.source] ?? 1) * 1000;
+  if (Array.isArray(c?.sections) && c.sections.length) {
+    score += 300 + c.sections.reduce((n, s) => n + (Array.isArray(s?.points) ? s.points.length : 0), 0) * 2;
+  }
+  if (Array.isArray(c?.highlights)) score += c.highlights.length * 5;
+  if (c?.summary) score += Math.min(120, Math.floor(String(c.summary).length / 20));
+  for (const key of ['financials', 'outlook', 'risks']) {
+    if (Array.isArray(c?.[key])) score += c[key].length * 3;
+  }
+  return score;
+}
+
+function concallSameQuarter(a, b) {
+  if (a?.saId && b?.saId && a.saId === b.saId) return true;
+  if (a?.url && b?.url && a.url === b.url) return true;
+  const ta = concallCallTime(a);
+  const tb = concallCallTime(b);
+  if (ta > 0 && tb > 0 && Math.abs(ta - tb) <= 40 * 86_400_000 && (a?.eventDate || b?.eventDate)) return true;
+  const pa = String(a?.period ?? '').trim().toLowerCase();
+  const pb = String(b?.period ?? '').trim().toLowerCase();
+  return Boolean(pa && pa === pb);
+}
+
+function mergeConcallCalls(...lists) {
+  const out = [];
+  for (const list of lists) {
+    for (const call of list ?? []) {
+      if (!call || typeof call !== 'object' || !call.url) continue;
+      const idx = out.findIndex((existing) => concallSameQuarter(existing, call));
+      if (idx < 0) { out.push({ ...call }); continue; }
+      const existing = out[idx];
+      const winner = concallCallRank(call) > concallCallRank(existing) ? call : existing;
+      const loser = winner === call ? existing : call;
+      const merged = { ...loser, ...winner };
+      for (const key of ['pptUrl', 'recUrl', 'eventDate', 'period', 'slidesUrl', 'reportUrl']) {
+        if (!merged[key] && (existing[key] || call[key])) merged[key] = existing[key] ?? call[key] ?? null;
+      }
+      const winnerOrigin = winner.origin ?? winner.source;
+      if (winnerOrigin === 'stockanalysis' || winnerOrigin === 'openrouter' || winnerOrigin === 'ai') merged.origin = winnerOrigin;
+      out[idx] = merged;
+    }
+  }
+  out.sort((a, b) => concallCallTime(b) - concallCallTime(a));
+  const seen = new Set();
+  return out.filter((call) => {
+    const key = call.saId ? `id:${call.saId}` : `${call.period ?? ''}|${call.url}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function mergeConcallEntry(prev, next) {
+  const a = prev ?? { symbol: next?.symbol ?? '' };
+  const b = next ?? { symbol: a.symbol };
+  const prevCalls = Array.isArray(a.calls) && a.calls.length
+    ? a.calls
+    : [a.latest, a.prior].filter((c) => c && c.url);
+  const nextCalls = Array.isArray(b.calls) && b.calls.length
+    ? b.calls
+    : [b.latest, b.prior].filter((c) => c && c.url);
+  const calls = mergeConcallCalls(prevCalls, nextCalls);
+  const usable = (c) => Boolean(c?.summary && String(c.summary).trim().length >= 40);
+  const latest = calls.find(usable) ?? calls[0] ?? null;
+  const prior = latest ? calls.find((c) => c !== latest && usable(c)) ?? calls.find((c) => c !== latest) ?? null : null;
+  const pickVal = (x, y) => {
+    if (x !== undefined && x !== null && !(Array.isArray(x) && x.length === 0)) return x;
+    return y ?? null;
+  };
+  const origins = [a.origin, b.origin, ...calls.map((c) => c?.origin ?? c?.source)];
+  const origin = origins.includes('stockanalysis') ? 'stockanalysis'
+    : origins.includes('openrouter') ? 'openrouter'
+      : origins.includes('ai') ? 'ai'
+        : 'screener';
+  return {
+    ...a,
+    ...b,
+    symbol: b.symbol || a.symbol,
+    name: b.name || a.name || b.symbol || a.symbol,
+    checkedAt: b.checkedAt || a.checkedAt || new Date().toISOString(),
+    readAt: latest && usable(latest) ? (b.readAt || a.readAt || new Date().toISOString()) : (a.readAt ?? b.readAt ?? null),
+    engineVersion: Math.max(Number(a.engineVersion ?? 0), Number(b.engineVersion ?? 0)) || b.engineVersion,
+    latest,
+    prior,
+    calls,
+    annual: pickVal(b.annual, a.annual),
+    rating: pickVal(b.rating, a.rating),
+    announcements: Array.isArray(b.announcements) && b.announcements.length ? b.announcements : a.announcements ?? [],
+    impacts: Array.isArray(b.impacts) && b.impacts.length ? b.impacts : a.impacts ?? [],
+    newsMatches: Array.isArray(b.newsMatches) && b.newsMatches.length ? b.newsMatches : a.newsMatches ?? [],
+    quarterly: pickVal(b.quarterly, a.quarterly),
+    transcriptUrl: b.transcriptUrl ?? a.transcriptUrl ?? null,
+    origin,
+    saCheckedAt: b.saCheckedAt ?? a.saCheckedAt ?? null,
+    aiCheckedAt: b.aiCheckedAt ?? a.aiCheckedAt ?? null,
+  };
+}
+
 async function unionConcalls() {
   const local = readJson('concalls.json');
   const remoteRaw = await fetchRemote('concalls.json');
@@ -202,22 +323,37 @@ async function unionConcalls() {
     return;
   }
   if (!remote?.data) return;
-  const data = local.data;
-  let added = 0;
-  for (const [sym, entry] of Object.entries(remote.data)) {
-    const mine = data[sym];
-    const remoteStamp = entry?.readAt || entry?.checkedAt || '';
-    const localStamp = mine?.readAt || mine?.checkedAt || '';
-    if (!mine || remoteStamp > localStamp) {
-      data[sym] = entry;
-      added += 1;
+  const data = { ...remote.data, ...local.data };
+  let mergedCount = 0;
+  for (const [sym, remoteEntry] of Object.entries(remote.data)) {
+    const mine = local.data[sym];
+    if (!mine) continue;
+    const merged = mergeConcallEntry(remoteEntry, mine);
+    if (JSON.stringify(merged.calls ?? []) !== JSON.stringify(mine.calls ?? []) || (merged.saCheckedAt ?? '') !== (mine.saCheckedAt ?? '')) mergedCount += 1;
+    data[sym] = merged;
+  }
+  // A local store generated purely from main (news runs) may have only 200
+  // entries; remote carries the deep-read book, so its entries above won.
+  const aiChecked = { ...(remote.aiChecked ?? {}) };
+  for (const [sym, ts] of Object.entries(local.aiChecked ?? {})) {
+    if (!aiChecked[sym] || String(ts) > String(aiChecked[sym])) aiChecked[sym] = ts;
+  }
+  const saFailed = { ...(remote.saFailed ?? {}) };
+  for (const [sym, ids] of Object.entries(local.saFailed ?? {})) {
+    const cur = { ...(saFailed[sym] ?? {}) };
+    for (const [id, ts] of Object.entries(ids ?? {})) {
+      if (!cur[id] || String(ts) > String(cur[id])) cur[id] = ts;
     }
+    saFailed[sym] = cur;
   }
   local.data = data;
+  local.aiChecked = aiChecked;
+  local.saFailed = saFailed;
+  local.generatedAt = new Date().toISOString();
   local.coverage = Object.values(data).filter((d) => d?.latest).length;
   writeFileSync(join(PUBLIC, 'concalls.json'), JSON.stringify(local));
   writeConcallFiles(local);
-  console.log(`merge-artifacts: concalls union +${added} remote entries -> ${local.coverage} with a transcript`);
+  console.log(`merge-artifacts: concalls merged (${Object.keys(data).length} entries, ${mergedCount} combined) -> ${local.coverage} with a transcript`);
 }
 
 async function unionDaily() {

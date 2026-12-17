@@ -593,6 +593,12 @@ export interface ConcallSwot {
   threats: string[];
 }
 
+/** One structured block of an AI/Quartr earnings-call summary. */
+export interface ConcallSection {
+  heading: string;
+  points: string[];
+}
+
 export interface ConcallBrief {
   period: string | null;
   url: string;
@@ -612,6 +618,19 @@ export interface ConcallBrief {
   /** companion links on the same Screener concall row (Documents tab) */
   pptUrl?: string | null;
   recUrl?: string | null;
+  /** Where this read came from: StockAnalysis (Quartr), OpenRouter/free AI, or a Screener extract. */
+  origin?: 'stockanalysis' | 'openrouter' | 'ai' | 'screener' | string;
+  source?: string;
+  sourceLabel?: string | null;
+  /** StockAnalysis summary page URL (when the read came from there). */
+  sourceUrl?: string | null;
+  /** "Q2 FY27" when known (StockAnalysis heading / derived from call date). */
+  quarter?: string | null;
+  /** Structured summary blocks (StockAnalysis / AI fallback). */
+  sections?: ConcallSection[];
+  slidesUrl?: string | null;
+  reportUrl?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface ConcallImpact {

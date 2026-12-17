@@ -39,6 +39,7 @@ import { join } from 'path';
 // those machines, so every company page came back empty. Force IPv4.
 dns.setDefaultResultOrder('ipv4first');
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import { mergeConcallEntries } from './concall-merge.ts';
 import {
   isFilingError,
   loosenSlides,
@@ -660,9 +661,22 @@ async function main(): Promise<void> {
     (e?.calls ?? []).filter((c) => c.summary && !isFilingError(c.summary)).length;
   const shortOfCoverage = (e?: ConcallEntry): boolean => readQuarters(e) < MIN_CALLS;
 
+  const isStockAnalysisOwned = (entry?: ConcallEntry): boolean => {
+    if (!entry) return false;
+    const meta = entry as ConcallEntry & { origin?: string };
+    if (meta.origin === 'stockanalysis') return true;
+    return (entry.calls ?? []).some((c) => {
+      const m = c as unknown as { source?: string; origin?: string };
+      return m.source === 'stockanalysis' || m.origin === 'stockanalysis';
+    });
+  };
+
   const needsFull = (s: StockRef): boolean => {
     const old = data[s.symbol];
     if (!old) return true;
+    // StockAnalysis-backed entries are owned by concalls-stockanalysis.ts;
+    // a Screener pass would only overwrite their richer Quartr summaries.
+    if (!ONLY.length && isStockAnalysisOwned(old)) return false;
     if ((old.engineVersion ?? 0) < ENGINE) return true;
     // A top-N name below its quarterly coverage is due now, whatever the
     // staleness window says — otherwise it sits at whatever the first pass
@@ -725,7 +739,7 @@ async function main(): Promise<void> {
     fullList = [...mustExpand, ...otherExpand.slice(0, expandSlots), ...fresh].slice(0, PER_RUN);
     const fullSet = new Set(fullList.map((s) => s.symbol));
     watchList = ranked
-      .filter((s) => !fullSet.has(s.symbol) && data[s.symbol]?.latest)
+      .filter((s) => !fullSet.has(s.symbol) && data[s.symbol]?.latest && !isStockAnalysisOwned(data[s.symbol]))
       .sort((a, b) => (data[a.symbol]?.checkedAt ?? '').localeCompare(data[b.symbol]?.checkedAt ?? ''))
       .slice(0, WATCH);
   }
@@ -762,7 +776,7 @@ async function main(): Promise<void> {
         if (!entry) {
           console.log(`concalls: ${ref.symbol} page unavailable — keeping previous`);
         } else {
-          data[ref.symbol] = entry;
+          data[ref.symbol] = mergeConcallEntries(data[ref.symbol], entry) as unknown as ConcallEntry;
           const ready = entry.calls.filter((c) => c.summary).length;
           const tone = entry.latest?.tone ?? 'no transcript';
           console.log(`concalls: ${ref.symbol} ${entry.latest?.period ?? 'no call'} ${tone} calls ${ready}/${entry.calls.length} impacts ${entry.impacts.length} news ${entry.newsMatches.length}`);
@@ -788,7 +802,7 @@ async function main(): Promise<void> {
         upgrades += 1;
         const entry = await readSymbol(ref, market, news[ref.symbol] ?? [], old ?? null, true);
         if (entry) {
-          data[ref.symbol] = entry;
+          data[ref.symbol] = mergeConcallEntries(old, entry) as unknown as ConcallEntry;
           console.log(`concalls: ${ref.symbol} new transcript ${entry.latest?.period ?? ''}`);
         }
       } else if (old && html) {

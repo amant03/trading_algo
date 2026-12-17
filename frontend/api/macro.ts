@@ -4554,13 +4554,20 @@ interface AiProvider {
 const AI_ENV = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 
 function aiProviders(): AiProvider[] {
-  const out: AiProvider[] = [
-    { kind: 'openai', url: 'https://text.pollinations.ai/openai', model: 'openai', label: 'Free reader' },
-  ];
+  const out: AiProvider[] = [];
+  const openrouter = AI_ENV.OPENROUTER_API_KEY;
+  if (openrouter) {
+    // OpenRouter first when configured: the free router costs nothing, then
+    // OPENROUTER_MODEL (default a small OpenAI model) as the paid fallback.
+    out.push({ kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openrouter/free', key: openrouter, label: 'OpenRouter free' });
+    const model = (AI_ENV.OPENROUTER_MODEL ?? '').trim() || 'openai/gpt-4o-mini';
+    if (model !== 'openrouter/free') {
+      out.push({ kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', model, key: openrouter, label: 'OpenRouter' });
+    }
+  }
+  out.push({ kind: 'openai', url: 'https://text.pollinations.ai/openai', model: 'openai', label: 'Free reader' });
   const openai = AI_ENV.OPENAI_API_KEY;
   if (openai) out.push({ kind: 'openai', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', key: openai, label: 'OpenAI' });
-  const openrouter = AI_ENV.OPENROUTER_API_KEY;
-  if (openrouter) out.push({ kind: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini', key: openrouter, label: 'OpenRouter' });
   const gemini = AI_ENV.GEMINI_API_KEY;
   if (gemini) out.push({ kind: 'gemini', url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${gemini}`, model: 'gemini-2.0-flash', label: 'Gemini' });
   return out;
@@ -4606,7 +4613,10 @@ async function callAiProvider(p: AiProvider, system: string, user: string, timeo
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (p.key) headers.Authorization = `Bearer ${p.key}`;
-    if (p.kind === 'openai' && p.url.includes('openrouter')) headers['X-Title'] = 'TradeAlgo';
+    if (p.kind === 'openai' && p.url.includes('openrouter')) {
+      headers['HTTP-Referer'] = 'https://frontend-amantiwari201608gmailcoms-projects.vercel.app';
+      headers['X-Title'] = 'TradeAlgo concall reader';
+    }
     const prompt = user.slice(0, 18000);
     const body = p.kind === 'gemini'
       ? { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }] }

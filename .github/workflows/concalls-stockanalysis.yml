@@ -1,0 +1,102 @@
+name: StockAnalysis concall summaries
+
+# Reads the structured earnings-call Full Summary pages on StockAnalysis.com
+# (Quartr-sourced) for every NSE company in the universe that has transcripts
+# there, and merges them into frontend/public/concalls.json + cc/{SYMBOL}.json.
+# Incremental: stored transcript ids are skipped; a symbol's list is re-checked
+# every SA_STALE_DAYS (default 7) for newly published quarters.
+#
+# Shares the pipeline concurrency group so its push onto automation-data never
+# races the nightly automation force-push (persist-artifacts.mjs also unions
+# concalls now, so either ordering is safe).
+
+on:
+  schedule:
+    # Every 2 hours at :50 UTC (offset from the :20 concalls job)
+    - cron: '50 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Comma-separated symbols for a targeted run (empty = batch)'
+        type: string
+        default: ''
+      per_run:
+        description: 'Max symbols this run (empty = 120)'
+        type: string
+        default: ''
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  stockanalysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Pre-stage concall store, universe and analysis
+        run: |
+          for f in concalls.json analysis.json universe.json; do
+            tmp=$(mktemp)
+            if curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" -o "$tmp"; then
+              mv "$tmp" "frontend/public/$f"
+            else
+              rm -f "$tmp"
+              echo "no $f on automation-data — using checkout copy"
+            fi
+          done
+      - name: Fetch StockAnalysis transcript summaries
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls-stockanalysis.ts
+        env:
+          SA_ONLY: ${{ inputs.symbols }}
+          SA_PER_RUN: ${{ inputs.per_run || '120' }}
+          SA_STALE_DAYS: '7'
+          SA_CONCURRENCY: '1'
+          SA_DELAY_MS: '1800'
+          SA_COOLDOWN_MS: '45000'
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+      - name: Publish concalls.json and cc files onto automation-data
+        run: |
+          set -euo pipefail
+          git fetch origin automation-data
+          mkdir -p /tmp/cc-publish
+          cp frontend/public/concalls.json /tmp/cc-publish/concalls.json
+          rm -rf /tmp/cc-publish/cc
+          cp -a frontend/public/cc /tmp/cc-publish/cc
+          rm -rf frontend/public/cc
+          git checkout --force --detach origin/automation-data
+          mkdir -p frontend/public
+          cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
+          mkdir -p frontend/public/cc
+          cp -a /tmp/cc-publish/cc/. frontend/public/cc/
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git add frontend/public/concalls.json frontend/public/cc
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore(concalls): stockanalysis summaries #$GITHUB_RUN_NUMBER"
+          if ! git push origin HEAD:automation-data; then
+            echo "automation-data moved — rebasing concall files onto it"
+            git fetch origin automation-data
+            rm -rf frontend/public/cc
+            git checkout --force --detach origin/automation-data
+            cp /tmp/cc-publish/concalls.json frontend/public/concalls.json
+            mkdir -p frontend/public/cc
+            cp -a /tmp/cc-publish/cc/. frontend/public/cc/
+            git add frontend/public/concalls.json frontend/public/cc
+            git commit -m "chore(concalls): stockanalysis summaries #$GITHUB_RUN_NUMBER"
+            git push origin HEAD:automation-data
+          fi
