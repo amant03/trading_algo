@@ -138,6 +138,33 @@ export const COMBINED_HALF = 0.5;
 const num = (v: unknown): number | null => (typeof v === 'number' && isFinite(v) ? v : null);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+const NSE_SYMBOL_RE = /^[A-Z0-9&_.-]{1,30}$/;
+
+/**
+ * Canonical NSE symbol -> TradingView ticker candidates.
+ *
+ * TradingView's NSE feed spells some hyphenated symbols with an underscore
+ * (BAJAJ-AUTO is returned as NSE:BAJAJ_AUTO, NAM-INDIA as NSE:NAM_INDIA),
+ * while our analysis files keep the exchange symbol. Send both spellings and
+ * map the returned rows back to the canonical symbol.
+ */
+export function nseTickerMap(symbols: Iterable<string>): { tickers: string[]; byTicker: Map<string, string> } {
+  const tickers: string[] = [];
+  const byTicker = new Map<string, string>();
+  for (const raw of symbols) {
+    const sym = String(raw).trim().toUpperCase().replace(/^NSE:/, '');
+    if (!NSE_SYMBOL_RE.test(sym)) continue;
+    const candidates = [`NSE:${sym}`];
+    if (sym.includes('-')) candidates.push(`NSE:${sym.replace(/-/g, '_')}`);
+    for (const ticker of candidates) {
+      if (byTicker.has(ticker)) continue;
+      byTicker.set(ticker, sym);
+      tickers.push(ticker);
+    }
+  }
+  return { tickers, byTicker };
+}
+
 function nfmt(v: number | null, digits = 2): string {
   if (v == null || !isFinite(v)) return '—';
   return v.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
