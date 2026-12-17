@@ -54,18 +54,21 @@ jobs:
             fi
           done
       - name: Resolve OpenRouter key (repo secret first, then Vercel project env)
+        id: key
         env:
           OR_SECRET: ${{ secrets.OPENROUTER_API_KEY }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
+          echo "has_key=0" >> "$GITHUB_OUTPUT"
           if [ -n "$OR_SECRET" ]; then
             echo "::add-mask::$OR_SECRET"
             echo "OPENROUTER_API_KEY=$OR_SECRET" >> "$GITHUB_ENV"
+            echo "has_key=1" >> "$GITHUB_OUTPUT"
             echo "OpenRouter key: repo secret"
             exit 0
           fi
           if [ -z "$VERCEL_TOKEN" ]; then
-            echo "OpenRouter key: not configured (free fallback will be used)"
+            echo "OpenRouter key: not configured — skipping batch summarisation (set OPENROUTER_API_KEY as a repo secret or Vercel production env)"
             exit 0
           fi
           curl -s "https://api.vercel.com/v9/projects/prj_ADQhdcMbS0rOdLTsznQcbW6Ht7dd/env?teamId=team_oOhpBKL5kXIqTy5qsX1TR1k1&decrypt=true" \
@@ -75,11 +78,13 @@ jobs:
           if [ -n "$KEY" ]; then
             echo "::add-mask::$KEY"
             echo "OPENROUTER_API_KEY=$KEY" >> "$GITHUB_ENV"
+            echo "has_key=1" >> "$GITHUB_OUTPUT"
             echo "OpenRouter key: Vercel production env"
           else
-            echo "OpenRouter key: not configured (free fallback will be used)"
+            echo "OpenRouter key: not configured — skipping batch summarisation (set OPENROUTER_API_KEY as a repo secret or Vercel production env)"
           fi
       - name: Summarise Screener transcripts with OpenRouter
+        if: steps.key.outputs.has_key == '1'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls-ai.ts
         env:
           OR_ONLY: ${{ inputs.symbols }}
