@@ -33,24 +33,37 @@ function DealRows({
     return <p className="deal-empty-side">No opposite-side large-deal print disclosed for this stock.</p>;
   }
   return (
-    <ul className="deal-rows">
-      {rows.map((deal, index) => (
-        <li key={`${deal.date}-${deal.client}-${deal.side}-${index}`}>
-          <span className="deal-date">{dealDate(deal.date)}</span>
-          <span className="deal-client" title={deal.client}>{deal.client}</span>
-          {showCategory ? <span className={`named-cat ${deal.category.toLowerCase()}`}>{deal.category}</span> : null}
-          <span className="deal-qty mono">{fmtQty(deal.qty)}</span>
-          <span
-            className="deal-price mono"
-            title="NSE-reported trade / weighted-average price for that client, not the closing price"
-          >
-            ₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-          </span>
-          <span className="deal-value mono">{fmtValue(deal.valueCr)}</span>
-          {matched?.has(deal) ? <span className="deal-match">qty match</span> : null}
-        </li>
-      ))}
-    </ul>
+    <div className="deal-table">
+      <div className={`deal-rows-head${showCategory ? ' with-cat' : ''}`} aria-hidden="true">
+        <span>Date</span>
+        <span>Client</span>
+        {showCategory ? <span>Investor</span> : null}
+        <span className="deal-num">Qty</span>
+        <span className="deal-num">Price</span>
+        <span className="deal-num">Value</span>
+      </div>
+      <ul className={`deal-rows${showCategory ? ' with-cat' : ''}`}>
+        {rows.map((deal, index) => (
+          <li key={`${deal.date}-${deal.client}-${deal.side}-${index}`}>
+            <span className="deal-date">
+              {dealDate(deal.date)}
+              <small>{deal.type === 'block' ? 'Block' : 'Bulk'}</small>
+            </span>
+            <span className="deal-client" title={deal.client}>{deal.client}</span>
+            {showCategory ? <span className={`named-cat ${deal.category.toLowerCase()}`}>{deal.category}</span> : null}
+            <span className="deal-qty mono">{fmtQty(deal.qty)}</span>
+            <span
+              className="deal-price mono"
+              title="NSE-reported trade / weighted-average price for that client, not the closing price"
+            >
+              ₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            </span>
+            <span className="deal-value mono">{fmtValue(deal.valueCr)}</span>
+            {matched?.has(deal) ? <span className="deal-match">qty match</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -152,6 +165,9 @@ export default function SectorDealPopup({
   const rightTotal = groups.reduce((sum, group) => sum + group.rightValue, 0);
   const oppositeLabel = side === 'buy' ? 'sellers' : 'buyers';
   const days = data?.window.days ?? 60;
+  const windowLabel = data
+    ? `${dealDate(data.window.from)} to ${dealDate(data.window.to)} (${data.window.days} days)`
+    : `the last ${days} days`;
 
   return createPortal(
     <div
@@ -172,7 +188,8 @@ export default function SectorDealPopup({
             <span className="sector-deal-kicker">Sector drill-down</span>
             <h2 id="sector-deal-title">{sector?.name ?? target.sectorSlug}</h2>
             <p>
-              {selectedLabel} {sideLabel} · {target.context}. Named rows are NSE bulk/block deals from the last {days} days.
+              {selectedLabel} {sideLabel} · {target.context}. Named rows are NSE bulk and block deals disclosed{' '}
+              {windowLabel}; each row carries its own deal date, client, quantity, price and value.
             </p>
           </div>
           <button type="button" className="sector-deal-close" onClick={onClose} aria-label="Close">
@@ -223,7 +240,7 @@ export default function SectorDealPopup({
           <p className="sector-deal-empty">Loading named deals…</p>
         ) : groups.length === 0 ? (
           <div className="sector-deal-empty">
-            <b>No named {selectedLabel} {sideLabel} print in this sector in the last {days} days.</b>
+            <b>No named {selectedLabel} {sideLabel} print in this sector from {windowLabel}.</b>
             <span>
               The sector flow above comes from shareholding filings, which do not name the fund. Only bulk and block
               deals disclose a client.

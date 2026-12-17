@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import Modal from './Modal';
 import { fmt, fmtPct, cls } from '../format';
 import { macroSummary, readMacro, type MacroMoves } from '../lib/macroRead';
 
@@ -11,7 +12,7 @@ interface MacroQuote {
   changePct: number;
 }
 
-const GROUPS: MacroQuote['group'][] = ['Crude oil', 'Metals', 'Bullion'];
+const QUOTE_GROUPS: MacroQuote['group'][] = ['Crude oil', 'Bullion', 'Metals', 'Currency'];
 
 const EMPTY: MacroMoves = { brent: null, gold: null, silver: null, copper: null, usdinr: null };
 
@@ -30,6 +31,7 @@ function movesOf(quotes: MacroQuote[]): MacroMoves {
 export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
   const [quotes, setQuotes] = useState<MacroQuote[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -61,69 +63,104 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
   const rupee = quotes?.find((q) => q.id === 'usdinr') ?? null;
 
   return (
-    <div className="macro-embedded">
-      <div id="commodities" className="macro-embedded-group">
-        <h3 className="macro-embedded-title">Crude, metals, bullion</h3>
-        <p className="hint macro-embedded-note">
-          Global benchmarks. Brent is the crude grade that matters for India’s import bill.
-        </p>
-        {quotes == null && <div className="dim">Loading commodity quotes…</div>}
-        {err && <div className="empty" style={{ marginBottom: 12 }}>{err}</div>}
-        {GROUPS.map((group) => {
-          const rows = (quotes ?? []).filter((q) => q.group === group);
-          if (!rows.length) return null;
-          return (
-            <div key={group} className="macro-group">
-              <h3>{group}</h3>
-              <div className="macro-grid">
-                {rows.map((q) => (
-                  <div key={q.id} className="macro-card">
-                    <div className="stat-label">{q.name}</div>
-                    <div className="macro-px mono">{fmt(q.price)}</div>
-                    <div className="stat-sub">
-                      <span className={q.changePct >= 0 ? 'up' : 'down'}>{fmtPct(q.changePct)}</span>
-                      <span className="dim">{q.unit}</span>
-                    </div>
-                  </div>
-                ))}
+    <>
+      <section className="panel mb-summary" aria-label="Commodities">
+        <div className="mb-summary-head">
+          <div className="mb-quotes">
+            {quotes == null && <div className="dim">Loading commodity quotes…</div>}
+            {err && <div className="empty">{err}</div>}
+            {(quotes ?? []).map((q) => (
+              <div className="mb-quote" key={q.id}>
+                <span>{q.name}</span>
+                <b className="mono">{fmt(q.price)}</b>
+                <small>
+                  <span className={q.changePct >= 0 ? 'up' : 'down'}>{fmtPct(q.changePct)}</span>
+                  <span className="dim"> · {q.unit}</span>
+                </small>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            ))}
+          </div>
+          <div className="mb-action">
+            <button type="button" className="btn slim" onClick={() => setOpen(true)} aria-haspopup="dialog">
+              Read more
+            </button>
+            <small>
+              {quotes?.length ? `${quotes.length} benchmarks` : 'Live quotes loading'} · direct desk reads
+            </small>
+          </div>
+        </div>
+        {quotes?.length && !err ? <p className="mb-summary-line">{summary}</p> : null}
+      </section>
 
-      <div id="correlation" className="macro-embedded-group">
-        <h3 className="macro-embedded-title">How it lands on India</h3>
-        <p className="hint macro-embedded-note">
-          Direct desk reads, not a fitted model. These are the usual relationships, not a forecast.
-        </p>
-        <div className="panel">
-          <p className="corr-summary">{summary}</p>
+      <Modal open={open} onClose={() => setOpen(false)} title="Commodities & correlation" className="mb-modal">
+        <section className="mb-block">
+          <h3>Benchmark quotes</h3>
+          {quotes == null && <div className="dim">Loading commodity quotes…</div>}
+          {err && <div className="empty">{err}</div>}
+          {quotes?.length ? (
+            <table className="mb-table">
+              <thead>
+                <tr>
+                  <th>Benchmark</th>
+                  <th>Price</th>
+                  <th>Change</th>
+                  <th>Unit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {QUOTE_GROUPS.map((group) => {
+                  const rows = quotes.filter((q) => q.group === group);
+                  if (!rows.length) return null;
+                  return (
+                    <Fragment key={group}>
+                      <tr className="mb-group">
+                        <td colSpan={4}>{group}</td>
+                      </tr>
+                      {rows.map((q) => (
+                        <tr key={q.id}>
+                          <td>{q.name}</td>
+                          <td className="mono">{fmt(q.price)}</td>
+                          <td className={`mono ${q.changePct >= 0 ? 'up' : 'down'}`}>{fmtPct(q.changePct)}</td>
+                          <td className="mono mb-unit">{q.unit}</td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : null}
+        </section>
+
+        <section className="mb-block">
+          <h3>How it lands on India</h3>
+          <p className="mb-direct">{summary}</p>
           {rupee && (
-            <div className="corr-rupee">
-              <span className="dim">USD/INR</span>
-              <span className="mono">{fmt(rupee.price)}</span>
-              <span className={cls('mono', rupee.changePct >= 0 ? 'up' : 'down')}>{fmtPct(rupee.changePct)}</span>
-              <span className="dim">up means a weaker rupee</span>
-            </div>
+            <p className="mb-note">
+              USD/INR is quoted as rupees per dollar; a higher number means a weaker rupee.
+            </p>
           )}
-          <div>
+          <div className="mb-drivers">
             {drivers.map((d) => (
-              <div key={d.id} className="corr-row">
-                <div>
-                  <div className={cls('corr-bias', d.bias)}>{d.biasLabel}</div>
-                  <div className="mono corr-move">{d.moveLabel}</div>
+              <div key={d.id} className="mb-driver">
+                <div className="mb-driver-side">
+                  <span className={cls('mb-bias', d.bias)}>{d.biasLabel}</span>
+                  <span className="mono mb-move">{d.moveLabel}</span>
                 </div>
-                <div>
-                  <div className="corr-title">{d.title}</div>
+                <div className="mb-driver-copy">
+                  <b>{d.title}</b>
                   <p>{d.today}</p>
                   <p className="dim">{d.rule}</p>
                 </div>
               </div>
             ))}
           </div>
-        </div>
-      </div>
-    </div>
+        </section>
+
+        <p className="mb-note">
+          Direct desk reads, not a fitted model. These are the usual relationships, not a forecast.
+        </p>
+      </Modal>
+    </>
   );
 }

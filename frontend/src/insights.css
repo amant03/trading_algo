@@ -2222,35 +2222,6 @@
   overflow-y: auto;
 }
 
-/* ---------- Embedded macro board ---------- */
-.macro-embedded {
-  display: grid;
-  gap: 16px;
-}
-
-.macro-embedded-group {
-  min-width: 0;
-}
-
-.macro-embedded-title {
-  margin: 0 0 3px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.macro-embedded-note {
-  margin: 0 0 10px;
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.macro-embedded .panel {
-  padding: 16px 18px;
-}
-
 @media (max-width: 700px) {
   .insights-head { flex-direction: column; gap: 10px; }
   .watchlist-peek { align-self: flex-start; }

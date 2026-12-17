@@ -1,18 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useLive } from '../ws';
 import { fmt, fmtPct, fmtSessionStamp, cls } from '../format';
 import { classifySentiment } from '../lib/sentiment';
-import { marketMood, moodOf, type MoodFactor } from '../lib/marketMood';
+import { marketMood } from '../lib/marketMood';
 import { openAndScrollToId } from '../lib/dashScroll';
-import { shortCompanyName } from '../lib/companyName';
+import { loadFiiDii, summarizeFlows } from '../lib/fiiDii';
 import LivePrice from './LivePrice';
-import type { Instrument, NewsItem, Snapshot } from '../types';
+import type { NewsItem, Snapshot } from '../types';
 
 interface IndexQuote {
   symbol: string;
   price: number;
   changePct: number;
+}
+
+export interface MarketTodayProps {
+  bothCount: number | null;
+  topPick?: { symbol: string; combined: number } | null;
+  signalCount?: number | null;
+  latestSignal?: { symbol: string; direction: 'BUY' | 'SELL' } | null;
 }
 
 function toneOfNews(item: NewsItem): string {
@@ -34,12 +40,9 @@ function movePhrase(changePct: number): string {
   return 'flat';
 }
 
-function factorTone(factor: MoodFactor): 'up' | 'amber' | 'down' | '' {
-  const mood = moodOf(factor.score);
-  if (mood === 'positive' || mood === 'leaning-positive') return 'up';
-  if (mood === 'mixed') return 'amber';
-  if (mood === 'leaning-cautious' || mood === 'cautious') return 'down';
-  return '';
+function fmtFlowCr(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `${value >= 0 ? '+' : '−'}₹${Math.abs(value).toLocaleString('en-IN', { maximumFractionDigits: 0 })} cr`;
 }
 
 /** Count-up only for the first reading; live updates afterwards land directly. */
@@ -74,71 +77,69 @@ function useMoodScore(score: number | null): number | null {
   return shown;
 }
 
-const GAUGE_LEN = Math.PI * 48;
+const GAUGE_R = 54;
+const GAUGE_CX = 80;
+const GAUGE_CY = 72;
+const GAUGE_LEN = Math.PI * GAUGE_R;
+const GAUGE_ARC = `M${GAUGE_CX - GAUGE_R} ${GAUGE_CY} A${GAUGE_R} ${GAUGE_R} 0 0 1 ${GAUGE_CX + GAUGE_R} ${GAUGE_CY}`;
 
-function MoodGauge({ score }: { score: number | null }) {
-  const shown = useMoodScore(score);
+/**
+ * The score lives in HTML below the dial, never inside the needle sweep, so
+ * the text and needle cannot collide at any value.
+ */
+function MoodGauge({ shown }: { shown: number | null }) {
   const pct = shown ?? 0;
   const theta = Math.PI * (1 - pct / 100);
-  const needleX = 60 + 38 * Math.cos(theta);
-  const needleY = 62 - 38 * Math.sin(theta);
+  const needleR = 42;
+  const needleX = GAUGE_CX + needleR * Math.cos(theta);
+  const needleY = GAUGE_CY - needleR * Math.sin(theta);
   return (
-    <svg className="mks-gauge" viewBox="0 0 120 78" role="img" aria-label={shown == null ? 'Market mood waiting for data' : `Market mood ${shown} out of 100`}>
-      <path className="mks-gauge-track" d="M12 62 A48 48 0 0 1 108 62" />
-      <path
-        className="mks-gauge-arc"
-        d="M12 62 A48 48 0 0 1 108 62"
-        strokeDasharray={`${GAUGE_LEN}`}
-        strokeDashoffset={shown == null ? GAUGE_LEN : GAUGE_LEN * (1 - pct / 100)}
-      />
-      {shown != null ? <line className="mks-gauge-needle" x1="60" y1="62" x2={needleX} y2={needleY} /> : null}
-      <circle className="mks-gauge-hub" cx="60" cy="62" r="4" />
-      <text className="mks-gauge-score" x="60" y="52" textAnchor="middle">
-        {shown ?? '—'}
-      </text>
-      <text className="mks-gauge-end" x="8" y="76" textAnchor="start">Cautious</text>
-      <text className="mks-gauge-end" x="112" y="76" textAnchor="end">Positive</text>
-    </svg>
+    <div className="mks-gauge-wrap">
+      <svg
+        className="mks-gauge"
+        viewBox="0 0 160 82"
+        role="img"
+        aria-label={shown == null ? 'Market mood waiting for data' : `Market mood ${shown} out of 100`}
+      >
+        <path className="mks-gauge-track" d={GAUGE_ARC} />
+        <path
+          className="mks-gauge-arc"
+          d={GAUGE_ARC}
+          strokeDasharray={`${GAUGE_LEN}`}
+          strokeDashoffset={shown == null ? GAUGE_LEN : GAUGE_LEN * (1 - pct / 100)}
+        />
+        {shown != null ? (
+          <line className="mks-gauge-needle" x1={GAUGE_CX} y1={GAUGE_CY} x2={needleX} y2={needleY} />
+        ) : null}
+        <circle className="mks-gauge-hub" cx={GAUGE_CX} cy={GAUGE_CY} r="4" />
+      </svg>
+      <div className="mks-gauge-ends" aria-hidden="true">
+        <span>Cautious</span>
+        <span>Positive</span>
+      </div>
+    </div>
   );
 }
 
-function IndexRow({ label, quote, ready }: { label: string; quote: IndexQuote | null; ready: boolean }) {
+function IndexRow({ label, quote }: { label: string; quote: IndexQuote | null }) {
   const pct = quote?.changePct ?? 0;
-  const clamped = Math.max(-2, Math.min(2, pct));
-  const fillPct = (Math.abs(clamped) / 2) * 50;
   return (
     <div className="mks-index">
       <span className="mks-index-k">{label}</span>
       <span className="mks-index-v">
-        <LivePrice quoteKey={quote?.symbol ?? label} price={quote?.price ?? null} live={ready && quote != null} className="mono" />
+        <LivePrice quoteKey={quote?.symbol ?? label} price={quote?.price ?? null} live={quote != null} className="mono" />
         <small className={quote ? (pct >= 0 ? 'up' : 'down') : 'dim'}>{quote ? fmtPct(pct) : 'waiting'}</small>
-      </span>
-      <span className="mks-index-bar" aria-hidden="true">
-        <i
-          className={pct >= 0 ? 'up' : 'down'}
-          style={
-            pct >= 0
-              ? { left: '50%', width: ready ? `${fillPct}%` : '0%' }
-              : { right: '50%', width: ready ? `${fillPct}%` : '0%' }
-          }
-        />
       </span>
     </div>
   );
 }
 
-export default function MarketToday({ bothCount }: { bothCount: number | null }) {
+export default function MarketToday({ bothCount, topPick, signalCount, latestSignal }: MarketTodayProps) {
   const overview = useLive((state) => state.overview);
   const snapshots = useLive((state) => state.snapshots);
   const news = useLive((state) => state.news);
-  const instruments = useLive((state) => state.instruments);
   const [indices, setIndices] = useState<Record<string, IndexQuote>>({});
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setReady(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
+  const [cashFlow, setCashFlow] = useState<{ date: string; fii: number | null; dii: number | null } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -160,6 +161,23 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
     return () => {
       live = false;
       window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    loadFiiDii().then((file) => {
+      if (!live || !file) return;
+      const summary = summarizeFlows(file);
+      if (!summary.latest) return;
+      setCashFlow({
+        date: summary.latest.fDate || summary.latest.date,
+        fii: summary.latest.fiiCash,
+        dii: summary.latest.diiCash,
+      });
+    });
+    return () => {
+      live = false;
     };
   }, []);
 
@@ -210,48 +228,32 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
       }),
     [nifty?.changePct, adv, dec, newsCounts],
   );
+  const shownScore = useMoodScore(mood.score);
 
-  const gainers = useMemo(() => {
+  const topGainer = useMemo(() => {
     const source = list.length ? list : overview?.gainers ?? [];
-    return [...source]
-      .filter((row) => row.changePct > 0)
-      .sort((a, b) => b.changePct - a.changePct)
-      .slice(0, 3);
+    return (
+      [...source]
+        .filter((row) => row.changePct > 0)
+        .sort((a, b) => b.changePct - a.changePct)[0] ?? null
+    );
   }, [list, overview]);
 
-  const losers = useMemo(() => {
+  const topLoser = useMemo(() => {
     const source = list.length ? list : overview?.losers ?? [];
-    return [...source]
-      .filter((row) => row.changePct < 0)
-      .sort((a, b) => a.changePct - b.changePct)
-      .slice(0, 3);
+    return (
+      [...source]
+        .filter((row) => row.changePct < 0)
+        .sort((a, b) => a.changePct - b.changePct)[0] ?? null
+    );
   }, [list, overview]);
-
-  // The five most major headlines: high impact first, then directional tone,
-  // keeping feed order inside each tier.
-  const topNews = useMemo(() => {
-    const rank = (item: NewsItem): number => {
-      const imp = String(item.impact ?? '').toUpperCase();
-      const tone = String(toneOfNews(item)).toLowerCase();
-      const directional = tone === 'bullish' || tone === 'bearish' ? 0 : 1;
-      return (imp === 'HIGH' ? 0 : imp === 'MEDIUM' ? 1 : 2) * 10 + directional;
-    };
-    return news
-      .map((item, index) => ({ item, index }))
-      .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
-      .slice(0, 5)
-      .map((entry) => entry.item);
-  }, [news]);
 
   const sectors = useMemo(
     () => [...(overview?.sectorPerformance ?? [])].sort((a, b) => b.changePct - a.changePct),
     [overview],
   );
-
-  const nameOf = (symbol: string) => {
-    const instrument = instruments.find((item: Instrument) => item.symbol === symbol);
-    return instrument?.name ? shortCompanyName(instrument.name) : symbol;
-  };
+  const bestSector = sectors[0] ?? null;
+  const worstSector = sectors.length ? sectors[sectors.length - 1] : null;
 
   const newsTone = newsWord(newsCounts.positive, newsCounts.negative, newsCounts.total);
   const lede: string[] = [];
@@ -276,35 +278,17 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
   });
   const indexStamp = overview?.index.timestamp ? fmtSessionStamp(overview.index.timestamp) : null;
   const advPct = breadthTotal > 0 ? Math.round((adv / breadthTotal) * 100) : null;
-  const maxGain = gainers.length ? Math.max(...gainers.map((row) => row.changePct)) : 0;
-  const maxLoss = losers.length ? Math.max(...losers.map((row) => Math.abs(row.changePct))) : 0;
-  const seg = (n: number) => (breadthTotal > 0 && ready ? `${(n / breadthTotal) * 100}%` : '0%');
+  const seg = (n: number) => (breadthTotal > 0 ? `${(n / breadthTotal) * 100}%` : '0%');
 
   return (
     <section className={cls('mks', `mks--${mood.mood}`)} aria-labelledby="mks-title">
       <div className="mks-grid">
         <div className="mks-gauge-col">
-          <MoodGauge score={mood.score} />
+          <MoodGauge shown={shownScore} />
           <div className="mks-mood-word">{mood.label}</div>
-          <div className="mks-mood-of">mood score</div>
-          <div className="mks-topnews">
-            <span className="mks-sub-label">Top news</span>
-            {topNews.map((item, index) => (
-              <div className="mks-news-item" key={`${item.id}-${index}`}>
-                {item.url ? (
-                  <a href={item.url} target="_blank" rel="noreferrer">
-                    {item.headline}
-                  </a>
-                ) : (
-                  <span>{item.headline}</span>
-                )}
-                <small>
-                  {item.source}
-                  {item.publishedAt ? ` · ${fmtSessionStamp(item.publishedAt)}` : ''}
-                </small>
-              </div>
-            ))}
-            {!topNews.length && <span className="dim mks-empty">No headlines yet.</span>}
+          <div className="mks-mood-of">
+            <b>{shownScore ?? '—'}</b>
+            <span>/100 mood score</span>
           </div>
         </div>
 
@@ -319,9 +303,9 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
               </p>
             </div>
             <div className="mks-indices">
-              <IndexRow label="Nifty 50" quote={nifty} ready={ready} />
-              <IndexRow label="Sensex" quote={sensex} ready={ready} />
-              <IndexRow label="Bank Nifty" quote={bankNifty} ready={ready} />
+              <IndexRow label="Nifty 50" quote={nifty} />
+              <IndexRow label="Sensex" quote={sensex} />
+              <IndexRow label="Bank Nifty" quote={bankNifty} />
             </div>
           </div>
 
@@ -345,104 +329,100 @@ export default function MarketToday({ bothCount }: { bothCount: number | null })
             </div>
           </div>
 
-          <div className="mks-movers">
-            <div className="mks-movers-col">
-              <div className="mks-sub-head">
-                <span>Top gainers</span>
-                <button type="button" className="mks-more" onClick={() => openAndScrollToId('movers')}>
-                  See all movers
-                </button>
-              </div>
-              {gainers.map((row) => (
-                <Link key={row.symbol} className="mks-mover" to={`/stock/${row.symbol}`}>
-                  <span className="mks-mover-id">
-                    <b>{row.symbol}</b>
-                    <small>{nameOf(row.symbol)}</small>
-                  </span>
-                  <span className="mks-mover-bar" aria-hidden="true">
-                    <i className="up" style={{ width: ready && maxGain ? `${(row.changePct / maxGain) * 100}%` : '0%' }} />
-                  </span>
-                  <span className="mono up">{fmtPct(row.changePct)}</span>
-                </Link>
-              ))}
-              {!gainers.length && <span className="dim mks-empty">No names are up right now.</span>}
-            </div>
-            <div className="mks-movers-col">
-              <div className="mks-sub-head">
-                <span>Top losers</span>
-                <Link className="mks-more" to="/technical-charts">Chart patterns</Link>
-              </div>
-              {losers.map((row) => (
-                <Link key={row.symbol} className="mks-mover" to={`/stock/${row.symbol}`}>
-                  <span className="mks-mover-id">
-                    <b>{row.symbol}</b>
-                    <small>{nameOf(row.symbol)}</small>
-                  </span>
-                  <span className="mks-mover-bar mks-mover-bar--loss" aria-hidden="true">
-                    <i className="down" style={{ width: ready && maxLoss ? `${(Math.abs(row.changePct) / maxLoss) * 100}%` : '0%' }} />
-                  </span>
-                  <span className="mono down">{fmtPct(row.changePct)}</span>
-                </Link>
-              ))}
-              {!losers.length && <span className="dim mks-empty">No names are down right now.</span>}
-            </div>
-          </div>
+          <div className="mks-brief" aria-label="Today's market brief">
+            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('movers')}>
+              <span className="mks-brief-k">Movers</span>
+              {topGainer ? (
+                <b className="mks-brief-main mono up">
+                  {topGainer.symbol} {fmtPct(topGainer.changePct)}
+                </b>
+              ) : (
+                <b className="mks-brief-main dim">Waiting for quotes</b>
+              )}
+              {topLoser ? (
+                <small className="mks-brief-sub mono down">
+                  {topLoser.symbol} {fmtPct(topLoser.changePct)}
+                </small>
+              ) : null}
+            </button>
 
-          {sectors.length ? (
-            <div className="mks-sectors">
-              <div className="mks-sector-col">
-                <span className="mks-sub-label">Trending today</span>
-                {sectors.slice(0, 3).map((sector) => (
-                  <div className="mks-sector-row" key={sector.sector}>
-                    <b title={sector.sector}>{sector.sector}</b>
-                    <span className={cls('mono', sector.changePct >= 0 ? 'up' : 'down')}>{fmtPct(sector.changePct)}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="mks-sector-col">
-                <span className="mks-sub-label">Lagging today</span>
-                {[...sectors].slice(-3).reverse().map((sector) => (
-                  <div className="mks-sector-row" key={sector.sector}>
-                    <b title={sector.sector}>{sector.sector}</b>
-                    <span className={cls('mono', sector.changePct >= 0 ? 'up' : 'down')}>{fmtPct(sector.changePct)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
+            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('movers')}>
+              <span className="mks-brief-k">Sectors</span>
+              {bestSector ? (
+                <b className={cls('mks-brief-main', bestSector.changePct >= 0 ? 'up' : 'down')}>
+                  {bestSector.sector} <span className="mono">{fmtPct(bestSector.changePct)}</span>
+                </b>
+              ) : (
+                <b className="mks-brief-main dim">Waiting for sectors</b>
+              )}
+              {worstSector ? (
+                <small className={cls('mks-brief-sub', worstSector.changePct >= 0 ? 'up' : 'down')}>
+                  {worstSector.sector} <span className="mono">{fmtPct(worstSector.changePct)}</span>
+                </small>
+              ) : null}
+            </button>
 
-          <div className="mks-foot">
-            <span>
-              <b className="mono">{bothCount == null ? '—' : bothCount}</b>{' '}
-              {bothCount === 1 ? 'name scores well on chart and business' : 'names score well on chart and business'}
-            </span>
-            <span className="mks-foot-dot" aria-hidden="true">·</span>
-            <span>
-              News: {newsCounts.positive} good · {newsCounts.negative} bad · {newsCounts.neutral} neutral
-            </span>
-          </div>
+            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('flows')}>
+              <span className="mks-brief-k">Big money</span>
+              {cashFlow ? (
+                <>
+                  <span className="mks-brief-pair">
+                    <b className={cls('mono', cashFlow.fii == null ? 'dim' : cashFlow.fii >= 0 ? 'up' : 'down')}>
+                      FII {fmtFlowCr(cashFlow.fii)}
+                    </b>
+                    <b className={cls('mono', cashFlow.dii == null ? 'dim' : cashFlow.dii >= 0 ? 'up' : 'down')}>
+                      DII {fmtFlowCr(cashFlow.dii)}
+                    </b>
+                  </span>
+                  <small className="mks-brief-sub">Cash market · {cashFlow.date}</small>
+                </>
+              ) : (
+                <b className="mks-brief-main dim">Loading latest session</b>
+              )}
+            </button>
 
-          <div className="mks-more-body">
-            <span className="mks-more-title">How this read is built</span>
-            <p>
-              Price action and breadth carry most of the weight; news tone is a smaller check. Missing inputs
-              are dropped and the remaining weights re-normalised. News tone is a keyword read of the headline
-              feed, not a language model. A read of the latest session, not a forecast or investment advice.
-            </p>
-            <div className="mks-factors">
-              {mood.factors.map((factor) => (
-                <div className="mks-factor" key={factor.key}>
-                  <span className="mks-factor-copy">
-                    <b>{factor.label}</b>
-                    <small>{factor.detail}</small>
+            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('insights')}>
+              <span className="mks-brief-k">Top ideas</span>
+              {topPick ? (
+                <b className="mks-brief-main mono">
+                  <span className="up">{topPick.symbol}</span> {topPick.combined}
+                </b>
+              ) : (
+                <b className="mks-brief-main dim">Screen loading</b>
+              )}
+              <small className="mks-brief-sub">
+                {bothCount == null
+                  ? 'Loading chart and business scores'
+                  : `${bothCount} name${bothCount === 1 ? '' : 's'} score well on chart and business`}
+              </small>
+            </button>
+
+            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('news')}>
+              <span className="mks-brief-k">News</span>
+              <b className="mks-brief-main mono">
+                <span className="up">{newsCounts.positive} good</span> · <span className="down">{newsCounts.negative} bad</span>
+              </b>
+              <small className="mks-brief-sub">
+                {newsTone} · {newsCounts.neutral} neutral · {newsCounts.total} headlines
+              </small>
+            </button>
+
+            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('signals')}>
+              <span className="mks-brief-k">Signals</span>
+              {latestSignal ? (
+                <b className="mks-brief-main mono">
+                  {latestSignal.symbol}{' '}
+                  <span className={latestSignal.direction === 'BUY' ? 'up' : 'down'}>
+                    {latestSignal.direction === 'BUY' ? 'Buy' : 'Sell'}
                   </span>
-                  <span className="mks-factor-track" aria-hidden="true">
-                    <i className={factorTone(factor)} style={{ width: `${factor.score == null ? 0 : factor.score}%` }} />
-                  </span>
-                  <span className="mks-factor-value mono">{factor.score == null ? '—' : Math.round(factor.score)}</span>
-                </div>
-              ))}
-            </div>
+                </b>
+              ) : (
+                <b className="mks-brief-main dim">Waiting for signals</b>
+              )}
+              <small className="mks-brief-sub">
+                {signalCount == null ? 'Latest strategy signals' : `${signalCount} recent signal${signalCount === 1 ? '' : 's'}`}
+              </small>
+            </button>
           </div>
         </div>
       </div>
