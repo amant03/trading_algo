@@ -19,6 +19,7 @@
 
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { fileURLToPath } from 'url';
 import { INSTRUMENTS as SEED } from '../../services/shared/src/instruments-data.js';
 
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
@@ -36,7 +37,7 @@ interface LegalCase {
   date: string | null;
 }
 
-interface MgmtAnalysis {
+export interface MgmtAnalysis {
   score: number;
   grade: string;
   thesis: string;
@@ -176,6 +177,84 @@ function gradeFor(score: number): string {
   return 'C';
 }
 
+function clampScore(score: number): number {
+  return Math.max(0, Math.min(100, Math.round(score)));
+}
+
+function thesisFor(score: number): string {
+  return score >= 70
+    ? 'Management appears clean: no material litigation in public news, aligned promoter holdings.'
+    : score >= 45
+      ? 'Management flagged in public reporting — review the listed cases before sizing a position.'
+      : 'Serious concern: repeated criminal/regulatory headlines against the company or management.';
+}
+
+export function promoterCheck(holding: number): MgmtAnalysis['checks'][number] {
+  if (holding >= 50) {
+    return { key: 'promoter', label: `Promoter holding ${holding}% — majority skin in the game`, severity: 'good' };
+  }
+  if (holding < 25) {
+    return { key: 'promoter', label: `Promoter holding just ${holding}% — weak insider alignment`, severity: 'warn' };
+  }
+  return { key: 'promoter', label: `Promoter holding ${holding}%`, severity: 'good' };
+}
+
+function promoterScoreDelta(holding: number | null): number {
+  if (holding == null) return 0;
+  if (holding >= 50) return 6;
+  if (holding < 25) return -6;
+  return 0;
+}
+
+function oldPromoterScoreDelta(check: MgmtAnalysis['checks'][number] | undefined): number {
+  if (!check) return 0;
+  const match = check.label.match(/Promoter holding (?:just )?(\d+(?:\.\d+)?)%/);
+  if (match) return promoterScoreDelta(Number(match[1]));
+  if (check.label.includes('majority skin in the game')) return 6;
+  if (check.label.includes('weak insider alignment')) return -6;
+  return 0;
+}
+
+/**
+ * Re-sync an existing management block with the authoritative promoter
+ * holding (Screener shareholding pattern -> metrics.promoterHolding). Older
+ * blocks were scored from Yahoo heldPercentInsiders (~0-1% for most Indian
+ * names) and carried forward verbatim, leaving "Promoter holding just 1%"
+ * next to a 51% shareholding panel. Pure, idempotent, no network.
+ */
+export function syncManagementPromoter(
+  mgmt: MgmtAnalysis | null | undefined,
+  promoterHolding: number | null | undefined,
+): boolean {
+  if (!mgmt) return false;
+  const holding = promoterHolding != null && Number.isFinite(promoterHolding) ? promoterHolding : null;
+  const nextCheck = holding == null ? null : promoterCheck(holding);
+  const idx = mgmt.checks.findIndex((c) => c.key === 'promoter');
+  const oldCheck = idx >= 0 ? mgmt.checks[idx] : undefined;
+  const oldDelta = oldPromoterScoreDelta(oldCheck);
+  const nextDelta = promoterScoreDelta(holding);
+  const changed =
+    oldCheck?.label !== nextCheck?.label ||
+    oldCheck?.severity !== nextCheck?.severity ||
+    Boolean(oldCheck) !== Boolean(nextCheck) ||
+    oldDelta !== nextDelta;
+  if (!changed) return false;
+
+  if (idx >= 0) {
+    if (nextCheck) mgmt.checks[idx] = nextCheck;
+    else mgmt.checks.splice(idx, 1);
+  } else if (nextCheck) {
+    mgmt.checks.push(nextCheck);
+  }
+  const score = clampScore(mgmt.score - oldDelta + nextDelta);
+  if (score !== mgmt.score) {
+    mgmt.score = score;
+    mgmt.grade = gradeFor(score);
+    mgmt.thesis = thesisFor(score);
+  }
+  return true;
+}
+
 function analyze(details: {
   founders: { name: string; role: string }[];
   cases: LegalCase[];
@@ -206,30 +285,17 @@ function analyze(details: {
   }
   const ph = details.promoterHolding;
   if (ph != null) {
-    if (ph >= 50) {
-      score += 6;
-      checks.push({ key: 'promoter', label: `Promoter holding ${ph}% — majority skin in the game`, severity: 'good' });
-    } else if (ph < 25) {
-      score -= 6;
-      checks.push({ key: 'promoter', label: `Promoter holding just ${ph}% — weak insider alignment`, severity: 'warn' });
-    } else {
-      checks.push({ key: 'promoter', label: `Promoter holding ${ph}%`, severity: 'good' });
-    }
+    score += promoterScoreDelta(ph);
+    checks.push(promoterCheck(ph));
   }
   const dirTrust = details.founders.some((f) => /(chairman|managing director|chief executive|founder|promoter|chair)/i.test(f.role));
   if (dirTrust) checks.push({ key: 'founders', label: `Officers on record: ${details.founders.slice(0, 3).map((f) => `${f.name} (${f.role.split(',').pop() || f.role})`).join(', ')}`, severity: 'good' });
 
-  score = Math.max(0, Math.min(100, Math.round(score)));
-  const thesis =
-    score >= 70
-      ? 'Management appears clean: no material litigation in public news, aligned promoter holdings.'
-      : score >= 45
-        ? 'Management flagged in public reporting — review the listed cases before sizing a position.'
-        : 'Serious concern: repeated criminal/regulatory headlines against the company or management.';
+  score = clampScore(score);
   return {
     score,
     grade: gradeFor(score),
-    thesis,
+    thesis: thesisFor(score),
     founders: details.founders,
     checks,
     cases,
@@ -262,8 +328,17 @@ async function main(): Promise<void> {
     if (!sym || wanted.has(sym)) continue;
     wanted.set(sym, typeof e?.name === 'string' ? e.name : sym);
   }
+  const only = (process.env.MANAGEMENT_ONLY ?? '')
+    .split(',')
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean);
   const requested = Number(process.env.MANAGEMENT_MAX ?? wanted.size);
   const max = Number.isFinite(requested) && requested > 0 ? requested : wanted.size;
+  if (only.length) {
+    for (const sym of [...wanted.keys()]) {
+      if (!only.includes(sym)) wanted.delete(sym);
+    }
+  }
 
   const tasks: { sym: string; entry: any }[] = [];
   for (const sym of [...wanted.keys()].slice(0, max)) {
@@ -284,8 +359,10 @@ async function main(): Promise<void> {
       const previous = entry.management as MgmtAnalysis | undefined;
 
       let founders: MgmtAnalysis['founders'] = previous?.founders ?? [];
+      let freshFounders = 0;
       try {
         const fresh = await quoteSummaryOfficers(`${sym}.NS`);
+        freshFounders = fresh.length;
         if (fresh.length) founders = fresh;
       } catch {
         // keep previous
@@ -307,8 +384,13 @@ async function main(): Promise<void> {
       // look like a real "no litigation" verdict.
       const noData = !newsOk && founders.length === 0 && cases.length === 0 && previous == null;
       if (!noData) {
+        // Keep the previous block only when this run reached nothing fresh:
+        // carrying it forward unconditionally froze the promoter check at
+        // whatever (possibly Yahoo-proxy) figure existed when it was first
+        // written — e.g. BAJAJHLDNG kept "Promoter holding just 1%" long
+        // after the Screener pattern had reconciled it to 51.46%.
         const mgmt =
-          previous && cases.length === 0 && founders.length === 0
+          previous && !newsOk && freshFounders === 0
             ? previous
             : analyze({ founders, cases, promoterHolding: ph });
         entry.management = mgmt;
@@ -325,7 +407,10 @@ async function main(): Promise<void> {
   console.log(`management: ${scored}/${tasks.length} stocks scored (cap=${max})`);
 }
 
-main().catch((e) => {
-  console.error('management failed:', e instanceof Error ? e.message : e);
-  process.exitCode = 1;
-});
+const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  main().catch((e) => {
+    console.error('management failed:', e instanceof Error ? e.message : e);
+    process.exitCode = 1;
+  });
+}

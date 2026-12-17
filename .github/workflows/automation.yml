@@ -318,11 +318,6 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/fundamentals.ts
 
-      # Management analysis: officers + litigation scan appended to analysis.json.
-      - name: Generate management analysis
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/management.ts
-
       # Heal carried entries: recompute derived fields (peg, growth, screens,
       # verdicts) with current code so coverage-batch stocks never go stale.
       # No DB, no network — pure recompute, idempotent.
@@ -357,6 +352,13 @@ jobs:
       - name: Reconcile Screener ratios
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/screener-reconcile.ts
+
+      # Management analysis runs AFTER reconcile on purpose: its promoter
+      # check reads metrics.promoterHolding, which only becomes the Screener
+      # shareholding figure at reconcile (before that it is null/Yahoo-era).
+      - name: Generate management analysis
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/management.ts
 
       # Per-stock news for the whole covered set (Google News RSS), merged with
       # the previous 7-day window into frontend/public/news.json.
