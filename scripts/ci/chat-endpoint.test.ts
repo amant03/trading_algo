@@ -156,7 +156,7 @@ aiMode = 'ok';
 const first = await ask({ messages: [{ role: 'user', content: 'Summarise the latest concall for lupin' }] });
 assert.equal(first.status, 200);
 assert.ok(first.json.answer.includes('[Earnings calls](/stock/LUPIN?tab=explore&section=concalls)'), 'mapped inline link stays');
-assert.ok(!first.json.answer.includes('https://evil.example'), 'external link target is stripped from the answer');
+assert.ok(!/https?:\/\//.test(first.json.answer), 'external link target is stripped from the answer');
 assert.ok(!first.json.answer.includes('/stock/NOPE'), 'unmapped internal link is stripped from the answer');
 assert.ok(first.json.answer.includes('fake') && first.json.answer.includes('spam'), 'stripped link labels remain as text');
 assert.equal(first.json.via, 'Free reader');

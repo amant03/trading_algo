@@ -36,6 +36,7 @@ assert.ok(chatLearnLinks('explain RSI simply').some((l) => l.path === '/learn/ch
 assert.ok(chatLearnLinks('how do I read a cash flow statement?').some((l) => l.path === '/learn/business/cash-flow'));
 assert.ok(chatLearnLinks('where do I see FII and DII flows?').some((l) => l.path.startsWith('/learn/')));
 assert.ok(chatLearnLinks('what is a concall?').some((l) => l.path === '/learn/terminal/stock-page'));
+assert.ok(chatLearnMatches('explain RSI simply').some((l) => l.path === '/learn/charts/rsi'));
 assert.ok(chatLearnLinks('what is MACD?').some((l) => l.path === '/learn/charts/macd-and-bands'));
 assert.ok(chatLearnLinks('what is volume and VWAP?').some((l) => l.path === '/learn/charts/volume'));
 
@@ -194,7 +195,7 @@ const cleanedAnswer = sanitizeChatAnswer(
 assert.ok(cleanedAnswer.includes('[Earnings calls](/stock/LUPIN?tab=explore&section=concalls)'));
 assert.ok(cleanedAnswer.includes('[RSI](/learn/charts/rsi)'));
 assert.ok(!cleanedAnswer.includes('/stock/FAKE'), 'unmapped internal path is stripped');
-assert.ok(!cleanedAnswer.includes('https://evil.example'), 'external link target is stripped');
+assert.ok(!/https?:\/\//.test(cleanedAnswer), 'external link target is stripped');
 assert.ok(cleanedAnswer.includes('fake') && cleanedAnswer.includes('spam'), 'labels stay as plain text');
 
 const ranked = rankChatSources(
