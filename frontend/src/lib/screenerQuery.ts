@@ -96,6 +96,14 @@ export const SAMPLE_SCREENS: SampleScreen[] = [
     sortDir: 'desc',
     query: 'Technical score >= 60',
   },
+  {
+    id: 'overall',
+    label: 'Overall score leaders',
+    note: 'Insights overall score 60 or better, highest first',
+    sort: 'overall',
+    sortDir: 'desc',
+    query: 'Overall score >= 60',
+  },
 ];
 
 const OP_FROM_SYMBOL: Record<string, Op> = { '>': 'gt', '>=': 'gte', '<': 'lt', '<=': 'lte', '=': 'eq' };

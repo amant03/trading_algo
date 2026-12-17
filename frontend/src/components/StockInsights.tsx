@@ -250,6 +250,9 @@ export default function StockInsights({
         guidanceNote={guidance.note}
         debtToEquity={analysis?.metrics?.debtToEquity ?? null}
         currentRatio={analysis?.metrics?.currentRatio ?? null}
+        technicalBreakdown={techRating}
+        technicalTrend={tech?.verdict.trend ?? null}
+        analysis={analysis ?? null}
       />
 
       <section className="stock-insights-section" aria-labelledby="insights-metrics-title">
