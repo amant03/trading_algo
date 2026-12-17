@@ -5,6 +5,8 @@ import {
   guidanceFromAnalysis,
   mergeAnalysisEntry,
   overallScoreLabel,
+  OVERALL_WEIGHTS,
+  weightedOverallScore,
   newsTonePercent,
   stableNewsTone,
   type KeyValueStore,
@@ -68,22 +70,54 @@ assert.equal(
 const published = {
   management: { score: 41, grade: 'B-' },
   verdict: { score: 50, grade: 'B', rating: 'Hold' as const },
+  peers: [{ symbol: 'CIPLA', name: 'Cipla', industry: 'Pharmaceuticals', sector: 'Healthcare' }],
 };
 const rebuilt = mergeAnalysisEntry(published, {
   management: null,
   verdict: { score: 52, grade: 'B', rating: 'Hold' as const },
+  peers: [],
 });
 assert.equal(rebuilt.management?.score, 41, 'a live rebuild must not wipe the management scan');
 assert.equal(rebuilt.verdict.score, 50, 'a one or two point model wobble must not change the published score');
+assert.equal(rebuilt.peers[0]?.symbol, 'CIPLA', 'a live rebuild with no peers must keep the published peers');
 
 const rerated = mergeAnalysisEntry(published, {
   management: { score: 41, grade: 'B-' },
   verdict: { score: 76, grade: 'A', rating: 'Strong Buy' as const },
+  peers: [{ symbol: 'SUNPHARMA', name: null, industry: 'Pharmaceuticals', sector: 'Healthcare' }],
 });
 assert.equal(rerated.verdict.score, 76);
+assert.equal(rerated.peers[0]?.symbol, 'SUNPHARMA', 'fresh peers win over published peers');
+
+const degradedPeers = mergeAnalysisEntry(published, {
+  management: null,
+  verdict: { score: 52, grade: 'B', rating: 'Hold' as const },
+  peers: [{ symbol: 'SUNPHARMA', name: null, industry: null, sector: 'large' }],
+});
+assert.equal(degradedPeers.peers[0]?.symbol, 'CIPLA', 'industry-less live peers must not replace published peers');
 
 assert.equal(overallScoreLabel(37), 'Sell');
 assert.equal(overallScoreLabel(58), 'Buy');
 assert.equal(overallScoreLabel(20), 'Strong Sell');
+
+// Missing inputs are reweighted instead of pulling the mean toward zero.
+const fullOverall = weightedOverallScore([
+  { score: 80, weight: OVERALL_WEIGHTS.technical },
+  { score: 60, weight: OVERALL_WEIGHTS.fundamental },
+  { score: 50, weight: OVERALL_WEIGHTS.credit },
+  { score: 70, weight: OVERALL_WEIGHTS.news },
+  { score: 40, weight: OVERALL_WEIGHTS.guidance },
+  { score: 65, weight: OVERALL_WEIGHTS.sector },
+]);
+assert.equal(fullOverall.weight, 100);
+assert.equal(fullOverall.score, 64);
+const partialOverall = weightedOverallScore([
+  { score: 80, weight: OVERALL_WEIGHTS.technical },
+  { score: 60, weight: OVERALL_WEIGHTS.fundamental },
+  { score: null, weight: OVERALL_WEIGHTS.credit },
+]);
+assert.equal(partialOverall.weight, 45);
+assert.equal(partialOverall.score, 69);
+assert.deepEqual(weightedOverallScore([{ score: null, weight: 20 }]), { score: null, weight: 0 });
 
 console.log('insightScore: ok');

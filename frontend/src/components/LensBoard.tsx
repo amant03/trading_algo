@@ -16,10 +16,13 @@ import {
 } from '../lib/lenses';
 import { loadTech } from '../lib/screenData';
 import { techInfoFor } from '../lib/techInfo';
+import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
+import { buildOverallRanking } from '../lib/overallRanking';
+import { OVERALL_WEIGHTS } from '../lib/insightScore';
 import InfoTip from './InfoTip';
 import type { StockAnalysis } from '../types';
 
-type Lens = 'technical' | 'fundamental' | 'combined';
+type Lens = 'technical' | 'fundamental' | 'combined' | 'overall';
 
 const PAGE = 8;
 
@@ -27,6 +30,15 @@ function toneOf(rating: string | null | undefined): 'up' | 'down' | 'amber' {
   if (rating === 'Strong Buy' || rating === 'Buy') return 'up';
   if (rating === 'Strong Sell' || rating === 'Sell') return 'down';
   return 'amber';
+}
+
+function scoreTone(score: number | null): 'up' | 'down' | 'amber' {
+  if (score == null) return 'amber';
+  return score >= 58 ? 'up' : score >= 45 ? 'amber' : 'down';
+}
+
+function scoreText(score: number | null): string {
+  return score == null ? '—' : String(Math.round(score));
 }
 
 function Sig({ signal }: { signal: TechPoint['signal'] }) {
@@ -119,7 +131,9 @@ function PointTable({ title, weight, rows }: { title: string; weight: string; ro
 export default function LensBoard() {
   const navigate = useNavigate();
   const fundamentals = useLive((s) => s.fundamentals);
+  const newsBySymbol = useLive((s) => s.newsBySymbol);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
+  const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(null);
   const [asOf, setAsOf] = useState<string | null>(null);
   const [source, setSource] = useState<string>('');
   const [err, setErr] = useState<string | null>(null);
@@ -166,7 +180,26 @@ export default function LensBoard() {
     return m;
   }, [fundamentals]);
 
+  useEffect(() => {
+    let cancel = false;
+    loadSectorAnalysis()
+      .then((data) => {
+        if (!cancel) setSectorAnalysis(data);
+      })
+      .catch(() => {
+        if (!cancel) setSectorAnalysis(null);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
+
   const techBySym = useMemo(() => new Map(techRows.map((r) => [r.symbol.toUpperCase(), r])), [techRows]);
+
+  const overallRows = useMemo(
+    () => buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol }),
+    [fundamentals, techRows, sectorAnalysis, newsBySymbol],
+  );
 
   const techChart = useMemo(
     () => techRows
@@ -286,6 +319,13 @@ export default function LensBoard() {
       return `${r.symbol} ${r.name} ${r.funda.sector ?? ''}`.toLowerCase().includes(needle);
     });
   }, [combinedRows, onlyBoth, needle]);
+
+  const overallVisibleSrc = useMemo(() => {
+    return overallRows.filter((r) => {
+      if (!needle) return true;
+      return `${r.symbol} ${r.name} ${r.sector}`.toLowerCase().includes(needle);
+    });
+  }, [overallRows, needle]);
 
   useEffect(() => {
     setLimit(PAGE);
@@ -451,6 +491,7 @@ export default function LensBoard() {
             ['technical', 'Technical table'],
             ['fundamental', 'Fundamental table'],
             ['combined', 'Blended'],
+            ['overall', 'Overall score'],
           ] as const).map(([id, label]) => (
             <button key={id} type="button" className={lens === id ? 'active' : ''} onClick={() => setLens(id)}>
               {label}
@@ -541,6 +582,54 @@ export default function LensBoard() {
           )}
           {!loading && combinedRows.length === 0 && (
             <div className="empty">Combined names appear once technicals and the fundamental file both cover a symbol.</div>
+          )}
+        </div>
+      )}
+
+      {lens === 'overall' && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel-title">
+            <div>
+              <h3>Overall score ranking</h3>
+              <div className="hint" style={{ marginTop: 4, textTransform: 'none', letterSpacing: 0, lineHeight: 1.55 }}>
+                Descending order of the Insights overall score — technical {OVERALL_WEIGHTS.technical}% · fundamental{' '}
+                {OVERALL_WEIGHTS.fundamental}% · credit {OVERALL_WEIGHTS.credit}% · news {OVERALL_WEIGHTS.news}% · guidance{' '}
+                {OVERALL_WEIGHTS.guidance}% · sector {OVERALL_WEIGHTS.sector}%. Missing inputs are reweighted. Credit uses the
+                balance-sheet input where no agency rating is loaded.
+              </div>
+            </div>
+            <span className="hint">{overallVisibleSrc.length} NSE names · {overallRows.length} scored</span>
+          </div>
+          <RankTable
+            rows={overallVisibleSrc.slice(0, limit).map((r) => ({
+              symbol: r.symbol,
+              name: r.name,
+              sub: r.sector,
+              price: r.price,
+              changePct: r.changePct,
+              cells: [
+                { k: 'Overall', v: String(r.overall), tone: toneOf(r.label) },
+                { k: 'Rating', v: r.label, tone: toneOf(r.label) },
+                { k: 'Technical', v: scoreText(r.technical), tone: scoreTone(r.technical) },
+                { k: 'Fundamental', v: scoreText(r.fundamental), tone: scoreTone(r.fundamental) },
+                { k: 'Credit', v: scoreText(r.credit), tone: scoreTone(r.credit) },
+                { k: 'News', v: scoreText(r.news), tone: scoreTone(r.news) },
+                { k: 'Guidance', v: scoreText(r.guidance), tone: scoreTone(r.guidance) },
+                { k: 'Sector', v: scoreText(r.sectorScore), tone: scoreTone(r.sectorScore) },
+              ],
+            }))}
+            headers={['Overall', 'Rating', 'Technical', 'Fundamental', 'Credit', 'News', 'Guidance', 'Sector']}
+            active={picked}
+            onPick={(s) => pick(s, 'overall')}
+            onOpen={(s) => navigate(`/stock/${s}`)}
+          />
+          {limit < overallVisibleSrc.length && (
+            <button type="button" className="ts-more" onClick={() => setLimit((n) => n + PAGE)}>
+              Show {Math.min(PAGE, overallVisibleSrc.length - limit)} more
+            </button>
+          )}
+          {overallRows.length === 0 && (
+            <div className="empty">Overall scores appear once the fundamental file and technical feed load.</div>
           )}
         </div>
       )}

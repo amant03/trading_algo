@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import LensBoard from '../components/LensBoard';
+import InsightBoard from '../components/InsightBoard';
 import AttractiveScan from '../components/AttractiveScan';
 import CustomScreener from '../components/CustomScreener';
 
@@ -11,15 +12,15 @@ import CustomScreener from '../components/CustomScreener';
  * modal, the full stock analysis two clicks away.
  */
 export default function Screener() {
-  const [view, setView] = useState<'scores' | 'live' | 'custom'>('custom');
+  const [view, setView] = useState<'scores' | 'insights' | 'live' | 'custom'>('custom');
   const navigate = useNavigate();
 
   return (
     <div>
       <h1 style={{ marginBottom: 4 }}>Stock screener</h1>
       <p className="muted" style={{ marginBottom: 16, fontSize: 13 }}>
-        Rank NSE names by technical, fundamental, or a blend of both. Click any row for the score breakdown —
-        click <b>Open</b> for the full stock analysis.
+        Rank NSE names by technical, fundamental, a blend of both, or the Insights scores. Click any row for the
+        score breakdown — click <b>Open</b> for the full stock analysis.
       </p>
 
       <div className="seg" role="tablist" aria-label="Screener view" style={{ marginBottom: 16 }}>
@@ -39,6 +40,13 @@ export default function Screener() {
         </button>
         <button
           type="button"
+          className={view === 'insights' ? 'active' : ''}
+          onClick={() => setView('insights')}
+        >
+          Insights
+        </button>
+        <button
+          type="button"
           className={view === 'live' ? 'active' : ''}
           onClick={() => setView('live')}
         >
@@ -48,6 +56,8 @@ export default function Screener() {
 
       {view === 'scores' ? (
         <LensBoard />
+      ) : view === 'insights' ? (
+        <InsightBoard />
       ) : view === 'custom' ? (
         <CustomScreener />
       ) : (

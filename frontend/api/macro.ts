@@ -765,12 +765,12 @@ const READ_SYSTEM = [
 ].join(' ');
 
 const COMPARE_SYSTEM = [
-  'You compare four earnings-call notes: two from one company and one each from two competitors.',
+  'You compare earnings-call notes from one company (its latest quarter and the four quarters before it) against competitors in the same industry.',
   'Reply with JSON only, no markdown.',
   'industryIssues: themes that appear both in the company notes and in at least one competitor.',
   'companyOnly: themes only this company raised.',
   'competitorOnly: themes the competitors raised that this company did not.',
-  'read: 2 or 3 sentences on the industry picture.',
+  'read: 2 or 3 sentences on the industry picture and how the latest quarter differs across the period.',
   'Use only the notes provided. Do not invent facts. 2 to 5 short lines per list.',
 ].join(' ');
 
@@ -876,9 +876,9 @@ function comparePrompt(company: CompareSide[], competitors: CompareSide[]): stri
     ].filter(Boolean).join('\n');
   };
   return [
-    'This company, two calls:',
+    `This company (${company[0]?.symbol ?? ''}):`,
     ...company.map(block),
-    'Competitors, one call each:',
+    'Competitors in the same industry:',
     ...competitors.map(block),
   ].join('\n\n');
 }

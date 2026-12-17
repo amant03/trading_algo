@@ -10,6 +10,8 @@ export interface AiBrief {
   swot: Swot;
   tone: Tone;
   from: 'transcript' | 'extract';
+  /** Provider/model that produced the read, when the reader reports it (for example "OpenRouter free"). */
+  via?: string;
 }
 
 export interface CompareSide {
@@ -39,13 +41,27 @@ export const READ_SYSTEM = [
   'Keep every line under 180 characters.',
 ].join(' ');
 
+export const QUARTERLY_SYSTEM = [
+  'You summarise an Indian listed company quarterly investor presentation or results deck.',
+  'Reply with JSON only, no markdown.',
+  'Use only facts and figures that appear in the source. Do not invent numbers, names, or plans.',
+  'Copy every figure exactly as written in the deck.',
+  'summary: 2 to 4 plain sentences covering revenue, profit and margin for the quarter, and any guidance stated.',
+  'highlights: 3 to 5 short sentences from the deck, each keeping its figure where the deck gives one.',
+  'swot keys: willDo, willEndure, strengths, weaknesses, opportunities, threats.',
+  'Each key is an array of 0 to 3 short lines.',
+  'willDo is stated guidance or a stated plan. willEndure is a pressure the deck names and the response to it.',
+  'tone is one of confident, cautious, mixed.',
+  'Keep every line under 180 characters.',
+].join(' ');
+
 export const COMPARE_SYSTEM = [
-  'You compare four earnings-call notes: two from one company and one each from two competitors.',
+  'You compare earnings-call notes from one company (its latest quarter and the four quarters before it) against competitors in the same industry.',
   'Reply with JSON only, no markdown.',
   'industryIssues: themes that appear both in the company notes and in at least one competitor.',
   'companyOnly: themes only this company raised.',
   'competitorOnly: themes the competitors raised that this company did not.',
-  'read: 2 or 3 sentences on the industry picture.',
+  'read: 2 or 3 sentences on the industry picture and how the latest quarter differs across the period.',
   'Use only the notes provided. Do not invent facts. 2 to 5 short lines per list.',
 ].join(' ');
 
@@ -151,9 +167,9 @@ export function comparePrompt(company: CompareSide[], competitors: CompareSide[]
     ].filter(Boolean).join('\n');
   };
   return [
-    'This company, two calls:',
+    `This company (${company[0]?.symbol ?? ''}):`,
     ...company.map(block),
-    'Competitors, one call each:',
+    'Competitors in the same industry:',
     ...competitors.map(block),
   ].join('\n\n');
 }

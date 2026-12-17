@@ -164,6 +164,30 @@ export function overallScoreLabel(score: number): string {
   return 'Strong Sell';
 }
 
+/** The six inputs behind the Insights overall score and their fixed weights. */
+export const OVERALL_WEIGHTS = {
+  technical: 20,
+  fundamental: 25,
+  credit: 10,
+  news: 15,
+  guidance: 10,
+  sector: 20,
+} as const;
+
+/** Weighted mean over the inputs that exist; missing inputs are reweighted. */
+export function weightedOverallScore(
+  parts: { score: number | null | undefined; weight: number }[],
+): { score: number | null; weight: number } {
+  let weight = 0;
+  let sum = 0;
+  for (const part of parts) {
+    if (part.weight <= 0 || typeof part.score !== 'number' || !Number.isFinite(part.score)) continue;
+    weight += part.weight;
+    sum += part.score * part.weight;
+  }
+  return { score: weight ? Math.round(sum / weight) : null, weight };
+}
+
 /** Published management scan when we have one. Otherwise promoter alignment
  *  only — never a fabricated "no litigation" verdict. */
 export function guidanceFromAnalysis(
@@ -179,8 +203,10 @@ export function guidanceFromAnalysis(
 }
 
 /** A live fundamentals rebuild must not blank management or nudge the
- *  published model score by a point. Larger moves (a real rerate) still apply. */
-export function mergeAnalysisEntry<T extends Pick<StockAnalysis, 'management' | 'verdict'>>(
+ *  published model score by a point. Larger moves (a real rerate) still apply.
+ *  An empty peer list from a failed live peer fetch must not blank the
+ *  published peers either — Vs competitors and the competition panel read them. */
+export function mergeAnalysisEntry<T extends Pick<StockAnalysis, 'management' | 'verdict' | 'peers'>>(
   prev: T | undefined,
   incoming: T,
 ): T {
@@ -188,6 +214,18 @@ export function mergeAnalysisEntry<T extends Pick<StockAnalysis, 'management' | 
   let next = incoming;
   if (prev.management && !incoming.management) {
     next = { ...next, management: prev.management };
+  }
+  if (prev.peers?.length && !incoming.peers?.length) {
+    next = { ...next, peers: prev.peers };
+  } else if (
+    prev.peers?.length
+    && incoming.peers?.length
+    && incoming.peers.every((p) => !p.industry)
+    && prev.peers.some((p) => p.industry)
+  ) {
+    // The live relay's peers carry no industry (its fallback rows even put
+    // the market-cap bucket in `sector`); the published list is richer.
+    next = { ...next, peers: prev.peers };
   }
   const prevScore = prev.verdict?.score;
   const nextScore = incoming.verdict?.score;

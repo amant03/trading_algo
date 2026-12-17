@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { fmtTime, cls } from '../format';
 import StockSearch from './StockSearch';
+import BuyZoneIdeasModal from './BuyZoneIdeasModal';
 
 interface NavItem {
   to: string;
@@ -70,11 +71,13 @@ function ProfileMenu() {
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [ideasOpen, setIdeasOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
 
   // A route change closes the menu; it should never float over a new page.
   useEffect(() => {
     setOpen(false);
+    setIdeasOpen(false);
   }, [location.pathname, location.search]);
 
   useEffect(() => {
@@ -161,8 +164,21 @@ function ProfileMenu() {
               </Link>
             </>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-menu-item bzi-menu-item"
+            onClick={() => {
+              close();
+              setIdeasOpen(true);
+            }}
+          >
+            <span>Buy-zone ideas</span>
+            <small>Great stocks in a buy or dip zone</small>
+          </button>
         </div>
       )}
+      <BuyZoneIdeasModal open={ideasOpen} onClose={() => setIdeasOpen(false)} />
     </div>
   );
 }

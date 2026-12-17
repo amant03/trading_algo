@@ -57,10 +57,18 @@ async function post<T>(mode: 'read' | 'compare', body: unknown): Promise<{ statu
   }
 }
 
-async function once(url: string, excerpt: string): Promise<ReadOutcome> {
-  const cached = stored(url);
+export type ReadKind = 'call' | 'quarterly';
+
+/** A call transcript and the quarterly deck behind it are different sources, so they cache separately. */
+function cacheKey(url: string, kind: ReadKind): string {
+  return kind === 'quarterly' ? `${url}#quarterly` : url;
+}
+
+async function once(url: string, excerpt: string, kind: ReadKind): Promise<ReadOutcome> {
+  const key = cacheKey(url, kind);
+  const cached = stored(key);
   if (cached) return { ok: true, brief: cached };
-  const { status, json } = await post<AiBrief>('read', { url, excerpt });
+  const { status, json } = await post<AiBrief>('read', { url, excerpt, kind });
   if (status === 429) return { ok: false, reason: 'cool', retrySec: json?.retrySec ?? 45 };
   if (!json || status >= 400 || !json.summary || !json.swot) return { ok: false, reason: 'fail' };
   const brief: AiBrief = {
@@ -69,8 +77,9 @@ async function once(url: string, excerpt: string): Promise<ReadOutcome> {
     swot: json.swot,
     tone: json.tone === 'confident' || json.tone === 'cautious' ? json.tone : 'mixed',
     from: json.from === 'transcript' ? 'transcript' : 'extract',
+    ...(typeof json.via === 'string' && json.via ? { via: json.via } : {}),
   };
-  save(url, brief);
+  save(key, brief);
   return { ok: true, brief };
 }
 
@@ -78,19 +87,25 @@ export function cachedRead(url: string): AiBrief | null {
   return stored(url);
 }
 
-export function readCall(url: string, excerpt: string): Promise<ReadOutcome> {
-  const pending = inflight.get(url);
+export function readCall(url: string, excerpt: string, kind: ReadKind = 'call'): Promise<ReadOutcome> {
+  const key = cacheKey(url, kind);
+  const pending = inflight.get(key);
   if (pending) return pending;
   const job = enqueue(async () => {
-    const first = await once(url, excerpt);
+    const first = await once(url, excerpt, kind);
     if (first.ok || first.reason !== 'cool') return first;
     await new Promise((resolve) => setTimeout(resolve, Math.min(50, first.retrySec ?? 45) * 1000));
-    return once(url, excerpt);
+    return once(url, excerpt, kind);
   }).finally(() => {
-    if (inflight.get(url) === job) inflight.delete(url);
+    if (inflight.get(key) === job) inflight.delete(key);
   });
-  inflight.set(url, job);
+  inflight.set(key, job);
   return job;
+}
+
+/** Cached quarterly-deck read for a deck URL, without spending a request. */
+export function cachedQuarterly(url: string): AiBrief | null {
+  return stored(cacheKey(url, 'quarterly'));
 }
 
 export function compareCalls(company: CompareSide[], competitors: CompareSide[]): Promise<CompareOutcome> {

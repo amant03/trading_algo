@@ -1471,7 +1471,7 @@ export default function Stock() {
         />
       )}
 
-      {view === 'concalls' && <ConcallPanel symbol={upper} peers={peerList} />}
+      {view === 'concalls' && (<ConcallPanel symbol={upper} peers={peerList} industry={analysis?.industry ?? null} sector={sectorKey} />)}
 
       {view === 'news' && <SectorNews symbol={upper} />}
     </div>

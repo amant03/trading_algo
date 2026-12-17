@@ -58,6 +58,7 @@ const DEFS: MetricDef[] = [
   { id: 'fii', label: 'FII holding', code: 'FII', unit: 'pct', group: 'Ownership', aliases: ['fii stake', 'foreign holding'] },
   { id: 'dividendYield', label: 'Dividend yield', code: 'Div yield', unit: 'pct', group: 'Ownership', aliases: ['dividend', 'div yield', 'yield'] },
   { id: 'verdict', label: 'Our score', code: 'Score', unit: 'score', group: 'Scores', aliases: ['verdict', 'tradealgo score'] },
+  { id: 'overall', label: 'Overall score', code: 'Overall', unit: 'score', group: 'Scores', aliases: ['overall score', 'insights score', 'insights overall'] },
   { id: 'buffett', label: 'Buffett score', code: 'Buffett', unit: 'score', group: 'Scores', aliases: ['buffett'] },
   { id: 'lynch', label: 'Lynch score', code: 'Lynch', unit: 'score', group: 'Scores', aliases: ['peter lynch', 'lynch'] },
   { id: 'graham', label: 'Graham score', code: 'Graham', unit: 'score', group: 'Scores', aliases: ['benjamin graham', 'graham'] },
@@ -104,6 +105,8 @@ const GETS: Record<string, Metric['get']> = {
   fii: (stock) => stock.metrics?.fiiHolding ?? null,
   dividendYield: (stock) => stock.metrics?.dividendYield ?? null,
   verdict: (stock) => (stock.verdict ? stock.verdict.score : null),
+  // Filled per row by CustomScreener from the shared Insights overall-score builder.
+  overall: () => null,
   buffett: (stock) => stock.screens?.buffett?.score ?? null,
   lynch: (stock) => stock.screens?.lynch?.score ?? null,
   graham: (stock) => stock.screens?.graham?.score ?? null,

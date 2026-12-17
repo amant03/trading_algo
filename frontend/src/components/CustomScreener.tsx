@@ -4,6 +4,8 @@ import { useLive } from '../ws';
 import { fmt, fmtPct, cls } from '../format';
 import { loadTech } from '../lib/screenData';
 import type { TechRow } from '../lib/lenses';
+import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
+import { buildOverallRanking } from '../lib/overallRanking';
 import type { StockAnalysis } from '../types';
 import { METRIC_BY_ID, METRIC_DEFS, METRIC_GROUPS, METRICS, formatMetric, unitText } from '../lib/screenerMetrics';
 import {
@@ -360,7 +362,9 @@ export default function CustomScreener() {
   const navigate = useNavigate();
   const fundamentals = useLive((state) => state.fundamentals);
   const snapshots = useLive((state) => state.snapshots);
+  const newsBySymbol = useLive((state) => state.newsBySymbol);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
+  const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(null);
   // Open with an empty query (same state as Reset); sample screens stay
   // available as one-click presets above the builder.
   const [editor, setEditor] = useState<EditorState>(emptyEditor);
@@ -383,6 +387,13 @@ export default function CustomScreener() {
       .catch(() => {
         // the technical filters simply have no values
       });
+    loadSectorAnalysis()
+      .then((data) => {
+        if (live) setSectorAnalysis(data);
+      })
+      .catch(() => {
+        if (live) setSectorAnalysis(null);
+      });
     return () => {
       live = false;
     };
@@ -390,15 +401,24 @@ export default function CustomScreener() {
 
   const techBySymbol = useMemo(() => new Map(techRows.map((row) => [row.symbol.toUpperCase(), row])), [techRows]);
 
+  const overallBySymbol = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol })) {
+      map.set(row.symbol, row.overall);
+    }
+    return map;
+  }, [fundamentals, techRows, sectorAnalysis, newsBySymbol]);
+
   const rows = useMemo<Row[]>(() => {
     const list = Object.values(fundamentals).filter(Boolean) as StockAnalysis[];
     return list.map((stock) => {
       const tech = techBySymbol.get(stock.symbol.toUpperCase());
       const values: Record<string, number | null> = {};
       for (const metric of METRICS) values[metric.id] = metric.get(stock, tech);
+      values.overall = overallBySymbol.get(stock.symbol.toUpperCase()) ?? null;
       return { a: stock, tech, values };
     });
-  }, [fundamentals, techBySymbol]);
+  }, [fundamentals, techBySymbol, overallBySymbol]);
 
   const sectors = useMemo(() => {
     const set = new Set<string>();
@@ -430,9 +450,9 @@ export default function CustomScreener() {
   }, [applied, sortMetric, sortDir, sector, needle]);
 
   const displayMetrics = useMemo(() => {
-    const ids = ['marketCap', ...applied.map((clause) => clause.metric)];
+    const ids = ['marketCap', sortMetric, ...applied.map((clause) => clause.metric)];
     return [...new Set(ids)].map((id) => METRIC_BY_ID.get(id)).filter((metric) => metric != null);
-  }, [applied]);
+  }, [applied, sortMetric]);
 
   const run = () => {
     const clauses = completeClauses(editor);
