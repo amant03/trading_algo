@@ -43,7 +43,7 @@ function techFreshness(file: TechFile): number {
   return Number.isFinite(t) ? t : 0;
 }
 
-export async function loadTech(): Promise<TechFile> {
+async function loadTechFresh(): Promise<TechFile> {
   // Prefer the freshest published file: automation-data (no redeploy) or the
   // copy shipped with this build. This keeps an old automation-data artifact
   // from hiding a newer, wider technical file deployed with the app.
@@ -71,6 +71,31 @@ export async function loadTech(): Promise<TechFile> {
     /* published file is the source of truth */
   }
   throw new Error('Technical screen has not been published yet. The automation scrape fills it.');
+}
+
+const TECH_CACHE_TTL = 5 * 60 * 1000;
+let techCache: { at: number; file: TechFile; rows: TechRow[] } | null = null;
+let techInflight: Promise<TechFile> | null = null;
+
+/** Rows already loaded this session, so switching Screener -> Stock can seed
+ *  the same technical score synchronously instead of flashing a fallback. */
+export function peekTechRows(): TechRow[] | null {
+  return techCache?.rows ?? null;
+}
+
+export function loadTech(): Promise<TechFile> {
+  if (techCache && Date.now() - techCache.at < TECH_CACHE_TTL) return Promise.resolve(techCache.file);
+  if (techInflight) return techInflight;
+  const task = loadTechFresh()
+    .then((file) => {
+      techCache = { at: Date.now(), file, rows: file.rows ?? [] };
+      return file;
+    })
+    .finally(() => {
+      if (techInflight === task) techInflight = null;
+    });
+  techInflight = task;
+  return task;
 }
 
 export interface Pick {

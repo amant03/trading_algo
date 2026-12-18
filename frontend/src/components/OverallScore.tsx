@@ -1,20 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { loadSectorAnalysis } from '../lib/sectorAnalysis';
-import { fetchWithTimeout } from '../api';
 import { fmt } from '../format';
 import type { TechnicalRating } from '../lib/ratings';
 import type { StockAnalysis } from '../types';
-import {
-  agencyCreditNote,
-  agencyCreditScore,
-  balanceSheetCredit,
-  OVERALL_WEIGHTS,
-  overallScoreLabel,
-  readRatingsCache,
-  weightedOverallScore,
-  writeRatingsCache,
-  type AgencyCreditItem,
-} from '../lib/insightScore';
+import { OVERALL_WEIGHTS, overallScoreLabel, weightedOverallScore } from '../lib/insightScore';
 import './OverallScore.css';
 
 interface Part {
@@ -187,7 +175,6 @@ function readout(score: number | null): { value: string; label: string } {
 }
 
 export default function OverallScore({
-  symbol,
   technicalScore,
   technicalNote,
   fundamentalScore,
@@ -195,13 +182,14 @@ export default function OverallScore({
   newsScore,
   guidanceScore,
   guidanceNote,
-  debtToEquity,
-  currentRatio,
+  creditScore,
+  creditNote,
+  sectorScore,
+  sectorNote,
   technicalBreakdown,
   technicalTrend,
   analysis,
 }: {
-  symbol: string;
   technicalScore: number | null;
   technicalNote: string;
   fundamentalScore: number | null;
@@ -209,72 +197,16 @@ export default function OverallScore({
   newsScore: number | null;
   guidanceScore: number | null;
   guidanceNote: string;
-  debtToEquity: number | null;
-  currentRatio: number | null;
+  creditScore: number | null;
+  creditNote: string;
+  sectorScore: number | null;
+  sectorNote: string;
   technicalBreakdown?: TechnicalRating | null;
   technicalTrend?: string | null;
   analysis?: StockAnalysis | null;
 }) {
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useState<WhyKind | null>(null);
-  const [credit, setCredit] = useState<{ score: number | null; note: string }>(() => {
-    const cached = readRatingsCache(symbol);
-    if (cached) return { score: agencyCreditScore(cached.score), note: agencyCreditNote(cached.items) };
-    return balanceSheetCredit(debtToEquity, currentRatio) ?? { score: null, note: 'Loading ratings…' };
-  });
-  const [sector, setSector] = useState<{ score: number | null; note: string }>({ score: null, note: 'Loading sector…' });
-
-  useEffect(() => {
-    let live = true;
-    const cached = readRatingsCache(symbol);
-    const sheet = balanceSheetCredit(debtToEquity, currentRatio);
-    setCredit(
-      cached
-        ? { score: agencyCreditScore(cached.score), note: agencyCreditNote(cached.items) }
-        : (sheet ?? { score: null, note: 'Loading ratings…' }),
-    );
-    fetchWithTimeout(`/api/macro?ratings=${encodeURIComponent(symbol)}`, { cache: 'no-store' }, 20_000)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => {
-        if (!live) return;
-        const items = (body?.items ?? []) as AgencyCreditItem[];
-        if (typeof body?.score === 'number' && items.length) {
-          writeRatingsCache(symbol, { at: Date.now(), score: body.score, items });
-          setCredit({ score: agencyCreditScore(body.score), note: agencyCreditNote(items) });
-          return;
-        }
-        // A failed scrape must not wipe a rating we already showed.
-        if (cached?.items.length) return;
-        setCredit(sheet ?? { score: null, note: 'No credit rating published' });
-      })
-      .catch(() => {
-        if (!live || cached?.items.length) return;
-        setCredit(sheet ?? { score: null, note: 'Ratings unavailable' });
-      });
-    return () => {
-      live = false;
-    };
-  }, [symbol, debtToEquity, currentRatio]);
-
-  useEffect(() => {
-    let live = true;
-    loadSectorAnalysis().then((data) => {
-      if (!live) return;
-      const slug = data?.symbolSectors?.[symbol];
-      const row = slug ? data.sectors.find((item) => item.slug === slug) : null;
-      if (row) {
-        setSector({
-          score: Math.round(50 + row.rotationScore / 2),
-          note: `${row.name} · ${row.quadrant} · RS ${row.rsScore > 0 ? '+' : ''}${row.rsScore}`,
-        });
-      } else {
-        setSector({ score: null, note: 'Sector basket not covered' });
-      }
-    });
-    return () => {
-      live = false;
-    };
-  }, [symbol]);
 
   useEffect(() => {
     if (!why) return;
@@ -294,12 +226,15 @@ export default function OverallScore({
     () => [
       { key: 'technical', label: 'Technical', score: technicalScore, weight: OVERALL_WEIGHTS.technical, note: technicalNote },
       { key: 'fundamental', label: 'Fundamental', score: fundamentalScore, weight: OVERALL_WEIGHTS.fundamental, note: fundamentalNote },
-      { key: 'credit', label: 'Credit ratings', score: credit.score, weight: OVERALL_WEIGHTS.credit, note: credit.note },
+      { key: 'credit', label: 'Credit ratings', score: creditScore, weight: OVERALL_WEIGHTS.credit, note: creditNote },
       { key: 'news', label: 'News tone', score: newsScore, weight: OVERALL_WEIGHTS.news, note: 'Company and sector headline tone' },
       { key: 'guidance', label: 'Management guidance', score: guidanceScore, weight: OVERALL_WEIGHTS.guidance, note: guidanceNote },
-      { key: 'sector', label: 'Sector trend', score: sector.score, weight: OVERALL_WEIGHTS.sector, note: sector.note },
+      { key: 'sector', label: 'Sector trend', score: sectorScore, weight: OVERALL_WEIGHTS.sector, note: sectorNote },
     ],
-    [technicalScore, technicalNote, fundamentalScore, fundamentalNote, credit, newsScore, guidanceScore, guidanceNote, sector],
+    [
+      technicalScore, technicalNote, fundamentalScore, fundamentalNote,
+      creditScore, creditNote, newsScore, guidanceScore, guidanceNote, sectorScore, sectorNote,
+    ],
   );
 
   const available = parts.filter((part) => part.score != null);

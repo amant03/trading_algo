@@ -93,7 +93,9 @@ export function agencyCreditNote(items: AgencyCreditItem[]): string {
     .join(', ');
 }
 
-/** Used only when no agency has published a rating. Not an outlook. */
+/** Balance-sheet credit proxy used by the composite on both the ranking and
+ *  the stock Insights page, so credit cannot shift when a row is opened.
+ *  Not an agency outlook; the published rationales are shown separately. */
 export function balanceSheetCredit(
   debtToEquity: number | null | undefined,
   currentRatio: number | null | undefined,
@@ -101,11 +103,11 @@ export function balanceSheetCredit(
   if (typeof debtToEquity === 'number' && Number.isFinite(debtToEquity)) {
     const score = debtToEquity <= 0.3 ? 70 : debtToEquity <= 1 ? 55 : 35;
     const band = debtToEquity <= 0.3 ? 'low debt' : debtToEquity <= 1 ? 'moderate debt' : 'high debt';
-    return { score, note: `No published credit outlook · ${band} (D/E ${debtToEquity})` };
+    return { score, note: `Balance-sheet credit proxy · ${band} (D/E ${debtToEquity})` };
   }
   if (typeof currentRatio === 'number' && Number.isFinite(currentRatio)) {
     const score = currentRatio >= 1.5 ? 65 : currentRatio >= 1 ? 50 : 35;
-    return { score, note: `No published credit outlook · current ratio ${currentRatio}` };
+    return { score, note: `Balance-sheet credit proxy · current ratio ${currentRatio}` };
   }
   return null;
 }

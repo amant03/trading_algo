@@ -36,7 +36,7 @@ assert.equal(second, first, 'a reload with a different headline set must not mov
 assert.equal(stableNewsTone('ETERNAL', [bull], store, 1_000 + 13 * 60 * 60 * 1000), newsTonePercent([bull]));
 
 assert.equal(balanceSheetCredit(0.01, null)?.score, 70);
-assert.match(balanceSheetCredit(0.01, null)?.note ?? '', /No published credit outlook/);
+assert.match(balanceSheetCredit(0.01, null)?.note ?? '', /Balance-sheet credit proxy/);
 assert.equal(balanceSheetCredit(null, null), null);
 assert.match(agencyCreditNote([{ agency: 'ICRA', rating: 'AAA', outlook: 'Stable' }]), /ICRA AAA · Stable/);
 assert.match(agencyCreditNote([{ agency: 'CARE', rating: 'AA+', outlook: null }]), /outlook not in the filing/);

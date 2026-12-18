@@ -6,7 +6,9 @@
 //
 // The stock page pulls agency credit ratings live one symbol at a time; the
 // all-stock ranking uses the same balance-sheet credit fallback the gauge
-// starts with, so a full ranking does not fire a thousand API requests.
+// starts with, so a full ranking does not fire a thousand API requests. The
+// stock Insights page calls the same breakdown with the same inputs so a row
+// never changes value when opened.
 
 import type { NewsArticle, StockAnalysis } from '../types';
 import type { TechRow } from './lenses';
@@ -43,8 +45,89 @@ export interface OverallRankingInput {
   newsBySymbol: Record<string, NewsArticle[]>;
 }
 
+export interface OverallBreakdownInput {
+  symbol: string;
+  analysis: StockAnalysis | null | undefined;
+  techRow: TechRow | null | undefined;
+  sectorAnalysis: SectorAnalysis | null;
+  newsArticles: NewsArticle[];
+}
+
+export interface OverallBreakdown {
+  technical: number | null;
+  fundamental: number | null;
+  credit: number | null;
+  creditNote: string;
+  news: number | null;
+  guidance: number | null;
+  guidanceNote: string;
+  sectorScore: number | null;
+  sectorNote: string;
+  overall: number | null;
+  label: string | null;
+}
+
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function sectorDetail(
+  symbol: string,
+  sectorAnalysis: SectorAnalysis | null,
+): { score: number | null; note: string } {
+  const slug = sectorAnalysis?.symbolSectors?.[symbol];
+  const row = slug ? sectorAnalysis?.sectors?.find((item) => item.slug === slug) : undefined;
+  if (!row) return { score: null, note: 'Sector basket not covered' };
+  const rotation = finite(row.rotationScore);
+  return {
+    score: rotation == null ? null : Math.round(50 + rotation / 2),
+    note: `${row.name} · ${row.quadrant} · RS ${row.rsScore > 0 ? '+' : ''}${row.rsScore}`,
+  };
+}
+
+/** The single scoring path used by both the Screener Insights table and the
+ *  stock Insights page. Keeping it in one function is what prevents the value
+ *  from changing when a row is clicked. */
+export function buildOverallBreakdown({
+  symbol,
+  analysis,
+  techRow,
+  sectorAnalysis,
+  newsArticles,
+}: OverallBreakdownInput): OverallBreakdown {
+  const sym = symbol.trim().toUpperCase();
+  const technical = finite(techRow?.techScore);
+  const fundamental = finite(analysis?.verdict?.score);
+  const credit = balanceSheetCredit(
+    analysis?.metrics?.debtToEquity ?? null,
+    analysis?.metrics?.currentRatio ?? null,
+  );
+  const news = stableNewsTone(sym, newsArticles);
+  const guidance = guidanceFromAnalysis(analysis);
+  const sector = sectorDetail(sym, sectorAnalysis);
+
+  const { score } = weightedOverallScore([
+    { score: technical, weight: OVERALL_WEIGHTS.technical },
+    { score: fundamental, weight: OVERALL_WEIGHTS.fundamental },
+    { score: credit?.score ?? null, weight: OVERALL_WEIGHTS.credit },
+    { score: news, weight: OVERALL_WEIGHTS.news },
+    { score: guidance.score, weight: OVERALL_WEIGHTS.guidance },
+    { score: sector.score, weight: OVERALL_WEIGHTS.sector },
+  ]);
+
+  return {
+    technical,
+    fundamental,
+    credit: credit?.score ?? null,
+    creditNote: credit?.note ?? 'No balance-sheet credit inputs',
+    news,
+    guidance: guidance.score,
+    guidanceNote: guidance.note,
+    sectorScore: sector.score,
+    sectorNote: sector.note,
+    overall: score,
+    label: score == null ? null : overallScoreLabel(score),
+  };
 }
 
 export function buildOverallRanking({
@@ -56,12 +139,6 @@ export function buildOverallRanking({
   const techBySymbol = new Map<string, TechRow>();
   for (const row of techRows) techBySymbol.set(row.symbol.toUpperCase(), row);
 
-  const sectorBySlug = new Map<string, number>();
-  for (const row of sectorAnalysis?.sectors ?? []) {
-    const score = finite(row.rotationScore);
-    if (score != null) sectorBySlug.set(row.slug, Math.round(50 + score / 2));
-  }
-
   const out: OverallRankRow[] = [];
   const seen = new Set<string>();
   for (const [key, analysis] of Object.entries(fundamentals)) {
@@ -71,26 +148,14 @@ export function buildOverallRanking({
     seen.add(symbol);
 
     const tech = techBySymbol.get(symbol);
-    const technical = finite(tech?.techScore);
-    const fundamental = finite(analysis.verdict?.score);
-    const credit = balanceSheetCredit(
-      analysis.metrics?.debtToEquity ?? null,
-      analysis.metrics?.currentRatio ?? null,
-    )?.score ?? null;
-    const news = stableNewsTone(symbol, newsBySymbol[symbol] ?? [], null);
-    const guidance = finite(guidanceFromAnalysis(analysis).score);
-    const slug = sectorAnalysis?.symbolSectors?.[symbol];
-    const sectorScore = slug ? (sectorBySlug.get(slug) ?? null) : null;
-
-    const { score } = weightedOverallScore([
-      { score: technical, weight: OVERALL_WEIGHTS.technical },
-      { score: fundamental, weight: OVERALL_WEIGHTS.fundamental },
-      { score: credit, weight: OVERALL_WEIGHTS.credit },
-      { score: news, weight: OVERALL_WEIGHTS.news },
-      { score: guidance, weight: OVERALL_WEIGHTS.guidance },
-      { score: sectorScore, weight: OVERALL_WEIGHTS.sector },
-    ]);
-    if (score == null) continue;
+    const breakdown = buildOverallBreakdown({
+      symbol,
+      analysis,
+      techRow: tech,
+      sectorAnalysis,
+      newsArticles: newsBySymbol[symbol] ?? [],
+    });
+    if (breakdown.overall == null) continue;
 
     out.push({
       symbol,
@@ -98,14 +163,14 @@ export function buildOverallRanking({
       sector: analysis.sector ?? tech?.sector ?? '',
       price: finite(tech?.price) ?? finite(analysis.price),
       changePct: finite(tech?.changePct),
-      overall: score,
-      label: overallScoreLabel(score),
-      technical,
-      fundamental,
-      credit,
-      news,
-      guidance,
-      sectorScore,
+      overall: breakdown.overall,
+      label: breakdown.label ?? overallScoreLabel(breakdown.overall),
+      technical: breakdown.technical,
+      fundamental: breakdown.fundamental,
+      credit: breakdown.credit,
+      news: breakdown.news,
+      guidance: breakdown.guidance,
+      sectorScore: breakdown.sectorScore,
     });
   }
 
