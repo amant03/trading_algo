@@ -30,6 +30,7 @@ export interface BuyZoneIdea {
   symbol: string;
   name: string;
   sector: string;
+  marketCap: number | null;
   price: number | null;
   changePct: number | null;
   fundamentalScore: number;
@@ -54,6 +55,10 @@ function rsiOf(tech: TechRow | undefined): number | null {
   if (!point) return null;
   const value = Number.parseFloat(point.value);
   return Number.isFinite(value) ? value : null;
+}
+
+function finite(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 export function findBuyZoneIdeas({
@@ -149,6 +154,7 @@ export function findBuyZoneIdeas({
       symbol,
       name: analysis.name ?? tech?.name ?? symbol,
       sector: analysis.sector ?? tech?.sector ?? '',
+      marketCap: finite(analysis.marketCap) ?? finite(tech?.marketCap),
       price,
       changePct,
       fundamentalScore: verdict.score,
@@ -159,7 +165,8 @@ export function findBuyZoneIdeas({
   }
 
   ideas.sort((a, b) =>
-    b.signals.length - a.signals.length
+    (b.marketCap ?? -1) - (a.marketCap ?? -1)
+    || b.signals.length - a.signals.length
     || b.fundamentalScore - a.fundamentalScore
     || a.symbol.localeCompare(b.symbol));
   return ideas;
