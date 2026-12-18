@@ -444,14 +444,16 @@ function seedInstrumentsIfEmpty(): void {
 }
 
 // Automation-data first: it holds the official NSE/BSE listing book refreshed
-// daily by the IPO sync workflow. The bundle's same-origin/main copies only
-// change on a redeploy and lag newly listed IPOs.
+// daily by the IPO sync workflow. Raw GitHub is tried before jsDelivr because
+// branch CDN copies can lag a newly pushed daily artifact for hours; the raw
+// host caches for only ~5 minutes. Same-origin/main copies are last-resort
+// fallbacks from the last redeploy.
 const UNIVERSE_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/universe.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/universe.json',
   '/universe.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/universe.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/universe.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/universe.json',
 ];
 
 async function loadUniverse(): Promise<boolean> {
