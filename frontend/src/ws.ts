@@ -443,7 +443,12 @@ function seedInstrumentsIfEmpty(): void {
   );
 }
 
+// Automation-data first: it holds the official NSE/BSE listing book refreshed
+// daily by the IPO sync workflow. The bundle's same-origin/main copies only
+// change on a redeploy and lag newly listed IPOs.
 const UNIVERSE_URLS = [
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/universe.json',
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json',
   '/universe.json',
   'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/universe.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/universe.json',
