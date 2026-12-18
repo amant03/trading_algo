@@ -33,13 +33,15 @@ export function isScreenerDays(value: number): boolean {
   return DAY_SET.has(value);
 }
 
-/** Chart colours: cobalt for the ratio line, pale cobalt bars, distinct hues only for margin lines. */
-export const CHART_LINE = '#2563eb';
-export const CHART_BAR = '#bfdbfe';
-export const CHART_BAR_ACTIVE = '#1d4ed8';
-export const CHART_OPM = '#f08c00';
-export const CHART_NPM = '#0ea5a0';
-export const CHART_MEDIAN = '#94a3b8';
+/** Chart series colours: cobalt ratio line on a pale cobalt bar tint, with
+ *  amber/teal for the margin lines and a grey dashed median. The API in
+ *  frontend/api/chart.ts carries the same values for live payloads. */
+export const CHART_LINE = '#1f4ed8';
+export const CHART_BAR = 'rgba(31, 78, 216, 0.16)';
+export const CHART_BAR_ACTIVE = 'rgba(31, 78, 216, 0.34)';
+export const CHART_OPM = '#b45309';
+export const CHART_NPM = '#0d7568';
+export const CHART_MEDIAN = '#78808c';
 
 const BAR_METRICS = new Set(['EPS', 'Quarter Sales', 'Sales', 'Book value', 'EBITDA', 'Quarter EBITDA']);
 
@@ -160,18 +162,51 @@ export function parseScreenerDatasets(raw: ScreenerDataset[]): ChartSeries[] {
     points.sort((a, b) => a.t - b.t);
     if (!points.length) continue;
     const style = styleFor(metric);
-    // A results restatement lands a day after the quarter, which would draw two bars on top of each other.
-    const plotted = style.kind === 'bar' ? collapseClosePoints(points, 14 * 86_400_000) : points;
+    // A results restatement can land weeks after the quarter, which would draw two overlapping bars.
+    const plotted = style.kind === 'bar' ? collapseClosePoints(points, 45 * 86_400_000) : points;
     out.push({ metric, label, points: plotted, ...style });
   }
   return out;
 }
 
+const SERIES_LABELS: Record<string, string> = {
+  'Price to Earning': 'P/E',
+  'Price to book value': 'P/B',
+  'EV Multiple': 'EV/EBITDA',
+  'Market Cap to Sales': 'Mkt Cap / Sales',
+  GPM: 'GPM %',
+  OPM: 'OPM %',
+  NPM: 'NPM %',
+};
+
+const MEDIAN_LABELS: Record<string, string> = {
+  'Median PE': 'Median P/E',
+  'Median PBV': 'Median P/B',
+  'Median EV Multiple': 'Median EV/EBITDA',
+  'Median Market Cap to Sales': 'Median Mkt Cap / Sales',
+};
+
+/** Short display label: ratios use their market names, the median carries its level. */
+export function seriesLabel(item: ChartSeries): string {
+  if (item.metric.startsWith('Median')) {
+    const base = MEDIAN_LABELS[item.metric] ?? item.metric;
+    const last = item.points[item.points.length - 1];
+    return last ? `${base} ${formatTooltipNumber(last.v)}` : item.label;
+  }
+  return SERIES_LABELS[item.metric] ?? item.label;
+}
+
 export function axisTitle(series: ChartSeries[], axis: 'left' | 'right'): string {
-  const first = series.find((item) => item.axis === axis);
-  if (!first) return '';
-  if (first.metric === 'GPM') return 'Margin %';
-  return first.label;
+  const first =
+    series.find((item) => item.axis === axis && item.kind !== 'median') ?? series.find((item) => item.axis === axis);
+  if (!first || first.kind === 'median') return '';
+  if (
+    axis === 'right' &&
+    series.some((item) => item.axis === 'right' && (item.metric === 'GPM' || item.metric === 'OPM' || item.metric === 'NPM'))
+  ) {
+    return 'Margin %';
+  }
+  return seriesLabel(first);
 }
 
 /** Last point on or before `t`, the way a quarterly bar is read against a weekly ratio. */
@@ -215,10 +250,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 export function formatTooltipDate(t: number): string {
   const d = new Date(t);
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const mon = MONTHS[d.getUTCMonth()].toUpperCase();
-  const yy = String(d.getUTCFullYear()).slice(-2);
-  return `${dd} ${mon} ${yy}`;
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
 export function formatAxisDate(t: number): string {
@@ -249,11 +281,13 @@ export function formatAxisNumber(v: number): string {
   if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(1)}B`;
   if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1)}M`;
   if (abs >= 1000) return Math.round(v).toLocaleString('en-IN');
-  if (Math.abs(v - Math.round(v)) < 1e-6) return Math.round(v).toLocaleString('en-IN');
-  return abs >= 10 ? v.toFixed(1) : v.toFixed(2);
+  if (Math.abs(v - Math.round(v)) < 1e-6) return String(Math.round(v));
+  const decimals = abs >= 1 ? 1 : 2;
+  return v.toFixed(decimals).replace(/\.?0+$/, '');
 }
 
 export interface TooltipColumn {
+  metric: string;
   label: string;
   value: string;
   headline: boolean;
@@ -267,7 +301,8 @@ export function tooltipColumns(series: ChartSeries[], t: number): TooltipColumn[
     const point = pointAsOf(item.points, t);
     if (!point) continue;
     columns.push({
-      label: item.label,
+      metric: item.metric,
+      label: seriesLabel(item),
       value: formatTooltipNumber(point.v),
       headline: columns.length === 0,
     });
@@ -275,24 +310,28 @@ export function tooltipColumns(series: ChartSeries[], t: number): TooltipColumn[
   return columns;
 }
 
-function niceStep(span: number, target: number): number {
-  const rough = span / Math.max(1, target);
-  if (!(rough > 0)) return 1;
-  const pow = 10 ** Math.floor(Math.log10(rough));
-  const fraction = rough / pow;
-  const nice = fraction <= 1.5 ? 1 : fraction <= 3 ? 2 : fraction <= 7 ? 5 : 10;
-  return nice * pow;
+interface ScaleCandidate {
+  scale: ChartScale;
+  intervals: number;
+  padding: number;
 }
 
-function tickList(min: number, max: number, step: number): number[] {
-  const count = Math.round((max - min) / step);
+function roundTicks(min: number, step: number, intervals: number): number[] {
   const ticks: number[] = [];
-  const places = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step)));
-  for (let i = 0; i <= count && ticks.length < 12; i += 1) {
-    const value = min + step * i;
-    ticks.push(Number(value.toFixed(places)));
+  for (let i = 0; i <= intervals; i += 1) {
+    const value = Number((min + step * i).toPrecision(12));
+    ticks.push(value === 0 ? 0 : value);
   }
   return ticks;
+}
+
+function niceSteps(span: number): number[] {
+  const exp = Math.floor(Math.log10(Math.max(span, 1e-9)));
+  const out = new Set<number>();
+  for (let e = exp - 2; e <= exp + 2; e += 1) {
+    for (const n of [1, 2, 2.5, 5]) out.add(Number((n * 10 ** e).toPrecision(12)));
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 function valuesOf(series: ChartSeries[], axis: 'left' | 'right'): number[] {
@@ -304,50 +343,112 @@ function valuesOf(series: ChartSeries[], axis: 'left' | 'right'): number[] {
   return values;
 }
 
-/** Y scale. EPS bars are lifted off zero (Screener floors them near 80% of the low). Sales bars start at 0. */
-export function scaleFor(series: ChartSeries[], axis: 'left' | 'right'): ChartScale | null {
+/** Nice scale candidates with a bounded tick count. EPS bars are lifted off
+ *  zero (near 80% of the low); sales and book value bars start at 0. */
+function scaleCandidates(domain: { min: number; max: number }): ScaleCandidate[] {
+  const span = domain.max - domain.min;
+  if (!(span > 0)) return [];
+  const out: ScaleCandidate[] = [];
+  for (const step of niceSteps(span)) {
+    const lo = Math.floor(domain.min / step + 1e-9) * step;
+    const hi = Math.ceil(domain.max / step - 1e-9) * step;
+    if (!(hi > lo)) continue;
+    const intervals = Math.round((hi - lo) / step);
+    if (intervals < 2 || intervals > 8) continue;
+    const padding = (domain.min - lo + (hi - domain.max)) / span;
+    out.push({
+      scale: {
+        min: Number(lo.toPrecision(12)),
+        max: Number(hi.toPrecision(12)),
+        ticks: roundTicks(lo, step, intervals),
+      },
+      intervals,
+      padding,
+    });
+  }
+  return out;
+}
+
+function axisDomain(series: ChartSeries[], axis: 'left' | 'right'): { min: number; max: number } | null {
   const values = valuesOf(series, axis);
   if (!values.length) return null;
   const dataMin = Math.min(...values);
   const dataMax = Math.max(...values);
   const eps = axis === 'left' && series.some((item) => item.axis === 'left' && item.metric === 'EPS');
   const margin =
-    axis === 'right' && series.some((item) => item.metric === 'GPM' || item.metric === 'OPM' || item.metric === 'NPM');
+    axis === 'right' &&
+    series.some(
+      (item) => item.axis === 'right' && (item.metric === 'GPM' || item.metric === 'OPM' || item.metric === 'NPM'),
+    );
 
   if (eps && dataMin >= 0) {
     const floor = dataMin * 0.8;
-    const stepGuess = niceStep(Math.max(1, dataMax - floor), 8);
-    const ceil = Math.ceil((dataMax * 1.02) / stepGuess) * stepGuess;
-    const step = niceStep(Math.max(stepGuess, ceil - floor), 8);
-    const ticks: number[] = [];
-    const first = Math.ceil(floor / step) * step;
-    if (first - floor > step * 0.35) ticks.push(Number(floor.toFixed(2)));
-    for (const tick of tickList(first, ceil, step)) ticks.push(tick);
-    return { min: floor, max: ceil, ticks };
+    return { min: floor, max: Math.max(dataMax * 1.02, floor + 1e-6) };
   }
-
   if (margin && dataMin >= -25 && dataMin >= 0 && dataMax <= 100 && dataMax >= 80) {
-    return { min: 0, max: 100, ticks: tickList(0, 100, 10) };
+    return { min: 0, max: 100 };
   }
-
-  let min = dataMin;
-  let max = dataMax;
   if (axis === 'left' && dataMin >= 0) {
-    min = 0;
-    max = dataMax === 0 ? 1 : dataMax * 1.05;
-  } else if (margin && dataMin < -25) {
-    min = 0;
-    max = Math.max(dataMax, 0) * 1.05 || 1;
-  } else {
-    const span = dataMax - dataMin || Math.abs(dataMax) || 1;
-    min = dataMin - span * 0.08;
-    max = dataMax + span * 0.06;
+    return { min: 0, max: dataMax === 0 ? 1 : dataMax * 1.05 };
   }
-  if (!(max > min)) max = min + 1;
-  const step = niceStep(max - min, axis === 'left' ? 8 : 7);
-  const niceMin = Math.floor(min / step) * step;
-  const niceMax = Math.ceil(max / step) * step;
-  return { min: niceMin, max: niceMax, ticks: tickList(niceMin, niceMax, step) };
+  if (margin && dataMin < -25) {
+    return { min: 0, max: Math.max(dataMax, 0) * 1.05 || 1 };
+  }
+  const span = dataMax - dataMin || Math.abs(dataMax) || 1;
+  return { min: dataMin - span * 0.08, max: dataMax + span * 0.06 };
+}
+
+function pickScale(candidates: ScaleCandidate[], target: number): ScaleCandidate | null {
+  let best: ScaleCandidate | null = null;
+  let bestScore = Infinity;
+  for (const candidate of candidates) {
+    const score = Math.abs(candidate.intervals - target) * 0.6 + candidate.padding * 0.8;
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** Single-axis nice scale with about `targetIntervals` grid steps. */
+export function scaleFor(series: ChartSeries[], axis: 'left' | 'right', targetIntervals = 5): ChartScale | null {
+  const domain = axisDomain(series, axis);
+  if (!domain) return null;
+  const picked = pickScale(scaleCandidates(domain), targetIntervals);
+  if (picked) return picked.scale;
+  return { min: domain.min, max: domain.max, ticks: [domain.min, domain.max] };
+}
+
+/** Left and right scales share a tick count when a nice pair exists, so every
+ *  gridline lines up on both axes. Otherwise each axis keeps its nicest ticks. */
+export function pairedScales(
+  series: ChartSeries[],
+  targetIntervals = 5,
+): { left: ChartScale | null; right: ChartScale | null } {
+  const leftDomain = axisDomain(series, 'left');
+  const rightDomain = axisDomain(series, 'right');
+  const leftCands = leftDomain ? scaleCandidates(leftDomain) : [];
+  const rightCands = rightDomain ? scaleCandidates(rightDomain) : [];
+  const leftBest = pickScale(leftCands, targetIntervals);
+  const rightBest = pickScale(rightCands, targetIntervals);
+  if (leftBest && rightBest) {
+    let pair: { left: ScaleCandidate; right: ScaleCandidate; score: number } | null = null;
+    for (const left of leftCands) {
+      for (const right of rightCands) {
+        if (left.intervals !== right.intervals) continue;
+        const intervals = left.intervals;
+        if (intervals < 3 || intervals > 7) continue;
+        const score = Math.abs(intervals - targetIntervals) * 1.2 + (left.padding + right.padding) * 0.5;
+        if (!pair || score < pair.score) pair = { left, right, score };
+      }
+    }
+    if (pair && pair.score < 1.8) return { left: pair.left.scale, right: pair.right.scale };
+  }
+  return {
+    left: leftBest ? leftBest.scale : null,
+    right: rightBest ? rightBest.scale : null,
+  };
 }
 
 export function axisDates(t0: number, t1: number, count = 8): number[] {
@@ -356,6 +457,62 @@ export function axisDates(t0: number, t1: number, count = 8): number[] {
   const steps = Math.max(2, count);
   for (let i = 0; i < steps; i += 1) dates.push(t0 + ((t1 - t0) * i) / (steps - 1));
   return dates;
+}
+
+export interface AxisTick {
+  t: number;
+  label: string;
+}
+
+const DAY_MS = 86_400_000;
+
+function monthTicks(t0: number, t1: number, stepMonths: number, maxTicks: number, spanDays: number): AxisTick[] {
+  const start = new Date(t0);
+  let total = start.getUTCFullYear() * 12 + start.getUTCMonth();
+  const rem = ((total % stepMonths) + stepMonths) % stepMonths;
+  if (rem !== 0) total += stepMonths - rem;
+  let t = Date.UTC(Math.floor(total / 12), total % 12, 1);
+  const out: AxisTick[] = [];
+  for (let guard = 0; guard < 400 && t <= t1; guard += 1) {
+    if (t >= t0) {
+      const d = new Date(t);
+      let label: string;
+      if (stepMonths >= 12) label = String(d.getUTCFullYear());
+      else if (spanDays > 730) label = `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(-2)}`;
+      else label = `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+      out.push({ t, label });
+      if (out.length > maxTicks) return out;
+    }
+    total += stepMonths;
+    t = Date.UTC(Math.floor(total / 12), total % 12, 1);
+  }
+  return out;
+}
+
+/** Calendar-aligned x-axis ticks: day steps for a month, month steps for a
+ *  year or two, half-years for three years, and Jan year marks for long ranges. */
+export function axisTicks(t0: number, t1: number, maxTicks = 6): AxisTick[] {
+  if (!(t1 > t0)) return [{ t: t0, label: formatAxisDate(t0) }];
+  const max = Math.max(2, Math.floor(maxTicks));
+  const spanDays = (t1 - t0) / DAY_MS;
+  if (spanDays <= 70) {
+    const stepDays = [2, 5, 7, 14, 21, 30].find((step) => spanDays / step <= max) ?? 30;
+    const stepMs = stepDays * DAY_MS;
+    const first = Math.ceil(t0 / stepMs) * stepMs;
+    const ticks: AxisTick[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      const t = first + i * stepMs;
+      if (t > t1) break;
+      const d = new Date(t);
+      ticks.push({ t, label: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` });
+    }
+    if (ticks.length >= 2) return ticks;
+  }
+  for (const step of [1, 2, 3, 6, 12, 24, 60, 120, 240, 600]) {
+    const ticks = monthTicks(t0, t1, step, max, spanDays);
+    if (ticks.length >= 2 && ticks.length <= max) return ticks;
+  }
+  return axisDates(t0, t1, Math.min(4, max)).map((t) => ({ t, label: formatAxisDate(t) }));
 }
 
 function within(t: number, last: number, days: number): boolean {

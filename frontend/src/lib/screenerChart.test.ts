@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { buildFundamentalSeries } from './fundamentalSeries.ts';
 import {
+  axisTicks,
+  axisTitle,
   CHART_NPM,
   CHART_OPM,
   chartFromFundamentalSeries,
+  formatAxisNumber,
   formatTooltipDate,
   formatTooltipNumber,
   matchScreenerCompany,
   orderSeries,
+  pairedScales,
   parseScreenerDatasets,
   pointAsOf,
   scaleFor,
   SCREENER_CHARTS,
+  seriesLabel,
   tooltipColumns,
 } from './screenerChart.ts';
 import type { HistoryRow, StockAnalysis } from '../types';
@@ -79,6 +84,24 @@ assert.equal(restated[0].points.length, 2);
 assert.equal(restated[0].points[0].v, 104.7);
 assert.equal(restated[0].points[1].v, 105.46);
 
+const restatedWeeksLater = parseScreenerDatasets([
+  {
+    metric: 'Book value',
+    label: 'Book Value',
+    values: [
+      ['2023-04-20', 241.02],
+      ['2023-07-12', 241.02],
+      ['2023-07-29', 242.05],
+      ['2023-10-12', 243.11],
+    ],
+  },
+]);
+assert.deepEqual(
+  restatedWeeksLater[0].points.map((point) => point.v),
+  [241.02, 242.05, 243.11],
+  'restatements weeks apart collapse into one quarterly bar',
+);
+
 const peDay = Date.parse('2025-08-29T00:00:00Z');
 const eps = pointAsOf(parsed[0].points, peDay);
 assert.equal(eps?.v, 101.77);
@@ -90,15 +113,38 @@ assert.deepEqual(
 const columns = tooltipColumns(ordered, peDay);
 assert.deepEqual(
   columns.map((column) => column.label),
-  ['PE', 'TTM EPS'],
+  ['P/E', 'TTM EPS'],
 );
+assert.equal(columns[0].metric, 'Price to Earning');
 assert.equal(columns[0].headline, true);
 assert.equal(columns[0].value, '22.6');
 assert.equal(columns[1].value, '101.77');
-assert.equal(formatTooltipDate(peDay), '29 AUG 25');
+assert.equal(formatTooltipDate(peDay), '29 Aug 2025');
 assert.equal(formatTooltipNumber(136.19), '136.19');
 assert.equal(formatTooltipNumber(65799), '65799');
 assert.equal(formatTooltipNumber(100), '100');
+assert.equal(formatAxisNumber(3.5), '3.5');
+assert.equal(formatAxisNumber(4), '4');
+assert.equal(formatAxisNumber(7.5), '7.5');
+assert.equal(formatAxisNumber(150000), '1,50,000');
+assert.equal(seriesLabel(ordered[0]), 'P/E');
+assert.equal(seriesLabel(ordered[1]), 'Median P/E 28.9');
+assert.equal(seriesLabel(ordered[2]), 'TTM EPS');
+assert.equal(axisTitle(ordered, 'left'), 'TTM EPS');
+assert.equal(axisTitle(ordered, 'right'), 'P/E');
+
+const xTicks5y = axisTicks(Date.parse('2021-12-17T00:00:00Z'), Date.parse('2026-12-17T00:00:00Z'), 6);
+assert.deepEqual(
+  xTicks5y.map((tick) => tick.label),
+  ['2022', '2023', '2024', '2025', '2026'],
+);
+const xTicks1m = axisTicks(Date.parse('2026-11-17T00:00:00Z'), Date.parse('2026-12-17T00:00:00Z'), 6);
+assert.ok(xTicks1m.length >= 2 && xTicks1m.length <= 6);
+assert.ok(xTicks1m.every((tick) => !tick.label.includes('2026')));
+const paired = pairedScales(ordered);
+assert.ok(paired.left && paired.right);
+assert.ok(paired.left.min <= 101.77 && paired.left.max >= 151.04);
+assert.ok(paired.right.min <= 17.5 && paired.right.max >= 36.2);
 
 const epsScale = scaleFor(parsed, 'left');
 assert.ok(epsScale);
@@ -148,6 +194,9 @@ assert.ok((salesScale?.max ?? 0) >= 73188);
 const marginScale = scaleFor(sales, 'right');
 assert.equal(marginScale?.min, 0);
 assert.equal(marginScale?.max, 100);
+const salesPair = pairedScales(sales);
+assert.ok(salesPair.left && salesPair.right);
+assert.equal(salesPair.left.ticks.length, salesPair.right.ticks.length, 'aligned gridlines when nice pair exists');
 
 const bank = {
   symbol: 'BANKX',
