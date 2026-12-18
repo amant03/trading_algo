@@ -1002,7 +1002,7 @@ export default function Stock() {
         .slice(0, 8)
         .map((i) => ({ symbol: i.symbol, name: i.name, industry: null, sector: i.sector }));
   const coverageMessage =
-    !analysis && tab === 'insights'
+    !analysis && tab === 'insights' && modelAttempted
       ? {
           title: 'The company checks are not ready yet',
           body: 'The stock profile can still show published company notes. Financial checks and peer coverage appear as verified data becomes available.',
@@ -1113,19 +1113,25 @@ export default function Stock() {
       )}
 
       {tab === 'insights' && (
-        <div className="stock-insights-page">
-          <StockInsights
-            symbol={upper}
-            companyName={name}
-            analysis={analysis}
-            snapshot={snap}
-            tech={tech}
-            headlines={newsBySymbol[upper] ?? []}
-            onOpenTab={setTab}
-          />
-          <OwnershipPanel symbol={upper} />
-          <ConcallPanel symbol={upper} compact onOpen={() => setTab('concalls')} />
-        </div>
+        !analysis && !modelAttempted ? (
+          <div className="panel" style={{ marginBottom: 16 }}>
+            <div className="empty">Loading the Insights brief…</div>
+          </div>
+        ) : (
+          <div className="stock-insights-page">
+            <StockInsights
+              symbol={upper}
+              companyName={name}
+              analysis={analysis}
+              snapshot={snap}
+              tech={tech}
+              headlines={newsBySymbol[upper] ?? []}
+              onOpenTab={setTab}
+            />
+            <OwnershipPanel symbol={upper} />
+            <ConcallPanel symbol={upper} compact onOpen={() => setTab('concalls')} />
+          </div>
+        )
       )}
 
       {tab === 'overview' && (

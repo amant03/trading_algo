@@ -105,23 +105,23 @@ export default function StockInsights({
 }: Props) {
   const [techRows, setTechRows] = useState<TechRow[]>(() => peekTechRows() ?? []);
   const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(() => peekSectorAnalysis());
+  const [inputsReady, setInputsReady] = useState(
+    () => peekTechRows() !== null && peekSectorAnalysis() !== null,
+  );
   useEffect(() => {
     let live = true;
-    loadTech()
-      .then((data) => {
+    Promise.allSettled([
+      loadTech().then((data) => {
         if (live) setTechRows(data.rows ?? []);
-      })
-      .catch(() => {
-        // Keep any cached rows; the local chart rating stays out of the overall
-        // score so the stock and Screener agree.
-      });
-    loadSectorAnalysis()
-      .then((data) => {
+      }),
+      loadSectorAnalysis().then((data) => {
         if (live) setSectorAnalysis(data);
-      })
-      .catch(() => {
-        // Leave sector neutral / missing, exactly like the ranking.
-      });
+      }),
+    ]).then(() => {
+      // Render only once both published inputs have settled (or cached rows
+      // exist), so the gauge cannot show a partial score and then change.
+      if (live) setInputsReady(true);
+    });
     return () => {
       live = false;
     };
@@ -239,6 +239,14 @@ export default function StockInsights({
   const modelFair = analysis?.verdict?.fairValueMid;
   const target = anRating.target;
   const movement = snapshot?.changePct;
+
+  if (!inputsReady) {
+    return (
+      <section className="panel">
+        <div className="empty">Loading the Insights brief…</div>
+      </section>
+    );
+  }
 
   return (
     <div className="stock-insights">
