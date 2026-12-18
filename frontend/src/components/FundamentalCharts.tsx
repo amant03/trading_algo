@@ -152,6 +152,7 @@ export default function FundamentalCharts({
   );
   const series = live?.series.length ? live.series : global || status === 'error' ? fallback : [];
   const fromScreener = Boolean(live?.series.length);
+  const loading = status === 'loading' || priceStatus === 'loading' || (!global && status === 'ready' && !live);
 
   if (global && !yahooFinancials) return null;
   if (!global && status === 'error' && !series.length && !analysis?.financials) return null;
@@ -179,6 +180,7 @@ export default function FundamentalCharts({
             <button
               key={range.id}
               type="button"
+              aria-pressed={rangeId === range.id}
               className={rangeId === range.id ? 'active' : ''}
               onClick={() => setRangeId(range.id)}
             >
@@ -186,13 +188,12 @@ export default function FundamentalCharts({
             </button>
           ))}
         </div>
-        <div className="fc-tabs" role="tablist" aria-label="Fundamental chart">
+        <div className="fc-tabs" role="group" aria-label="Fundamental chart">
           {availableTabs.map((id) => (
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={activeTab === id}
+              aria-pressed={activeTab === id}
               className={activeTab === id ? 'active' : ''}
               onClick={() => setTab(id)}
             >
@@ -209,7 +210,7 @@ export default function FundamentalCharts({
 
       {series.length ? (
         <ScreenerChartPlot series={series} />
-      ) : status === 'loading' || priceStatus === 'loading' ? (
+      ) : loading ? (
         <div className="sc-skeleton" role="status">Loading chart…</div>
       ) : (
         <div className="fc-empty">Not enough history for this range.</div>
@@ -217,10 +218,10 @@ export default function FundamentalCharts({
 
       <p className="fc-note">
         {fromScreener
-          ? `Screener.in ${live?.consolidated ? 'consolidated' : 'standalone'} · ${fetched ?? 'latest'}. Bars are quarterly, the line is the ratio, and the dashed line is the median of the range on screen.`
+          ? `Screener.in ${live?.consolidated ? 'consolidated' : 'standalone'} · ${fetched ?? 'latest'}`
           : yahooFinancials
-            ? 'Yahoo publishes about four annual statements, so these bars are yearly. P/B and EV/EBITDA are not in that feed.'
-            : 'Quarterly chart is unavailable right now, so this falls back to reported annual statements.'}
+            ? 'Yahoo Finance annual statements. P/B and EV/EBITDA are not in that feed.'
+            : 'Annual statements fallback · the quarterly Screener chart is unavailable right now.'}
       </p>
     </section>
   );

@@ -723,15 +723,16 @@ function parseScreenerDatasets(raw: ScreenerDataset[]): ChartSeries[] {
     const kind = metric.startsWith('Median') ? 'median' : BAR_METRICS.has(metric) ? 'bar' : 'line';
     const axis = kind === 'bar' ? 'left' : 'right';
     const color = metric.startsWith('Median')
-      ? '#94a3b8'
+      ? '#78808c'
       : metric === 'OPM'
-        ? '#f08c00'
+        ? '#b45309'
         : metric === 'NPM'
-          ? '#0ea5a0'
+          ? '#0d7568'
           : kind === 'bar'
-            ? '#bfdbfe'
-            : '#2563eb';
-    const plotted = kind === 'bar' ? collapseClosePoints(points, 14 * 86_400_000) : points;
+            ? 'rgba(31, 78, 216, 0.16)'
+            : '#1f4ed8';
+    // A restatement can land weeks after the quarter; keep one bar per quarter.
+    const plotted = kind === 'bar' ? collapseClosePoints(points, 45 * 86_400_000) : points;
     out.push({ metric, label, points: plotted, axis, kind, color });
   }
   return out;

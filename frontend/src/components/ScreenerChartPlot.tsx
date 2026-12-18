@@ -1,6 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  axisDates,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import {
+  axisTicks,
   axisTitle,
   CHART_BAR,
   CHART_BAR_ACTIVE,
@@ -9,33 +18,37 @@ import {
   CHART_NPM,
   CHART_OPM,
   collapseClosePoints,
-  formatAxisDate,
   formatAxisNumber,
   formatTooltipDate,
+  formatTooltipNumber,
   nearestPoint,
+  pairedScales,
   pointAsOf,
-  scaleFor,
+  seriesLabel,
   timeBounds,
   tooltipColumns,
   type ChartPoint,
   type ChartSeries,
 } from '../lib/screenerChart';
 
-const H = 340;
+const DAY_MS = 86_400_000;
+/** Advance width of one IBM Plex Mono character at the 11px tick size. */
+const TICK_CHAR = 6.6;
 
 function barSlot(points: ChartPoint[], t0: number, t1: number, inner: number): number {
-  if (points.length < 2 || !(t1 > t0)) return Math.min(36, inner * 0.045);
+  if (points.length < 2 || !(t1 > t0)) return Math.max(4, Math.min(16, inner * 0.04));
   const gaps = points
     .slice(1)
     .map((point, index) => point.t - points[index].t)
     .sort((a, b) => a - b);
-  const median = gaps[Math.floor(gaps.length / 2)] || 1;
-  return Math.max(5, Math.min(inner * 0.09, (median / (t1 - t0)) * inner * 0.82));
+  const median = gaps[Math.floor(gaps.length / 2)] || (t1 - t0) / points.length;
+  const px = (median / (t1 - t0)) * inner;
+  return Math.max(3, Math.min(18, px * 0.58));
 }
 
 function seriesColor(item: ChartSeries): string {
   // Derive from the metric/kind with the frontend palette so cached or
-  // server payloads cannot bring back stale series colours.
+  // server payloads cannot bring back the old purple series colours.
   if (item.metric.startsWith('Median')) return CHART_MEDIAN;
   if (item.metric === 'OPM') return CHART_OPM;
   if (item.metric === 'NPM') return CHART_NPM;
@@ -43,8 +56,14 @@ function seriesColor(item: ChartSeries): string {
   return CHART_LINE;
 }
 
+function swatchStyle(item: ChartSeries): CSSProperties {
+  const color = seriesColor(item);
+  if (item.kind === 'median') return { borderTop: `2px dashed ${color}`, background: 'transparent' };
+  return { background: color };
+}
+
 function roundedBar(x: number, y: number, w: number, h: number): string {
-  const r = Math.min(3, w / 2, h / 2);
+  const r = Math.min(2.5, w / 2, h / 2);
   if (r <= 0.5) return `M${x},${y} h${w} v${h} h${-w} Z`;
   return `M${x},${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} H${x} Z`;
 }
@@ -52,236 +71,324 @@ function roundedBar(x: number, y: number, w: number, h: number): string {
 export default function ScreenerChartPlot({ series }: { series: ChartSeries[] }) {
   const metricKey = series.map((item) => item.metric).join('|');
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const [hover, setHover] = useState<{ t: number; x: number } | null>(null);
+  const [hover, setHover] = useState<{ t: number; x: number; y: number | null } | null>(null);
+  const [plotWidth, setPlotWidth] = useState(0);
   const svgRef = useRef<SVGSVGElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
-  const [chartW, setChartW] = useState(1000);
 
-  // Draw at true pixel size so tick labels render at their CSS font size
-  // instead of being squashed by a fixed viewBox.
   useLayoutEffect(() => {
     const el = mainRef.current;
     if (!el) return;
-    setChartW(el.clientWidth || 1000);
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width;
-      if (w) setChartW(w);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
+    const measure = () => setPlotWidth(Math.floor(el.clientWidth));
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
-
-  const W = Math.max(320, chartW);
-  const PAD = { l: W < 560 ? 64 : 78, r: W < 560 ? 58 : 68, t: 16, b: 42 };
 
   useEffect(() => {
     setHidden(new Set());
-    setHover(null);
   }, [metricKey]);
 
   const visible = useMemo(() => series.filter((item) => !hidden.has(item.metric)), [series, hidden]);
+  const visibleKey = visible.map((item) => item.metric).join('|');
   const bounds = useMemo(() => timeBounds(visible), [visible]);
-  const leftScale = useMemo(() => scaleFor(visible, 'left'), [visible]);
-  const rightScale = useMemo(() => scaleFor(visible, 'right'), [visible]);
+  const compact = plotWidth > 0 && plotWidth < 560;
+  const targetIntervals = compact ? 4 : 5;
+  const scales = useMemo(() => pairedScales(visible, targetIntervals), [visible, targetIntervals]);
+  const leftScale = scales.left;
+  const rightScale = scales.right;
+  const grid = rightScale ?? leftScale;
+
+  useEffect(() => {
+    setHover(null);
+  }, [visibleKey, bounds]);
+
+  const W = Math.max(220, plotWidth || 720);
+  const H = compact ? 236 : W < 720 ? 276 : 300;
+  const leftLabels = leftScale?.ticks.map(formatAxisNumber) ?? [];
+  const rightLabels = rightScale?.ticks.map(formatAxisNumber) ?? [];
+  const labelWidth = (labels: string[]) =>
+    labels.reduce((longest, label) => Math.max(longest, label.length), 0) * TICK_CHAR;
+  const padL = leftScale ? Math.max(30, Math.ceil(labelWidth(leftLabels)) + 12) : 10;
+  const padR = rightScale ? Math.max(26, Math.ceil(labelWidth(rightLabels)) + 12) : 10;
+  const padT = 12;
+  const plotBottom = H - 26;
+  const plotLeft = padL;
+  const plotRight = W - padR;
+
   const bars = visible
     .filter((item) => item.kind === 'bar')
-    .map((item) => ({ ...item, points: collapseClosePoints(item.points, 14 * 86_400_000) }));
-  const slot = bounds ? barSlot(bars[0]?.points ?? [], bounds.t0, bounds.t1, W - PAD.l - PAD.r) : 8;
-  const inset = slot / 2 + 2;
+    .map((item) => ({ ...item, points: collapseClosePoints(item.points, 45 * DAY_MS) }));
+  const slot = bounds ? barSlot(bars[0]?.points ?? [], bounds.t0, bounds.t1, plotRight - plotLeft) : 8;
+  const inset = Math.max(4, slot / 2 + 1);
+  const inner = Math.max(1, plotRight - plotLeft - inset * 2);
 
   const xOf = (t: number): number => {
-    if (!bounds) return PAD.l;
-    const inner = W - PAD.l - PAD.r - inset * 2;
-    return PAD.l + inset + ((t - bounds.t0) / (bounds.t1 - bounds.t0)) * inner;
+    if (!bounds) return plotLeft;
+    return plotLeft + inset + ((t - bounds.t0) / (bounds.t1 - bounds.t0)) * inner;
   };
   const yOf = (v: number, scale: { min: number; max: number }): number => {
-    const ih = H - PAD.t - PAD.b;
-    return PAD.t + ih - ((v - scale.min) / (scale.max - scale.min || 1)) * ih;
+    const ih = plotBottom - padT;
+    return padT + ih - ((v - scale.min) / (scale.max - scale.min || 1)) * ih;
   };
 
   const anchor = visible.find((item) => item.kind === 'line') ?? visible.find((item) => item.kind === 'bar') ?? null;
   const columns = hover ? tooltipColumns(visible, hover.t) : [];
-  const grid = rightScale ?? leftScale;
+  const maxTicks = Math.max(3, Math.min(7, Math.floor(inner / (compact ? 68 : 84))));
+  const xTicks = bounds ? axisTicks(bounds.t0, bounds.t1, maxTicks) : [];
 
   useLayoutEffect(() => {
     const tip = tipRef.current;
     const main = mainRef.current;
     if (!tip || !main || !hover) return;
-    const width = main.clientWidth;
+    const width = main.clientWidth || W;
+    const height = main.clientHeight || H;
     const tipWidth = tip.offsetWidth;
-    const center = (hover.x / W) * width;
-    const left = Math.max(8, Math.min(width - tipWidth - 8, center - tipWidth / 2));
+    const tipHeight = tip.offsetHeight;
+    let left = hover.x + 14;
+    if (left + tipWidth > width - 6) left = hover.x - tipWidth - 14;
+    left = Math.max(6, Math.min(width - tipWidth - 6, left));
+    const preferredTop = hover.y != null ? hover.y - tipHeight / 2 : 8;
+    const top = Math.max(4, Math.min(height - tipHeight - 4, preferredTop));
     tip.style.left = `${left}px`;
-  }, [hover, columns.length]);
+    tip.style.top = `${top}px`;
+  }, [hover, columns.length, W, H]);
 
-  const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+  const trackPointer = (event: ReactPointerEvent<SVGSVGElement>) => {
     const svg = svgRef.current;
     if (!svg || !bounds || !anchor) return;
     const rect = svg.getBoundingClientRect();
-    if (!rect.width) return;
+    if (!rect.width || !rect.height) return;
     const vx = ((event.clientX - rect.left) / rect.width) * W;
-    const inner = W - PAD.l - PAD.r - inset * 2;
-    const frac = (vx - PAD.l - inset) / inner;
+    const vy = ((event.clientY - rect.top) / rect.height) * H;
+    const frac = (vx - plotLeft - inset) / inner;
     const t = bounds.t0 + Math.min(1, Math.max(0, frac)) * (bounds.t1 - bounds.t0);
     const point = nearestPoint(anchor.points, t);
     if (!point) return;
-    setHover({ t: point.t, x: xOf(point.t) });
+    setHover({ t: point.t, x: xOf(point.t), y: vy });
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent<SVGSVGElement>) => {
+    if (!anchor || !anchor.points.length) return;
+    const points = anchor.points;
+    const current = hover ? points.findIndex((point) => point.t === hover.t) : points.length - 1;
+    let next = current < 0 ? points.length - 1 : current;
+    if (event.key === 'ArrowLeft') next = Math.max(0, next - 1);
+    else if (event.key === 'ArrowRight') next = Math.min(points.length - 1, next + 1);
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = points.length - 1;
+    else if (event.key === 'Escape') {
+      setHover(null);
+      return;
+    } else return;
+    event.preventDefault();
+    const point = points[next];
+    setHover({ t: point.t, x: xOf(point.t), y: null });
+  };
+
+  const onFocus = () => {
+    if (!anchor || !anchor.points.length) return;
+    const point = anchor.points[anchor.points.length - 1];
+    setHover((current) => current ?? { t: point.t, x: xOf(point.t), y: null });
   };
 
   const leftTitle = axisTitle(visible, 'left');
   const rightTitle = axisTitle(visible, 'right');
-  const dates = bounds ? axisDates(bounds.t0, bounds.t1, W < 560 ? 4 : W < 1300 ? 6 : 8) : [];
-  const plotBottom = H - PAD.b;
+  const xTickEls = xTicks.flatMap((tick, index) => {
+    const x = xOf(tick.t);
+    if (x < plotLeft - 0.5 || x > plotRight + 0.5) return [];
+    const first = index === 0;
+    const last = index === xTicks.length - 1;
+    const anchorType = first && x < plotLeft + 18 ? 'start' : last && x > plotRight - 18 ? 'end' : 'middle';
+    return [{ ...tick, x, anchor: anchorType as 'start' | 'middle' | 'end' }];
+  });
 
   return (
     <div className="sc-block">
-      <div className="sc-chart">
-        {leftTitle ? <div className="sc-side">{leftTitle}</div> : null}
-        <div className="sc-main" ref={mainRef}>
-          {hover && columns.length > 0 && (
-            <div className="sc-tip" ref={tipRef} role="status">
-              <div className="sc-tip-col">
-                <span>{formatTooltipDate(hover.t)}</span>
-                <b>
-                  {columns[0].label} {columns[0].value}
-                </b>
-              </div>
-              {columns.slice(1).map((column) => (
-                <div className="sc-tip-col" key={column.label}>
+      {leftTitle || rightTitle ? (
+        <div className="sc-heads" aria-hidden="true">
+          <span>{leftTitle}</span>
+          <span>{rightTitle}</span>
+        </div>
+      ) : null}
+      <div className="sc-main" ref={mainRef}>
+        {hover && columns.length > 0 && (
+          <div className="sc-tip" ref={tipRef} role="status">
+            <div className="sc-tip-date">{formatTooltipDate(hover.t)}</div>
+            {columns.map((column) => {
+              const item = visible.find((seriesItem) => seriesItem.metric === column.metric);
+              return (
+                <div className="sc-tip-row" key={column.metric}>
+                  {item ? <i data-kind={item.kind} style={swatchStyle(item)} /> : null}
                   <span>{column.label}</span>
                   <b>{column.value}</b>
                 </div>
-              ))}
-            </div>
-          )}
-          {!visible.length ? (
-            <div className="fc-empty">Turn a series back on to see the chart.</div>
-          ) : !bounds ? (
-            <div className="fc-empty">Not enough points in this range.</div>
-          ) : (
-            <svg
-              ref={svgRef}
-              className="sc-svg"
-              viewBox={`0 0 ${W} ${H}`}
-              role="img"
-              aria-label={series.map((item) => item.label).join(', ')}
-              onPointerMove={onPointerMove}
-              onPointerLeave={() => setHover(null)}
-            >
-              {grid?.ticks.map((tick) => (
-                <line
-                  key={`g-${tick}`}
-                  x1={PAD.l}
-                  x2={W - PAD.r}
-                  y1={yOf(tick, grid)}
-                  y2={yOf(tick, grid)}
-                  className="sc-grid"
-                />
-              ))}
-              {leftScale?.ticks.map((tick) => (
-                <text key={`l-${tick}`} x={PAD.l - 8} y={yOf(tick, leftScale) + 4} textAnchor="end" className="sc-tick">
-                  {formatAxisNumber(tick)}
-                </text>
-              ))}
-              {rightScale?.ticks.map((tick) =>
-                tick === 0 && leftScale?.min === 0 ? null : (
-                  <text key={`r-${tick}`} x={W - PAD.r + 8} y={yOf(tick, rightScale) + 4} className="sc-tick">
-                    {formatAxisNumber(tick)}
-                  </text>
-                ),
-              )}
-              {dates.map((t, index) => (
+              );
+            })}
+          </div>
+        )}
+        {!visible.length ? (
+          <div className="fc-empty">Turn a series back on to see the chart.</div>
+        ) : !bounds ? (
+          <div className="fc-empty">Not enough points in this range.</div>
+        ) : (
+          <svg
+            ref={svgRef}
+            className="sc-svg"
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            role="img"
+            tabIndex={0}
+            aria-label={`${series.map((item) => seriesLabel(item)).join(', ')} history. Use left and right arrow keys to read each point.`}
+            onPointerMove={trackPointer}
+            onPointerDown={trackPointer}
+            onPointerLeave={(event) => {
+              if (event.pointerType !== 'touch') setHover(null);
+            }}
+            onPointerCancel={() => setHover(null)}
+            onFocus={onFocus}
+            onBlur={() => setHover(null)}
+            onKeyDown={onKeyDown}
+          >
+            {grid?.ticks.map((tick) => {
+              const y = yOf(tick, grid);
+              return <line key={`g-${tick}`} x1={plotLeft} x2={plotRight} y1={y} y2={y} className="sc-grid" />;
+            })}
+            {leftScale?.ticks.map((tick) => (
+              <text
+                key={`l-${tick}`}
+                x={plotLeft - 8}
+                y={yOf(tick, leftScale) + 3.5}
+                textAnchor="end"
+                className="sc-tick"
+              >
+                {formatAxisNumber(tick)}
+              </text>
+            ))}
+            {rightScale?.ticks.map((tick) =>
+              tick === 0 && leftScale?.min === 0 ? null : (
                 <text
-                  key={`d-${t}`}
-                  x={xOf(t)}
-                  y={H - 10}
-                  textAnchor={index === 0 ? 'start' : index === dates.length - 1 ? 'end' : 'middle'}
+                  key={`r-${tick}`}
+                  x={plotRight + 8}
+                  y={yOf(tick, rightScale) + 3.5}
+                  textAnchor="start"
                   className="sc-tick"
                 >
-                  {formatAxisDate(t)}
+                  {formatAxisNumber(tick)}
                 </text>
-              ))}
-              <line x1={PAD.l} x2={W - PAD.r} y1={plotBottom} y2={plotBottom} className="sc-axis" />
-              {bars.map((item) =>
-                item.points.map((point) => {
-                  if (!leftScale) return null;
-                  const baseline = Math.min(
-                    leftScale.max,
-                    Math.max(leftScale.min, point.v >= 0 ? Math.max(leftScale.min, 0) : 0),
-                  );
-                  const y = yOf(point.v, leftScale);
-                  const base = yOf(baseline, leftScale);
-                  const top = Math.min(y, base);
-                  const height = Math.max(1, Math.abs(base - y));
-                  const active = hover != null && pointAsOf(item.points, hover.t)?.t === point.t;
-                  return (
-                    <path
-                      key={`${item.metric}-${point.t}`}
-                      d={roundedBar(xOf(point.t) - slot / 2, top, slot, height)}
-                      fill={active ? CHART_BAR_ACTIVE : seriesColor(item)}
-                    />
-                  );
-                }),
-              )}
-              {visible
-                .filter((item) => item.kind === 'median' || item.kind === 'line')
-                .sort((a, b) => (a.kind === 'median' ? 0 : 1) - (b.kind === 'median' ? 0 : 1))
-                .map((item) => {
-                  const scale = item.axis === 'left' ? leftScale : rightScale;
-                  if (!scale || item.points.length < 2) return null;
-                  const d = item.points
-                    .map(
-                      (point, index) =>
-                        `${index === 0 ? 'M' : 'L'}${xOf(point.t).toFixed(1)},${yOf(point.v, scale).toFixed(1)}`,
-                    )
-                    .join(' ');
-                  return (
-                    <path
-                      key={item.metric}
-                      d={d}
-                      fill="none"
-                      stroke={seriesColor(item)}
-                      strokeWidth={item.kind === 'median' ? 2 : 2.5}
-                      strokeDasharray={item.kind === 'median' ? '5 4' : undefined}
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                    />
-                  );
-                })}
-              {hover &&
-                visible.map((item) => {
-                  if (item.kind === 'bar' || item.kind === 'median') return null;
-                  const scale = item.axis === 'left' ? leftScale : rightScale;
-                  const point = pointAsOf(item.points, hover.t);
-                  if (!scale || !point) return null;
-                  return (
-                    <circle
-                      key={`dot-${item.metric}`}
-                      cx={xOf(point.t)}
-                      cy={yOf(point.v, scale)}
-                      r={5}
-                      fill={seriesColor(item)}
-                      stroke="var(--panel)"
-                      strokeWidth={1.5}
-                    />
-                  );
-                })}
-              {hover && <line x1={hover.x} x2={hover.x} y1={PAD.t} y2={plotBottom} className="sc-cross" />}
-            </svg>
-          )}
-        </div>
-        {rightTitle ? <div className="sc-side">{rightTitle}</div> : null}
+              ),
+            )}
+            {xTickEls.map((tick) => (
+              <text key={`x-${tick.t}`} x={tick.x} y={H - 8} textAnchor={tick.anchor} className="sc-tick">
+                {tick.label}
+              </text>
+            ))}
+            <line x1={plotLeft} x2={plotRight} y1={plotBottom} y2={plotBottom} className="sc-axis" />
+            {bars.map((item) =>
+              item.points.map((point) => {
+                if (!leftScale) return null;
+                const baseline = Math.min(
+                  leftScale.max,
+                  Math.max(leftScale.min, point.v >= 0 ? Math.max(leftScale.min, 0) : 0),
+                );
+                const y = yOf(point.v, leftScale);
+                const base = yOf(baseline, leftScale);
+                const top = Math.min(y, base);
+                const height = Math.max(1, Math.abs(base - y));
+                const active = hover != null && pointAsOf(item.points, hover.t)?.t === point.t;
+                return (
+                  <path
+                    key={`${item.metric}-${point.t}`}
+                    d={roundedBar(xOf(point.t) - slot / 2, top, slot, height)}
+                    fill={active ? CHART_BAR_ACTIVE : seriesColor(item)}
+                  />
+                );
+              }),
+            )}
+            {visible
+              .filter((item) => item.kind === 'median' || item.kind === 'line')
+              .sort((a, b) => (a.kind === 'median' ? 0 : 1) - (b.kind === 'median' ? 0 : 1))
+              .map((item) => {
+                const scale = item.axis === 'left' ? leftScale : rightScale;
+                if (!scale || item.points.length < 2) return null;
+                const d = item.points
+                  .map(
+                    (point, index) =>
+                      `${index === 0 ? 'M' : 'L'}${xOf(point.t).toFixed(1)},${yOf(point.v, scale).toFixed(1)}`,
+                  )
+                  .join(' ');
+                return (
+                  <path
+                    key={item.metric}
+                    d={d}
+                    fill="none"
+                    stroke={seriesColor(item)}
+                    strokeWidth={item.kind === 'median' ? 1.25 : 2}
+                    strokeDasharray={item.kind === 'median' ? '5 4' : undefined}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+            {visible
+              .filter((item) => item.kind === 'line' && item.points.length > 0)
+              .map((item) => {
+                const scale = item.axis === 'left' ? leftScale : rightScale;
+                const last = item.points[item.points.length - 1];
+                if (!scale) return null;
+                return (
+                  <circle
+                    key={`end-${item.metric}`}
+                    cx={xOf(last.t)}
+                    cy={yOf(last.v, scale)}
+                    r={2.5}
+                    fill={seriesColor(item)}
+                    stroke="var(--panel)"
+                    strokeWidth={1.5}
+                  />
+                );
+              })}
+            {hover && <line x1={hover.x} x2={hover.x} y1={padT} y2={plotBottom} className="sc-cross" />}
+            {hover &&
+              visible.map((item) => {
+                if (item.kind === 'bar' || item.kind === 'median') return null;
+                const scale = item.axis === 'left' ? leftScale : rightScale;
+                const point = pointAsOf(item.points, hover.t);
+                if (!scale || !point) return null;
+                return (
+                  <circle
+                    key={`dot-${item.metric}`}
+                    cx={xOf(point.t)}
+                    cy={yOf(point.v, scale)}
+                    r={3.5}
+                    fill={seriesColor(item)}
+                    stroke="var(--panel)"
+                    strokeWidth={1.5}
+                  />
+                );
+              })}
+          </svg>
+        )}
       </div>
       <div className="sc-legend">
         {series.map((item) => {
           const off = hidden.has(item.metric);
+          const latest = item.kind === 'median' ? null : item.points[item.points.length - 1];
+          const label = seriesLabel(item);
           return (
             <button
               key={item.metric}
               type="button"
               className={off ? 'is-off' : ''}
               aria-pressed={!off}
+              title={`${off ? 'Show' : 'Hide'} ${label}`}
               onClick={() => {
                 setHidden((current) => {
                   const next = new Set(current);
@@ -291,15 +398,9 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
                 });
               }}
             >
-              <i
-                data-kind={item.kind}
-                style={
-                  item.kind === 'median'
-                    ? { borderTop: `2px dashed ${seriesColor(item)}`, background: 'transparent' }
-                    : { background: seriesColor(item) }
-                }
-              />
-              {item.label}
+              <i data-kind={item.kind} style={swatchStyle(item)} />
+              <span className="sc-legend-name">{label}</span>
+              {latest && <b className="sc-legend-val">{formatTooltipNumber(latest.v)}</b>}
             </button>
           );
         })}
