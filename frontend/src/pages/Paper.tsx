@@ -514,7 +514,7 @@ export default function Paper() {
     const params = new URLSearchParams(searchParams);
     if (next === 'trades') params.delete('tab');
     else params.set('tab', next);
-    setSearchParams(params, { replace: true });
+    setSearchParams(params);
   };
 
   useEffect(() => {

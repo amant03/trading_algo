@@ -19,6 +19,7 @@ export interface MarketTodayProps {
   topPick?: { symbol: string; combined: number } | null;
   signalCount?: number | null;
   latestSignal?: { symbol: string; direction: 'BUY' | 'SELL' } | null;
+  onJump?: (id: string) => void;
 }
 
 function toneOfNews(item: NewsItem): string {
@@ -134,7 +135,8 @@ function IndexRow({ label, quote }: { label: string; quote: IndexQuote | null })
   );
 }
 
-export default function MarketToday({ bothCount, topPick, signalCount, latestSignal }: MarketTodayProps) {
+export default function MarketToday({ bothCount, topPick, signalCount, latestSignal, onJump }: MarketTodayProps) {
+  const jump = onJump ?? openAndScrollToId;
   const overview = useLive((state) => state.overview);
   const snapshots = useLive((state) => state.snapshots);
   const news = useLive((state) => state.news);
@@ -330,7 +332,7 @@ export default function MarketToday({ bothCount, topPick, signalCount, latestSig
           </div>
 
           <div className="mks-brief" aria-label="Today's market brief">
-            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('movers')}>
+            <button type="button" className="mks-brief-item" onClick={() => jump('movers')}>
               <span className="mks-brief-k">Movers</span>
               {topGainer ? (
                 <b className="mks-brief-main mono up">
@@ -346,7 +348,7 @@ export default function MarketToday({ bothCount, topPick, signalCount, latestSig
               ) : null}
             </button>
 
-            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('movers')}>
+            <button type="button" className="mks-brief-item" onClick={() => jump('movers')}>
               <span className="mks-brief-k">Sectors</span>
               {bestSector ? (
                 <b className={cls('mks-brief-main', bestSector.changePct >= 0 ? 'up' : 'down')}>
@@ -362,7 +364,7 @@ export default function MarketToday({ bothCount, topPick, signalCount, latestSig
               ) : null}
             </button>
 
-            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('flows')}>
+            <button type="button" className="mks-brief-item" onClick={() => jump('flows')}>
               <span className="mks-brief-k">Big money</span>
               {cashFlow ? (
                 <>
@@ -381,7 +383,7 @@ export default function MarketToday({ bothCount, topPick, signalCount, latestSig
               )}
             </button>
 
-            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('insights')}>
+            <button type="button" className="mks-brief-item" onClick={() => jump('insights')}>
               <span className="mks-brief-k">Top ideas</span>
               {topPick ? (
                 <b className="mks-brief-main mono">
@@ -397,7 +399,7 @@ export default function MarketToday({ bothCount, topPick, signalCount, latestSig
               </small>
             </button>
 
-            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('news')}>
+            <button type="button" className="mks-brief-item" onClick={() => jump('news')}>
               <span className="mks-brief-k">News</span>
               <b className="mks-brief-main mono">
                 <span className="up">{newsCounts.positive} good</span> · <span className="down">{newsCounts.negative} bad</span>
@@ -407,7 +409,7 @@ export default function MarketToday({ bothCount, topPick, signalCount, latestSig
               </small>
             </button>
 
-            <button type="button" className="mks-brief-item" onClick={() => openAndScrollToId('signals')}>
+            <button type="button" className="mks-brief-item" onClick={() => jump('signals')}>
               <span className="mks-brief-k">Signals</span>
               {latestSignal ? (
                 <b className="mks-brief-main mono">

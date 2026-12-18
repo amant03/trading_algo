@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { fmtPct } from '../format';
 import '../vibe/names.css';
 import { FX_TICKER, SWARM, quoteArbitrage, type ArbRow, type FundStock, type JournalTrade } from '../vibe/deskReview';
@@ -83,7 +84,18 @@ export default function VibeTrading() {
   const [edge, setEdge] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>('research');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sectionParam = searchParams.get('section');
+  const section: Section = SECTIONS.some((item) => item.id === sectionParam)
+    ? (sectionParam as Section)
+    : 'research';
+  const setSection = (next: Section, replace = false) => {
+    if (next === section) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === 'research') params.delete('section');
+    else params.set('section', next);
+    setSearchParams(params, { replace });
+  };
   const [swarm, setSwarm] = useState(SWARM[0].id);
   const [memory, setMemory] = useState<string | null>(null);
   const [goal, setGoal] = useState(() => localStorage.getItem('vibe-goal-v1') ?? '');
@@ -192,7 +204,7 @@ export default function VibeTrading() {
         localStorage.setItem('vibe-run-history-v1', JSON.stringify(next));
         return next;
       });
-      setSection('research');
+      setSection('research', true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The run failed');
     } finally {

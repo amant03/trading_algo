@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLive } from '../ws';
 import { cls, fmt, fmtPct } from '../format';
 import { loadTech } from '../lib/screenData';
@@ -41,7 +41,18 @@ export default function InsightBoard() {
   const [techRows, setTechRows] = useState<TechRow[]>([]);
   const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
-  const [horizon, setHorizon] = useState<Horizon>('overall');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const horizonParam = searchParams.get('horizon');
+  const horizon: Horizon = HORIZONS.some((item) => item.id === horizonParam)
+    ? (horizonParam as Horizon)
+    : 'overall';
+  const setHorizon = (next: Horizon) => {
+    if (next === horizon) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === 'overall') params.delete('horizon');
+    else params.set('horizon', next);
+    setSearchParams(params);
+  };
   const [q, setQ] = useState('');
   const [minScore, setMinScore] = useState('');
   const [sector, setSector] = useState('all');

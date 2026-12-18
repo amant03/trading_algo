@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, reloadFundamentals, CAP_LABEL } from '../ws';
 import { fmt, fmtPct, fmtMoney, fmtCompact, fmtSessionStamp, cls } from '../format';
@@ -687,6 +687,7 @@ export default function Stock() {
   // Tabs live in the URL so views stay shareable. Old detail URLs like
   // ?tab=technical still open the matching panel inside Explore research.
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigationType = useNavigationType();
   const tabParam = searchParams.get('tab');
   const sectionParam = searchParams.get('section');
   const isDetailParam = DETAIL_TABS.some((t) => t.id === tabParam);
@@ -708,7 +709,6 @@ export default function Stock() {
     else if (next === 'insights') setSearchParams({ tab: 'insights' }, { replace });
     else if (next === 'explore') setSearchParams({ tab: 'explore', section: exploreSection }, { replace });
     else setSearchParams({ tab: 'explore', section: next }, { replace });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const [signals, setSignals] = useState<Signal[]>([]);
   const [stockNewsArt, setStockNewsArt] = useState<NewsArticle[]>([]);
@@ -950,8 +950,11 @@ export default function Stock() {
     if (prevView.current === view) return;
     prevView.current = view;
     if (peerScrollPending.current) return;
+    // Back/Forward restores the tab's own scroll position via RouteScroll;
+    // only a fresh tab choice should jump to the top.
+    if (navigationType === 'POP') return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [view]);
+  }, [view, navigationType]);
 
   const { pathname } = useLocation();
   const listedShape = /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(upper);

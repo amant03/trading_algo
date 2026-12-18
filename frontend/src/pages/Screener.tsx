@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import LensBoard from '../components/LensBoard';
 import InsightBoard from '../components/InsightBoard';
 import AttractiveScan from '../components/AttractiveScan';
@@ -11,8 +10,20 @@ import CustomScreener from '../components/CustomScreener';
  * progressive — a score first, the full formula one click away in the detail
  * modal, the full stock analysis two clicks away.
  */
+type ScreenerView = 'scores' | 'insights' | 'live' | 'custom';
+const VIEW_IDS: ScreenerView[] = ['custom', 'scores', 'insights', 'live'];
+
 export default function Screener() {
-  const [view, setView] = useState<'scores' | 'insights' | 'live' | 'custom'>('custom');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const viewParam = searchParams.get('view');
+  const view: ScreenerView = VIEW_IDS.includes(viewParam as ScreenerView) ? (viewParam as ScreenerView) : 'custom';
+  const setView = (next: ScreenerView) => {
+    if (next === view) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === 'custom') params.delete('view');
+    else params.set('view', next);
+    setSearchParams(params);
+  };
   const navigate = useNavigate();
 
   return (

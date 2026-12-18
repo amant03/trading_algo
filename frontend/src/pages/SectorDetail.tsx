@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   loadSectorAnalysis,
   type MemberDetail,
@@ -322,9 +322,19 @@ function Constituents({
 export default function SectorDetail() {
   const { slug = '' } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<SectorAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
-  const [chartMode, setChartMode] = useState<'rotation' | 'rs' | 'momentum' | 'vs'>('rotation');
+  const chartParam = searchParams.get('chart');
+  const chartMode: 'rotation' | 'rs' | 'momentum' | 'vs' =
+    chartParam === 'rs' || chartParam === 'momentum' || chartParam === 'vs' ? chartParam : 'rotation';
+  const setChartMode = (next: 'rotation' | 'rs' | 'momentum' | 'vs') => {
+    if (next === chartMode) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === 'rotation') params.delete('chart');
+    else params.set('chart', next);
+    setSearchParams(params);
+  };
 
   useEffect(() => {
     let alive = true;
