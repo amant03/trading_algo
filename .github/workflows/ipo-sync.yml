@@ -1,0 +1,94 @@
+name: Daily IPO sync
+
+# Refreshes the official NSE/BSE listing universe and imports newly listed IPOs
+# into analysis.json every day at 02:15 IST (20:45 UTC), ahead of the 03:00 IST
+# deep automation. Both outputs publish to automation-data, which the website
+# reads directly, so new listings appear without waiting for a redeploy.
+
+on:
+  schedule:
+    - cron: '45 20 * * *' # 02:15 IST daily
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ipo-sync.yml'
+      - 'scripts/ci/ipo-sync.ts'
+      - 'scripts/ci/universe.ts'
+  workflow_dispatch:
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      # Screener/BSE IPv6 addresses can be unreachable from GitHub runners.
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage previous universe, analysis and news
+        run: |
+          for f in universe.json analysis.json news.json; do
+            curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "frontend/public/$f" || echo "no previous $f - using committed copy"
+          done
+
+      - name: Refresh listings and import new IPOs
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/ipo-sync.ts
+        env:
+          IPO_RECENT_DAYS: '180'
+          IPO_SYNC_MAX: '120'
+          IPO_SYNC_GAP_MS: '150'
+
+      - name: Validate artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --report reports/artifact-validation.json --allow-missing
+
+      # Publish onto automation-data itself, not on top of main's tree: the
+      # deep automation force-pushes that branch and would otherwise drop the
+      # refreshed universe/analysis. Checkout the branch first so all other
+      # artifacts survive.
+      - name: Publish to automation-data
+        run: |
+          cp frontend/public/universe.json /tmp/universe.json
+          cp frontend/public/analysis.json /tmp/analysis.json
+          rm -f frontend/public/universe.json frontend/public/analysis.json
+          rm -f reports/artifact-validation.json
+          git fetch --depth=1 origin automation-data
+          git checkout -f -B automation-data FETCH_HEAD
+          cp /tmp/universe.json frontend/public/universe.json
+          cp /tmp/analysis.json frontend/public/analysis.json
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git add frontend/public/universe.json frontend/public/analysis.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+            exit 0
+          fi
+          git commit -m "chore(ipo): refresh listing universe and import new IPOs"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            git fetch origin automation-data
+            git rebase FETCH_HEAD
+            sleep 5
+          done
+          echo "push failed after retries"
+          exit 1

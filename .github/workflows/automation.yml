@@ -170,7 +170,7 @@ jobs:
             -o frontend/public/paper/agent-brain.json || echo "no agent brain yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json; do
+          for f in universe.json sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -311,6 +311,15 @@ jobs:
         run: |
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json \
             -o frontend/public/analysis.json || echo "no previous analysis to carry"
+
+      # The daily IPO sync refreshes the official NSE/BSE listing book and
+      # imports new listings into analysis.json on automation-data. Pull the
+      # fresh universe so this run's coverage/sector/news/signal batch sees it.
+      - name: Pre-stage previous universe
+        if: env.MODE == 'full'
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json \
+            -o frontend/public/universe.json || echo "no previous universe - using committed copy"
 
       # Deep fundamentals: DB seed + next market-cap-ordered coverage batch
       # from universe.json (COVERAGE_BATCH, default 40/night) -> analysis.json
@@ -630,6 +639,7 @@ jobs:
           fi
           git add frontend/public/snapshot.json 2>/dev/null || true
           git add frontend/public/analysis.json 2>/dev/null || true
+          git add frontend/public/universe.json 2>/dev/null || true
           git add frontend/public/news.json 2>/dev/null || true
           git add frontend/public/x-news.json 2>/dev/null || true
           git add frontend/public/signals.json 2>/dev/null || true

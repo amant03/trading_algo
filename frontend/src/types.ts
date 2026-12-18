@@ -17,6 +17,7 @@ export interface UniverseStock {
   isin: string;
   cap: 'large' | 'mid' | 'small';
   mktCap: number | null;
+  listedAt?: string | null;
 }
 
 export interface Snapshot {
