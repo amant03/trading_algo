@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CAP_LABEL, useLive } from '../ws';
+import { useLive } from '../ws';
 import { cls, fmt, fmtPct } from '../format';
 import Modal from './Modal';
 import { loadTech } from '../lib/screenData';
@@ -9,20 +9,13 @@ import { BUY_ZONE_CRITERIA, findBuyZoneIdeas, type BuyZoneSignalKind } from '../
 import { openStock as openStockTab } from '../lib/stockNav';
 
 type Filter = 'all' | BuyZoneSignalKind;
-type CapBucket = 'large' | 'mid' | 'small';
-type CapFilter = 'all' | CapBucket;
 
 const PAGE = 25;
 
-const CAP_OPTIONS: readonly (readonly [CapFilter, string])[] = [
-  ['all', 'All caps'],
-  ['large', 'Large'],
-  ['mid', 'Mid'],
-  ['small', 'Small'],
-];
-
-const capBucketFor = (symbol: string, caps: Map<string, CapBucket>): CapBucket =>
-  caps.get(symbol.toUpperCase()) ?? 'small';
+function fmtMarketCap(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `₹${(value / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 0 })} cr`;
+}
 
 export default function BuyZoneIdeasModal({
   open,
@@ -32,24 +25,12 @@ export default function BuyZoneIdeasModal({
   onClose: () => void;
 }) {
   const fundamentals = useLive((s) => s.fundamentals);
-  const universe = useLive((s) => s.universe);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
   const [patterns, setPatterns] = useState<PatternMatch[]>([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
-  const [cap, setCap] = useState<CapFilter>('all');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
-
-  const capsBySymbol = useMemo(() => {
-    const map = new Map<string, CapBucket>();
-    for (const stock of universe) {
-      if (stock.cap === 'large' || stock.cap === 'mid' || stock.cap === 'small') {
-        map.set(stock.symbol.toUpperCase(), stock.cap);
-      }
-    }
-    return map;
-  }, [universe]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,20 +72,9 @@ export default function BuyZoneIdeasModal({
     });
   }, [ideas, filter, needle]);
 
-  const capCounts = useMemo(() => {
-    const out: Record<CapFilter, number> = { all: matching.length, large: 0, mid: 0, small: 0 };
-    for (const idea of matching) out[capBucketFor(idea.symbol, capsBySymbol)] += 1;
-    return out;
-  }, [matching, capsBySymbol]);
-
-  const shown = useMemo(
-    () => (cap === 'all' ? matching : matching.filter((idea) => capBucketFor(idea.symbol, capsBySymbol) === cap)),
-    [matching, cap, capsBySymbol],
-  );
-
   useEffect(() => {
     setLimit(PAGE);
-  }, [filter, cap, needle, open]);
+  }, [filter, needle, open]);
 
   const openStock = (symbol: string) => {
     onClose();
@@ -139,18 +109,6 @@ export default function BuyZoneIdeasModal({
             </button>
           ))}
         </div>
-        <div className="bzi-filters" role="tablist" aria-label="Market cap">
-          {CAP_OPTIONS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={cls('bzi-chip', cap === id && 'on')}
-              onClick={() => setCap(id)}
-            >
-              {label} ({capCounts[id]})
-            </button>
-          ))}
-        </div>
         <input
           className="ts-search"
           value={q}
@@ -161,13 +119,14 @@ export default function BuyZoneIdeasModal({
         />
       </div>
 
-      {shown.length ? (
+      {matching.length ? (
         <>
           <div className="table-wrap">
             <table className="bzi-table">
               <thead>
                 <tr>
                   <th>Symbol</th>
+                  <th>Mkt cap</th>
                   <th>Price</th>
                   <th>Day</th>
                   <th>Fundamental</th>
@@ -175,7 +134,7 @@ export default function BuyZoneIdeasModal({
                 </tr>
               </thead>
               <tbody>
-                {shown.slice(0, limit).map((idea) => (
+                {matching.slice(0, limit).map((idea) => (
                   <tr
                     key={idea.symbol}
                     onClick={() => openStock(idea.symbol)}
@@ -192,10 +151,10 @@ export default function BuyZoneIdeasModal({
                     <td>
                       <div className="sym-cell">{idea.symbol}</div>
                       <div className="name-cell">
-                        {idea.name}{idea.sector ? ` · ${idea.sector}` : ''} ·{' '}
-                        {CAP_LABEL[capBucketFor(idea.symbol, capsBySymbol)]}
+                        {idea.name}{idea.sector ? ` · ${idea.sector}` : ''}
                       </div>
                     </td>
+                    <td className="mono">{fmtMarketCap(idea.marketCap)}</td>
                     <td className="mono">{idea.price == null ? '—' : fmt(idea.price)}</td>
                     <td className={cls('mono', (idea.changePct ?? 0) >= 0 ? 'up' : 'down')}>
                       {idea.changePct == null ? '—' : fmtPct(idea.changePct)}
@@ -223,9 +182,9 @@ export default function BuyZoneIdeasModal({
               </tbody>
             </table>
           </div>
-          {limit < shown.length && (
+          {limit < matching.length && (
             <button type="button" className="ts-more" onClick={() => setLimit((value) => value + PAGE)}>
-              Show {Math.min(PAGE, shown.length - limit)} more
+              Show {Math.min(PAGE, matching.length - limit)} more
             </button>
           )}
         </>
@@ -233,9 +192,9 @@ export default function BuyZoneIdeasModal({
         <div className="empty">
           {waiting
             ? 'Scanning fundamentals, chart patterns and technicals…'
-            : filter === 'all' && cap === 'all' && !needle
+            : filter === 'all' && !needle
               ? 'No fundamentally strong stock is in a buy or dip zone right now.'
-              : 'No stock matches these filters. Try All caps, All triggers, or clear the search.'}
+              : 'No stock matches these filters. Try All triggers or clear the search.'}
         </div>
       )}
     </Modal>

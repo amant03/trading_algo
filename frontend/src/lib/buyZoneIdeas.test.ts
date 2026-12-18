@@ -4,11 +4,12 @@ import type { StockAnalysis } from '../types.ts';
 import type { TechRow } from './lenses.ts';
 import type { PatternMatch } from './chartPatterns.ts';
 
-const stock = (symbol: string, score: number, rating: string, mos: number, fair: number, price: number) => ({
+const stock = (symbol: string, score: number, rating: string, mos: number, fair: number, price: number, marketCap = 1000) => ({
   symbol,
   name: `${symbol} Ltd`,
   sector: 'Industrials',
   price,
+  marketCap,
   verdict: { score, rating, grade: 'A', marginOfSafety: mos, fairValueMid: fair },
   screens: {},
   metrics: {},
@@ -43,11 +44,11 @@ const pattern = (symbol: string, trigger: number, price: number): PatternMatch =
 
 const ideas = findBuyZoneIdeas({
   fundamentals: {
-    VALUE: stock('VALUE', 80, 'Strong Buy', 25, 133, 100),
-    PATTERN: stock('PATTERN', 70, 'Buy', -20, 80, 100),
-    RSI: stock('RSI', 65, 'Buy', -10, 90, 100),
-    EXPENSIVE: stock('EXPENSIVE', 90, 'Strong Buy', -30, 70, 100),
-    WEAK: stock('WEAK', 45, 'Hold', 40, 150, 100),
+    VALUE: stock('VALUE', 80, 'Strong Buy', 25, 133, 100, 5_000),
+    PATTERN: stock('PATTERN', 70, 'Buy', -20, 80, 100, 9_000),
+    RSI: stock('RSI', 65, 'Buy', -10, 90, 100, 3_000),
+    EXPENSIVE: stock('EXPENSIVE', 90, 'Strong Buy', -30, 70, 100, 12_000),
+    WEAK: stock('WEAK', 45, 'Hold', 40, 150, 100, 15_000),
   },
   techRows: [tech('VALUE', 50), tech('PATTERN', 50), tech('RSI', 30), tech('EXPENSIVE', 50), tech('WEAK', 50)],
   patterns: [pattern('PATTERN', 95, 100)],
@@ -55,8 +56,13 @@ const ideas = findBuyZoneIdeas({
 
 assert.deepEqual(
   ideas.map((row) => row.symbol),
-  ['VALUE', 'PATTERN', 'RSI'],
-  'only great-fundamental stocks in a buy/dip zone survive',
+  ['PATTERN', 'VALUE', 'RSI'],
+  'survivors are ordered by market cap descending, not signal count or score',
+);
+assert.deepEqual(
+  ideas.map((row) => row.marketCap),
+  [9_000, 5_000, 3_000],
+  'market cap is carried through for the display',
 );
 assert.equal(ideas.find((row) => row.symbol === 'VALUE')?.signals[0]?.kind, 'valuation');
 assert.equal(ideas.find((row) => row.symbol === 'PATTERN')?.signals[0]?.kind, 'pattern');
