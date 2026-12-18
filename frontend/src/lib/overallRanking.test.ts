@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { buildOverallRanking } from './overallRanking.ts';
+import { buildOverallBreakdown, buildOverallRanking } from './overallRanking.ts';
+import { technicalRatingFromRow } from './ratings.ts';
 import type { StockAnalysis } from '../types.ts';
 import type { TechRow } from './lenses.ts';
 import type { SectorAnalysis } from './sectorAnalysis.ts';
@@ -56,5 +57,56 @@ assert.equal(buildOverallRanking({
   sectorAnalysis: null,
   newsBySymbol: {},
 }).length, 0);
+
+// The stock Insights page uses the same breakdown as the ranking row, so the
+// number cannot change when the user opens a stock from the table.
+const HIGH_ANALYSIS = analysis('HIGH', 90, {
+  metrics: { debtToEquity: 0.1 },
+  management: { score: 90, grade: 'A' },
+});
+const HIGH_TECH = tech('HIGH', 80);
+const HIGH_NEWS = { HIGH: [{ title: 'Profit jumps on strong demand' }] };
+const breakdown = buildOverallBreakdown({
+  symbol: 'HIGH',
+  analysis: HIGH_ANALYSIS,
+  techRow: HIGH_TECH as TechRow,
+  sectorAnalysis,
+  newsArticles: HIGH_NEWS.HIGH,
+});
+assert.equal(breakdown.overall, rows[0].overall, 'stock breakdown overall matches the ranking row');
+assert.equal(breakdown.technical, rows[0].technical, 'stock breakdown technical matches the ranking row');
+assert.equal(breakdown.fundamental, rows[0].fundamental);
+assert.equal(breakdown.credit, rows[0].credit);
+assert.equal(breakdown.news, rows[0].news);
+assert.equal(breakdown.guidance, rows[0].guidance);
+assert.equal(breakdown.sectorScore, rows[0].sectorScore);
+
+const noTech = buildOverallBreakdown({
+  symbol: 'LOW',
+  analysis: analysis('LOW', 30),
+  techRow: null,
+  sectorAnalysis,
+  newsArticles: [],
+});
+assert.equal(noTech.technical, null, 'a symbol with no published technical row does not invent a score');
+assert.equal(noTech.overall, 30, 'missing technical weight is redistributed, not replaced by a local chart score');
+
+const rated = technicalRatingFromRow({
+  symbol: 'HIGH',
+  techScore: 82,
+  rating: 'Strong Buy',
+  buy: 17,
+  neutral: 9,
+  sell: 0,
+  points: [
+    { group: 'oscillator', label: 'RSI (14)', value: '64.3', signal: 'Neutral' },
+    { group: 'ma', label: 'SMA (200)', value: '6,973.71', signal: 'Buy' },
+  ],
+} as TechRow);
+assert.equal(rated.label, 'Strong buy');
+assert.equal(rated.buy, 17);
+assert.equal(rated.oscillators[0]?.signal, 'neutral');
+assert.equal(rated.movingAverages[0]?.signal, 'buy');
+assert(Math.abs(rated.score - 0.64) < 1e-9);
 
 console.log('overall-ranking: ok');

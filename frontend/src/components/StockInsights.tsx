@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { fmt, fmtPct } from '../format';
 import { classifySentiment } from '../lib/sentiment';
-import { guidanceFromAnalysis, stableNewsTone } from '../lib/insightScore';
-import { technicalRating, analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
+import { analystRating, technicalRatingFromRow, type TechnicalRating, type AnalystRating } from '../lib/ratings';
 import GlobalLens from './GlobalLens';
 import { PatternStrip } from './PatternPlan';
 import { pickBestMatch, useSymbolPatterns } from '../lib/chartPatterns';
 import CreditRatingGauge from './CreditRatingGauge';
 import OverallScore from './OverallScore';
+import { peekTechRows, loadTech } from '../lib/screenData';
+import type { TechRow } from '../lib/lenses';
+import { loadSectorAnalysis, peekSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
+import { buildOverallBreakdown } from '../lib/overallRanking';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -100,9 +103,42 @@ export default function StockInsights({
   headlines,
   onOpenTab,
 }: Props) {
-  const techRating = useMemo(() => technicalRating(tech), [tech]);
+  const [techRows, setTechRows] = useState<TechRow[]>(() => peekTechRows() ?? []);
+  const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(() => peekSectorAnalysis());
+  useEffect(() => {
+    let live = true;
+    loadTech()
+      .then((data) => {
+        if (live) setTechRows(data.rows ?? []);
+      })
+      .catch(() => {
+        // Keep any cached rows; the local chart rating stays out of the overall
+        // score so the stock and Screener agree.
+      });
+    loadSectorAnalysis()
+      .then((data) => {
+        if (live) setSectorAnalysis(data);
+      })
+      .catch(() => {
+        // Leave sector neutral / missing, exactly like the ranking.
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const marketTech = useMemo(() => {
+    const key = symbol.trim().toUpperCase();
+    return techRows.find((row) => row.symbol.trim().toUpperCase() === key) ?? null;
+  }, [techRows, symbol]);
+  const techRating = useMemo(() => technicalRatingFromRow(marketTech), [marketTech]);
+  const techTrend = tech?.verdict.trend ?? null;
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
   const action = useMemo(() => actionOf(techRating, anRating, analysis), [techRating, anRating, analysis]);
+  const breakdown = useMemo(
+    () => buildOverallBreakdown({ symbol, analysis, techRow: marketTech, sectorAnalysis, newsArticles: headlines }),
+    [symbol, analysis, marketTech, sectorAnalysis, headlines],
+  );
   const { matches: patternMatches } = useSymbolPatterns(symbol);
   const bestPattern = pickBestMatch(patternMatches);
 
@@ -154,7 +190,6 @@ export default function StockInsights({
   const positive = newsTones.filter((tone) => tone === 'bullish').length;
   const negative = newsTones.filter((tone) => tone === 'bearish').length;
   const positivePct = headlines.length ? Math.round((positive / headlines.length) * 100) : null;
-  const newsScore = stableNewsTone(symbol, headlines);
   const keyword = analysis?.sector || analysis?.industry || 'Sector';
   const supply = depsState === 'ready' && deps
     ? (deps.suppliers.length + deps.customers.length > 0
@@ -201,7 +236,6 @@ export default function StockInsights({
       : null,
   ].filter((item): item is string => Boolean(item)).filter((item, index, list) => list.indexOf(item) === index).slice(0, 3);
 
-  const guidance = guidanceFromAnalysis(analysis);
   const modelFair = analysis?.verdict?.fairValueMid;
   const target = anRating.target;
   const movement = snapshot?.changePct;
@@ -240,18 +274,19 @@ export default function StockInsights({
 
       <OverallScore
         key={symbol}
-        symbol={symbol}
-        technicalScore={tech ? Math.round((techRating.score + 1) * 50) : null}
+        technicalScore={breakdown.technical}
         technicalNote={techRating.label}
-        fundamentalScore={analysis?.verdict?.score ?? null}
+        fundamentalScore={breakdown.fundamental}
         fundamentalNote={analysis ? `${analysis.verdict.rating} · ${analysis.verdict.grade}` : 'No fundamental model'}
-        newsScore={newsScore}
-        guidanceScore={guidance.score}
-        guidanceNote={guidance.note}
-        debtToEquity={analysis?.metrics?.debtToEquity ?? null}
-        currentRatio={analysis?.metrics?.currentRatio ?? null}
+        newsScore={breakdown.news}
+        guidanceScore={breakdown.guidance}
+        guidanceNote={breakdown.guidanceNote}
+        creditScore={breakdown.credit}
+        creditNote={breakdown.creditNote}
+        sectorScore={breakdown.sectorScore}
+        sectorNote={breakdown.sectorNote}
         technicalBreakdown={techRating}
-        technicalTrend={tech?.verdict.trend ?? null}
+        technicalTrend={techTrend}
         analysis={analysis ?? null}
       />
 
@@ -269,7 +304,7 @@ export default function StockInsights({
               <span className="stock-insight-card-title">Technical</span>
               <span className={`stock-insight-status ${techRating.label.includes('buy') ? 'up' : techRating.label.includes('sell') ? 'down' : 'amber'}`}>{techRating.label}</span>
             </div>
-            <p className="stock-insight-copy">{techRating.buy} buy · {techRating.neutral} neutral · {techRating.sell} sell. {tech?.verdict.trend === 'UPTREND' ? 'Trend is up.' : tech?.verdict.trend === 'DOWNTREND' ? 'Trend is down.' : 'Trend is mixed.'}</p>
+            <p className="stock-insight-copy">{techRating.buy} buy · {techRating.neutral} neutral · {techRating.sell} sell. {techTrend === 'UPTREND' ? 'Trend is up.' : techTrend === 'DOWNTREND' ? 'Trend is down.' : 'Trend is mixed.'}</p>
           </article>
 
           <article className={`stock-insight-card ${anRating.label.includes('buy') ? 'up' : anRating.label.includes('sell') ? 'down' : 'amber'}`}>
@@ -353,7 +388,7 @@ export default function StockInsights({
       <GlobalLens
         compact
         shortTerm={`${techRating.label} technicals. Trend: ${
-          tech?.verdict.trend ? tech.verdict.trend.toLowerCase() : 'pending'
+          techTrend ? techTrend.toLowerCase() : 'pending'
         }. ${headlines.length ? `${positive} positive / ${negative} negative headlines.` : 'No recent headlines.'}`}
         longTerm={
           analysis

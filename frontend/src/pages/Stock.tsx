@@ -1117,7 +1117,7 @@ export default function Stock() {
             analysis={analysis}
             snapshot={snap}
             tech={tech}
-            headlines={stockNewsArt}
+            headlines={newsBySymbol[upper] ?? []}
             onOpenTab={setTab}
           />
           <OwnershipPanel symbol={upper} />

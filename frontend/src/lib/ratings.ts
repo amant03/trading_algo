@@ -1,5 +1,6 @@
 import type { TechComputation } from '../ai';
 import type { StockAnalysis } from '../types';
+import type { TechRow } from './lenses';
 import { ema } from '../indicators';
 
 export type RatingLabel = 'Strong sell' | 'Sell' | 'Neutral' | 'Buy' | 'Strong buy' | 'No coverage';
@@ -178,6 +179,47 @@ export function technicalRating(tech: TechComputation | null): TechnicalRating {
     buy,
     neutral,
     sell,
+    oscillators,
+    movingAverages,
+  };
+}
+
+/** The published TradingView technical read (the same row the Screener
+ *  Insights ranking scores) rendered through the stock-page rating shape. */
+export function technicalRatingFromRow(row: TechRow | null): TechnicalRating {
+  if (!row || row.techScore == null) {
+    return {
+      label: 'No coverage',
+      score: 0,
+      buy: 0,
+      neutral: 0,
+      sell: 0,
+      oscillators: [],
+      movingAverages: [],
+    };
+  }
+  const label: RatingLabel =
+    row.rating === 'Strong Buy'
+      ? 'Strong buy'
+      : row.rating === 'Strong Sell'
+        ? 'Strong sell'
+        : row.rating ?? 'No coverage';
+  const signal = (value: TechRow['points'][number]['signal']): RatingSignal =>
+    value === 'Buy' ? 'buy' : value === 'Sell' ? 'sell' : 'neutral';
+  const points = row.points ?? [];
+  const oscillators = points
+    .filter((point) => point.group === 'oscillator')
+    .map((point) => ({ name: point.label, value: point.value, signal: signal(point.signal) }));
+  const movingAverages = points
+    .filter((point) => point.group === 'ma')
+    .map((point) => ({ name: point.label, value: point.value, signal: signal(point.signal) }));
+
+  return {
+    label,
+    score: Math.max(-1, Math.min(1, (row.techScore - 50) / 50)),
+    buy: row.buy,
+    neutral: row.neutral,
+    sell: row.sell,
     oscillators,
     movingAverages,
   };

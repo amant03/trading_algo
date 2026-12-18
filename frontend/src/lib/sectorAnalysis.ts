@@ -167,12 +167,20 @@ async function readSectorAnalysis(url: string): Promise<SectorAnalysis | null> {
 }
 
 let cached: Promise<SectorAnalysis | null> | null = null;
+let cachedValue: SectorAnalysis | null = null;
+
+/** Already-loaded sector analysis, for synchronous first paint on the stock
+ *  Insights page when the user arrives from the Screener. */
+export function peekSectorAnalysis(): SectorAnalysis | null {
+  return cachedValue;
+}
 
 export function loadSectorAnalysis(): Promise<SectorAnalysis | null> {
   if (!cached) {
     cached = Promise.all(URLS.map(readSectorAnalysis)).then((files) => {
       const best = pickSectorAnalysis(files);
       if (!best) cached = null; // let a later mount retry instead of caching a miss
+      else cachedValue = best;
       return best;
     });
   }
