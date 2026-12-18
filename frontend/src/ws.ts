@@ -749,7 +749,11 @@ export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
         symbol: h.symbol || symbol || '',
         ...(h.via === 'x' ? { via: 'x' as const, handle: h.handle } : {}),
       }));
-    if (symbol && hits.length) useLive.getState().setNewsBySymbol({ [symbol]: hits });
+    // Symbol-specific relay results are for the stock page's news lists only.
+    // Writing them into newsBySymbol changed the published news-tone input the
+    // Screener Insights ranking used, so opening a stock silently moved its
+    // overall score. Keep that store on the published feed so both screens
+    // score the same articles.
     applyNewsFeed(articlesToFeed(hits));
     return hits;
   } catch {
