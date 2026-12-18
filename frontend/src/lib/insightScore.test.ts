@@ -96,6 +96,28 @@ const degradedPeers = mergeAnalysisEntry(published, {
 });
 assert.equal(degradedPeers.peers[0]?.symbol, 'CIPLA', 'industry-less live peers must not replace published peers');
 
+// Background fill keeps the published model even when the relay's numbers move.
+const filled = mergeAnalysisEntry(
+  {
+    ...published,
+    screens: { buffett: { score: 60 } },
+    opinion: { horizon: 'lt', stance: 'HOLD', conviction: 50, thesis: 'Published', risks: [] },
+  },
+  {
+    management: { score: 20, grade: 'D' },
+    verdict: { score: 78, grade: 'A', rating: 'Strong Buy' as const },
+    peers: [{ symbol: 'TCS', name: 'TCS', industry: 'IT', sector: 'IT' }],
+    screens: { buffett: { score: 20 } },
+    opinion: { horizon: 'lt', stance: 'BUY', conviction: 90, thesis: 'Live', risks: [] },
+  },
+  { preserveVerdict: true },
+);
+assert.equal(filled.verdict.score, 50, 'background fill keeps the published score');
+assert.equal(filled.management?.score, 41, 'background fill keeps the published management scan');
+assert.equal(filled.peers[0]?.symbol, 'CIPLA', 'background fill keeps published peers');
+assert.equal(filled.screens?.buffett.score, 60, 'background fill keeps published screens');
+assert.equal(filled.opinion?.thesis, 'Published', 'background fill keeps the published opinion');
+
 assert.equal(overallScoreLabel(37), 'Sell');
 assert.equal(overallScoreLabel(58), 'Buy');
 assert.equal(overallScoreLabel(20), 'Strong Sell');
