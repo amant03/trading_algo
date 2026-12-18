@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { openStock } from '../lib/stockNav';
 import { useLive } from '../ws';
 import { fmt, fmtPct, cls } from '../format';
 import TripleScreener from './TripleScreener';
@@ -130,7 +131,6 @@ function PointTable({ title, weight, rows }: { title: string; weight: string; ro
 }
 
 export default function LensBoard() {
-  const navigate = useNavigate();
   const fundamentals = useLive((s) => s.fundamentals);
   const newsBySymbol = useLive((s) => s.newsBySymbol);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
@@ -402,7 +402,7 @@ export default function LensBoard() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="lens-open" onClick={() => navigate(`/stock/${picked}`)}>Open stock</button>
+              <button type="button" className="lens-open" onClick={() => openStock(picked)}>Open stock</button>
               <button type="button" className="lens-open" onClick={() => setOpen(false)}>Close</button>
             </div>
           </div>
@@ -544,7 +544,7 @@ export default function LensBoard() {
             headers={['Oscillators', 'Moving averages', 'Score', 'Rating', 'Buy / Neutral / Sell']}
             active={picked}
             onPick={(s) => pick(s)}
-            onOpen={(s) => navigate(`/stock/${s}`)}
+            onOpen={(s) => openStock(s)}
           />
           {limit < techVisibleSrc.length && (
             <button type="button" className="ts-more" onClick={() => setLimit((n) => n + PAGE)}>
@@ -583,7 +583,7 @@ export default function LensBoard() {
             headers={['Technical', 'Fundamental', 'Blended', 'Do they agree?']}
             active={picked}
             onPick={(s) => pick(s)}
-            onOpen={(s) => navigate(`/stock/${s}`)}
+            onOpen={(s) => openStock(s)}
           />
           {limit < combinedVisibleSrc.length && (
             <button type="button" className="ts-more" onClick={() => setLimit((n) => n + PAGE)}>
@@ -631,7 +631,7 @@ export default function LensBoard() {
             headers={['Overall', 'Rating', 'Technical', 'Fundamental', 'Credit', 'News', 'Guidance', 'Sector']}
             active={picked}
             onPick={(s) => pick(s, 'overall')}
-            onOpen={(s) => navigate(`/stock/${s}`)}
+            onOpen={(s) => openStock(s)}
           />
           {limit < overallVisibleSrc.length && (
             <button type="button" className="ts-more" onClick={() => setLimit((n) => n + PAGE)}>

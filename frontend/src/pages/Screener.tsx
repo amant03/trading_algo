@@ -3,6 +3,7 @@ import LensBoard from '../components/LensBoard';
 import InsightBoard from '../components/InsightBoard';
 import AttractiveScan from '../components/AttractiveScan';
 import CustomScreener from '../components/CustomScreener';
+import { openStock } from '../lib/stockNav';
 
 /**
  * The product's front door: one filterable table over technical, fundamental
@@ -75,7 +76,8 @@ export default function Screener() {
         <AttractiveScan
           onPick={(sym, market) => {
             // Only NSE symbols map to a stock page; US tickers go to the US screen.
-            navigate(market === 'in' ? `/stock/${sym}` : '/us');
+            if (market === 'in') openStock(sym);
+            else navigate('/us');
           }}
         />
       )}

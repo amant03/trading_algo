@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { openStock } from '../lib/stockNav';
 import { useLive } from '../ws';
 import { fmt, cls } from '../format';
 import { GradeBadge } from './Badge';
@@ -45,7 +45,6 @@ function LivePrice({ symbol, fallback }: { symbol: string; fallback: number }) {
 }
 
 export default function TripleScreener({ onInspect, active }: { onInspect?: (symbol: string) => void; active?: string | null }) {
-  const navigate = useNavigate();
   const fundamentals = useLive((s) => s.fundamentals);
   const universeList = useLive((s) => s.universe);
   const [preset, setPreset] = useState<Preset>('high');
@@ -176,12 +175,12 @@ export default function TripleScreener({ onInspect, active }: { onInspect?: (sym
                       ? 'var(--amber)'
                       : 'var(--down)';
                 return (
-                  <tr key={p.symbol} className={active === p.symbol ? 'lens-active' : ''} onClick={() => (onInspect ? onInspect(p.symbol) : navigate(`/stock/${p.symbol}`))}>
+                  <tr key={p.symbol} className={active === p.symbol ? 'lens-active' : ''} onClick={() => (onInspect ? onInspect(p.symbol) : openStock(p.symbol))}>
                     <td>
                       <div className="sym-cell">{p.symbol}</div>
                       <div className="name-cell">{p.name ?? p.sector ?? ''} · <span style={{ textTransform: 'capitalize' }}>{capLabel(p.symbol)}-cap</span></div>
                       {onInspect && (
-                        <button type="button" className="lens-open" onClick={(e) => { e.stopPropagation(); navigate(`/stock/${p.symbol}`); }}>
+                        <button type="button" className="lens-open" onClick={(e) => { e.stopPropagation(); openStock(p.symbol); }}>
                           Open
                         </button>
                       )}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
 import { rollupBook } from '../lib/paperBook';
@@ -466,7 +467,7 @@ function TradesTable({
               <span className="mono muted pt-when">{t.time}</span>
             )}
             <span>
-              <Link className="mono" to={`/stock/${t.symbol}`}>{t.symbol}</Link>
+              <StockLink className="mono" symbol={t.symbol}>{t.symbol}</StockLink>
             </span>
             <span className={t.side === 'BUY' ? 'up' : 'down'} style={{ fontWeight: 700 }}>
               {tradeAction(t)}
@@ -511,7 +512,7 @@ function OpenPositions({ agent, sessionDate }: { agent: AgentDay; sessionDate: s
         </div>
         {agent.open.map((p) => (
           <div className="pt-open-row" key={p.symbol}>
-            <span><Link className="mono" to={`/stock/${p.symbol}`}>{p.symbol}</Link></span>
+            <span><StockLink className="mono" symbol={p.symbol}>{p.symbol}</StockLink></span>
             <span className="mono">{p.qty}</span>
             <span className="mono">{inr(p.entryPrice, 2)}</span>
             <span className="mono">

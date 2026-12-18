@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import SectorDealPopup from './SectorDealPopup';
 import {
   cashDays,
@@ -60,7 +60,7 @@ function MoveRow({ stock, kind, rank }: { stock: InstitutionalStock; kind: Insti
   const delta = kind === 'fii' ? stock.fiiDeltaPp : stock.diiDeltaPp;
   const qty = kind === 'fii' ? stock.fiiQty : stock.diiQty;
   return (
-    <Link className="bm-move" to={`/stock/${stock.symbol}`}>
+    <StockLink className="bm-move" symbol={stock.symbol}>
       <span className="bm-move-rank mono">{rank}</span>
       <span className="bm-move-id">
         <b>{stock.symbol}</b>
@@ -75,7 +75,7 @@ function MoveRow({ stock, kind, rank }: { stock: InstitutionalStock; kind: Insti
           </small>
         ) : null}
       </span>
-    </Link>
+    </StockLink>
   );
 }
 

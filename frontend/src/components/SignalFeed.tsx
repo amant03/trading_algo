@@ -1,4 +1,4 @@
-﻿import { useNavigate } from 'react-router-dom';
+﻿import { openStock } from '../lib/stockNav';
 import { DirectionBadge } from './Badge';
 import { fmt, fmtTime, cls } from '../format';
 import type { Signal } from '../types';
@@ -16,9 +16,8 @@ export const STRAT_LABEL: Record<string, string> = {
 };
 
 export function SignalRow({ s }: { s: Signal }) {
-  const navigate = useNavigate();
   return (
-    <div className="feed-item" onClick={() => navigate(`/stock/${s.symbol}`)}>
+    <div className="feed-item" onClick={() => openStock(s.symbol)}>
       <div className="feed-main">
         <div className="feed-head">
           <span className="sym">{s.symbol}</span>

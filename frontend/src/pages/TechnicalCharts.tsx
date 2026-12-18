@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import StockLink from '../components/StockLink';
 import { fmtSessionStamp } from '../format';
 import { loadChartPatterns, type ChartPatternsFile, type PatternDef } from '../lib/chartPatterns';
 import './TechnicalCharts.css';
@@ -181,7 +181,7 @@ export default function TechnicalCharts() {
             {filtered.slice(0, 80).map((m, i) => (
               <div className="tr" key={`${m.symbol}-${m.patternId}-${i}`}>
                 <span>
-                  <Link className="mono tc-sym" to={`/stock/${m.symbol}`}>{m.symbol}</Link>
+                  <StockLink className="mono tc-sym" symbol={m.symbol}>{m.symbol}</StockLink>
                   <small className="muted">{m.name}</small>
                 </span>
                 <span>

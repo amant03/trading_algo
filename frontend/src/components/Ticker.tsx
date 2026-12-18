@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import { useLive } from '../ws';
 import LivePrice from './LivePrice';
 import { fmtPct, cls, timeAgo } from '../format';
@@ -34,9 +34,9 @@ export default function Ticker() {
           style={{ animationDuration: `${Math.max(30, halfCount * 4)}s` }}
         >
           {sequence.map((s, i) => (
-            <Link
+            <StockLink
               key={`${s.symbol}-${i}`}
-              to={`/stock/${s.symbol}`}
+              symbol={s.symbol}
               className="ticker-item"
               style={{ textDecoration: 'none' }}
               aria-hidden={i >= halfCount || undefined}
@@ -45,7 +45,7 @@ export default function Ticker() {
               <span className="sym">{s.symbol}</span>
               <LivePrice quoteKey={s.symbol} price={s.price} className="px" />
               <span className={cls('chg', s.changePct >= 0 ? 'up' : 'down')}>{fmtPct(s.changePct)}</span>
-            </Link>
+            </StockLink>
           ))}
         </div>
       </div>

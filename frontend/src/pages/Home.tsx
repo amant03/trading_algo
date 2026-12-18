@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import StockLink from '../components/StockLink';
 import StockSearch from '../components/StockSearch';
 import MarketIndices from '../components/MarketIndices';
 
@@ -16,9 +16,9 @@ export default function Home() {
         </div>
         <div className="home-trending">
           {TRENDING.map((symbol) => (
-            <Link key={symbol} className="home-chip" to={`/stock/${symbol}`}>
+            <StockLink key={symbol} className="home-chip" symbol={symbol}>
               {symbol}
-            </Link>
+            </StockLink>
           ))}
         </div>
       </section>

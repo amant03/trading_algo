@@ -15,6 +15,7 @@ import MacroBoard from '../components/MacroBoard';
 import GlobalLens from '../components/GlobalLens';
 import { DASH_SECTIONS } from '../lib/dashSections';
 import { shortCompanyName } from '../lib/companyName';
+import { openStock } from '../lib/stockNav';
 
 function MoverTable({
   rows,
@@ -243,14 +244,14 @@ export default function Dashboard() {
                 <h3>Gainers</h3>
                 <span>{live.gainers.length}</span>
               </div>
-              <MoverTable rows={live.gainers} instruments={instruments} onOpen={(s) => navigate(`/stock/${s}`)} />
+              <MoverTable rows={live.gainers} instruments={instruments} onOpen={(s) => openStock(s)} />
             </div>
             <div>
               <div className="movers-subhead">
                 <h3>Losers</h3>
                 <span>{live.losers.length}</span>
               </div>
-              <MoverTable rows={live.losers} instruments={instruments} onOpen={(s) => navigate(`/stock/${s}`)} />
+              <MoverTable rows={live.losers} instruments={instruments} onOpen={(s) => openStock(s)} />
             </div>
           </div>
           <div className="movers-sectors">

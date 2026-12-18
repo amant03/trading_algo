@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import { fmt, fmtPct, cls } from '../format';
 import { useLive } from '../ws';
 import type { PeerInfo } from '../types';
@@ -34,7 +34,7 @@ export default function PeerHighlights({
           {visible.map((peer) => {
             const quote = snapshots[peer.symbol];
             return (
-              <Link className="peer-highlight-card" key={peer.symbol} to={`/stock/${peer.symbol}`}>
+              <StockLink className="peer-highlight-card" key={peer.symbol} symbol={peer.symbol}>
                 <span className="peer-highlight-sector">{peer.industry || peer.sector || 'Related company'}</span>
                 <strong>{peer.name || peer.symbol}</strong>
                 <span className="peer-highlight-symbol">{peer.symbol}</span>
@@ -49,7 +49,7 @@ export default function PeerHighlights({
                   )}
                 </span>
                
-              </Link>
+              </StockLink>
             );
           })}
         </div>

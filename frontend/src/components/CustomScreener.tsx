@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { openStock } from '../lib/stockNav';
 import { useLive } from '../ws';
 import { fmt, fmtPct, cls } from '../format';
 import { loadTech } from '../lib/screenData';
@@ -359,7 +359,6 @@ function QueryField({
 }
 
 export default function CustomScreener() {
-  const navigate = useNavigate();
   const fundamentals = useLive((state) => state.fundamentals);
   const snapshots = useLive((state) => state.snapshots);
   const newsBySymbol = useLive((state) => state.newsBySymbol);
@@ -653,7 +652,7 @@ export default function CustomScreener() {
                 {visible.map((row) => {
                   const day = snapshots[row.a.symbol]?.changePct ?? row.tech?.changePct ?? null;
                   return (
-                    <tr key={row.a.symbol} onClick={() => navigate(`/stock/${row.a.symbol}`)} tabIndex={0} role="link">
+                    <tr key={row.a.symbol} onClick={() => openStock(row.a.symbol)} tabIndex={0} role="link">
                       <td>
                         <div className="sym-cell">{row.a.symbol}</div>
                         <div className="name-cell">{row.a.name ?? ''}</div>

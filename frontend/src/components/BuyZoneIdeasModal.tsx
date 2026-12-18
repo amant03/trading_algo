@@ -1,16 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useLive } from '../ws';
+import { CAP_LABEL, useLive } from '../ws';
 import { cls, fmt, fmtPct } from '../format';
 import Modal from './Modal';
 import { loadTech } from '../lib/screenData';
 import type { TechRow } from '../lib/lenses';
 import { loadChartPatterns, type PatternMatch } from '../lib/chartPatterns';
 import { BUY_ZONE_CRITERIA, findBuyZoneIdeas, type BuyZoneSignalKind } from '../lib/buyZoneIdeas';
+import { openStock as openStockTab } from '../lib/stockNav';
 
 type Filter = 'all' | BuyZoneSignalKind;
+type CapBucket = 'large' | 'mid' | 'small';
+type CapFilter = 'all' | CapBucket;
 
 const PAGE = 25;
+
+const CAP_OPTIONS: readonly (readonly [CapFilter, string])[] = [
+  ['all', 'All caps'],
+  ['large', 'Large'],
+  ['mid', 'Mid'],
+  ['small', 'Small'],
+];
+
+const capBucketFor = (symbol: string, caps: Map<string, CapBucket>): CapBucket =>
+  caps.get(symbol.toUpperCase()) ?? 'small';
 
 export default function BuyZoneIdeasModal({
   open,
@@ -19,14 +31,25 @@ export default function BuyZoneIdeasModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const navigate = useNavigate();
   const fundamentals = useLive((s) => s.fundamentals);
+  const universe = useLive((s) => s.universe);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
   const [patterns, setPatterns] = useState<PatternMatch[]>([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
+  const [cap, setCap] = useState<CapFilter>('all');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
+
+  const capsBySymbol = useMemo(() => {
+    const map = new Map<string, CapBucket>();
+    for (const stock of universe) {
+      if (stock.cap === 'large' || stock.cap === 'mid' || stock.cap === 'small') {
+        map.set(stock.symbol.toUpperCase(), stock.cap);
+      }
+    }
+    return map;
+  }, [universe]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +83,7 @@ export default function BuyZoneIdeasModal({
   }, [ideas]);
 
   const needle = q.trim().toLowerCase();
-  const shown = useMemo(() => {
+  const matching = useMemo(() => {
     return ideas.filter((idea) => {
       if (filter !== 'all' && !idea.signals.some((signal) => signal.kind === filter)) return false;
       if (needle && !`${idea.symbol} ${idea.name} ${idea.sector}`.toLowerCase().includes(needle)) return false;
@@ -68,13 +91,24 @@ export default function BuyZoneIdeasModal({
     });
   }, [ideas, filter, needle]);
 
+  const capCounts = useMemo(() => {
+    const out: Record<CapFilter, number> = { all: matching.length, large: 0, mid: 0, small: 0 };
+    for (const idea of matching) out[capBucketFor(idea.symbol, capsBySymbol)] += 1;
+    return out;
+  }, [matching, capsBySymbol]);
+
+  const shown = useMemo(
+    () => (cap === 'all' ? matching : matching.filter((idea) => capBucketFor(idea.symbol, capsBySymbol) === cap)),
+    [matching, cap, capsBySymbol],
+  );
+
   useEffect(() => {
     setLimit(PAGE);
-  }, [filter, needle, open]);
+  }, [filter, cap, needle, open]);
 
   const openStock = (symbol: string) => {
     onClose();
-    navigate(`/stock/${symbol}?tab=insights`);
+    openStockTab(symbol, 'tab=insights');
   };
 
   const waiting = loading || Object.keys(fundamentals).length === 0;
@@ -102,6 +136,18 @@ export default function BuyZoneIdeasModal({
               onClick={() => setFilter(id)}
             >
               {label} ({counts[id]})
+            </button>
+          ))}
+        </div>
+        <div className="bzi-filters" role="tablist" aria-label="Market cap">
+          {CAP_OPTIONS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={cls('bzi-chip', cap === id && 'on')}
+              onClick={() => setCap(id)}
+            >
+              {label} ({capCounts[id]})
             </button>
           ))}
         </div>
@@ -146,7 +192,8 @@ export default function BuyZoneIdeasModal({
                     <td>
                       <div className="sym-cell">{idea.symbol}</div>
                       <div className="name-cell">
-                        {idea.name}{idea.sector ? ` · ${idea.sector}` : ''}
+                        {idea.name}{idea.sector ? ` · ${idea.sector}` : ''} ·{' '}
+                        {CAP_LABEL[capBucketFor(idea.symbol, capsBySymbol)]}
                       </div>
                     </td>
                     <td className="mono">{idea.price == null ? '—' : fmt(idea.price)}</td>
@@ -186,9 +233,9 @@ export default function BuyZoneIdeasModal({
         <div className="empty">
           {waiting
             ? 'Scanning fundamentals, chart patterns and technicals…'
-            : filter === 'all' && !needle
+            : filter === 'all' && cap === 'all' && !needle
               ? 'No fundamentally strong stock is in a buy or dip zone right now.'
-              : 'No stock matches this filter. Try All or clear the search.'}
+              : 'No stock matches these filters. Try All caps, All triggers, or clear the search.'}
         </div>
       )}
     </Modal>
