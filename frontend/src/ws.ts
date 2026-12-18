@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { AUTH_TOKEN_KEY, get, post, del, fetchWithTimeout } from './api';
 import { sessionDailyPoints } from './lib/dailySeries';
-import { mergeAnalysisEntry } from './lib/insightScore';
+import { mergeAnalysisEntry, type MergeAnalysisOptions } from './lib/insightScore';
 import { filterRelevantNews } from './lib/newsRelevance';
 import { NSE_UNIVERSE } from './lib/nse';
 import type { Snapshot, Signal, NewsItem, NewsArticle, XNewsFile, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
@@ -45,7 +45,7 @@ interface LiveState {
   setInstruments: (items: Instrument[]) => void;
   setUniverse: (items: UniverseStock[]) => void;
   setSnapshotAt: (t: number | null) => void;
-  setAnalysis: (f: Record<string, StockAnalysis>, s: Record<string, Sparkline>) => void;
+  setAnalysis: (f: Record<string, StockAnalysis>, s: Record<string, Sparkline>, options?: MergeAnalysisOptions) => void;
   setNewsBySymbol: (rec: Record<string, NewsArticle[]>) => void;
   setWatchlist: (list: string[]) => void;
   toggleWatch: (sym: string) => boolean;
@@ -191,10 +191,10 @@ export const useLive = create<LiveState>((set, get) => ({
   setInstruments: (items) => set({ instruments: items }),
   setUniverse: (items) => set({ universe: items }),
   setSnapshotAt: (t) => set({ snapshotAt: t }),
-  setAnalysis: (f, s) => set((st) => {
+  setAnalysis: (f, s, options) => set((st) => {
     const fundamentals = { ...st.fundamentals };
     for (const [sym, incoming] of Object.entries(f)) {
-      fundamentals[sym] = mergeAnalysisEntry(fundamentals[sym], incoming);
+      fundamentals[sym] = mergeAnalysisEntry(fundamentals[sym], incoming, options);
     }
     const sparklines = { ...st.sparklines };
     for (const [sym, pts] of Object.entries(s)) sparklines[sym] = sessionDailyPoints(pts);
@@ -819,7 +819,7 @@ function staleAnalysis(s: string): boolean {
  *  verdict, so a partial/failed response never gets marked as refreshed. */
 async function fetchFundaBatch(
   batch: string[],
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; authoritative?: boolean } = {},
 ): Promise<Set<string>> {
   const query =
     `/api/funda?symbols=${encodeURIComponent(batch.join(','))}` +
@@ -833,11 +833,24 @@ async function fetchFundaBatch(
   const data = (await res.json()) as { stocks?: Record<string, StockAnalysis> };
   const stocks = data?.stocks;
   if (!stocks) return new Set();
-  useLive.getState().setAnalysis(stocks, {});
+  useLive.getState().setAnalysis(
+    stocks,
+    {},
+    options.authoritative ? undefined : { preserveVerdict: true },
+  );
   return new Set(Object.keys(stocks).filter((s) => Boolean(stocks[s]?.verdict?.rating)));
 }
 
 export async function ensureFundamentals(symbols: string[]): Promise<void> {
+  // Let the published analysis land first so an automatic background fill
+  // merges into the published verdict instead of winning a race on a fresh tab.
+  if (analysisInflight) {
+    try {
+      await analysisInflight;
+    } catch {
+      // fall through to the fetch; the published row may still be absent
+    }
+  }
   const missing = [...new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))].filter((s) => {
     if (fundaFetching.has(s)) return false;
     return staleAnalysis(s);
@@ -884,7 +897,7 @@ export async function reloadFundamentals(symbol: string): Promise<boolean> {
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        const got = await fetchFundaBatch([sym], { refresh: true });
+        const got = await fetchFundaBatch([sym], { refresh: true, authoritative: true });
         if (got.has(sym) && useLive.getState().fundamentals[sym]?.verdict?.rating) {
           fundaRefreshed.add(sym);
           return true;

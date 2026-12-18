@@ -204,15 +204,33 @@ export function guidanceFromAnalysis(
   return { score, note: `Promoter holding ${Math.round(ph)}% · litigation scan not on file` };
 }
 
+export interface MergeAnalysisOptions {
+  /** Keep the published model fields when an on-demand live relay only fills
+   *  missing statements/ratios. Prevents a stock click from changing its score. */
+  preserveVerdict?: boolean;
+}
+
 /** A live fundamentals rebuild must not blank management or nudge the
- *  published model score by a point. Larger moves (a real rerate) still apply.
- *  An empty peer list from a failed live peer fetch must not blank the
- *  published peers either — Vs competitors and the competition panel read them. */
-export function mergeAnalysisEntry<T extends Pick<StockAnalysis, 'management' | 'verdict' | 'peers'>>(
+ *  published model score by a point. Larger moves (a real rerate) still apply
+ *  unless the caller marks the fetch as a background fill. */
+export function mergeAnalysisEntry<
+  T extends Pick<StockAnalysis, 'management' | 'verdict' | 'peers'>
+    & Partial<Pick<StockAnalysis, 'screens' | 'opinion'>>,
+>(
   prev: T | undefined,
   incoming: T,
+  options: MergeAnalysisOptions = {},
 ): T {
   if (!prev) return incoming;
+  if (options.preserveVerdict) {
+    let next = incoming;
+    if (prev.management) next = { ...next, management: prev.management };
+    if (prev.peers?.length) next = { ...next, peers: prev.peers };
+    if (prev.verdict && incoming.verdict) next = { ...next, verdict: prev.verdict };
+    if (prev.screens) next = { ...next, screens: prev.screens };
+    if (prev.opinion) next = { ...next, opinion: prev.opinion };
+    return next;
+  }
   let next = incoming;
   if (prev.management && !incoming.management) {
     next = { ...next, management: prev.management };
