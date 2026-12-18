@@ -597,9 +597,12 @@ const SNAPSHOT_URLS = [
   '/snapshot.json',
 ];
 
+// Raw GitHub first (5-minute cache) so freshly imported IPO entries in
+// analysis.json are visible immediately instead of waiting on jsDelivr's
+// longer branch cache; jsDelivr remains the fallback and CDN.
 const ANALYSIS_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/analysis.json',
   'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/analysis.json',
   '/analysis.json',
 ];
 
