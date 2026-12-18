@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLive } from '../ws';
 import { fmt, fmtPct, cls } from '../format';
 import TripleScreener from './TripleScreener';
@@ -23,6 +23,7 @@ import InfoTip from './InfoTip';
 import type { StockAnalysis } from '../types';
 
 type Lens = 'technical' | 'fundamental' | 'combined' | 'overall';
+const LENS_IDS: Lens[] = ['technical', 'fundamental', 'combined', 'overall'];
 
 const PAGE = 8;
 
@@ -144,7 +145,16 @@ export default function LensBoard() {
   const [liveTech, setLiveTech] = useState<Record<string, TechRow>>({});
   const [techLookup, setTechLookup] = useState<Record<string, 'loading' | 'missing'>>({});
   const techRequested = useRef<Set<string>>(new Set());
-  const [lens, setLens] = useState<Lens>('combined');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const lensParam = searchParams.get('lens');
+  const lens: Lens = LENS_IDS.includes(lensParam as Lens) ? (lensParam as Lens) : 'combined';
+  const setLens = (next: Lens) => {
+    if (next === lens) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === 'combined') params.delete('lens');
+    else params.set('lens', next);
+    setSearchParams(params);
+  };
   const [onlyBoth, setOnlyBoth] = useState(false);
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);

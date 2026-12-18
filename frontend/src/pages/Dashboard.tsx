@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import LivePrice from '../components/LivePrice';
@@ -14,7 +14,6 @@ import FiiDiiPanel from '../components/FiiDiiPanel';
 import MacroBoard from '../components/MacroBoard';
 import GlobalLens from '../components/GlobalLens';
 import { DASH_SECTIONS } from '../lib/dashSections';
-import { openAndScrollToId } from '../lib/dashScroll';
 import { shortCompanyName } from '../lib/companyName';
 
 function MoverTable({
@@ -143,24 +142,53 @@ export default function Dashboard() {
   const storeInstruments = useLive((s) => s.instruments);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const screen = useScreenData();
+  // While a hash jump/restore is settling, the scroll spy must not rewrite the
+  // URL with an intermediate section.
+  const spySuppressUntil = useRef(0);
 
   useEffect(() => {
     setInstruments(storeInstruments);
   }, [storeInstruments]);
 
-  // Deep links from the landing page (`/insights#flows`) land on the section.
-  // Data loads asynchronously and shifts the page, so re-scroll once the
-  // tables and top picks have settled.
   useEffect(() => {
-    if (!location.hash) return;
-    const id = location.hash.slice(1);
-    const timers = [100, 900, 1800].map((delay) =>
-      window.setTimeout(() => {
-        openAndScrollToId(id);
-      }, delay),
-    );
-    return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [location.hash]);
+    if (location.hash.length > 1) spySuppressUntil.current = Date.now() + 4200;
+  }, [location.key, location.hash]);
+
+  // Reflect the section the visitor manually scrolls to in the URL, so
+  // navigating into a stock and pressing Back lands on that same section.
+  useEffect(() => {
+    let frame = 0;
+    let lastInput = 0;
+    const markInput = () => {
+      lastInput = Date.now();
+    };
+    const onScroll = () => {
+      if (Date.now() < spySuppressUntil.current) return;
+      if (Date.now() - lastInput > 900) return;
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        let active = '';
+        for (const section of DASH_SECTIONS) {
+          const el = document.getElementById(section.id);
+          if (el && el.getBoundingClientRect().top <= 140) active = section.id;
+        }
+        if (!active) return;
+        const nextHash = `#${active}`;
+        if (window.location.hash === nextHash) return;
+        const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+        window.history.replaceState(window.history.state, '', nextUrl);
+      });
+    };
+    const inputEvents = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
+    for (const name of inputEvents) window.addEventListener(name, markInput, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      for (const name of inputEvents) window.removeEventListener(name, markInput);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, []);
 
   const live = useMemo(() => {
     const list = Object.values(snapshots).filter(Boolean) as Snapshot[];
@@ -179,7 +207,8 @@ export default function Dashboard() {
       : screen.bothCount;
 
   const jump = (id: string) => {
-    openAndScrollToId(id);
+    spySuppressUntil.current = Date.now() + 4200;
+    navigate({ pathname: location.pathname, search: location.search, hash: `#${id}` });
   };
   const topPick = screen.combined[0] ?? null;
   const latestSignal = signals[0] ? { symbol: signals[0].symbol, direction: signals[0].direction } : null;
@@ -193,6 +222,7 @@ export default function Dashboard() {
         topPick={topPick ? { symbol: topPick.symbol, combined: topPick.combined } : null}
         signalCount={signals.length}
         latestSignal={latestSignal}
+        onJump={jump}
       />
 
       <nav className="dash-jump" aria-label="On this page">

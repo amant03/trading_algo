@@ -8,6 +8,7 @@ import RequireAuth from './components/RequireAuth';
 import Seo from './components/Seo';
 import { Toasts } from './components/Toasts';
 import AskChat from './components/AskChat';
+import RouteScroll from './components/RouteScroll';
 import Home from './pages/Home';
 import './learn.css';
 import './insights.css';
@@ -61,6 +62,7 @@ export default function App() {
     <div className="app">
       <a className="skip-link" href="#main">Skip to content</a>
       <Seo />
+      <RouteScroll />
       <Topbar />
       <StatusBanner />
       <Ticker />
