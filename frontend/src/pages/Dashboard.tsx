@@ -164,11 +164,15 @@ export default function Dashboard() {
       lastInput = Date.now();
     };
     const onScroll = () => {
+      // A route transition can leave this listener alive for a frame while the
+      // next lazy page starts scrolling; never stamp an Insights hash onto it.
+      if (window.location.pathname !== '/insights') return;
       if (Date.now() < spySuppressUntil.current) return;
       if (Date.now() - lastInput > 900) return;
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
+        if (window.location.pathname !== '/insights') return;
         let active = '';
         for (const section of DASH_SECTIONS) {
           const el = document.getElementById(section.id);
