@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { get, post } from '../api';
+import { openStock } from '../lib/stockNav';
 import { useLive } from '../ws';
 import { useAuth } from '../auth';
 import { fmt, fmtPct, fmtMoney, fmtTime, cls } from '../format';
@@ -55,7 +55,6 @@ function EquityChart({ points }: { points: { ts: number; equity: number }[] }) {
 }
 
 export default function Trading() {
-  const navigate = useNavigate();
   const toast = useToast();
   const user = useAuth((s) => s.user);
   const liveOrders = useLive((s) => s.orders);
@@ -248,7 +247,7 @@ export default function Trading() {
               </thead>
               <tbody>
                 {portfolio.positions.map((p) => (
-                  <tr key={p.instrumentId} onClick={() => navigate(`/stock/${p.symbol}`)}>
+                  <tr key={p.instrumentId} onClick={() => openStock(p.symbol)}>
                     <td>
                       <div className="sym-cell">{p.symbol}</div>
                       <div className="name-cell">{p.name}</div>

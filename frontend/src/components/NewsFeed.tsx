@@ -1,11 +1,10 @@
-import { useNavigate } from 'react-router-dom';
+import { openStock } from '../lib/stockNav';
 import { ImpactBadge, SentimentBadge } from './Badge';
 import { timeAgo } from '../format';
 import { classifySentiment } from '../lib/sentiment';
 import type { NewsItem } from '../types';
 
 export default function NewsFeed({ items, limit = 15 }: { items: NewsItem[]; limit?: number }) {
-  const navigate = useNavigate();
   if (!items.length) return <div className="empty">No headlines yet — retry in a moment.</div>;
   return (
     <div className="feed">
@@ -23,7 +22,7 @@ export default function NewsFeed({ items, limit = 15 }: { items: NewsItem[]; lim
                   style={{ fontWeight: 600, cursor: 'pointer', color: 'var(--accent)', fontSize: 12 }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    navigate(`/stock/${n.symbol}`);
+                    if (n.symbol) openStock(n.symbol);
                   }}
                 >
                   {n.symbol}

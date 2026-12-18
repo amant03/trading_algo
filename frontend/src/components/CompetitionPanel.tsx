@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { openStock } from '../lib/stockNav';
 import { ensureFundamentals, useLive } from '../ws';
 import { cls } from '../format';
 import type { PeerInfo } from '../types';
@@ -78,7 +78,6 @@ export default function CompetitionPanel({
   peers: PeerInfo[];
   onContext?: (q: string) => void;
 }) {
-  const navigate = useNavigate();
   const fundamentals = useLive((s) => s.fundamentals);
   const snapshots = useLive((s) => s.snapshots);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
@@ -420,7 +419,7 @@ export default function CompetitionPanel({
                   <td className="peer-co" title={r.note ?? undefined}>
                     <span className="peer-co-in">
                       {r.symbol && !r.self ? (
-                        <button type="button" className="peer-co-name" title={r.name} onClick={() => navigate(`/stock/${r.symbol}`)}>{r.name}</button>
+                        <button type="button" className="peer-co-name" title={r.name} onClick={() => r.symbol && openStock(r.symbol)}>{r.name}</button>
                       ) : (
                         <strong className="peer-co-name" title={r.name}>{r.name}</strong>
                       )}

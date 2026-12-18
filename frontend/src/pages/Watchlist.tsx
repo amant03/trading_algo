@@ -1,16 +1,15 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useLive, refreshSymbols } from '../ws';
 import { useAuth } from '../auth';
 import LivePrice from '../components/LivePrice';
 import { fmtPct, fmtCompact, fmtSessionStamp, cls } from '../format';
 import { useToast } from '../components/Toasts';
+import { openStock } from '../lib/stockNav';
 import type { Instrument } from '../types';
 
 const STARTER_SYMBOLS = ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY'];
 
 export default function Watchlist() {
-  const navigate = useNavigate();
   const toast = useToast();
   const snapshots = useLive((s) => s.snapshots);
   const instruments = useLive((s) => s.instruments);
@@ -171,9 +170,9 @@ export default function Watchlist() {
                   <tr
                     key={w.symbol}
                     className="watchlist-row"
-                    onClick={() => navigate(`/stock/${w.symbol}`)}
+                    onClick={() => openStock(w.symbol)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') navigate(`/stock/${w.symbol}`);
+                      if (e.key === 'Enter') openStock(w.symbol);
                     }}
                     tabIndex={0}
                     aria-label={`Open ${w.name} (${w.symbol})`}
@@ -201,7 +200,7 @@ export default function Watchlist() {
                       <button
                         className="watchlist-open"
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); navigate(`/stock/${w.symbol}`); }}
+                        onClick={(e) => { e.stopPropagation(); openStock(w.symbol); }}
                       >
                         View analysis
                       </button>

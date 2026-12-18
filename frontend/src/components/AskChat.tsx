@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { askSite, parseInline, safeAskPath, type AskMessage, type AskSegment, type AskSource } from '../lib/askChat';
+import { isStockPath } from '../lib/stockNav';
 
 const STORAGE_KEY = 'ask-chat:v1';
 const MAX_SAVED = 30;
@@ -51,7 +52,13 @@ function Segments({ segments, onNavigate }: { segments: AskSegment[]; onNavigate
       {segments.map((segment, index) => {
         if (segment.link) {
           return (
-            <Link key={index} to={segment.link} className="ask-inline-link" onClick={onNavigate}>
+            <Link
+              key={index}
+              to={segment.link}
+              className="ask-inline-link"
+              onClick={onNavigate}
+              {...(isStockPath(segment.link) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+            >
               {segment.text}
             </Link>
           );
@@ -282,7 +289,13 @@ export default function AskChat() {
               <div className="ask-sources" aria-label="Sources">
                 <span className="ask-sources-label">Sources</span>
                 {message.sources.map((source) => (
-                  <Link key={source.path} to={source.path} className="ask-src" onClick={() => close()}>
+                  <Link
+                    key={source.path}
+                    to={source.path}
+                    className="ask-src"
+                    onClick={() => close()}
+                    {...(isStockPath(source.path) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                  >
                     {source.label}
                   </Link>
                 ))}

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import StockLink from '../components/StockLink';
+import { openStock } from '../lib/stockNav';
 import {
   loadSectorAnalysis,
   type MemberDetail,
@@ -143,11 +145,11 @@ function MoverCard({
         <span>{note}</span>
       </header>
       {rows.map((m, i) => (
-        <Link key={m.symbol} to={`/stock/${m.symbol}`} className="sd-mover">
+        <StockLink key={m.symbol} symbol={m.symbol} className="sd-mover">
           <span className="sd-mover-rank">{i + 1}</span>
           <span className="sd-mover-sym">{m.symbol}</span>
           <span className={cls('sd-mover-val', (m.monthlyReturn ?? 0) >= 0 ? 'up' : 'down')}>{value(m)}</span>
-        </Link>
+        </StockLink>
       ))}
       {rows.length === 0 && <div className="sd-empty">No constituents.</div>}
     </section>
@@ -321,7 +323,6 @@ function Constituents({
 
 export default function SectorDetail() {
   const { slug = '' } = useParams();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<SectorAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
@@ -492,7 +493,7 @@ export default function SectorDetail() {
 
       <WhyPanel row={row} members={members} />
 
-      <Constituents members={members} onOpen={(symbol) => navigate(`/stock/${symbol}`)} />
+      <Constituents members={members} onOpen={(symbol) => openStock(symbol)} />
 
       <section className="panel sd-about">
         <header className="sec-section-head">

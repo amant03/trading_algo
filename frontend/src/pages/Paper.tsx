@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import StockLink from '../components/StockLink';
 import { fetchWithTimeout } from '../api';
 import WeekDuel from '../components/WeekDuel';
 import BotBrain from '../components/BotBrain';
@@ -752,7 +753,7 @@ export default function Paper() {
                           </a>
                         ) : STRAT_META_LABELS.get(o.strategy) ?? o.strategy}
                       </span>
-                      <span><Link className="mono" to={`/stock/${o.symbol}`}>{o.symbol}</Link></span>
+                      <span><StockLink className="mono" symbol={o.symbol}>{o.symbol}</StockLink></span>
                       <span className="mono">{o.qty}</span>
                       <span className="mono">{inr(o.entryPrice, 2)}</span>
                       <span className="mono">{inr(o.lastPrice, 2)}</span>
@@ -925,7 +926,7 @@ export default function Paper() {
                   {r.openPositions.map((p) => (
                     <div className="tr" key={p.strategy + p.symbol}>
                       <span className="muted">{p.label}</span>
-                      <span><Link className="mono" to={`/stock/${p.symbol}`}>{p.symbol}</Link></span>
+                      <span><StockLink className="mono" symbol={p.symbol}>{p.symbol}</StockLink></span>
                       <span className="mono">{p.qty}</span>
                       <span className="mono">{inr(p.entryPrice, 2)}</span>
                       <span className="mono">{inr(p.lastPrice, 2)}</span>

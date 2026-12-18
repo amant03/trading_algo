@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import type { PeerComparison } from '../lib/peerTable';
 import { fetchScreenerCompany } from '../lib/screenerCompany';
 
@@ -111,7 +111,7 @@ export default function PeerSnapshot({
                           {row.self || !row.symbol || !/[A-Z]/i.test(row.symbol) ? (
                             <strong className="peer-co-name" title={row.name}>{row.name}</strong>
                           ) : (
-                            <Link className="peer-co-name" title={row.name} to={`/stock/${row.symbol}`}>{row.name}</Link>
+                            <StockLink className="peer-co-name" title={row.name} symbol={row.symbol}>{row.name}</StockLink>
                           )}
                           {row.self && <span className="peer-self-tag">This company</span>}
                         </span>

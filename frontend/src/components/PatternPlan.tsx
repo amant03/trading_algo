@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import { fmt, fmtSessionStamp } from '../format';
 import { planForMatch, useSymbolPatterns, type PatternMatch } from '../lib/chartPatterns';
 
@@ -47,7 +48,7 @@ export function PatternStrip({ symbol, livePrice }: { symbol: string; livePrice?
         {plan.rr != null && <><span className="dim"> · </span>R:R <b>{plan.rr.toFixed(1)}</b></>}
       </span>
       <span className={`pattern-status ${plan.statusTone}`}>{plan.statusLabel}</span>
-      <Link className="pattern-strip-link" to={`/stock/${best.symbol}?tab=technical`}>Pattern detail →</Link>
+      <StockLink className="pattern-strip-link" symbol={best.symbol} query="tab=technical">Pattern detail →</StockLink>
     </div>
   );
 }

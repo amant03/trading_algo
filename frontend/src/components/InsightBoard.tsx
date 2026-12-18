@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useLive } from '../ws';
 import { cls, fmt, fmtPct } from '../format';
 import { loadTech } from '../lib/screenData';
@@ -7,6 +7,7 @@ import type { TechRow } from '../lib/lenses';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { buildOverallRanking, type OverallRankRow } from '../lib/overallRanking';
 import { overallScoreLabel } from '../lib/insightScore';
+import { openStock } from '../lib/stockNav';
 
 type Horizon = 'overall' | 'long' | 'short';
 
@@ -35,7 +36,6 @@ function scoreText(score: number | null): string {
 }
 
 export default function InsightBoard() {
-  const navigate = useNavigate();
   const fundamentals = useLive((s) => s.fundamentals);
   const newsBySymbol = useLive((s) => s.newsBySymbol);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
@@ -198,14 +198,14 @@ export default function InsightBoard() {
                 return (
                   <tr
                     key={r.symbol}
-                    onClick={() => navigate(`/stock/${r.symbol}?tab=insights`)}
+                    onClick={() => openStock(r.symbol, 'tab=insights')}
                     tabIndex={0}
                     role="link"
                     aria-label={`Open ${r.symbol} insights`}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
-                        navigate(`/stock/${r.symbol}?tab=insights`);
+                        openStock(r.symbol, 'tab=insights');
                       }
                     }}
                   >
@@ -217,7 +217,7 @@ export default function InsightBoard() {
                         className="lens-open"
                         onClick={(event) => {
                           event.stopPropagation();
-                          navigate(`/stock/${r.symbol}?tab=insights`);
+                          openStock(r.symbol, 'tab=insights');
                         }}
                       >
                         Open insights

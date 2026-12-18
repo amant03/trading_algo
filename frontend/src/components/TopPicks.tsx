@@ -1,5 +1,5 @@
-import { useNavigate } from 'react-router-dom';
 import { cls } from '../format';
+import { openStock } from '../lib/stockNav';
 import { overallScoreLabel } from '../lib/insightScore';
 import type { ScreenData } from '../lib/screenData';
 
@@ -18,7 +18,6 @@ function tone(score: number, rating?: string): 'up' | 'down' | 'amber' {
  * fundamental score, and their combined score side by side.
  */
 export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?: number }) {
-  const navigate = useNavigate();
   const { loading, err, combined, bothCount } = data;
 
   if (loading && !combined.length) {
@@ -42,7 +41,7 @@ export default function TopPicks({ data, limit = 5 }: { data: ScreenData; limit?
       </div>
 
       {combined.slice(0, limit).map((p, i) => (
-        <button key={p.symbol} type="button" className="pick-row" onClick={() => navigate(`/stock/${p.symbol}`)}>
+        <button key={p.symbol} type="button" className="pick-row" onClick={() => openStock(p.symbol)}>
           <span className="pick-rank mono dim">{i + 1}</span>
           <span className="pick-id">
             <span className="sym">{p.symbol}</span>

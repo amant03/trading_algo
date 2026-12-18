@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import { useLive } from '../ws';
 import { fmt, fmtPct } from '../format';
 import { shortCompanyName } from '../lib/companyName';
@@ -116,9 +117,9 @@ export default function WatchlistPeek() {
             {rows.length ? (
               <div className="wl-drawer-list">
                 {rows.map((row) => (
-                  <Link
+                  <StockLink
                     key={row.symbol}
-                    to={`/stock/${row.symbol}`}
+                    symbol={row.symbol}
                     className="wl-drawer-row"
                     onClick={() => setOpen(false)}
                   >
@@ -132,7 +133,7 @@ export default function WatchlistPeek() {
                         <small className={row.changePct >= 0 ? 'up' : 'down'}>{fmtPct(row.changePct)}</small>
                       ) : null}
                     </span>
-                  </Link>
+                  </StockLink>
                 ))}
               </div>
             ) : (

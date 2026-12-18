@@ -4,6 +4,7 @@ import { MODULES, chapterKey, findChapter } from '../learn/curriculum';
 import { practiceId, questionId, quizPassed, quizScore, useLearn } from '../learn/progress';
 import { Blocks, Missing } from '../learn/view';
 import { cls } from '../format';
+import { isStockPath } from '../lib/stockNav';
 
 /** Every chapter ends with a live next step, even when the author did not set one. */
 function defaultRelated(moduleSlug: string): { to: string; label: string }[] {
@@ -213,7 +214,12 @@ export default function LearnChapterPage() {
           <h2>Try it in the terminal</h2>
           <div className="learn-related-links">
             {(chapter.related?.length ? chapter.related : defaultRelated(mod.slug)).map((rel) => (
-              <Link key={`${rel.to}-${rel.label}`} to={rel.to} className="btn">
+              <Link
+                key={`${rel.to}-${rel.label}`}
+                to={rel.to}
+                className="btn"
+                {...(isStockPath(rel.to) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+              >
                 {rel.label}
               </Link>
             ))}

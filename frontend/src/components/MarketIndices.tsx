@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 import { useLive } from '../ws';
 import { fmt, fmtPct } from '../format';
 
@@ -92,7 +92,7 @@ export default function MarketIndices() {
   return (
     <section className="home-indices" aria-label="Live NSE and BSE indices">
       {rows.map((row) => (
-        <Link key={row.symbol} className="home-index" to={`/stock/${row.apiSymbol}`}>
+        <StockLink key={row.symbol} className="home-index" symbol={row.apiSymbol}>
           <span className="home-index-head">
             <span className={`home-index-market is-${row.market.toLowerCase()}`}>{row.market}</span>
             <span className="home-index-name">{row.label}</span>
@@ -103,7 +103,7 @@ export default function MarketIndices() {
           ) : (
             <em className={row.changePct >= 0 ? 'up' : 'down'}>{fmtPct(row.changePct)}</em>
           )}
-        </Link>
+        </StockLink>
       ))}
       <span className={`home-indices-status${open ? ' is-open' : ''}`} title="NSE cash session, IST">
         <span aria-hidden="true" />

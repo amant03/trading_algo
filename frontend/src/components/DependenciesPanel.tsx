@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { openStock } from '../lib/stockNav';
 import { fetchWithTimeout } from '../api';
 import type { DepEntry, DepFile, DepRow } from '../types';
 
@@ -285,7 +285,6 @@ function explainRow(self: string, w: WeightedRow): string {
 }
 
 function DepCard({ self, w }: { self: string; w: WeightedRow }) {
-  const navigate = useNavigate();
   const r = w.row;
   const clickable = Boolean(r.symbol);
   const bar = Math.max(0, Math.min(100, w.pct ?? 0));
@@ -296,7 +295,7 @@ function DepCard({ self, w }: { self: string; w: WeightedRow }) {
   return (
     <article
       className={`dep-card ${r.side}${clickable ? ' go' : ''}`}
-      onClick={() => r.symbol && navigate(`/stock/${r.symbol}`)}
+      onClick={() => r.symbol && openStock(r.symbol)}
       role={clickable ? 'link' : undefined}
     >
       <div className="dep-card-top">

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import StockLink from './StockLink';
 
 const TOUR_ALT =
   'Silent looping tour of TradeAlgo. Scenes show the market dashboard, stock search, a candlestick chart, peer comparison, a paper-trading book, algorithm signals, and news with a screener. Figures are illustrative, not live quotes.';
@@ -53,7 +54,7 @@ export default function FeatureReel() {
             <span> — eight modules, from the order book to a trading system. Progress stays in this browser.</span>
           </li>
           <li>
-            <Link to="/stock/RELIANCE">Open a stock</Link>
+            <StockLink symbol="RELIANCE">Open a stock</StockLink>
             <span> — chart, peer comparison, ratios, dependencies, AI notes, and headlines.</span>
           </li>
           <li>

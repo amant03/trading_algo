@@ -258,6 +258,37 @@ thead th,
   }
 }
 
+/* The More dropdown is absolutely positioned below the tabs. A scrolling
+   .nav clips it at the bar edge, so let nav contents overflow instead. */
+body .topbar .nav {
+  overflow: visible;
+}
+
+/* The More trigger is a button, so match it to the anchor tabs. */
+body .nav > .nav-more-wrap > .nav-link {
+  padding: 9px 0;
+  margin-right: 22px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+body .nav > .nav-more-wrap > .nav-link:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+body .nav > .nav-more-wrap > .nav-link.active {
+  background: transparent;
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
 /* ---------- status banner ---------- */
 .status-banner {
   font-family: var(--font-display);
