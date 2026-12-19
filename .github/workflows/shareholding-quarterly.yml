@@ -1,0 +1,119 @@
+name: Quarterly shareholding refresh
+
+# Checks every covered stock's shareholding and pledge after each quarter's
+# filing window. Indian companies publish quarterly shareholding patterns
+# within ~21 days of quarter-end, so this runs on the 15th and 25th of
+# Jan/Apr/Jul/Oct (plus manual dispatch for ad-hoc refreshes).
+#
+# Refreshes shareholding.json for every symbol in analysis.json (default
+# batch 1200) with NSE/BSE official filings as primary, Screener as fallback
+# and Finology for pledge, then rebuilds institutional-activity.json with
+# the latest quarter-over-quarter FII/DII change for every stock page.
+#
+# Serialised with automation.yml/dependencies.yml through the shared
+# backend-automation concurrency group.
+
+on:
+  schedule:
+    # 06:30 IST on the 15th and 25th after each quarter-end.
+    - cron: '0 1 15,25 1,4,7,10 *'
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Comma-separated symbols (empty = all covered stocks)'
+        type: string
+        default: ''
+      batch:
+        description: 'Symbols to process (default 1200 = every covered stock)'
+        type: string
+        default: '1200'
+      force:
+        description: "Set to '1' to refetch even fresh entries"
+        type: string
+        default: '1'
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    name: Refresh quarterly shareholding for all stocks
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage latest artifacts
+        run: |
+          for f in analysis.json universe.json shareholding.json sector-analysis.json; do
+            curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "frontend/public/$f" || echo "no $f yet"
+          done
+
+      - name: Refresh shareholding and pledge for covered stocks
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding-nse.ts
+        env:
+          NODE_OPTIONS: '--dns-result-order=ipv4first'
+          SHAREHOLDING_SYMBOLS: ${{ inputs.symbols }}
+          SHAREHOLDING_BATCH: ${{ inputs.batch || '1200' }}
+          SHAREHOLDING_CONCURRENCY: '2'
+          SHAREHOLDING_STALE_DAYS: '7'
+          SHAREHOLDING_GAP_MS: '300'
+          SHAREHOLDING_SCREENER: '1'
+          SHAREHOLDING_PLEDGE: '1'
+          SHAREHOLDING_BSE: '1'
+          SHAREHOLDING_FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || '1' }}
+
+      - name: Rebuild stock ownership activity
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/institutional-activity.ts
+
+      - name: Validate artifacts
+        id: validate
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish shareholding artifacts to automation-data
+        if: steps.validate.outcome == 'success'
+        run: |
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          mkdir -p /tmp/shareholding-quarter
+          for f in shareholding.json institutional-activity.json; do
+            if [ -f "frontend/public/$f" ]; then
+              cp "frontend/public/$f" "/tmp/shareholding-quarter/$f"
+            fi
+          done
+          for attempt in 1 2 3; do
+            git reset --hard HEAD >/dev/null 2>&1 || true
+            git clean -fdx >/dev/null 2>&1 || true
+            git fetch origin automation-data
+            git checkout -B automation-data origin/automation-data
+            mkdir -p frontend/public
+            cp /tmp/shareholding-quarter/*.json frontend/public/
+            git add \
+              frontend/public/shareholding.json \
+              frontend/public/institutional-activity.json 2>/dev/null || true
+            if git diff --cached --quiet; then
+              echo "Nothing new to commit"
+              exit 0
+            fi
+            git commit -m "chore(automation): quarterly shareholding refresh #$GITHUB_RUN_NUMBER"
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt) — retrying"
+            sleep 5
+          done
+          echo "quarterly shareholding publish failed after 3 attempts" >&2
+          exit 1

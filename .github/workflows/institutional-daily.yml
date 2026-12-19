@@ -1,0 +1,106 @@
+name: Daily institutional flows
+
+# Independent daily refresh for the "What big investors did" panel:
+#   * FII/DII cash + F&O (Moneycontrol compiled from NSE, NSDL FPI monitor)
+#   * 1D/1W/1M sector model split + NSDL fortnightly sector FPI actuals
+#   * Named NSE bulk/block deals (official after-close disclosures)
+#   * Stock ownership activity rebuilt from the latest shareholding artifact
+#
+# Runs after the NSE provisional close print every day (20:30 IST). Each
+# refresh is tolerant: a source failure keeps the previous artifact, other
+# refreshes still publish. Serialised with automation.yml/dependencies.yml
+# through the shared backend-automation concurrency group.
+
+on:
+  schedule:
+    # 20:30 IST daily (15:00 UTC). Weekend runs are harmless and catch any
+    # Friday/Saturday source print that was published late.
+    - cron: '0 15 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  flows:
+    name: Refresh daily FII/DII and named deals
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage latest artifacts
+        run: |
+          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json shareholding.json sector-analysis.json analysis.json; do
+            curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "frontend/public/$f" || echo "no $f yet"
+          done
+
+      - name: Refresh FII/DII cash and F&O flows
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/fii-dii.ts
+
+      - name: Refresh sector FII/DII flows
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-flows.ts
+
+      - name: Refresh named NSE bulk/block deals
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/named-deals.ts
+
+      - name: Rebuild stock ownership activity
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/institutional-activity.ts
+
+      - name: Validate artifacts
+        id: validate
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish flow artifacts to automation-data
+        if: steps.validate.outcome == 'success'
+        run: |
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          mkdir -p /tmp/institutional-flow
+          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json; do
+            if [ -f "frontend/public/$f" ]; then
+              cp "frontend/public/$f" "/tmp/institutional-flow/$f"
+            fi
+          done
+          for attempt in 1 2 3; do
+            git reset --hard HEAD >/dev/null 2>&1 || true
+            git clean -fdx >/dev/null 2>&1 || true
+            git fetch origin automation-data
+            git checkout -B automation-data origin/automation-data
+            mkdir -p frontend/public
+            cp /tmp/institutional-flow/*.json frontend/public/
+            git add \
+              frontend/public/fii-dii.json \
+              frontend/public/sector-flows.json \
+              frontend/public/named-deals.json \
+              frontend/public/institutional-activity.json 2>/dev/null || true
+            if git diff --cached --quiet; then
+              echo "Nothing new to commit"
+              exit 0
+            fi
+            git commit -m "chore(automation): daily institutional flows #$GITHUB_RUN_NUMBER"
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt) — retrying"
+            sleep 5
+          done
+          echo "daily institutional flows publish failed after 3 attempts" >&2
+          exit 1

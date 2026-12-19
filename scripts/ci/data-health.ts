@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runAccuracyAudit } from './accuracy-audit.ts';
 import { validateArtifactSet } from './validate-artifacts.ts';
 
 const PUB = join(process.cwd(), 'frontend', 'public');
@@ -100,6 +101,8 @@ function main(): void {
   const signals = readJson<{ generatedAt?: string; data?: Record<string, unknown>; symbols?: Record<string, unknown> }>('signals.json');
   const news = readJson<{ generatedAt?: string; items?: Record<string, unknown> }>('news.json');
   const report = validateArtifactSet(PUB);
+  const accuracy = runAccuracyAudit(PUB, now);
+  const nowIso = new Date(now).toISOString();
 
   const files = report.files.map((file) => ({
     file: file.file,
@@ -110,29 +113,63 @@ function main(): void {
     warnings: file.issues.filter((issue) => issue.severity === 'warning').length,
   }));
 
+  const freshnessRow = (key: string, label: string, asOf: unknown, maxAgeSeconds: number, source: string) => ({
+    key,
+    label,
+    asOf: asOf as string | number | null,
+    ageSeconds: ageSeconds(asOf, now),
+    maxAgeSeconds,
+    source,
+  });
+  const concalls = readJson<{ generatedAt?: string }>('concalls.json');
+  const dependencies = readJson<{ generatedAt?: string }>('dependencies.json');
+  const shareholding = readJson<{ generatedAt?: string }>('shareholding.json');
+  const finology = readJson<{ generatedAt?: string }>('finology-ratios.json');
+  const sectorNews = readJson<{ generatedAt?: string }>('sector-news.json');
+  const companyFacts = readJson<{ generatedAt?: string }>('company-facts.json');
   const freshness = [
-    { key: 'snapshot', label: 'Live snapshot', asOf: snapshot?.generatedAt, ageSeconds: ageSeconds(snapshot?.generatedAt, now), maxAgeSeconds: 21600, source: 'snapshot.json' },
-    { key: 'quote', label: 'Latest quote stamp', asOf: snapshot?.overview?.updatedAt, ageSeconds: ageSeconds(snapshot?.overview?.updatedAt, now), maxAgeSeconds: 900, source: 'NSE quote overlay' },
-    { key: 'analysis', label: 'Fundamentals', asOf: analysis?.generatedAt, ageSeconds: ageSeconds(analysis?.generatedAt, now), maxAgeSeconds: 172800, source: 'analysis.json' },
-    { key: 'signals', label: 'Signals', asOf: signals?.generatedAt, ageSeconds: ageSeconds(signals?.generatedAt, now), maxAgeSeconds: 86400, source: 'signals.json' },
-    { key: 'news', label: 'News', asOf: news?.generatedAt, ageSeconds: ageSeconds(news?.generatedAt, now), maxAgeSeconds: 86400, source: 'news.json' },
-    { key: 'sector', label: 'Sector rotation', asOf: readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'sector-analysis.json' },
-    { key: 'flows', label: 'FII/DII flows', asOf: readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'fii-dii.json' },
-    { key: 'institutional', label: 'Institutional activity', asOf: readJson<{ generatedAt?: string }>('institutional-activity.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('institutional-activity.json')?.generatedAt, now), maxAgeSeconds: 604800, source: 'institutional-activity.json' },
-    { key: 'perplexity', label: 'Perplexity sections', asOf: readJson<{ generatedAt?: string }>('perplexity-finance.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('perplexity-finance.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'perplexity-finance.json' },
-    { key: 'ratings', label: 'Named deals', asOf: readJson<{ generatedAt?: string }>('named-deals.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('named-deals.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'named-deals.json' },
-    { key: 'global', label: 'Global lens', asOf: readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, ageSeconds: ageSeconds(readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, now), maxAgeSeconds: 86400, source: 'global-context.json' },
+    freshnessRow('snapshot', 'Live snapshot', snapshot?.generatedAt, 43200, 'snapshot.json'),
+    freshnessRow('quote', 'Latest quote stamp', snapshot?.overview?.updatedAt, 900, 'NSE quote overlay'),
+    freshnessRow('analysis', 'Fundamentals', analysis?.generatedAt, 172800, 'analysis.json'),
+    freshnessRow('shareholding', 'Shareholding', shareholding?.generatedAt, 864000, 'shareholding.json'),
+    freshnessRow('signals', 'Signals', signals?.generatedAt, 86400, 'signals.json'),
+    freshnessRow('news', 'News', news?.generatedAt, 86400, 'news.json'),
+    freshnessRow('concalls', 'Concall reads', concalls?.generatedAt, 172800, 'concalls.json'),
+    freshnessRow('dependencies', 'Supply-chain map', dependencies?.generatedAt, 172800, 'dependencies.json'),
+    freshnessRow('sector', 'Sector rotation', readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, 129600, 'sector-analysis.json'),
+    freshnessRow('sectorNews', 'Sector news', sectorNews?.generatedAt, 129600, 'sector-news.json'),
+    freshnessRow('flows', 'FII/DII flows', readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, 129600, 'fii-dii.json'),
+    freshnessRow('sectorFlows', 'Sector FII/DII flows', readJson<{ generatedAt?: string }>('sector-flows.json')?.generatedAt, 129600, 'sector-flows.json'),
+    freshnessRow('institutional', 'Institutional activity', readJson<{ generatedAt?: string }>('institutional-activity.json')?.generatedAt, 864000, 'institutional-activity.json'),
+    freshnessRow('perplexity', 'Perplexity sections', readJson<{ generatedAt?: string }>('perplexity-finance.json')?.generatedAt, 86400, 'perplexity-finance.json'),
+    freshnessRow('ratings', 'Named deals', readJson<{ generatedAt?: string }>('named-deals.json')?.generatedAt, 129600, 'named-deals.json'),
+    freshnessRow('global', 'Global lens', readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, 129600, 'global-context.json'),
+    freshnessRow('finology', 'Finology ratios', finology?.generatedAt, 691200, 'finology-ratios.json'),
+    freshnessRow('companyFacts', 'Company facts', companyFacts?.generatedAt, 3024000, 'company-facts.json'),
   ];
 
   const quotes = checkQuotes(snapshot?.instruments ?? []);
+  const checks = accuracy.checks;
+  const passedChecks = checks.filter((c) => c.status === 'pass').length;
+  const failedChecks = checks.filter((c) => c.status === 'fail').length;
+  const warnedChecks = checks.filter((c) => c.status === 'warn').length;
+  const skippedChecks = checks.filter((c) => c.status === 'skip').length;
   const body = {
-    generatedAt: new Date(now).toISOString(),
+    generatedAt: nowIso,
     summary: {
       files: report.files.length,
       present: report.files.filter((file) => file.present).length,
       errors: report.errors,
       warnings: report.warnings,
+      score: accuracy.score,
       quotes: { sampled: quotes.sampled, passed: quotes.passed, failed: quotes.failed },
+      checks: {
+        total: checks.length,
+        passed: passedChecks,
+        warnings: warnedChecks,
+        failed: failedChecks,
+        skipped: skippedChecks,
+      },
     },
     coverage: {
       instruments: snapshot?.instruments?.length ?? 0,
@@ -144,18 +181,23 @@ function main(): void {
     files,
     freshness,
     quotes,
+    checks,
+    dimensions: accuracy.dimensions,
+    issues: accuracy.issues,
+    provenance: accuracy.provenance,
+    standards: accuracy.standards,
     latencyEndpoints: [
       { label: 'Snapshot', url: '/snapshot.json' },
       { label: 'Health report', url: '/data-health.json' },
       { label: 'Sector analysis', url: '/sector-analysis.json' },
       { label: 'Chart API', url: '/api/chart?symbol=RELIANCE&range=1d' },
     ],
-    note: 'Accuracy checks cover artifact structure, quote arithmetic and freshness. They cannot prove a vendor price is the exchange truth; the NSE quote and the filing remain the authority.',
+    note: 'Data accuracy checks recompute and cross-reconcile displayed values across artifacts and independent providers (NSE/BSE > Screener > Finology/Yahoo). They cannot prove a vendor price is the exchange truth; the exchange quote and the filing remain the authority.',
   };
 
   writeFileSync(OUT, `${JSON.stringify(body)}\n`);
   console.log(
-    `data-health: ${body.summary.present}/${body.summary.files} files · ${body.summary.errors} errors · ${body.summary.warnings} warnings · quotes ${body.summary.quotes.passed}/${body.summary.quotes.sampled} · -> ${OUT}`,
+    `data-health: ${body.summary.present}/${body.summary.files} files · ${body.summary.errors} errors · ${body.summary.warnings} warnings · accuracy score ${accuracy.score}/100 · checks ${passedChecks} pass / ${warnedChecks} warn / ${failedChecks} fail · quotes ${body.summary.quotes.passed}/${body.summary.quotes.sampled} · -> ${OUT}`,
   );
 }
 

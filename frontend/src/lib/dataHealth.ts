@@ -7,6 +7,64 @@ export interface DataHealthFile {
   warnings: number;
 }
 
+export type DataHealthDimension =
+  | 'accuracy'
+  | 'consistency'
+  | 'validity'
+  | 'completeness'
+  | 'freshness'
+  | 'provenance'
+  | 'uniqueness';
+
+export interface DataHealthIssue {
+  check: string;
+  dimension: DataHealthDimension;
+  severity: 'error' | 'warning';
+  symbol?: string;
+  field: string;
+  message: string;
+  observed?: string | number | null;
+  expected?: string | number | null;
+  source?: string;
+}
+
+export interface DataHealthCheck {
+  id: string;
+  dimension: DataHealthDimension;
+  label: string;
+  description: string;
+  method: string;
+  authority: string;
+  status: 'pass' | 'warn' | 'fail' | 'skip';
+  evaluated: number;
+  passed: number;
+  failed: number;
+  warnings: number;
+  errors: number;
+  examples: DataHealthIssue[];
+  durationMs: number;
+  note?: string;
+}
+
+export interface DataHealthDimensionSummary {
+  checks: number;
+  passed: number;
+  warnings: number;
+  errors: number;
+  score: number;
+}
+
+export interface DataHealthArtifactProvenance {
+  file: string;
+  label: string;
+  generatedAt: string | null;
+  source: string;
+  method: string;
+  records: number | null;
+  ageHours: number | null;
+  status: 'ok' | 'stale' | 'missing';
+}
+
 export interface DataHealth {
   generatedAt: string;
   summary: {
@@ -14,7 +72,9 @@ export interface DataHealth {
     present: number;
     errors: number;
     warnings: number;
+    score?: number;
     quotes: { sampled: number; passed: number; failed: number };
+    checks?: { total: number; passed: number; warnings: number; failed: number; skipped: number };
   };
   coverage: {
     instruments: number;
@@ -38,6 +98,14 @@ export interface DataHealth {
     failed: number;
     examples: { symbol: string; issue: string }[];
   };
+  checks?: DataHealthCheck[];
+  dimensions?: Partial<Record<DataHealthDimension, DataHealthDimensionSummary>>;
+  issues?: DataHealthIssue[];
+  provenance?: {
+    artifacts: DataHealthArtifactProvenance[];
+    coverage: { label: string; present: number; total: number; note: string }[];
+  };
+  standards?: string[];
   latencyEndpoints: { label: string; url: string }[];
   note: string;
 }
@@ -94,3 +162,23 @@ export function ageTone(seconds: number | null): 'good' | 'watch' | 'bad' {
   if (seconds <= 7200) return 'watch';
   return 'bad';
 }
+
+export const DIMENSION_LABELS: Record<DataHealthDimension, string> = {
+  accuracy: 'Accuracy',
+  consistency: 'Consistency',
+  validity: 'Validity',
+  completeness: 'Completeness',
+  freshness: 'Freshness',
+  provenance: 'Provenance',
+  uniqueness: 'Uniqueness',
+};
+
+export const DIMENSION_NOTES: Record<DataHealthDimension, string> = {
+  accuracy: 'Values recomputed from their own inputs and arithmetic identities.',
+  consistency: 'The same fact agrees across artifacts and independent providers.',
+  validity: 'Ranges, enums, URLs, dates and numerical sanity.',
+  completeness: 'Required fields and symbol coverage.',
+  freshness: 'Artifact age against the refresh schedule.',
+  provenance: 'Every shown fact can be traced to a filing or source link.',
+  uniqueness: 'No duplicate symbols, ISINs, headlines or counterparties.',
+};

@@ -271,7 +271,7 @@ export default function Dashboard() {
       <DashSection
         id="flows"
         title="What big investors did"
-        note="Latest session cash for FII and DII, the sectors they bought and sold, and their top five stock adds and cuts from the latest quarterly filings."
+        note="Daily FII/DII cash and sector flows, named large deals, and quarterly stock holding changes."
       >
         <FiiDiiPanel />
       </DashSection>

@@ -22,6 +22,8 @@ export interface ShareholdingRow {
   pledge: number | null;
   pledgeAsOf: string | null;
   ratios?: ScreenerRatios | null;
+  fiiSeries?: OwnershipSeriesPoint[];
+  diiSeries?: OwnershipSeriesPoint[];
   fetchedAt: string;
   sources: { shareholding: string; pledge: string };
 }
@@ -45,6 +47,12 @@ export interface PledgePoint {
   pledge: number | null;
 }
 
+export interface OwnershipSeriesPoint {
+  date?: string;
+  label: string;
+  value: number | null;
+}
+
 export interface OwnershipSnapshot {
   symbol: string;
   asOf: string | null;
@@ -52,6 +60,106 @@ export interface OwnershipSnapshot {
   rows: OwnershipRow[];
   pledge: { value: number | null; asOf: string | null; series: PledgePoint[] };
   fetchedAt: string;
+  source?: string | null;
+  /** Optional series stored on the shareholding artifact (fallback view). */
+  fiiSeries?: OwnershipSeriesPoint[];
+  diiSeries?: OwnershipSeriesPoint[];
+}
+
+export interface OwnershipCategoryMove {
+  key: OwnershipRowKey;
+  label: string;
+  fromPct: number;
+  toPct: number;
+  deltaPp: number;
+}
+
+export interface OwnershipQuarterChange {
+  from: string;
+  to: string;
+  fii: OwnershipCategoryMove | null;
+  dii: OwnershipCategoryMove | null;
+  moves: OwnershipCategoryMove[];
+}
+
+function roundPp(value: number): number {
+  const rounded = Math.round(value * 100) / 100;
+  return Math.abs(rounded) < 0.005 ? 0 : rounded;
+}
+
+function categoryMove(
+  key: OwnershipRowKey,
+  label: string,
+  fromPct: number | null,
+  toPct: number | null,
+): OwnershipCategoryMove | null {
+  if (fromPct == null || toPct == null) return null;
+  return { key, label, fromPct, toPct, deltaPp: roundPp(toPct - fromPct) };
+}
+
+function seriesMove(
+  series: OwnershipSeriesPoint[] | undefined,
+  key: 'fii' | 'dii',
+): OwnershipCategoryMove | null {
+  if (!series || series.length < 2) return null;
+  const to = series[series.length - 1];
+  const from = series[series.length - 2];
+  return categoryMove(key, key === 'fii' ? 'FIIs' : 'DIIs', from.value, to.value);
+}
+
+/**
+ * Quarter-over-quarter ownership category changes from the latest two
+ * quarters. Live snapshots carry full rows; the offline artifact fallback
+ * carries FII/DII series even when it only holds one scalar quarter.
+ */
+export function ownershipChange(snapshot: OwnershipSnapshot): OwnershipQuarterChange | null {
+  const quarters = snapshot.quarters ?? [];
+  const useRows = quarters.length >= 2;
+  const fiiSeriesMove = seriesMove(snapshot.fiiSeries, 'fii');
+  const diiSeriesMove = seriesMove(snapshot.diiSeries, 'dii');
+
+  const fromLabel =
+    (useRows ? quarters[quarters.length - 2]?.label : null) ??
+    snapshot.fiiSeries?.[Math.max(0, (snapshot.fiiSeries?.length ?? 0) - 2)]?.label ??
+    snapshot.diiSeries?.[Math.max(0, (snapshot.diiSeries?.length ?? 0) - 2)]?.label ??
+    null;
+  const toLabel =
+    (useRows ? quarters[quarters.length - 1]?.label : null) ??
+    snapshot.fiiSeries?.[snapshot.fiiSeries.length - 1]?.label ??
+    snapshot.diiSeries?.[snapshot.diiSeries.length - 1]?.label ??
+    snapshot.asOf ??
+    null;
+  if (!fromLabel || !toLabel || fromLabel === toLabel) return null;
+
+  const moves: OwnershipCategoryMove[] = [];
+  const seen = new Set<OwnershipRowKey>();
+  for (const row of snapshot.rows) {
+    if (row.key === 'shareholders' || seen.has(row.key)) continue;
+    if (row.values.length < 2) continue;
+    const from = row.values[row.values.length - 2];
+    const to = row.values[row.values.length - 1];
+    const move = categoryMove(row.key, row.label, from, to);
+    if (!move) continue;
+    moves.push(move);
+    seen.add(row.key);
+  }
+  if (!seen.has('fii') && fiiSeriesMove) {
+    moves.push(fiiSeriesMove);
+    seen.add('fii');
+  }
+  if (!seen.has('dii') && diiSeriesMove) {
+    moves.push(diiSeriesMove);
+    seen.add('dii');
+  }
+  if (!moves.length) return null;
+
+  return {
+    from: fromLabel,
+    to: toLabel,
+    fii: moves.find((move) => move.key === 'fii') ?? null,
+    dii: moves.find((move) => move.key === 'dii') ?? null,
+    moves,
+  };
 }
 
 interface Artifact {
@@ -111,6 +219,9 @@ function fromArtifact(row: ShareholdingRow | null): OwnershipSnapshot | null {
       series: row.pledge == null ? [] : [{ label: row.pledgeAsOf ?? row.asOf, promoter: row.promoter, pledge: row.pledge }],
     },
     fetchedAt: row.fetchedAt,
+    source: row.sources?.shareholding ?? null,
+    fiiSeries: row.fiiSeries,
+    diiSeries: row.diiSeries,
   };
 }
 
