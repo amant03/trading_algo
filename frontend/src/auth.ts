@@ -5,11 +5,15 @@ import { setWatchlistProfile, syncWatchlist } from './ws';
 import {
   LOCAL_TOKEN_PREFIX,
   LocalAuthError,
+  changeLocalPassword,
   createLocalAccount,
+  deleteLocalAccount,
   findLocalAccount,
+  listLocalAccounts,
   toAuthUser,
   updateLocalAccount,
   verifyLocalAccount,
+  type LocalAccountSummary,
 } from './lib/localAccounts';
 
 // When the build carries a backend origin (VITE_API_URL) the Fastify API is
@@ -20,7 +24,7 @@ const API_ORIGIN: string = import.meta.env.VITE_API_URL ?? '';
 /** True when profiles live in this browser rather than on a hosted API. */
 export const accountsAreLocal = !API_ORIGIN;
 
-const authPath = (op: 'signup' | 'login' | 'logout' | 'me'): string =>
+const authPath = (op: 'signup' | 'login' | 'logout' | 'me' | 'password'): string =>
   API_ORIGIN ? `/auth/${op}` : `/api/auth?op=${op}`;
 
 const UNAVAILABLE_MSG =
@@ -93,6 +97,11 @@ interface AuthState {
   logout: () => void;
   refresh: () => Promise<void>;
   setOnboarded: () => Promise<void>;
+  updateDisplayName: (displayName: string) => Promise<boolean>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
+  switchProfile: (id: number, password: string) => Promise<boolean>;
+  deleteProfile: (password: string) => Promise<boolean>;
+  listProfiles: () => LocalAccountSummary[];
   setError: (e: string | null) => void;
 }
 
@@ -236,6 +245,111 @@ export const useAuth = create<AuthState>((set, get) => ({
       // offline — walkthrough state just won't persist server-side
     }
   },
+
+  updateDisplayName: async (displayName) => {
+    const { token, user } = get();
+    const name = displayName.trim().slice(0, 80);
+    if (!token || !user) {
+      set({ error: 'Log in to edit your profile.' });
+      return false;
+    }
+    if (!name) {
+      set({ error: 'Display name cannot be empty.' });
+      return false;
+    }
+    set({ busy: true, error: null });
+    if (accountsAreLocal || isLocalToken(token)) {
+      const updated = updateLocalAccount(user.id, { displayName: name });
+      if (!updated) {
+        set({ busy: false, error: 'Profile not found on this device.' });
+        return false;
+      }
+      set({ user: toAuthUser(updated), busy: false });
+      return true;
+    }
+    try {
+      const r = await apiPatch<{ user: AuthUser }>(authPath('me'), { displayName: name });
+      set({ user: r.user, busy: false });
+      return true;
+    } catch (e) {
+      set({ busy: false, error: failureMessage(e) });
+      return false;
+    }
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    const { token, user } = get();
+    if (!token || !user) {
+      set({ error: 'Log in to change your password.' });
+      return false;
+    }
+    set({ busy: true, error: null });
+    if (accountsAreLocal || isLocalToken(token)) {
+      try {
+        await changeLocalPassword(user.id, currentPassword, newPassword);
+        set({ busy: false });
+        return true;
+      } catch (e) {
+        set({ busy: false, error: failureMessage(e) });
+        return false;
+      }
+    }
+    try {
+      await apiPost(authPath('password'), { currentPassword, newPassword });
+      set({ busy: false });
+      return true;
+    } catch (e) {
+      set({ busy: false, error: failureMessage(e) });
+      return false;
+    }
+  },
+
+  switchProfile: async (id, password) => {
+    if (!accountsAreLocal) {
+      set({ error: 'Profile switching is available for device profiles.' });
+      return false;
+    }
+    set({ busy: true, error: null });
+    try {
+      const target = findLocalAccount(id);
+      if (!target) throw new LocalAuthError('no-account', 'That profile no longer exists on this device.');
+      const record = await verifyLocalAccount(target.email, password);
+      const token = localToken(record.id);
+      const user = toAuthUser(record);
+      persist(token);
+      setWatchlistProfile(record.id);
+      set({ token, user, ready: true, busy: false });
+      return true;
+    } catch (e) {
+      set({ busy: false, error: failureMessage(e) });
+      return false;
+    }
+  },
+
+  deleteProfile: async (password) => {
+    const { token, user } = get();
+    if (!token || !user) {
+      set({ error: 'Log in first.' });
+      return false;
+    }
+    if (!(accountsAreLocal || isLocalToken(token))) {
+      set({ error: 'Account deletion is not available for synced profiles yet.' });
+      return false;
+    }
+    set({ busy: true, error: null });
+    try {
+      await deleteLocalAccount(user.id, password);
+      persist(null);
+      setWatchlistProfile(null);
+      set({ token: null, user: null, ready: true, busy: false, error: null });
+      return true;
+    } catch (e) {
+      set({ busy: false, error: failureMessage(e) });
+      return false;
+    }
+  },
+
+  listProfiles: () => (accountsAreLocal || isLocalToken(get().token) ? listLocalAccounts() : []),
 
   setError: (e) => set({ error: e }),
 }));

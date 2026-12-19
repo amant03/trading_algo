@@ -9,12 +9,17 @@ export default function Signup() {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
 
   const next = params.get('next') || '/';
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (password !== confirm) {
+      setError('Passwords do not match.');
+      return;
+    }
     const ok = await signup(email.trim(), password, displayName.trim() || undefined);
     if (ok) navigate(next.startsWith('/') ? next : '/', { replace: true });
   };
@@ -51,7 +56,7 @@ export default function Signup() {
               required
             />
           </div>
-          <div style={{ marginBottom: 16 }}>
+          <div style={{ marginBottom: 12 }}>
             <label>Password <span className="dim">(8+ characters)</span></label>
             <input
               className="input"
@@ -60,6 +65,19 @@ export default function Signup() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 8 characters"
+              minLength={8}
+              required
+            />
+          </div>
+          <div style={{ marginBottom: 16 }}>
+            <label>Confirm password</label>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              placeholder="Repeat your password"
               minLength={8}
               required
             />

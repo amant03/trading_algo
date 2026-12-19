@@ -27,7 +27,7 @@
 // than choking on the SPA catch-all's HTML. Same JSON shape in, same JSON
 // shape (and status) out — the token/session contract is untouched.
 
-const OPS = new Set(['signup', 'login', 'logout', 'me']);
+const OPS = new Set(['signup', 'login', 'logout', 'me', 'password']);
 const METHODS = new Set(['GET', 'POST', 'PATCH']);
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
