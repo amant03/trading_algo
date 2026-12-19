@@ -6,7 +6,7 @@ export default function Login() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { login, busy, error, setError } = useAuth();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(params.get('email') ?? '');
   const [password, setPassword] = useState('');
 
   const next = params.get('next') || '/';

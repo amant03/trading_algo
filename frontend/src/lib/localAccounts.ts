@@ -201,7 +201,9 @@ export function updateLocalAccount(
   if (!found) return null;
   const next: LocalAccountRecord = {
     ...found,
-    ...(patch.displayName !== undefined ? { displayName: patch.displayName.trim().slice(0, 80) } : {}),
+    ...(patch.displayName !== undefined
+      ? { displayName: patch.displayName.trim().slice(0, 80) || defaultDisplayName(found.email) }
+      : {}),
     ...(patch.hasOnboarded !== undefined ? { hasOnboarded: Boolean(patch.hasOnboarded) } : {}),
   };
   writeAccounts(
@@ -209,6 +211,80 @@ export function updateLocalAccount(
     accounts.map((account) => (account.id === id ? next : account)),
   );
   return next;
+}
+
+export interface LocalAccountSummary {
+  id: number;
+  email: string;
+  displayName: string;
+  createdAt: number;
+  lastLoginAt: number | null;
+  hasOnboarded: boolean;
+}
+
+/** All profiles stored on this device, without salts or password hashes. */
+export function listLocalAccounts(storage?: StorageLike | null): LocalAccountSummary[] {
+  const store = resolveStorage(storage);
+  if (!store) return [];
+  return readAccounts(store)
+    .map(({ id, email, displayName, createdAt, lastLoginAt, hasOnboarded }) => ({
+      id,
+      email,
+      displayName,
+      createdAt,
+      lastLoginAt,
+      hasOnboarded,
+    }))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function changeLocalPassword(
+  id: number,
+  currentPassword: string,
+  newPassword: string,
+  storage?: StorageLike | null,
+): Promise<LocalAccountRecord> {
+  const store = requiredStorage(storage);
+  const accounts = readAccounts(store);
+  const found = accounts.find((account) => account.id === id);
+  if (!found) throw new LocalAuthError('no-account', 'Profile not found on this device.');
+  const currentHash = await passwordHash(currentPassword ?? '', base64ToBytes(found.salt), found.iterations);
+  if (currentHash !== found.hash) {
+    throw new LocalAuthError('bad-password', 'Current password is incorrect.');
+  }
+  if ((newPassword ?? '').length < 8) {
+    throw new LocalAuthError('weak-password', 'New password must be at least 8 characters.');
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await passwordHash(newPassword, salt, ITERATIONS);
+  const next: LocalAccountRecord = {
+    ...found,
+    salt: bytesToBase64(salt),
+    hash,
+    iterations: ITERATIONS,
+  };
+  writeAccounts(
+    store,
+    accounts.map((account) => (account.id === id ? next : account)),
+  );
+  return next;
+}
+
+export async function deleteLocalAccount(
+  id: number,
+  password: string,
+  storage?: StorageLike | null,
+): Promise<void> {
+  const store = requiredStorage(storage);
+  const accounts = readAccounts(store);
+  const found = accounts.find((account) => account.id === id);
+  if (!found) throw new LocalAuthError('no-account', 'Profile not found on this device.');
+  const hash = await passwordHash(password ?? '', base64ToBytes(found.salt), found.iterations);
+  if (hash !== found.hash) throw new LocalAuthError('bad-password', 'Password is incorrect.');
+  writeAccounts(
+    store,
+    accounts.filter((account) => account.id !== id),
+  );
 }
 
 export function toAuthUser(record: LocalAccountRecord): AuthUser {

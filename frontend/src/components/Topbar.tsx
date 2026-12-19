@@ -137,6 +137,15 @@ function ProfileMenu() {
                 <span className="profile-menu-name">{user.displayName}</span>
                 <span className="profile-menu-email">{user.email}</span>
               </div>
+              <Link to="/profile" role="menuitem" className="profile-menu-item" onClick={close}>
+                Profile
+              </Link>
+              <Link to="/watchlist" role="menuitem" className="profile-menu-item" onClick={close}>
+                Watchlist
+              </Link>
+              <Link to="/profile#profiles" role="menuitem" className="profile-menu-item" onClick={close}>
+                Switch profile
+              </Link>
               <button
                 type="button"
                 role="menuitem"

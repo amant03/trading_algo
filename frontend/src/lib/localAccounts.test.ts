@@ -1,7 +1,10 @@
 import {
   LocalAuthError,
+  changeLocalPassword,
   createLocalAccount,
+  deleteLocalAccount,
   findLocalAccount,
+  listLocalAccounts,
   normalizeEmail,
   toAuthUser,
   updateLocalAccount,
@@ -76,6 +79,27 @@ async function main(): Promise<void> {
   const second = await createLocalAccount({ email: 'second@example.com', password: 'second pass' }, storage);
   assert(second.id === 2, 'ids increment');
   assert(second.displayName === 'second', 'second default name');
+
+  const listed = listLocalAccounts(storage);
+  assert(listed.length === 2, 'lists every profile on the device');
+  assert(listed[0].email === 'aman@example.com' && listed[1].email === 'second@example.com', 'profile order');
+  assert(!JSON.stringify(listed).includes('hash') && !JSON.stringify(listed).includes('salt'), 'summary hides secrets');
+
+  const blankName = updateLocalAccount(created.id, { displayName: '   ' }, storage);
+  assert(blankName?.displayName === 'aman', 'blank display name falls back to the email prefix');
+
+  await rejects(changeLocalPassword(created.id, 'wrong password', 'new password', storage), 'bad-password');
+  await rejects(changeLocalPassword(created.id, 'correct horse', 'short', storage), 'weak-password');
+  await changeLocalPassword(created.id, 'correct horse', 'new password', storage);
+  await rejects(verifyLocalAccount('aman@example.com', 'correct horse', storage), 'bad-password');
+  const afterChange = await verifyLocalAccount('aman@example.com', 'new password', storage);
+  assert(afterChange.id === created.id, 'new password logs in to the same profile');
+
+  await rejects(deleteLocalAccount(second.id, 'wrong password', storage), 'bad-password');
+  await deleteLocalAccount(second.id, 'second pass', storage);
+  assert(listLocalAccounts(storage).length === 1, 'delete removes only the selected profile');
+  assert(findLocalAccount(second.id, storage) === null, 'deleted profile is gone');
+  assert(findLocalAccount(created.id, storage) !== null, 'other profile survives');
 
   console.log('localAccounts ok');
 }

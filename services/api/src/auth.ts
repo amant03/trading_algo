@@ -275,6 +275,26 @@ async function doPatchMe(userId: number, patch: { displayName?: string; hasOnboa
   return { status: 200, body: { user, accountId } };
 }
 
+async function doChangePassword(
+  userId: number,
+  currentIn: string,
+  nextIn: string,
+): Promise<HandlerResult> {
+  const current = currentIn ?? '';
+  const next = nextIn ?? '';
+  if (next.length < 8) {
+    return { status: 400, body: { error: 'new password must be at least 8 characters' } };
+  }
+  const rows = await query<UserRow>('SELECT * FROM users WHERE id = $1', [userId]);
+  const row = rows.rows[0];
+  if (!row?.password_hash || !(await verifyPassword(current, row.password_hash))) {
+    return { status: 401, body: { error: 'current password is incorrect' } };
+  }
+  const passwordHash = await hashPassword(next);
+  await query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, userId]);
+  return { status: 200, body: { ok: true } };
+}
+
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   // Boot guard: production must never sign session tokens with the well-known
   // dev secret (anyone could forge one). Throwing here means the API refuses
@@ -302,6 +322,19 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const r = await doGetMe(req.user!.id);
     return reply.code(r.status).send(r.body);
   });
+
+  app.post<{ Body: { currentPassword?: string; newPassword?: string } }>(
+    '/auth/password',
+    { preHandler: requireAuth },
+    async (req, reply) => {
+      const r = await doChangePassword(
+        req.user!.id,
+        req.body?.currentPassword ?? '',
+        req.body?.newPassword ?? '',
+      );
+      return reply.code(r.status).send(r.body);
+    },
+  );
 
   app.patch<{ Body: { displayName?: string; hasOnboarded?: boolean } }>(
     '/auth/me',
