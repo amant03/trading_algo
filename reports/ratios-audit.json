@@ -1,0 +1,1701 @@
+{
+  "generatedAt": "2026-12-19T09:43:39.670Z",
+  "universe": 1398,
+  "artifactRows": 1205,
+  "issues": [
+    {
+      "symbol": "M&M",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GVT&D",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "M&MFIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "J&KBANK",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARE&M",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GMRP&UI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ELPROINTL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "DRAGARWQ",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHUKRAPHAR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ATOMBERG",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PRISMOYO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "FIBE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LALBABA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "INCRDFIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VERITASFIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TANFACIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MEHTAHITEC",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MILEGEARS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GUJVICTORY",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SKCIL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "INTEGRIS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TIERAMET",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TMCINDIA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TRAVELPLUS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ENCUBE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MONOMARK",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SWARA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MATANGI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "FOODLINK",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "INFINIUM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SPECTSTM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MAFATIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HEGRAPHITE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MAHACOAL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CRYSTALCP",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "OLIL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MITSU",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BLUECLOUDS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "JKSHAH",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ESFL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VEEFIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BRIGHTOUTD",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BAHETI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BCSSL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ENNATURE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "IGLSPIRITS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MKJEWELS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BLSPOLY",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SFCTECH",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "EDELALTS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "INDTONER",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARHAM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "JPL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PARASHLTH",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KHAZANCHI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SUDARSHAN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BONFIG",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SMT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TONBO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ZETWERK",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "IIRM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "FUSIONCX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HDFIRE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LANCER",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BELDING",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AGOL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TRIVENIPT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "JYOTIRES",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "NITYAS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VNL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHAHINVEST",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SRIT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ACEVECTOR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GERMAN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ORIENTCABL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "RUNWALENTR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AONESTEELS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MONEYVIEW",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ADROITIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARMEE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ELEVATE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GSPLTRANS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SWASTIKAIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VARMORA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PARIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "UDAYJEW",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SONA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HEROMOTORS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "JSIPL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SSRETAIL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VTMLTD",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MANIKA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VEEGALAND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARCIL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KARAMTARA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LCCPROJECT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MPIMANIPAL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "RENTOMOJO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "STEAMHOUSE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GLASSWALL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KANOHAR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PRASOLCHEM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PRANAV",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "DOLLEX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "DEEPA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MOMSBELIEF",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PRIORITY",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ANNU",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HTEL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SKYWAYS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHANKESH",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SUNSHINE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ACGL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ADDIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ADVIKCA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ALFREDHE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ALUFLUOR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AMAL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AMARJOTHI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ANDREWYU",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ANSALBU",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "APOORVA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARCL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARYAMAN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ASIANTNE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ASSAMENT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AUSTENG",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AVANCE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AXTEL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AZADIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BENARAS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BPLPHARMA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BRAHMINFRA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BRAHMVIRAT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "BRIGHTBR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CFEL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CGVAK",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CHEMCRUX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "COMPEAU",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CRAVATEX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CRSL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "DEEP",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "DHABRIYA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "DHATRE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "EASTWEST",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "EBIX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ECORECO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "EKI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "EMPIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ENKEIWHEL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GKB",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HAMPTON",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HAZOOR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HBPOR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HINDADH",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HINDALUMI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "HRYNSHP",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "INDOKEM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "IPRINGLTD",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ISTLTD",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ITL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "JENBURPH",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KAMANWALA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KANCOTEA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KDGREEN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KJMCFIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "KSE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LADDERUP",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LAKSHMIMIL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LEENEE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LKPSEC",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "LOTUSCHO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MAKERSL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MEDICAPQ",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MIIL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MINALIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MKEXIM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MLKFOOD",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MOHITE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MPDL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MSL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MUKESHB",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "MYSORPETRO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "NICCOPAR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "NTCIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ODYCORP",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ONEGLOBAL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ONIXSOLAR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "OPTIFIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ORIRAIL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PACIFICI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PANCHMAHQ",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PANORAMA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PARNAXLAB",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PBMPOLY",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PERMAGN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PHOENXINTL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "POEL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "POLYSPIN",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "PRISMX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "RRECL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "RTSPOWR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SAB",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SAICAPI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SAMBANDAM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SAYAJIIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SEKURITIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SGLRES",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SGRL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHERVANI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHILGRAVQ",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHIVAAGRO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHIVACEM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHRADDHA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHRJAGP",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SIEL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SIMPLXREA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SPELS",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SRIKPRIND",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "STLSTRINF",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SUMEDHA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SUNLOC",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SUNRAKSHAK",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SUNSHIEL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SUPTANERY",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SVGLOBAL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SWARNSAR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SWISSMLTRY",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TANAA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TERAI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TGVSL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TOYAMSL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TRANSCOR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TRITONV",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TUTIALKA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "UPHOT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VADILENT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VASUPRADA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VEDAVAAG",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VGCL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VIJSOLX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VIRTUALG",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VISHAL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VIVOBIOT",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VOITHPAPR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "WATERBASE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "WHBRADY",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "YOGI",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SHUKRAMED",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "TECHNOCRAF",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "SWARAJ",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ANNAPURNA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ARDEE",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "FERMENTA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "XTRANET",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CPL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "ALPINETEX",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "RIR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "GYFTR",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AASTHA",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "AGL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "CSM",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "RAMBHAJO",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    },
+    {
+      "symbol": "VOEPL",
+      "severity": "warning",
+      "code": "missing",
+      "detail": "no artifact row (symbol may not exist on Finology)"
+    }
+  ],
+  "sample": [
+    {
+      "symbol": "PFC",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "VARROC",
+      "status": "mismatch",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": [
+        "value diff price to cash flow: 19.55 vs 18.67"
+      ]
+    },
+    {
+      "symbol": "CUB",
+      "status": "mismatch",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": [
+        "value diff peg ratio: 0.82 vs 0.78"
+      ]
+    },
+    {
+      "symbol": "KMEW",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "TTKPRESTIG",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "EQUITASBNK",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "ASTERDM",
+      "status": "mismatch",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": [
+        "value diff price to cash flow: 172.76 vs 200.46"
+      ]
+    },
+    {
+      "symbol": "HONAUT",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "VOLTAMP",
+      "status": "ok",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": []
+    },
+    {
+      "symbol": "FMGOETZE",
+      "status": "mismatch",
+      "cards": 8,
+      "essentials": 16,
+      "liveSource": "live",
+      "notes": [
+        "value diff price to cash flow: 7.86 vs 7.36"
+      ]
+    }
+  ],
+  "blocked": [
+    {
+      "symbol": "HAMPTON",
+      "status": "blocked",
+      "cards": 0,
+      "essentials": 0,
+      "notes": [
+        "artifact row missing"
+      ]
+    },
+    {
+      "symbol": "GYFTR",
+      "status": "blocked",
+      "cards": 0,
+      "essentials": 0,
+      "notes": [
+        "artifact row missing"
+      ]
+    }
+  ]
+}
