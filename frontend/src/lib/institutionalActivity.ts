@@ -100,6 +100,16 @@ function magnitude(valueCr: number | null, deltaPp: number | null): number {
   return Math.abs(deltaPp ?? 0) * 100;
 }
 
+/** One stock's latest quarterly ownership estimate, if covered. */
+export function stockActivity(
+  activity: InstitutionalActivity | null | undefined,
+  symbol: string,
+): InstitutionalStock | null {
+  const key = symbol.trim().toUpperCase();
+  if (!activity || !key) return null;
+  return activity.stocks.find((stock) => stock.symbol.toUpperCase() === key) ?? null;
+}
+
 /** Stocks with the largest estimated rupee addition/reduction for one side. */
 export function topStocks(
   activity: InstitutionalActivity,

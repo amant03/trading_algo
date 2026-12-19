@@ -8,7 +8,6 @@ import {
   summarizeFlows,
   type FiiDiiFile,
   type FlowDay,
-  type FlowStreak,
 } from '../lib/fiiDii';
 import {
   fmtCr,
@@ -32,27 +31,40 @@ import {
   type FlowWindowId,
   type SectorFlowsArtifact,
 } from '../lib/sectorFlows';
-import type { SectorDealTarget } from '../lib/namedDeals';
+import {
+  dealDate,
+  fmtQty as fmtDealQty,
+  fmtValue as fmtDealValue,
+  loadNamedDeals,
+  type NamedDealsArtifact,
+  type SectorDealTarget,
+} from '../lib/namedDeals';
+import { selectNamedDeals } from '../lib/institutionalDeals';
 
 const MOVE_LIMIT = 5;
-
-const cr = (n: number | null | undefined): string =>
-  n == null || !Number.isFinite(n)
-    ? '—'
-    : `${n >= 0 ? '+' : '−'}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })} cr`;
+const SECTOR_LIMIT = 3;
+const DEAL_LIMIT = 8;
 
 const signCls = (n: number | null | undefined): string => (n == null ? '' : n > 0 ? 'up' : n < 0 ? 'down' : '');
 
-function streakText(streak: FlowStreak): string {
-  if (streak.days < 2 || streak.direction === 'flat') return 'No clear run';
-  return `${streak.days} ${streak.direction === 'buy' ? 'buying' : 'selling'} sessions`;
-}
-
-function dayRange(days: FlowDay[]): string {
+function dayRange(days: FlowDay[], short = false): string {
   if (!days.length) return '—';
   const first = days[0].date;
   const last = days[days.length - 1].date;
-  return first === last ? flowDate(last) : `${shortDate(first)} → ${flowDate(last)}`;
+  if (first === last) return short ? shortDate(last) : flowDate(last);
+  return short ? `${shortDate(first)} to ${shortDate(last)}` : `${shortDate(first)} to ${flowDate(last)}`;
+}
+
+function CashRow({ label, fii, dii }: { label: string; fii: number | null; dii: number | null }) {
+  return (
+    <div className="bm-cash-row">
+      <span>{label}</span>
+      <div className="bm-cash-values">
+        <b className={`mono ${signCls(fii)}`}>FII {fmtCr(fii)}</b>
+        <b className={`mono ${signCls(dii)}`}>DII {fmtCr(dii)}</b>
+      </div>
+    </div>
+  );
 }
 
 function MoveRow({ stock, kind, rank }: { stock: InstitutionalStock; kind: Institution; rank: number }) {
@@ -69,11 +81,6 @@ function MoveRow({ stock, kind, rank }: { stock: InstitutionalStock; kind: Insti
       <span className="bm-move-value">
         <b className={signCls(value)}>{fmtCr(value)}</b>
         <small className="mono">{fmtQty(qty)} · {fmtPp(delta)}</small>
-        {stock.from && stock.to ? (
-          <small className="bm-move-window">
-            {stock.from} → {stock.to}
-          </small>
-        ) : null}
       </span>
     </StockLink>
   );
@@ -108,14 +115,16 @@ function SectorRankList({
   window,
   kind,
   side,
+  limit,
   onOpenSector,
 }: {
   window: FlowWindow;
   kind: Institution;
   side: 'buy' | 'sell';
+  limit: number;
   onOpenSector: (target: SectorDealTarget) => void;
 }) {
-  const { rows, label } = rankSectors(window, kind, side, 4);
+  const { rows, label } = rankSectors(window, kind, side, limit);
   return (
     <div className={`bm-rank ${side}`}>
       <div className="bm-rank-head">{label}</div>
@@ -158,8 +167,13 @@ export default function FiiDiiPanel() {
   const [file, setFile] = useState<FiiDiiFile | null>(null);
   const [activity, setActivity] = useState<InstitutionalActivity | null>(null);
   const [flows, setFlows] = useState<SectorFlowsArtifact | null>(null);
+  const [deals, setDeals] = useState<NamedDealsArtifact | null>(null);
+  const [dealsLoaded, setDealsLoaded] = useState(false);
   const [dealTarget, setDealTarget] = useState<SectorDealTarget | null>(null);
   const [windowId, setWindowId] = useState<FlowWindowId>('1w');
+  const [stockView, setStockView] = useState<'daily' | 'quarterly'>('daily');
+  const [inst, setInst] = useState<Institution>('fii');
+  const [dealSide, setDealSide] = useState<MoveSide>('buy');
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -175,6 +189,15 @@ export default function FiiDiiPanel() {
     loadSectorFlows().then((data) => {
       if (live && data) setFlows(data);
     });
+    loadNamedDeals()
+      .then((data) => {
+        if (!live) return;
+        setDeals(data);
+        setDealsLoaded(true);
+      })
+      .catch(() => {
+        if (live) setDealsLoaded(true);
+      });
     return () => {
       live = false;
     };
@@ -182,6 +205,10 @@ export default function FiiDiiPanel() {
 
   const summary = useMemo(() => (file ? summarizeFlows(file) : null), [file]);
   const days = useMemo(() => (file ? cashDays(file.days) : []), [file]);
+  const dealSelection = useMemo(
+    () => selectNamedDeals(deals, inst, dealSide, 5, DEAL_LIMIT),
+    [deals, inst, dealSide],
+  );
 
   if (!file || !summary) {
     return (
@@ -205,8 +232,14 @@ export default function FiiDiiPanel() {
   const windows = flows?.windows ?? [];
   const activeWindow = windows.find((item) => item.id === windowId) ?? windows[0] ?? null;
   const quarterLabel = activity
-    ? `${activity.from ?? 'Prior quarter'} → ${activity.asOf ?? 'latest quarter'}`
+    ? `${activity.from ?? 'Prior quarter'} to ${activity.asOf ?? 'latest quarter'}`
     : 'Latest quarterly filings';
+  const sideLabel = dealSide === 'buy' ? 'Bought' : 'Sold';
+  const dealWindow = (() => {
+    const { from, to } = dealSelection.window;
+    if (!from || !to) return 'Latest sessions';
+    return from === to ? shortDate(to) : `${shortDate(from)} to ${shortDate(to)}`;
+  })();
 
   return (
     <div className="panel bm-panel">
@@ -214,48 +247,23 @@ export default function FiiDiiPanel() {
         <div className="bm-block-head">
           <div>
             <h4 id="bm-cash-title">Cash market</h4>
-            <p className="bm-sub">Latest session · {latest.fDate}. Net ₹ crore.</p>
           </div>
-          <span className="bm-stamp">Updated {formatIst(file.generatedAt)} IST</span>
+          <span className="bm-stamp">
+            Net ₹ crore · {latest.fDate} · updated {formatIst(file.generatedAt)} IST
+          </span>
         </div>
-        <div className="bm-cash-grid">
-          <div className="bm-cash-cell">
-            <span>FII net · {latest.fDate}</span>
-            <b className={`mono ${signCls(latest.fiiCash)}`}>{cr(latest.fiiCash)}</b>
-            <small>{streakText(summary.fiiStreak)}</small>
-          </div>
-          <div className="bm-cash-cell">
-            <span>DII net · {latest.fDate}</span>
-            <b className={`mono ${signCls(latest.diiCash)}`}>{cr(latest.diiCash)}</b>
-            <small>{streakText(summary.diiStreak)}</small>
-          </div>
-          <div className="bm-cash-cell">
-            <span>Last 5 sessions · {dayRange(last5)}</span>
-            <b className="mono">
-              <span className={signCls(summary.fii5d)}>FII {cr(summary.fii5d)}</span>
-              {' · '}
-              <span className={signCls(summary.dii5d)}>DII {cr(summary.dii5d)}</span>
-            </b>
-          </div>
-          <div className="bm-cash-cell">
-            <span>Last 20 sessions · {dayRange(last20)}</span>
-            <b className="mono">
-              <span className={signCls(summary.fii20d)}>FII {cr(summary.fii20d)}</span>
-              {' · '}
-              <span className={signCls(summary.dii20d)}>DII {cr(summary.dii20d)}</span>
-            </b>
-          </div>
+        <div className="bm-cash-list">
+          <CashRow label={`Latest session · ${latest.fDate}`} fii={latest.fiiCash} dii={latest.diiCash} />
+          <CashRow label={`Last 5 sessions · ${dayRange(last5, true)}`} fii={summary.fii5d} dii={summary.dii5d} />
+          <CashRow label={`Last 20 sessions · ${dayRange(last20, true)}`} fii={summary.fii20d} dii={summary.dii20d} />
         </div>
       </section>
 
       <section className="bm-block" aria-labelledby="bm-sectors-title">
         <div className="bm-block-head">
           <div>
-            <h4 id="bm-sectors-title">Buying and selling by sector</h4>
-            <p className="bm-sub">
-              Estimated split anchored to the reported market-wide net. Click a sector to see named NSE bulk and
-              block deals with date, client, quantity and price.
-            </p>
+            <h4 id="bm-sectors-title">By sector</h4>
+            <p className="bm-sub">Model split of the cash net. Click a sector for named NSE deals.</p>
           </div>
           {windows.length ? (
             <div className="bm-window-tabs" role="tablist" aria-label="Sector flow window">
@@ -298,16 +306,25 @@ export default function FiiDiiPanel() {
                       <span className={`mono ${signCls(total)}`}>{fmtCr(total)}</span>
                     </header>
                     <div className="bm-rank-grid">
-                      <SectorRankList window={activeWindow} kind={institution} side="buy" onOpenSector={setDealTarget} />
-                      <SectorRankList window={activeWindow} kind={institution} side="sell" onOpenSector={setDealTarget} />
+                      <SectorRankList
+                        window={activeWindow}
+                        kind={institution}
+                        side="buy"
+                        limit={SECTOR_LIMIT}
+                        onOpenSector={setDealTarget}
+                      />
+                      <SectorRankList
+                        window={activeWindow}
+                        kind={institution}
+                        side="sell"
+                        limit={SECTOR_LIMIT}
+                        onOpenSector={setDealTarget}
+                      />
                     </div>
                   </article>
                 );
               })}
             </div>
-            <p className="bm-note">
-              {flows?.note} {flows?.method}
-            </p>
           </>
         ) : (
           <p className="hint bm-empty">Sector flow detail is not available right now.</p>
@@ -317,57 +334,166 @@ export default function FiiDiiPanel() {
       <section className="bm-block" aria-labelledby="bm-stocks-title">
         <div className="bm-block-head">
           <div>
-            <h4 id="bm-stocks-title">Top 5 stocks bought and sold</h4>
-            <p className="bm-sub">
-              {activity
-                ? `Quarterly shareholding change · ${quarterLabel} · ${activity.coverage} covered names · compiled ${formatIst(activity.generatedAt)} IST. Each row compares that company’s two latest filings.`
-                : 'Quarterly ownership detail is still building for the liquid universe.'}
-            </p>
+            <h4 id="bm-stocks-title">Stocks bought and sold</h4>
+            <p className="bm-sub">Daily named NSE large deals. Quarterly FII/DII holding changes after filings.</p>
+          </div>
+          <div className="bm-window-tabs" role="tablist" aria-label="Stock view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stockView === 'daily'}
+              className={stockView === 'daily' ? 'on' : ''}
+              onClick={() => setStockView('daily')}
+            >
+              Daily deals
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stockView === 'quarterly'}
+              className={stockView === 'quarterly' ? 'on' : ''}
+              onClick={() => setStockView('quarterly')}
+            >
+              Quarterly holdings
+            </button>
           </div>
         </div>
 
-        {activity ? (
-          <>
-            <div className="bm-stock-groups">
-              {(['fii', 'dii'] as const).map((institution) => (
-                <div className="bm-stock-group" key={institution}>
-                  <div className="bm-inst-title">
-                    <b>{institution.toUpperCase()}</b>
-                    <span className="hint">{quarterLabel}</span>
-                  </div>
-                  <div className="bm-move-grid">
-                    <MoveColumn
-                      title="Bought"
-                      stocks={topStocks(activity, institution, 'buy', MOVE_LIMIT)}
-                      kind={institution}
-                      side="buy"
-                    />
-                    <MoveColumn
-                      title="Sold"
-                      stocks={topStocks(activity, institution, 'sell', MOVE_LIMIT)}
-                      kind={institution}
-                      side="sell"
-                    />
-                  </div>
-                </div>
+        <div className="bm-stock-controls">
+          <div className="bm-window-tabs" role="tablist" aria-label="Institution">
+            {(['fii', 'dii'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="tab"
+                aria-selected={inst === option}
+                className={inst === option ? 'on' : ''}
+                onClick={() => setInst(option)}
+              >
+                {option.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          {stockView === 'daily' ? (
+            <div className="bm-window-tabs" role="tablist" aria-label="Deal side">
+              {(['buy', 'sell'] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="tab"
+                  aria-selected={dealSide === option}
+                  className={dealSide === option ? 'on' : ''}
+                  onClick={() => setDealSide(option)}
+                >
+                  {option === 'buy' ? 'Bought' : 'Sold'}
+                </button>
               ))}
             </div>
-            <p className="bm-note">{activity.basis}</p>
+          ) : null}
+          <span className="bm-stock-meta">
+            {stockView === 'daily' ? dealWindow : quarterLabel}
+          </span>
+        </div>
+
+        {stockView === 'daily' ? (
+          !dealsLoaded ? (
+            <p className="hint bm-empty">Loading named NSE deals…</p>
+          ) : !deals ? (
+            <p className="hint bm-empty">Named NSE deals are not available right now.</p>
+          ) : dealSelection.deals.length === 0 ? (
+            <p className="hint bm-empty">
+              No {inst.toUpperCase()} {sideLabel.toLowerCase()} bulk or block deal in {dealWindow}.
+            </p>
+          ) : (
+            <>
+              <p className="bm-deals-line">
+                <span>
+                  <b>
+                    {inst.toUpperCase()} {sideLabel.toLowerCase()}
+                  </b>{' '}
+                  · {dealSelection.totalCount} {dealSelection.totalCount === 1 ? 'deal' : 'deals'} ·{' '}
+                  {fmtDealValue(dealSelection.totalValueCr)}
+                </span>
+                <span>Top {DEAL_LIMIT} by value</span>
+              </p>
+              <div className="bm-deals-wrap">
+                <table className="bm-deals-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Stock</th>
+                      <th>Client</th>
+                      <th className="num">Qty</th>
+                      <th className="num">Price</th>
+                      <th className="num">Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dealSelection.deals.map((deal, index) => (
+                      <tr key={`${deal.symbol}-${deal.date}-${deal.client}-${deal.side}-${index}`}>
+                        <td className="mono">{dealDate(deal.date)}</td>
+                        <td>
+                          <StockLink symbol={deal.symbol}>{deal.symbol}</StockLink>
+                        </td>
+                        <td className="client" title={deal.client}>{deal.client}</td>
+                        <td className="num mono">{fmtDealQty(deal.qty)}</td>
+                        <td className="num mono">
+                          ₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="num mono">{fmtDealValue(deal.valueCr)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="bm-note">
+                NSE bulk/block deals only, after the close; FII/DII label inferred from client name. Not full daily
+                holdings.
+              </p>
+            </>
+          )
+        ) : activity ? (
+          <>
+            <div className="bm-move-grid">
+              <MoveColumn
+                title="Bought"
+                stocks={topStocks(activity, inst, 'buy', MOVE_LIMIT)}
+                kind={inst}
+                side="buy"
+              />
+              <MoveColumn
+                title="Sold"
+                stocks={topStocks(activity, inst, 'sell', MOVE_LIMIT)}
+                kind={inst}
+                side="sell"
+              />
+            </div>
+            <p className="bm-note">
+              Quarterly filings · {activity.coverage} stocks · compiled {formatIst(activity.generatedAt)} IST. Full
+              change per stock is on its stock page.
+            </p>
           </>
         ) : (
-          <p className="hint bm-empty">
-            The quarterly stock view grows as the nightly Screener.in batch fills the liquid universe. Daily cash flows
-            above are unaffected.
-          </p>
+          <p className="hint bm-empty">Quarterly ownership detail is still building.</p>
         )}
       </section>
 
-      <div className="bm-sources">
-        Sources: {file.sources.nsdl} · {file.sources.moneycontrol}
-        {activity ? ' · quarterly shareholding from Screener.in' : ''}
-        {flows?.source.reported ? ' · NSDL sector-wise FPI' : ''} · NSE large deals · updated{' '}
-        {formatIst(file.generatedAt)} IST
-      </div>
+      <details className="bm-method">
+        <summary>Method and sources</summary>
+        <div className="bm-method-body">
+          {flows ? (
+            <p>
+              {flows.note} {flows.method}
+            </p>
+          ) : null}
+          <p>
+            Sources: {file.sources.nsdl} · {file.sources.moneycontrol} · NSE bulk/block deals
+            {activity ? ' · Screener quarterly shareholding' : ''}
+            {flows?.source.reported ? ' · NSDL fortnightly sector FPI' : ''}. Updated{' '}
+            {formatIst(file.generatedAt)} IST.
+          </p>
+        </div>
+      </details>
 
       {activity ? (
         <SectorDealPopup activity={activity} target={dealTarget} onClose={() => setDealTarget(null)} />

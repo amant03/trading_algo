@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLive } from '../ws';
 import {
+  DIMENSION_LABELS,
+  DIMENSION_NOTES,
   ageText,
   ageTone,
   loadDataHealth,
   type DataHealth,
+  type DataHealthCheck,
+  type DataHealthDimension,
+  type DataHealthDimensionSummary,
 } from '../lib/dataHealth';
 import { usePageMeta } from '../seo';
-import './DataHealth.css';
 
 interface Probe {
   label: string;
@@ -16,11 +20,73 @@ interface Probe {
   ms: number | null;
 }
 
-function when(value: string | number | null): string {
+function when(value: string | number | null | undefined): string {
   if (value == null) return '—';
   const date = typeof value === 'number' ? new Date(value) : new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function day(value: string | number | null | undefined): string {
+  if (value == null) return '—';
+  const date = typeof value === 'number' ? new Date(value) : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function statusLabel(status: DataHealthCheck['status']): string {
+  if (status === 'pass') return 'Pass';
+  if (status === 'warn') return 'Review';
+  if (status === 'fail') return 'Fail';
+  return 'Skipped';
+}
+
+function CheckRow({ check }: { check: DataHealthCheck }) {
+  return (
+    <article className={`dh-check ${check.status}`}>
+      <div className="dh-check-head">
+        <div>
+          <h3>{check.label}</h3>
+          <div className="dh-check-meta">
+            {check.id} · {DIMENSION_LABELS[check.dimension] ?? check.dimension}
+          </div>
+        </div>
+        <span className={`dh-status ${check.status}`}>{statusLabel(check.status)}</span>
+      </div>
+      <p className="dh-check-desc">{check.description}</p>
+      <p className="dh-check-method">
+        <b>Check</b> {check.method} <b>Authority</b> {check.authority}
+      </p>
+      <div className="dh-check-counts">
+        <span><b>{check.passed}</b> / {check.evaluated} passed</span>
+        {check.errors > 0 && <span className="down"><b>{check.errors}</b> errors</span>}
+        {check.warnings > 0 && <span className="amber"><b>{check.warnings}</b> warnings</span>}
+        {check.note && <span className="dim">{check.note}</span>}
+      </div>
+      {check.examples.length > 0 && (
+        <details className="dh-check-examples">
+          <summary>Show examples ({check.examples.length}{check.failed > check.examples.length ? ` of ${check.failed}` : ''})</summary>
+          <ul>
+            {check.examples.map((example, index) => (
+              <li key={`${example.symbol ?? 'all'}-${example.field}-${index}`}>
+                <span className={`dh-sev ${example.severity}`}>{example.severity}</span>
+                {example.symbol && <b className="mono">{example.symbol}</b>}
+                <span className="dh-ex-field">{example.field}</span>
+                <span>{example.message}</span>
+                {(example.observed != null || example.expected != null) && (
+                  <span className="dh-ex-values">
+                    {example.observed != null && <>observed <code>{String(example.observed)}</code></>}
+                    {example.expected != null && <> expected <code>{String(example.expected)}</code></>}
+                  </span>
+                )}
+                {example.source && <span className="dh-ex-src">{example.source}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </article>
+  );
 }
 
 export default function DataHealthPage() {
@@ -36,8 +102,8 @@ export default function DataHealthPage() {
   });
 
   usePageMeta({
-    title: 'Data health, latency and accuracy | TradeAlgo',
-    description: 'Independent checks on artifact accuracy, quote arithmetic, freshness, API latency and page speed.',
+    title: 'Data accuracy, health and latency | TradeAlgo',
+    description: 'Automated accuracy, consistency, validity, freshness and provenance checks on the data shown on TradeAlgo.',
     path: '/data-health',
   });
 
@@ -105,58 +171,78 @@ export default function DataHealthPage() {
   const avgMs = avgProbe.length ? Math.round(avgProbe.reduce((sum, ms) => sum + ms, 0) / avgProbe.length) : null;
 
   if (loading) {
-    return <div className="empty">Running data-health checks…</div>;
+    return <div className="empty">Running data-accuracy checks…</div>;
   }
   if (!data) {
     return <div className="empty">The data-health report is not available yet.</div>;
   }
 
-  const accuracy = data.summary.errors === 0 && data.summary.quotes.failed === 0;
+  const checks = data.checks ?? [];
+  const passedChecks = checks.filter((check) => check.status === 'pass').length;
+  const failedChecks = checks.filter((check) => check.status === 'fail');
+  const warnedChecks = checks.filter((check) => check.status === 'warn');
+  const skippedChecks = checks.filter((check) => check.status === 'skip');
+  const score = data.summary.score ?? (checks.length
+    ? Math.round((passedChecks / Math.max(1, checks.length - skippedChecks.length)) * 100)
+    : 100);
+  const hasErrors = data.summary.errors > 0 || failedChecks.length > 0 || data.quotes.failed > 0;
+  const needsReview = warnedChecks.length > 0 || stale.length > 0 || data.summary.warnings > 0;
+  const tone = hasErrors ? 'bad' : needsReview ? 'watch' : 'good';
+  const badge = hasErrors
+    ? 'Accuracy checks failed'
+    : needsReview
+      ? 'Checks need review'
+      : 'All checks passed';
+  const dimensions: [DataHealthDimension, DataHealthDimensionSummary][] = [];
+  if (data.dimensions) {
+    for (const [key, row] of Object.entries(data.dimensions)) {
+      if (row && row.checks > 0) dimensions.push([key as DataHealthDimension, row]);
+    }
+  }
+  const provenance = data.provenance;
 
   return (
     <div className="data-health">
       <header className="dh-head">
         <div>
-          <h1>Is the data accurate, fresh and fast?</h1>
+          <h1>Data accuracy and health</h1>
           <p>
-            Structural validation, quote arithmetic, artifact freshness and live endpoint probes. Generated{' '}
-            {when(data.generatedAt)}.
+            Automated checks recompute and cross-reconcile the numbers shown across ~{data.coverage.analysis.toLocaleString('en-IN')} stocks.
+            Report generated {when(data.generatedAt)}.
           </p>
         </div>
-        <span className={`dh-badge ${accuracy ? 'good' : 'bad'}`}>
-          {accuracy ? 'All accuracy checks passed' : 'Checks need attention'}
-        </span>
+        <span className={`dh-badge ${tone}`}>{badge}</span>
       </header>
 
       <nav className="dh-jump" aria-label="Data health sections">
         <a href="#dh-accuracy">Accuracy</a>
+        <a href="#dh-checks">All checks</a>
+        <a href="#dh-provenance">Provenance</a>
         <a href="#dh-freshness">Freshness</a>
         <a href="#dh-latency">Latency</a>
         <a href="#dh-coverage">Coverage</a>
       </nav>
 
-      <section className="dh-kpis">
-        <article className="dh-kpi good">
-          <span>Accuracy</span>
-          <b>{data.summary.errors === 0 ? '0 errors' : `${data.summary.errors} errors`}</b>
-          <small>
-            {data.summary.present} files present · {data.summary.warnings} warnings
-          </small>
+      <section className="dh-kpis" aria-label="Data health summary">
+        <article className={`dh-kpi ${tone}`}>
+          <span>Data quality score</span>
+          <b>{score}/100</b>
+          <small>{checks.length ? `${passedChecks}/${checks.length - skippedChecks.length} checks passing` : 'Legacy report'}</small>
+        </article>
+        <article className={`dh-kpi ${failedChecks.length ? 'bad' : warnedChecks.length ? 'watch' : 'good'}`}>
+          <span>Accuracy checks</span>
+          <b>{failedChecks.length ? `${failedChecks.length} failing` : warnedChecks.length ? `${warnedChecks.length} to review` : 'Clean'}</b>
+          <small>{passedChecks} pass · {warnedChecks.length} warn · {failedChecks.length} fail · {skippedChecks.length} skipped</small>
+        </article>
+        <article className={`dh-kpi ${data.quotes.failed ? 'bad' : 'good'}`}>
+          <span>Quote arithmetic</span>
+          <b>{data.quotes.passed}/{data.quotes.sampled}</b>
+          <small>{data.quotes.failed ? `${data.quotes.failed} quotes need attention` : 'Price, range and change % agree'}</small>
         </article>
         <article className={`dh-kpi ${ageTone(displayQuoteAge)}`}>
           <span>Quote age</span>
           <b>{ageText(displayQuoteAge)}</b>
           <small>{liveAge != null ? 'Live relay feed' : quoteAge?.source ?? 'NSE quote overlay'}</small>
-        </article>
-        <article className={`dh-kpi ${avgMs != null && avgMs < 400 ? 'good' : avgMs != null && avgMs < 1200 ? 'watch' : 'bad'}`}>
-          <span>Artifact/API latency</span>
-          <b>{avgMs == null ? '—' : `${avgMs} ms`}</b>
-          <small>{probes.length} endpoints probed from this browser</small>
-        </article>
-        <article className={`dh-kpi ${nav.load != null && nav.load < 2500 ? 'good' : 'watch'}`}>
-          <span>Page speed</span>
-          <b>{nav.load == null ? '—' : `${nav.load} ms`}</b>
-          <small>DOM {nav.dom ?? '—'} ms · TTFB {nav.ttfb ?? '—'} ms</small>
         </article>
       </section>
 
@@ -169,12 +255,47 @@ export default function DataHealthPage() {
 
       <section id="dh-accuracy" className="dh-section">
         <div className="dh-section-head">
-          <h2>Accuracy checks</h2>
-          <span>
-            {data.quotes.passed}/{data.quotes.sampled} quotes passed arithmetic checks
-          </span>
+          <h2>Accuracy checks by dimension</h2>
+          <span>Rule pass rate, not a statistical probability of correctness</span>
         </div>
-        <div className="dh-two">
+        {dimensions.length > 0 ? (
+          <div className="dh-dimensions">
+            {dimensions.map(([key, row]) => (
+              <article key={key} className={`dh-dimension ${row.errors ? 'bad' : row.warnings ? 'watch' : 'good'}`} title={DIMENSION_NOTES[key]}>
+                <div className="dh-dimension-top">
+                  <span>{DIMENSION_LABELS[key]}</span>
+                  <b>{row.score}</b>
+                </div>
+                <small>
+                  {row.passed}/{row.checks} checks pass · {row.errors} errors · {row.warnings} warnings
+                </small>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="dh-note">The next nightly data-health run adds the accuracy-check breakdown.</p>
+        )}
+        <p className="dh-note">
+          Errors mean a value is impossible or internally contradictory. Warnings mean it is unverified, stale, legacy or disagrees with another provider.
+          {data.note ? ` ${data.note}` : ''}
+        </p>
+      </section>
+
+      <section id="dh-checks" className="dh-section">
+        <div className="dh-section-head">
+          <h2>All accuracy checks</h2>
+          <span>{checks.length} deterministic checks · recomputed offline from the published artifacts</span>
+        </div>
+        {checks.length ? (
+          <div className="dh-check-list">
+            {[...checks]
+              .sort((a, b) => {
+                const rank = (s: DataHealthCheck['status']) => (s === 'fail' ? 0 : s === 'warn' ? 1 : s === 'pass' ? 2 : 3);
+                return rank(a.status) - rank(b.status) || a.label.localeCompare(b.label);
+              })
+              .map((check) => <CheckRow key={check.id} check={check} />)}
+          </div>
+        ) : (
           <div className="dh-table-wrap">
             <table className="dh-table">
               <thead>
@@ -201,28 +322,76 @@ export default function DataHealthPage() {
               </tbody>
             </table>
           </div>
-          <div className="dh-quote-check">
-            <h3>Quote arithmetic</h3>
-            <p>
-              Every snapshot quote is checked for a positive price, high ≥ low, price inside the day range, and a
-              change % that matches change ÷ previous close.
-            </p>
-            <div className="dh-check-line">
-              <b className="up">{data.quotes.passed}</b> passed
-              <b className={data.quotes.failed ? 'down' : ''}>{data.quotes.failed}</b> failed
-            </div>
-            {data.quotes.examples.length ? (
-              <ul className="dh-issues">
-                {data.quotes.examples.map((row) => (
-                  <li key={row.symbol}>
-                    <b>{row.symbol}</b> — {row.issue}
-                  </li>
+        )}
+      </section>
+
+      <section id="dh-provenance" className="dh-section">
+        <div className="dh-section-head">
+          <h2>Provenance and method</h2>
+          <span>Where every dataset comes from and how it was verified</span>
+        </div>
+        <div className="dh-two">
+          <div className="dh-table-wrap">
+            <table className="dh-table">
+              <thead>
+                <tr>
+                  <th>Dataset</th>
+                  <th>Source / authority</th>
+                  <th className="num">Records</th>
+                  <th>Updated</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(provenance?.artifacts ?? []).map((artifact) => (
+                  <tr key={artifact.file}>
+                    <td>
+                      <div className="dh-file">{artifact.file}</div>
+                      <div className="dh-sub">{artifact.label}</div>
+                    </td>
+                    <td className="dh-sub">{artifact.source}</td>
+                    <td className="num mono">{artifact.records?.toLocaleString('en-IN') ?? '—'}</td>
+                    <td className="mono">{artifact.generatedAt ? day(artifact.generatedAt) : '—'}</td>
+                    <td>
+                      <span className={`dh-status ${artifact.status === 'ok' ? 'pass' : artifact.status === 'stale' ? 'warn' : 'skip'}`}>
+                        {artifact.status}
+                      </span>
+                    </td>
+                  </tr>
                 ))}
-              </ul>
-            ) : (
-              <p className="dh-ok">No quote inconsistencies found.</p>
-            )}
-            <p className="dh-note">{data.note}</p>
+                {!provenance && data.freshness.map((row) => (
+                  <tr key={row.key}>
+                    <td><div className="dh-file">{row.label}</div></td>
+                    <td className="dh-sub">{row.source}</td>
+                    <td className="num mono">—</td>
+                    <td className="mono">{when(row.asOf)}</td>
+                    <td><span className={`dh-status ${(row.ageSeconds ?? 0) > (row.maxAgeSeconds ?? 3600) ? 'warn' : 'pass'}`}>{(row.ageSeconds ?? 0) > (row.maxAgeSeconds ?? 3600) ? 'stale' : 'ok'}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="dh-provenance-side">
+            {provenance?.coverage.map((row) => (
+              <div key={row.label} className="dh-prov-row">
+                <div className="dh-prov-top">
+                  <span>{row.label}</span>
+                  <b className="mono">{row.present.toLocaleString('en-IN')}/{row.total.toLocaleString('en-IN')}</b>
+                </div>
+                <div className="dh-prov-bar" aria-hidden="true">
+                  <span style={{ width: `${row.total ? Math.min(100, (row.present / row.total) * 100) : 0}%` }} />
+                </div>
+                <small>{row.note}</small>
+              </div>
+            ))}
+            {data.standards?.length ? (
+              <div className="dh-standards">
+                <h3>Audit standards</h3>
+                <ul>
+                  {data.standards.map((line) => <li key={line}>{line}</li>)}
+                </ul>
+              </div>
+            ) : null}
           </div>
         </div>
       </section>
@@ -230,7 +399,7 @@ export default function DataHealthPage() {
       <section id="dh-freshness" className="dh-section">
         <div className="dh-section-head">
           <h2>Freshness</h2>
-          <span>Age is measured from the artifact timestamp to this page load</span>
+          <span>Age is measured from the artifact timestamp to the report generation</span>
         </div>
         <div className="dh-table-wrap">
           <table className="dh-table">
@@ -239,6 +408,7 @@ export default function DataHealthPage() {
                 <th>Feed</th>
                 <th>As of</th>
                 <th>Age</th>
+                <th>Refresh limit</th>
                 <th>Source</th>
               </tr>
             </thead>
@@ -248,6 +418,7 @@ export default function DataHealthPage() {
                   <td>Live quote feed</td>
                   <td className="mono">{when(liveTs)}</td>
                   <td className={`mono ${ageTone(liveAge)}`}>{ageText(liveAge)}</td>
+                  <td className="mono">15m</td>
                   <td className="dim">WebSocket / relay</td>
                 </tr>
               ) : null}
@@ -256,6 +427,7 @@ export default function DataHealthPage() {
                   <td>{row.label}</td>
                   <td className="mono">{when(row.asOf)}</td>
                   <td className={`mono ${ageTone(row.ageSeconds)}`}>{ageText(row.ageSeconds)}</td>
+                  <td className="mono">{row.maxAgeSeconds ? (row.maxAgeSeconds >= 86_400 ? `${Math.round(row.maxAgeSeconds / 86_400)}d` : `${Math.round(row.maxAgeSeconds / 60)}m`) : '—'}</td>
                   <td className="dim">{row.source}</td>
                 </tr>
               ))}
@@ -282,7 +454,12 @@ export default function DataHealthPage() {
           <article className="dh-probe">
             <span>Page load</span>
             <b>{nav.load == null ? '—' : `${nav.load} ms`}</b>
-            <small>Browser navigation timing</small>
+            <small>DOM {nav.dom ?? '—'} ms · TTFB {nav.ttfb ?? '—'} ms</small>
+          </article>
+          <article className="dh-probe">
+            <span>Browser probe average</span>
+            <b>{avgMs == null ? '—' : `${avgMs} ms`}</b>
+            <small>{probes.length} endpoints probed from this browser</small>
           </article>
         </div>
         <p className="dh-note">
