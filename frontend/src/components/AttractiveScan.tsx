@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { get } from '../api';
 import { fmt } from '../format';
+import CapFilter from './CapFilter';
+import {
+  DEFAULT_CAP_FILTER,
+  INDIA_CAP_BUCKETS,
+  US_CAP_BUCKETS,
+  matchesCapFilter,
+  type CapBucket,
+  type CapFilterState,
+} from '../lib/capFilter';
 
 /**
  * Live TradingView scan — "most attractive now": transparent 0–100 score
@@ -26,20 +35,9 @@ interface AttractiveResp {
 
 export type RankMarket = 'in' | 'us';
 
-const CAP_OPTS: Record<RankMarket, { id: string; label: string }[]> = {
-  in: [
-    { id: '', label: 'All caps' },
-    { id: 'large', label: 'Large (₹1L cr+)' },
-    { id: 'mid', label: 'Mid (₹25k cr+)' },
-    { id: 'small', label: 'Small' },
-  ],
-  us: [
-    { id: '', label: 'All caps' },
-    { id: 'mega', label: 'Mega ($200B+)' },
-    { id: 'large', label: 'Large ($10B+)' },
-    { id: 'mid', label: 'Mid ($2B+)' },
-    { id: 'small', label: 'Small' },
-  ],
+const MARKET_CAP_BUCKETS: Record<RankMarket, CapBucket[]> = {
+  in: INDIA_CAP_BUCKETS,
+  us: US_CAP_BUCKETS,
 };
 
 export default function AttractiveScan({
@@ -55,19 +53,22 @@ export default function AttractiveScan({
   const [rankAsOf, setRankAsOf] = useState<number | null>(null);
   const [rankMarket, setRankMarket] = useState<RankMarket>(defaultMarket);
   const [rankSector, setRankSector] = useState('');
-  const [rankCap, setRankCap] = useState('');
+  const [capFilter, setCapFilter] = useState<CapFilterState>(DEFAULT_CAP_FILTER);
   const [rankFilter, setRankFilter] = useState('');
   const [rankShown, setRankShown] = useState(50);
   const [rankLoading, setRankLoading] = useState(false);
   const [rankError, setRankError] = useState<string | null>(null);
 
-  const loadRank = useCallback(async (market: RankMarket, sector: string, cap: string) => {
+  const loadRank = useCallback(async (market: RankMarket, sector: string, filter: CapFilterState) => {
     setRankLoading(true);
     setRankError(null);
     try {
       const qs = new URLSearchParams({ market, limit: '60' });
       if (sector) qs.set('sector', sector);
-      if (cap) qs.set('cap', cap);
+      if (filter.buckets.length) {
+        qs.set('caps', filter.buckets.join(','));
+        qs.set('capMode', filter.mode);
+      }
       const r = await get<AttractiveResp>(`/api/attractive?${qs.toString()}`);
       setRankRows(r.rows ?? []);
       setRankSectors(r.sectors ?? []);
@@ -80,16 +81,19 @@ export default function AttractiveScan({
   }, []);
 
   useEffect(() => {
-    void loadRank(rankMarket, rankSector, rankCap);
-    const t = setInterval(() => loadRank(rankMarket, rankSector, rankCap), 60_000);
+    void loadRank(rankMarket, rankSector, capFilter);
+    const t = setInterval(() => loadRank(rankMarket, rankSector, capFilter), 60_000);
     return () => clearInterval(t);
-  }, [loadRank, rankMarket, rankSector, rankCap]);
+  }, [loadRank, rankMarket, rankSector, capFilter]);
 
   const rankPool = useMemo(() => {
     const term = rankFilter.trim().toUpperCase();
-    if (!term) return rankRows;
-    return rankRows.filter((r) => r.symbol.includes(term) || r.name.toUpperCase().includes(term));
-  }, [rankRows, rankFilter]);
+    const rows = capFilter.buckets.length
+      ? rankRows.filter((r) => matchesCapFilter(r.capBucket as CapBucket | null, capFilter))
+      : rankRows;
+    if (!term) return rows;
+    return rows.filter((r) => r.symbol.includes(term) || r.name.toUpperCase().includes(term));
+  }, [rankRows, rankFilter, capFilter]);
 
   return (
     <div className="panel reveal reveal-2" style={{ marginBottom: 16 }}>
@@ -101,10 +105,10 @@ export default function AttractiveScan({
         </span>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
-        <button className={`btn ${rankMarket === 'in' ? 'primary' : ''}`} onClick={() => { setRankMarket('in'); setRankSector(''); setRankCap(''); setRankShown(50); }}>
+        <button className={`btn ${rankMarket === 'in' ? 'primary' : ''}`} onClick={() => { setRankMarket('in'); setRankSector(''); setCapFilter(DEFAULT_CAP_FILTER); setRankShown(50); }}>
           India
         </button>
-        <button className={`btn ${rankMarket === 'us' ? 'primary' : ''}`} onClick={() => { setRankMarket('us'); setRankSector(''); setRankCap(''); setRankShown(50); }}>
+        <button className={`btn ${rankMarket === 'us' ? 'primary' : ''}`} onClick={() => { setRankMarket('us'); setRankSector(''); setCapFilter(DEFAULT_CAP_FILTER); setRankShown(50); }}>
           USA
         </button>
         <select
@@ -119,17 +123,11 @@ export default function AttractiveScan({
             <option key={s.name} value={s.name}>{s.name} ({s.count})</option>
           ))}
         </select>
-        <select
-          className="input"
-          style={{ maxWidth: 180 }}
-          value={rankCap}
-          onChange={(e) => { setRankCap(e.target.value); setRankShown(50); }}
-          title="Filter by market capitalisation"
-        >
-          {CAP_OPTS[rankMarket].map((c) => (
-            <option key={c.id} value={c.id}>{c.label}</option>
-          ))}
-        </select>
+        <CapFilter
+          value={capFilter}
+          onChange={(next) => { setCapFilter(next); setRankShown(50); }}
+          buckets={MARKET_CAP_BUCKETS[rankMarket]}
+        />
         <input
           className="input"
           style={{ maxWidth: 200 }}
@@ -137,12 +135,12 @@ export default function AttractiveScan({
           onChange={(e) => { setRankFilter(e.target.value); setRankShown(50); }}
           placeholder={`Search ${rankPool.length} stocks…`}
         />
-        <button className="btn" onClick={() => loadRank(rankMarket, rankSector, rankCap)} disabled={rankLoading}>
+        <button className="btn" onClick={() => loadRank(rankMarket, rankSector, capFilter)} disabled={rankLoading}>
           {rankLoading ? 'Scanning…' : 'Refresh'}
         </button>
       </div>
       {rankError ? (
-        <div className="empty">{rankError} <button className="btn" style={{ marginLeft: 8 }} onClick={() => loadRank(rankMarket, rankSector, rankCap)}>Retry</button></div>
+        <div className="empty">{rankError} <button className="btn" style={{ marginLeft: 8 }} onClick={() => loadRank(rankMarket, rankSector, capFilter)}>Retry</button></div>
       ) : rankPool.length === 0 ? (
         <div className="empty">
           {rankLoading ? 'Scanning TradingView…' : 'No stocks match those filters — loosen the sector or cap filter.'}

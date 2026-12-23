@@ -8,6 +8,15 @@ import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { buildOverallRanking, type OverallRankRow } from '../lib/overallRanking';
 import { overallScoreLabel } from '../lib/insightScore';
 import { openStock } from '../lib/stockNav';
+import CapFilter from './CapFilter';
+import {
+  DEFAULT_CAP_FILTER,
+  INDIA_CAP_BUCKETS,
+  buildCapMap,
+  capBucketOfSymbol,
+  matchesCapFilter,
+  type CapFilterState,
+} from '../lib/capFilter';
 
 type Horizon = 'overall' | 'long' | 'short';
 
@@ -38,6 +47,7 @@ function scoreText(score: number | null): string {
 export default function InsightBoard() {
   const fundamentals = useLive((s) => s.fundamentals);
   const newsBySymbol = useLive((s) => s.newsBySymbol);
+  const universeList = useLive((s) => s.universe);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
   const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,6 +66,7 @@ export default function InsightBoard() {
   const [q, setQ] = useState('');
   const [minScore, setMinScore] = useState('');
   const [sector, setSector] = useState('all');
+  const [capFilter, setCapFilter] = useState<CapFilterState>(DEFAULT_CAP_FILTER);
   const [limit, setLimit] = useState(PAGE);
 
   useEffect(() => {
@@ -87,6 +98,7 @@ export default function InsightBoard() {
     () => buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol }),
     [fundamentals, techRows, sectorAnalysis, newsBySymbol],
   );
+  const capBySymbol = useMemo(() => buildCapMap(universeList), [universeList]);
 
   const sectors = useMemo(() => {
     const set = new Set<string>();
@@ -103,6 +115,7 @@ export default function InsightBoard() {
       const score = scoreOf(row, active.field);
       if (score == null || score < minimum) return false;
       if (sector !== 'all' && row.sector !== sector) return false;
+      if (!matchesCapFilter(capBucketOfSymbol(row.symbol, capBySymbol), capFilter)) return false;
       if (needle && !`${row.symbol} ${row.name} ${row.sector}`.toLowerCase().includes(needle)) return false;
       return true;
     });
@@ -111,11 +124,11 @@ export default function InsightBoard() {
       || b.overall - a.overall
       || a.symbol.localeCompare(b.symbol));
     return filtered;
-  }, [allRows, active.field, minimum, sector, needle]);
+  }, [allRows, active.field, minimum, sector, needle, capFilter, capBySymbol]);
 
   useEffect(() => {
     setLimit(PAGE);
-  }, [horizon, minimum, sector, needle]);
+  }, [horizon, minimum, sector, needle, capFilter]);
 
   const visible = rows.slice(0, limit);
   const scoreHeaders = HORIZONS.filter((item) => item.id !== horizon).map((item) => item.label);
@@ -168,6 +181,7 @@ export default function InsightBoard() {
             <option key={item} value={item}>{item}</option>
           ))}
         </select>
+        <CapFilter value={capFilter} onChange={setCapFilter} buckets={INDIA_CAP_BUCKETS} />
         <input
           className="ts-search"
           value={q}
@@ -249,7 +263,7 @@ export default function InsightBoard() {
             ? (loading || Object.keys(fundamentals).length === 0
                 ? 'Loading the Insights scores…'
                 : 'Insights scores appear once the fundamental and technical files load.')
-            : `No stock matches this filter. Lower the minimum score or clear the search.`}
+            : `No stock matches this filter. Lower the minimum score, change the market-cap filter, or clear the search.`}
         </div>
       )}
       {visible.length < rows.length && (

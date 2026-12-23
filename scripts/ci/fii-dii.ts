@@ -22,6 +22,18 @@ const OUT = join(PUB, 'fii-dii.json');
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
+/** Unique query per run so a CDN edge copy can never pin the source pages. */
+function bust(url: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}_=${Date.now()}`;
+}
+
+const SOURCE_HEADERS = {
+  'User-Agent': UA,
+  Accept: 'text/html',
+  'Cache-Control': 'no-cache, no-store',
+  Pragma: 'no-cache',
+};
+
 interface FlowDay {
   date: string; // YYYY-MM-DD
   fDate: string;
@@ -85,8 +97,8 @@ function isSessionLabel(value: string): boolean {
 async function fetchNsdl(): Promise<{ date: string; buy: number | null; sell: number | null; net: number | null; netUsd: number | null }[]> {
   const out: { date: string; buy: number | null; sell: number | null; net: number | null; netUsd: number | null }[] = [];
   try {
-    const res = await fetch('https://www.fpi.nsdl.co.in/web/Reports/Latest.aspx', {
-      headers: { 'User-Agent': UA, Accept: 'text/html' },
+    const res = await fetch(bust('https://www.fpi.nsdl.co.in/web/Reports/Latest.aspx'), {
+      headers: SOURCE_HEADERS,
       signal: AbortSignal.timeout(25_000),
     });
     if (!res.ok) return out;
@@ -128,8 +140,8 @@ interface McRow {
 
 async function fetchEmbeddedRows(url: string): Promise<Record<string, unknown>[]> {
   try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': UA, Accept: 'text/html' },
+    const res = await fetch(bust(url), {
+      headers: SOURCE_HEADERS,
       signal: AbortSignal.timeout(25_000),
     });
     if (!res.ok) return [];
@@ -186,6 +198,15 @@ function labelOf(date: string, fDate: unknown): string {
 async function main(): Promise<void> {
   const [nsdl, mc, cash] = await Promise.all([fetchNsdl(), fetchMoneycontrol(), fetchMoneycontrolCash()]);
   console.log(`fii-dii: NSDL ${nsdl.length} days · Moneycontrol ${mc.length} rows · cash page ${cash.length} rows`);
+  if (!nsdl.length && !mc.length && !cash.length) {
+    if (existsSync(OUT)) {
+      // Do not restamp a carried-forward file as freshly generated when every
+      // source failed — otherwise staleness is invisible to data-health.
+      console.warn('fii-dii: all sources returned no rows — keeping previous artifact');
+      return;
+    }
+    throw new Error('all FII/DII sources returned no rows');
+  }
 
   const byDate = new Map<string, FlowDay>();
   // Carry previous sessions forward (both feeds are short-window).
@@ -247,10 +268,10 @@ async function main(): Promise<void> {
       days,
     }),
   );
-  const latest = days[days.length - 1];
+  const latest = [...days].reverse().find((day) => day.fiiCash != null || day.diiCash != null) ?? days[days.length - 1];
   console.log(
     `fii-dii: ${days.length} sessions -> ${OUT}` +
-      (latest ? ` · latest ${latest.date}: FII ${latest.fiiCash ?? '—'} / DII ${latest.diiCash ?? '—'} / FPIeq ${latest.fpiEquityNet ?? '—'}` : ''),
+      (latest ? ` · latest cash ${latest.date}: FII ${latest.fiiCash ?? '—'} / DII ${latest.diiCash ?? '—'}` : ''),
   );
 }
 

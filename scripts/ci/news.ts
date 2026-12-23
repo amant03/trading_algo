@@ -12,9 +12,13 @@
 // `analysis.json`), so the nightly analysis batch automatically widens the
 // news net too. HEADLESS-ness: no DB required — pure Google News RSS.
 //
+// Symbols are fetched in a persisted round-robin cursor (stored in news.json)
+// so every covered stock is refreshed over consecutive runs instead of only
+// the first N entries. All RSS rows older than 7 days are dropped on ingest.
+//
 // Env knobs:
 //   NEWS_MAX_SYMBOLS  cap on how many symbols are live-fetched this run
-//                     (market-hours runs use a small cap to stay quick)
+//                     (market-hours runs use a smaller slice than the nightly run)
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -30,6 +34,7 @@ import {
   postToCoreItem,
   type XNewsItem,
 } from './x-news.js';
+import { isFreshNews, normalizeNewsTitle, rotateSymbols } from './news-core.js';
 
 const NEWS_FILE = join(process.cwd(), 'frontend', 'public', 'news.json');
 const X_NEWS_FILE = join(process.cwd(), 'frontend', 'public', 'x-news.json');
@@ -37,7 +42,7 @@ const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json')
 const KEEP_DAYS = 7;
 const PER_SYMBOL = 12;
 const FETCH_TIMEOUT_MS = 10_000;
-const POOL_SIZE = 6;
+const POOL_SIZE = 8;
 const US_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
@@ -104,18 +109,19 @@ async function fetchRss(query: string): Promise<Article[]> {
   }
 }
 
-function normalize(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 80);
-}
-
 async function main(): Promise<void> {
   const previous: Record<string, Article[]> = {};
+  let previousCursor = 0;
   if (existsSync(NEWS_FILE)) {
     try {
       const prev = JSON.parse(readFileSync(NEWS_FILE, 'utf8')) as {
+        cursor?: number;
         items?: Record<string, Article[]>;
       };
       if (prev.items) Object.assign(previous, prev.items);
+      if (typeof prev.cursor === 'number' && Number.isFinite(prev.cursor)) {
+        previousCursor = prev.cursor;
+      }
     } catch {
       // ignore corrupt previous file
     }
@@ -126,8 +132,9 @@ async function main(): Promise<void> {
 
   const pushTo = (sym: string, a: Article) => {
     if (!sym) return;
-    const key = normalize(a.title);
+    const key = normalizeNewsTitle(a.title);
     if (key.length < 12) return;
+    if (!isFreshNews(a.publishedAt, cutoff)) return;
     const t = new Date(a.publishedAt).getTime();
     if (!(sym in merged)) merged[sym] = new Map();
     if (!merged[sym].has(key) || t > new Date(merged[sym].get(key)!.publishedAt).getTime()) {
@@ -159,8 +166,13 @@ async function main(): Promise<void> {
     }
   }
 
-  const max = Number(process.env.NEWS_MAX_SYMBOLS ?? (wanted.size > 150 ? 150 : wanted.size));
-  const symbols = [...wanted.entries()].slice(0, max);
+  const max = Number(process.env.NEWS_MAX_SYMBOLS ?? 150);
+  const allSymbols = [...wanted.entries()];
+  const {
+    batch: symbols,
+    start: startCursor,
+    nextCursor,
+  } = rotateSymbols(allSymbols, previousCursor, max);
 
   // ---- parallel live fetch (pooled) --------------------------------------
   const tasks: { sym: string; name: string; queries: string[] }[] = [];
@@ -169,9 +181,9 @@ async function main(): Promise<void> {
       sym,
       name,
       queries: [
-        `"${name}" stock NSE`,
-        `"${name}" OR "${sym}" NSE law suit OR fraud OR scam OR SEBI OR CBI OR ED OR court OR FIR OR investigation OR penalty`,
-        `${sym} NS news India market`,
+        `"${name}" stock NSE when:7d`,
+        `"${name}" OR "${sym}" NSE law suit OR fraud OR scam OR SEBI OR CBI OR ED OR court OR FIR OR investigation OR penalty when:7d`,
+        `${sym} NS news India market when:7d`,
       ],
     });
   }
@@ -190,7 +202,7 @@ async function main(): Promise<void> {
         fetched += hits.length;
         for (const a of hits) {
           if (!isStockArticleTitle(a.title, task.sym, task.name)) continue;
-          const n = normalize(a.title);
+          const n = normalizeNewsTitle(a.title);
           if (seen.includes(n)) continue;
           seen.push(n);
           pushTo(task.sym, a);
@@ -210,11 +222,13 @@ async function main(): Promise<void> {
   if (process.env.X_NEWS !== '0') {
     try {
       const previousX: XNewsItem[] = [];
-      try {
-        const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
-        if (Array.isArray(prev.items)) previousX.push(...prev.items);
-      } catch {
-        // missing or corrupt previous file — start from an empty window
+      if (existsSync(X_NEWS_FILE)) {
+        try {
+          const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
+          if (Array.isArray(prev.items)) previousX.push(...prev.items);
+        } catch {
+          // ignore corrupt previous file
+        }
       }
       const index = buildSymbolIndex(wanted);
       // Recompute carried-over matches so matcher fixes apply immediately
@@ -267,7 +281,7 @@ async function main(): Promise<void> {
     // previous file, so they age out instead of circulating for a week.
     const name = wanted.get(sym);
     const rows = [...merged[sym].values()].filter(
-      (a) => !name || isStockArticleTitle(a.title, sym, name),
+      (a) => isFreshNews(a.publishedAt, cutoff) && (!name || isStockArticleTitle(a.title, sym, name)),
     );
     if (!rows.length) continue;
     items[sym] = rows
@@ -278,10 +292,21 @@ async function main(): Promise<void> {
   mkdirSync(join(process.cwd(), 'frontend', 'public'), { recursive: true });
   writeFileSync(
     NEWS_FILE,
-    JSON.stringify({ generatedAt: new Date().toISOString(), symbols: Object.keys(items).length, items }, null, 0),
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        symbols: Object.keys(items).length,
+        cursor: nextCursor,
+        items,
+      },
+      null,
+      0,
+    ),
   );
 
-  console.log(`news: ${Object.keys(items).length} symbols with news (live fetched=${fetched}/${tasks.length}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`);
+  console.log(
+    `news: ${Object.keys(items).length} symbols with news (live fetched=${fetched}/${tasks.length}, checked ${symbols.length}/${allSymbols.length} symbols cursor ${startCursor}->${nextCursor}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`,
+  );
 }
 
 main().catch((e) => {

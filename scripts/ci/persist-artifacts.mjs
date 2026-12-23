@@ -91,18 +91,50 @@ async function unionNews() {
     return;
   }
   if (!remote?.items) return;
-  const items = local.items ?? {};
-  let added = 0;
-  for (const [sym, list] of Object.entries(remote.items)) {
-    if (!(sym in items)) {
-      items[sym] = list;
-      added += 1;
+  const KEEP_MS = 7 * 86_400_000;
+  const PER_SYMBOL = 12;
+  const cutoff = Date.now() - KEEP_MS;
+  const keyOf = (a) => String(a?.title ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 80);
+  const fresh = (a) => {
+    const t = Date.parse(a?.publishedAt ?? '');
+    return Number.isFinite(t) && t >= cutoff;
+  };
+  const mergeList = (primary, secondary) => {
+    const byKey = new Map();
+    for (const a of Array.isArray(primary) ? primary : []) {
+      if (!a || !fresh(a)) continue;
+      const key = keyOf(a);
+      if (key.length < 12) continue;
+      const prev = byKey.get(key);
+      if (!prev || Date.parse(a.publishedAt) > Date.parse(prev.publishedAt)) byKey.set(key, a);
     }
+    for (const a of Array.isArray(secondary) ? secondary : []) {
+      if (!a || !fresh(a)) continue;
+      const key = keyOf(a);
+      if (key.length < 12 || byKey.has(key)) continue; // ours wins per title
+      byKey.set(key, a);
+    }
+    return [...byKey.values()]
+      .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+      .slice(0, PER_SYMBOL);
+  };
+  const items = {};
+  let added = 0;
+  for (const [sym, list] of Object.entries(local.items ?? {})) {
+    const rows = mergeList(list, remote.items?.[sym]);
+    if (rows.length) items[sym] = rows;
+  }
+  for (const [sym, list] of Object.entries(remote.items ?? {})) {
+    if (sym in items) continue;
+    const rows = mergeList([], list);
+    if (!rows.length) continue;
+    items[sym] = rows;
+    added += 1;
   }
   local.items = items;
   local.symbols = Object.keys(items).length;
   writeFileSync(join(PUBLIC, 'news.json'), JSON.stringify(local));
-  console.log(`merge-artifacts: news union +${added} remote symbols -> ${local.symbols} total`);
+  console.log(`merge-artifacts: news union +${added} remote symbols -> ${local.symbols} total (7-day window)`);
 }
 
 async function unionSignals() {

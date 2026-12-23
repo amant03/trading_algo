@@ -133,6 +133,23 @@ jobs:
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/x-news.json \
             -o frontend/public/x-news.json || echo "no previous x-news — first run"
 
+      # Previous per-stock news window + rotation cursor, staged before BOTH
+      # news steps (market-hours and deep). Without this the generator merged
+      # into main's stale checkout copy and lost the published 7-day window.
+      - name: Pre-stage previous per-stock news
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/news.json \
+            -o frontend/public/news.json || echo "no previous news — first run"
+
+      # Market-hours news rotates through the same covered symbol list as the
+      # deep run; main's checkout copy can lag behind automation-data, which
+      # made the rotation visit a different universe.
+      - name: Pre-stage previous analyst model (market-hours)
+        if: env.MODE == 'news'
+        run: |
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json \
+            -o frontend/public/analysis.json || echo "no previous analysis to carry"
+
       # Ratio charts from the public company pages. The dedicated Finology
       # ratios workflow owns the refresh; this step only carries the latest
       # artifact through the run so the force-push below never drops it.
@@ -150,7 +167,7 @@ jobs:
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/news.ts
         env:
-          NEWS_MAX_SYMBOLS: '40'
+          NEWS_MAX_SYMBOLS: '200'
 
       - name: Pre-stage paper state (market hours)
         if: env.MODE == 'news'
@@ -369,13 +386,15 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/management.ts
 
-      # Per-stock news for the whole covered set (Google News RSS), merged with
-      # the previous 7-day window into frontend/public/news.json.
+      # Per-stock news for a rotating slice of the whole covered set (Google
+      # News RSS), merged with the previous 7-day window into
+      # frontend/public/news.json. Market-hours runs advance the same cursor,
+      # so every stock refreshes roughly daily.
       - name: Refresh per-stock news (deep run)
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/news.ts
         env:
-          NEWS_MAX_SYMBOLS: '150'
+          NEWS_MAX_SYMBOLS: '800'
 
       # Signal history: runs all 8 strategies on daily bars for every covered
       # stock and writes frontend/public/signals.json. No DB dependency —

@@ -21,6 +21,15 @@ import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { buildOverallRanking } from '../lib/overallRanking';
 import { OVERALL_WEIGHTS } from '../lib/insightScore';
 import InfoTip from './InfoTip';
+import CapFilter from './CapFilter';
+import {
+  DEFAULT_CAP_FILTER,
+  INDIA_CAP_BUCKETS,
+  buildCapMap,
+  capBucketOfSymbol,
+  matchesCapFilter,
+  type CapFilterState,
+} from '../lib/capFilter';
 import type { StockAnalysis } from '../types';
 
 type Lens = 'technical' | 'fundamental' | 'combined' | 'overall';
@@ -133,6 +142,7 @@ function PointTable({ title, weight, rows }: { title: string; weight: string; ro
 export default function LensBoard() {
   const fundamentals = useLive((s) => s.fundamentals);
   const newsBySymbol = useLive((s) => s.newsBySymbol);
+  const universeList = useLive((s) => s.universe);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
   const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(null);
   const [asOf, setAsOf] = useState<string | null>(null);
@@ -156,6 +166,7 @@ export default function LensBoard() {
     setSearchParams(params);
   };
   const [onlyBoth, setOnlyBoth] = useState(false);
+  const [capFilter, setCapFilter] = useState<CapFilterState>(DEFAULT_CAP_FILTER);
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
 
@@ -205,6 +216,7 @@ export default function LensBoard() {
   }, []);
 
   const techBySym = useMemo(() => new Map(techRows.map((r) => [r.symbol.toUpperCase(), r])), [techRows]);
+  const capBySymbol = useMemo(() => buildCapMap(universeList), [universeList]);
 
   const overallRows = useMemo(
     () => buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol }),
@@ -213,19 +225,19 @@ export default function LensBoard() {
 
   const techChart = useMemo(
     () => techRows
-      .filter((r) => r.techScore != null)
+      .filter((r) => r.techScore != null && matchesCapFilter(capBucketOfSymbol(r.symbol, capBySymbol), capFilter))
       .slice(0, 10)
       .map((r) => ({ symbol: r.symbol, score: r.techScore as number, rating: r.rating })),
-    [techRows],
+    [techRows, capBySymbol, capFilter],
   );
 
   const fundaChart = useMemo(() => {
     return [...fundaBySym.values()]
-      .filter((f) => isFinite(f.verdict.score))
+      .filter((f) => isFinite(f.verdict.score) && matchesCapFilter(capBucketOfSymbol(f.symbol, capBySymbol), capFilter))
       .sort((a, b) => b.verdict.score - a.verdict.score)
       .slice(0, 10)
       .map((f) => ({ symbol: f.symbol, score: f.verdict.score, rating: f.verdict.rating }));
-  }, [fundaBySym]);
+  }, [fundaBySym, capBySymbol, capFilter]);
 
   const combinedRows = useMemo(() => {
     const rows: {
@@ -259,13 +271,18 @@ export default function LensBoard() {
     return rows;
   }, [techRows, fundaBySym]);
 
+  const combinedCapRows = useMemo(
+    () => combinedRows.filter((r) => matchesCapFilter(capBucketOfSymbol(r.symbol, capBySymbol), capFilter)),
+    [combinedRows, capBySymbol, capFilter],
+  );
+
   const combinedChart = useMemo(
-    () => combinedRows.slice(0, 10).map((r) => ({
+    () => combinedCapRows.slice(0, 10).map((r) => ({
       symbol: r.symbol,
       score: r.combined,
       rating: r.combined >= 72 ? 'Strong Buy' : r.combined >= 58 ? 'Buy' : r.combined >= 44 ? 'Hold' : 'Sell',
     })),
-    [combinedRows],
+    [combinedCapRows],
   );
 
   useEffect(() => {
@@ -317,29 +334,31 @@ export default function LensBoard() {
   const needle = q.trim().toLowerCase();
   const techVisibleSrc = useMemo(() => {
     return techRows.filter((r) => {
+      if (!matchesCapFilter(capBucketOfSymbol(r.symbol, capBySymbol), capFilter)) return false;
       if (!needle) return true;
       return `${r.symbol} ${r.name} ${r.sector}`.toLowerCase().includes(needle);
     });
-  }, [techRows, needle]);
+  }, [techRows, needle, capBySymbol, capFilter]);
 
   const combinedVisibleSrc = useMemo(() => {
-    return combinedRows.filter((r) => {
+    return combinedCapRows.filter((r) => {
       if (onlyBoth && !r.both) return false;
       if (!needle) return true;
       return `${r.symbol} ${r.name} ${r.funda.sector ?? ''}`.toLowerCase().includes(needle);
     });
-  }, [combinedRows, onlyBoth, needle]);
+  }, [combinedCapRows, onlyBoth, needle]);
 
   const overallVisibleSrc = useMemo(() => {
     return overallRows.filter((r) => {
+      if (!matchesCapFilter(capBucketOfSymbol(r.symbol, capBySymbol), capFilter)) return false;
       if (!needle) return true;
       return `${r.symbol} ${r.name} ${r.sector}`.toLowerCase().includes(needle);
     });
-  }, [overallRows, needle]);
+  }, [overallRows, needle, capBySymbol, capFilter]);
 
   useEffect(() => {
     setLimit(PAGE);
-  }, [lens, onlyBoth, needle]);
+  }, [lens, onlyBoth, needle, capFilter]);
 
   const pick = (symbol: string, next?: Lens) => {
     userPick.current = true;
@@ -509,7 +528,10 @@ export default function LensBoard() {
           ))}
         </div>
         {lens !== 'fundamental' && (
-          <input className="ts-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter symbol or name…" aria-label="Filter lens table" />
+          <>
+            <CapFilter value={capFilter} onChange={setCapFilter} buckets={INDIA_CAP_BUCKETS} />
+            <input className="ts-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter symbol or name…" aria-label="Filter lens table" />
+          </>
         )}
         {lens === 'combined' && (
           <button type="button" className={cls('lens-open', onlyBoth && 'on')} onClick={() => setOnlyBoth((v) => !v)}>
@@ -518,7 +540,14 @@ export default function LensBoard() {
         )}
       </div>
 
-      {lens === 'fundamental' && <TripleScreener onInspect={(s) => pick(s)} active={picked} />}
+      {lens === 'fundamental' && (
+        <TripleScreener
+          onInspect={(s) => pick(s)}
+          active={picked}
+          capFilter={capFilter}
+          onCapFilterChange={setCapFilter}
+        />
+      )}
 
       {lens === 'technical' && (
         <div className="panel" style={{ marginBottom: 16 }}>
