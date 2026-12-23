@@ -4,6 +4,16 @@ import { useLive } from '../ws';
 import { fmt, cls } from '../format';
 import { GradeBadge } from './Badge';
 import SharedLivePrice from './LivePrice';
+import CapFilter from './CapFilter';
+import {
+  DEFAULT_CAP_FILTER,
+  INDIA_CAP_BUCKETS,
+  buildCapMap,
+  capBucketOfSymbol,
+  matchesCapFilter,
+  type CapBucket,
+  type CapFilterState,
+} from '../lib/capFilter';
 import type { StockAnalysis } from '../types';
 
 type Preset = 'elite' | 'high' | 'solid';
@@ -44,26 +54,31 @@ function LivePrice({ symbol, fallback }: { symbol: string; fallback: number }) {
   return <SharedLivePrice quoteKey={symbol} price={live ? livePrice : fallback} live={live} />;
 }
 
-export default function TripleScreener({ onInspect, active }: { onInspect?: (symbol: string) => void; active?: string | null }) {
+export default function TripleScreener({
+  onInspect,
+  active,
+  capFilter: sharedCapFilter,
+  onCapFilterChange,
+}: {
+  onInspect?: (symbol: string) => void;
+  active?: string | null;
+  /** Shared with LensBoard so the score-board charts honour the same cap filter. */
+  capFilter?: CapFilterState;
+  onCapFilterChange?: (next: CapFilterState) => void;
+}) {
   const fundamentals = useLive((s) => s.fundamentals);
   const universeList = useLive((s) => s.universe);
   const [preset, setPreset] = useState<Preset>('high');
   const [q, setQ] = useState('');
   const [sector, setSector] = useState('all');
-  const [cap, setCap] = useState<'all' | 'large' | 'mid' | 'small'>('all');
+  const [ownCapFilter, setOwnCapFilter] = useState<CapFilterState>(DEFAULT_CAP_FILTER);
   const [limit, setLimit] = useState(PAGE);
+  const capFilter = sharedCapFilter ?? ownCapFilter;
+  const setCapFilter: (next: CapFilterState) => void = onCapFilterChange ?? setOwnCapFilter;
 
-  const capOf = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const u of universeList) m.set(u.symbol.toUpperCase(), u.cap);
-    return m;
-  }, [universeList]);
+  const capOf = useMemo(() => buildCapMap(universeList), [universeList]);
 
-  const capLabel = (symbol: string): string => {
-    const c = capOf.get(symbol.toUpperCase());
-    if (c === 'large' || c === 'mid' || c === 'small') return c;
-    return 'small';
-  };
+  const capLabel = (symbol: string): CapBucket => capBucketOfSymbol(symbol, capOf);
 
   const min = PRESETS.find((p) => p.id === preset)!.min;
   const needle = q.trim().toLowerCase();
@@ -90,6 +105,7 @@ export default function TripleScreener({ onInspect, active }: { onInspect?: (sym
       const g = f.screens.graham.score;
       if (![b, l, g].every((s) => typeof s === 'number' && isFinite(s))) continue;
       if (sector !== 'all' && f.sector !== sector) continue;
+      if (!matchesCapFilter(capBucketOfSymbol(f.symbol, capOf), capFilter)) continue;
       if (needle) {
         const blob = `${f.symbol} ${f.name ?? ''} ${f.sector ?? ''}`.toLowerCase();
         if (!blob.includes(needle)) continue;
@@ -97,15 +113,15 @@ export default function TripleScreener({ onInspect, active }: { onInspect?: (sym
       out.push({ ...f, floor: Math.min(b, l, g) });
     }
     out.sort((a, b) => b.verdict.score - a.verdict.score || b.floor - a.floor);
-    return out.filter((r) => cap === 'all' || capLabel(r.symbol) === cap);
-  }, [universe, min, sector, needle, cap, capOf]);
+    return out;
+  }, [universe, min, sector, needle, capFilter, capOf]);
 
   const presetMeta = PRESETS.find((p) => p.id === preset)!;
   const visible = rows.slice(0, limit);
 
   useEffect(() => {
     setLimit(PAGE);
-  }, [preset, sector, cap, needle]);
+  }, [preset, sector, capFilter, needle]);
 
   return (
     <div className="panel reveal reveal-1 ts-panel" style={{ marginBottom: 16 }}>
@@ -128,13 +144,7 @@ export default function TripleScreener({ onInspect, active }: { onInspect?: (sym
             </button>
           ))}
         </div>
-        <div className="seg" role="tablist" aria-label="Market capitalisation">
-          {(['all', 'large', 'mid', 'small'] as const).map((c) => (
-            <button key={c} type="button" className={cap === c ? 'active' : ''} onClick={() => setCap(c)}>
-              {c === 'all' ? 'All caps' : c[0].toUpperCase() + c.slice(1)}
-            </button>
-          ))}
-        </div>
+        <CapFilter value={capFilter} onChange={setCapFilter} buckets={INDIA_CAP_BUCKETS} />
         <select className="ts-select" value={sector} onChange={(e) => setSector(e.target.value)} aria-label="Sector">
           <option value="all">All sectors</option>
           {sectors.map((s) => (

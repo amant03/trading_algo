@@ -6,16 +6,18 @@ name: Daily institutional flows
 #   * Named NSE bulk/block deals (official after-close disclosures)
 #   * Stock ownership activity rebuilt from the latest shareholding artifact
 #
-# Runs after the NSE provisional close print every day (20:30 IST). Each
+# Runs through several evening slots after the NSE provisional close so a
+# delayed scheduled run or late source print still lands the same day. Each
 # refresh is tolerant: a source failure keeps the previous artifact, other
 # refreshes still publish. Serialised with automation.yml/dependencies.yml
 # through the shared backend-automation concurrency group.
 
 on:
   schedule:
-    # 20:30 IST daily (15:00 UTC). Weekend runs are harmless and catch any
-    # Friday/Saturday source print that was published late.
-    - cron: '0 15 * * *'
+    # Multiple evening slots after the NSE provisional close print: the cash
+    # and FPI feeds sometimes publish late or a delayed scheduled run misses
+    # the first slot. Weekend runs are harmless and catch late prints too.
+    - cron: '0 15,16,17 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -43,7 +45,7 @@ jobs:
 
       - name: Pre-stage latest artifacts
         run: |
-          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json shareholding.json sector-analysis.json analysis.json; do
+          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json shareholding.json sector-analysis.json universe.json analysis.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -51,6 +53,12 @@ jobs:
       - name: Refresh FII/DII cash and F&O flows
         continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/fii-dii.ts
+
+      # The 1D/1W/1M sector split needs current basket closes; without this
+      # sector-flows stayed pinned to the last nightly sector-analysis date.
+      - name: Refresh sector rotation and daily series
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-analysis.ts
 
       - name: Refresh sector FII/DII flows
         continue-on-error: true
@@ -74,7 +82,7 @@ jobs:
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
           mkdir -p /tmp/institutional-flow
-          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json; do
+          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json sector-analysis.json; do
             if [ -f "frontend/public/$f" ]; then
               cp "frontend/public/$f" "/tmp/institutional-flow/$f"
             fi
@@ -90,7 +98,8 @@ jobs:
               frontend/public/fii-dii.json \
               frontend/public/sector-flows.json \
               frontend/public/named-deals.json \
-              frontend/public/institutional-activity.json 2>/dev/null || true
+              frontend/public/institutional-activity.json \
+              frontend/public/sector-analysis.json 2>/dev/null || true
             if git diff --cached --quiet; then
               echo "Nothing new to commit"
               exit 0

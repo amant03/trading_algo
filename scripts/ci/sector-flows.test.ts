@@ -131,6 +131,40 @@ for (const window of windows) {
   assert.ok(Math.abs(dii - window.diiTotalCr) < 0.05, `${window.id} DII rows must add to the total`);
 }
 
+// Cash sessions newer than the sector series (stale sector-analysis run) must
+// still advance 1D/1W/1M windows, split by cap share until the series catches up.
+const extendedDays = [
+  ...days,
+  { date: '2026-12-01', fiiCash: -1000, diiCash: 2000 },
+  { date: '2026-12-02', fiiCash: 500, diiCash: -100 },
+];
+const extended = buildWindows(extendedDays, meta, series);
+const [extDay, extWeek, extMonth] = extended;
+assert.equal(extDay.to, '2026-12-02');
+assert.equal(extDay.from, '2026-12-02');
+assert.equal(extDay.sessions, 1);
+assert.equal(extDay.fiiTotalCr, 500);
+assert.equal(extDay.diiTotalCr, -100);
+assert.ok(extDay.sectors.every((sector) => sector.changePct === null));
+assert.equal(extWeek.to, '2026-12-02');
+assert.equal(extWeek.sessions, 5);
+assert.equal(extMonth.to, '2026-12-02');
+assert.equal(extMonth.sessions, 21);
+for (const window of extended) {
+  const fii = window.sectors.reduce((sum, sector) => sum + sector.fiiCr, 0);
+  const dii = window.sectors.reduce((sum, sector) => sum + sector.diiCr, 0);
+  assert.ok(Math.abs(fii - window.fiiTotalCr) < 0.05, `${window.id} extended FII rows must add to total`);
+  assert.ok(Math.abs(dii - window.diiTotalCr) < 0.05, `${window.id} extended DII rows must add to total`);
+}
+const extendedArtifact = buildSectorFlows(
+  { days: extendedDays },
+  { asOf: dates.at(-1), sectors: meta.map((sector) => ({ slug: sector.slug, name: sector.name })), series },
+  { sectors: meta.map((sector) => ({ slug: sector.slug, marketCapCr: sector.cap })) },
+  null,
+  '2026-12-02T00:00:00.000Z',
+);
+assert.equal(extendedArtifact.asOf, '2026-12-02');
+
 const artifact = buildSectorFlows(
   { days },
   { asOf: dates.at(-1), sectors: meta.map((sector) => ({ slug: sector.slug, name: sector.name })), series },

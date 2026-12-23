@@ -1,0 +1,57 @@
+// Regression: news.ts used to fetch the same first N symbols on every run,
+// leaving everything past the cap (e.g. MAHABANK) without Google News forever,
+// and accepted RSS rows older than the 7-day window.
+import { isFreshNews, normalizeNewsTitle, rotateSymbols } from './news-core.ts';
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message);
+}
+
+const symbols = Array.from({ length: 10 }, (_, i) => `S${i}`);
+
+// First batch starts at cursor 0 and advances.
+const first = rotateSymbols(symbols, 0, 4);
+assert(first.batch.join(',') === 'S0,S1,S2,S3', `first batch: ${first.batch.join(',')}`);
+assert(first.nextCursor === 4, `first cursor: ${first.nextCursor}`);
+
+// Following runs continue where the previous one stopped.
+const second = rotateSymbols(symbols, first.nextCursor, 4);
+assert(second.batch.join(',') === 'S4,S5,S6,S7', `second batch: ${second.batch.join(',')}`);
+const third = rotateSymbols(symbols, second.nextCursor, 4);
+assert(third.batch.join(',') === 'S8,S9,S0,S1', `third batch wraps: ${third.batch.join(',')}`);
+
+// Every symbol is visited across a full rotation (no starvation).
+const seen = new Set<string>();
+let cursor = 0;
+for (let run = 0; run < 3; run += 1) {
+  const step = rotateSymbols(symbols, cursor, 4);
+  for (const s of step.batch) seen.add(s);
+  cursor = step.nextCursor;
+}
+assert(seen.size === symbols.length, `all symbols visited, got ${seen.size}`);
+
+// A batch as big as the universe fetches everything and resets.
+const full = rotateSymbols(symbols, 7, 50);
+assert(full.batch.length === symbols.length, 'full batch covers universe');
+assert(full.nextCursor === 0, 'full batch resets cursor');
+
+// Bad/negative/NaN inputs stay safe.
+assert(rotateSymbols(symbols, -1, 2).batch.join(',') === 'S9,S0', 'negative cursor wraps');
+assert(rotateSymbols([], 5, 10).batch.length === 0, 'empty universe');
+assert(rotateSymbols(symbols, Number.NaN, Number.NaN).batch.length === symbols.length, 'NaN falls back to full');
+
+// Recency gate drops stale rows from Google RSS.
+const now = Date.parse('2026-12-21T12:00:00Z');
+const cutoff = now - 7 * 86_400_000;
+assert(isFreshNews('2026-12-21T08:00:00Z', cutoff) === true, 'today is fresh');
+assert(isFreshNews('2026-11-11T08:00:00Z', cutoff) === false, 'old article rejected');
+assert(isFreshNews('not-a-date', cutoff) === false, 'invalid date rejected');
+
+// Title normalization matches news.ts dedupe semantics.
+assert(
+  normalizeNewsTitle('Bank of Maharashtra tanks 6% on cyber fraud') ===
+    'bankofmaharashtratanks6oncyberfraud',
+  'normalize strips punctuation/case',
+);
+
+console.log('news-core: ok');

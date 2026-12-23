@@ -412,8 +412,12 @@ export function buildWindows(
   series: { dates: string[]; sectors: Record<string, number[]> },
 ): FlowWindow[] {
   const dateIndex = new Map(series.dates.map((date, index) => [date, index]));
+  // Keep every reported cash session, even when the sector-index series lags
+  // behind (e.g. a nightly sector-analysis run was skipped). A newer session
+  // without basket closes still splits by market-cap share rather than being
+  // dropped and pinning the 1D/1W/1M windows to an old date.
   const usable = days
-    .filter((day) => dateIndex.has(day.date))
+    .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day.date) && Number.isFinite(day.fiiCash) && Number.isFinite(day.diiCash))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   if (!usable.length) return [];
 
@@ -424,9 +428,11 @@ export function buildWindows(
 
   const allocations = new Map<string, DayAllocation>();
   for (const day of usable) {
-    const t = dateIndex.get(day.date) ?? 0;
-    if (t < 1) continue;
+    const t = dateIndex.get(day.date);
     const relative = slugs.map((slug) => {
+      if (t == null || t < 1) {
+        return { slug, cap: caps.get(slug) ?? fallbackCap, relMove: 0 };
+      }
       const values = series.sectors[slug];
       const a = values[t - 1];
       const b = values[t];
@@ -450,24 +456,29 @@ export function buildWindows(
     const dates = slice.map((day) => day.date);
     const from = dates[0] ?? '';
     const to = dates[dates.length - 1] ?? '';
-    const tFrom = dateIndex.get(from) ?? 0;
-    const tTo = dateIndex.get(to) ?? 0;
-    const tBase = Math.max(0, tFrom - 1);
+    const tFrom = dateIndex.get(from);
+    const tTo = dateIndex.get(to);
+    let tBase: number | null = null;
+    let tEnd: number | null = null;
+    if (tFrom != null && tTo != null) {
+      tBase = Math.max(0, tFrom - 1);
+      tEnd = tTo;
+    }
 
     const fiiTotal = slice.reduce((sum, day) => sum + day.fiiCash, 0);
     const diiTotal = slice.reduce((sum, day) => sum + day.diiCash, 0);
 
     const sectors: SectorFlow[] = slugs.map((slug) => {
       const values = series.sectors[slug];
-      const a = values[tBase];
-      const b = values[tTo];
+      const a = tBase != null ? values[tBase] : 0;
+      const b = tEnd != null ? values[tEnd] : 0;
       return {
         slug,
         name: names.get(slug) ?? slug,
         marketCapCr: round(caps.get(slug) ?? fallbackCap, 0),
         fiiCr: round(slice.reduce((sum, day) => sum + (allocations.get(day.date)?.fii.get(slug) ?? 0), 0)),
         diiCr: round(slice.reduce((sum, day) => sum + (allocations.get(day.date)?.dii.get(slug) ?? 0), 0)),
-        changePct: a > 0 && b > 0 ? round((b / a - 1) * 100, 2) : null,
+        changePct: tBase != null && tEnd != null && a > 0 && b > 0 ? round((b / a - 1) * 100, 2) : null,
       };
     });
 

@@ -13,10 +13,12 @@
 //   10 × relative volume (volume / 30d average, capped at 3×)
 //   10 × value (PE < 25 → 10, < 40 → 5, else 0)
 //
-// GET /api/attractive?market=in|us&sector=&cap=&limit=50
+// GET /api/attractive?market=in|us&sector=&caps=large,mid&capMode=include|exclude&limit=50
 //   market: "in" (default, INR) or "us" (USD)
 //   sector: exact TradingView sector name, or omit for all
-//   cap: mega|large|mid|small (buckets in local currency), or omit for all
+//   caps: comma-separated mega|large|mid|small buckets to include/exclude
+//   capMode: "include" (default) or "exclude" for caps
+//   cap: legacy single bucket alias for include
 //   limit: rows to return, default 50, max 100
 
 const SCAN_URL = 'https://scanner.tradingview.com/global/scan';
@@ -250,10 +252,14 @@ async function build(market: 'in' | 'us'): Promise<CacheVal> {
   return { at: Date.now(), market, rows: all, sectors, total: body.totalCount ?? all.length };
 }
 
+const CAP_BUCKETS = new Set(['mega', 'large', 'mid', 'small']);
+
 export async function GET(request?: Request): Promise<Response> {
   let market: 'in' | 'us' = 'in';
   let sector = '';
   let cap = '';
+  let caps: string[] = [];
+  let capMode: 'include' | 'exclude' = 'include';
   let limit = 50;
   if (request) {
     try {
@@ -262,12 +268,28 @@ export async function GET(request?: Request): Promise<Response> {
       market = m === 'us' || m === 'usa' || m === 'america' ? 'us' : 'in';
       sector = (q.get('sector') ?? '').trim();
       cap = (q.get('cap') ?? '').trim().toLowerCase();
+      const rawCaps = (q.get('caps') ?? '').trim().toLowerCase();
+      capMode = (q.get('capMode') ?? '').trim().toLowerCase() === 'exclude' ? 'exclude' : 'include';
+      if (rawCaps) {
+        caps = [...new Set(rawCaps.split(',').map((item) => item.trim()).filter((item) => CAP_BUCKETS.has(item)))];
+      } else if (CAP_BUCKETS.has(cap)) {
+        caps = [cap];
+      }
       const n = Number(q.get('limit') ?? 50);
       limit = isFinite(n) ? Math.max(1, Math.min(Math.floor(n), 100)) : 50;
     } catch {
       // defaults
     }
   }
+  const applyCapFilter = (rows: AttractiveRow[]): AttractiveRow[] => {
+    if (!caps.length) return rows;
+    return rows.filter((r) => {
+      const raw = r.capBucket;
+      const bucket = raw && CAP_BUCKETS.has(raw) ? raw : 'small';
+      const hit = caps.includes(bucket);
+      return capMode === 'exclude' ? !hit : hit;
+    });
+  };
   const now = Date.now();
 
   try {
@@ -281,7 +303,7 @@ export async function GET(request?: Request): Promise<Response> {
     }
     let rows = cache.rows;
     if (sector) rows = rows.filter((r) => r.sector === sector);
-    if (cap) rows = rows.filter((r) => r.capBucket === cap);
+    rows = applyCapFilter(rows);
     rows = [...rows].sort((a, b) => b.score - a.score).slice(0, limit);
     return json({
       ts: cache.at,
@@ -297,7 +319,7 @@ export async function GET(request?: Request): Promise<Response> {
     if (cache?.rows.length) {
       let rows = cache.rows;
       if (sector) rows = rows.filter((r) => r.sector === sector);
-      if (cap) rows = rows.filter((r) => r.capBucket === cap);
+      rows = applyCapFilter(rows);
       rows = [...rows].sort((a, b) => b.score - a.score).slice(0, limit);
       return json({ ts: cache.at, source: 'stale', market, currency: market === 'in' ? 'INR' : 'USD', total: cache.total, count: rows.length, sectors: cache.sectors, rows });
     }
