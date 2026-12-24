@@ -9,6 +9,7 @@ import NewsFeed from '../components/NewsFeed';
 import NewsSentimentSummary from '../components/NewsSentimentSummary';
 import TopPicks from '../components/TopPicks';
 import MarketToday from '../components/MarketToday';
+import SectorPerformancePopup from '../components/SectorPerformancePopup';
 import { useScreenData } from '../lib/screenData';
 import FiiDiiPanel from '../components/FiiDiiPanel';
 import MacroBoard from '../components/MacroBoard';
@@ -79,7 +80,13 @@ function MoverTable({
   );
 }
 
-function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] }) {
+function SectorBars({
+  sectors,
+  onSelect,
+}: {
+  sectors: { sector: string; pct: number; count?: number }[];
+  onSelect: (sector: string) => void;
+}) {
   const maxAbs = Math.max(1, ...sectors.map((s) => Math.abs(s.pct)));
   return (
     <>
@@ -87,7 +94,13 @@ function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] })
         {sectors.map((s) => {
           const width = Math.min(50, (Math.abs(s.pct) / maxAbs) * 50);
           return (
-            <div key={s.sector}>
+            <button
+              key={s.sector}
+              type="button"
+              className="sector-bar"
+              onClick={() => onSelect(s.sector)}
+              aria-label={`View ${s.sector} sector stocks, average ${fmtPct(s.pct)} today`}
+            >
               <div className="sector-row-head">
                 <span className="muted">{s.sector}</span>
                 <span className={cls('mono', s.pct >= 0 ? 'up' : 'down')}>{fmtPct(s.pct)}</span>
@@ -98,7 +111,7 @@ function SectorBars({ sectors }: { sectors: { sector: string; pct: number }[] })
                   style={{ width: `${width}%`, left: s.pct >= 0 ? '50%' : `${50 - width}%` }}
                 />
               </div>
-            </div>
+            </button>
           );
         })}
         {sectors.length === 0 && <div className="empty">No sector data.</div>}
@@ -142,6 +155,7 @@ export default function Dashboard() {
   const overview = useLive((s) => s.overview);
   const storeInstruments = useLive((s) => s.instruments);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [selectedSector, setSelectedSector] = useState<string | null>(null);
   const screen = useScreenData();
   // While a hash jump/restore is settling, the scroll spy must not rewrite the
   // URL with an intermediate section.
@@ -206,6 +220,9 @@ export default function Dashboard() {
   const index = overview?.index;
 
   const sectors = (overview?.sectorPerformance ?? []).map((s) => ({ ...s, pct: s.changePct }));
+  const selectedSectorData = selectedSector
+    ? sectors.find((sector) => sector.sector === selectedSector) ?? null
+    : null;
   const bothCount =
     (screen.loading && !screen.combined.length) || (screen.err && !screen.combined.length)
       ? null
@@ -263,7 +280,7 @@ export default function Dashboard() {
               <h3>Sector performance today</h3>
               <span>{sectors.length} sectors</span>
             </div>
-            <SectorBars sectors={sectors} />
+            <SectorBars sectors={sectors} onSelect={setSelectedSector} />
           </div>
         </div>
       </DashSection>
@@ -329,6 +346,17 @@ export default function Dashboard() {
       >
         <MacroBoard niftyPct={index?.changePct ?? null} />
       </DashSection>
+
+      <SectorPerformancePopup
+        target={selectedSectorData}
+        instruments={instruments}
+        snapshots={snapshots}
+        onClose={() => setSelectedSector(null)}
+        onOpenStock={(symbol) => {
+          openStock(symbol);
+          setSelectedSector(null);
+        }}
+      />
     </div>
   );
 }

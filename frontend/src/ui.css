@@ -1786,6 +1786,29 @@ body .sector-row-track span {
 }
 body .sector-row-track span.pos { background: var(--up); }
 body .sector-row-track span.neg { background: var(--down); }
+body .sector-bar {
+  display: block;
+  width: calc(100% + 18px);
+  margin: -7px -9px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+body .sector-bar:hover,
+body .sector-bar:focus-visible {
+  border-color: var(--line);
+  background: var(--panel2);
+}
+body .sector-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 @media (max-width: 900px) {
   body .movers-split { grid-template-columns: minmax(0, 1fr); }
 }
