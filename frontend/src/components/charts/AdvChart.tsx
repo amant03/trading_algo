@@ -170,9 +170,10 @@ function istDate(epochSec: number): Date {
 }
 
 function fmtT(d: Date, range: RangeId): string {
-  if (range === '1d' || range === '5d') {
+  if (range === '1d') {
     return d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
   }
+  // 5D spans multiple sessions: label its X axis with dates, not clock times.
   if (range === '10y' || range === 'max') {
     return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' });
   }
