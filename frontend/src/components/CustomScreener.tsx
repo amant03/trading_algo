@@ -599,7 +599,7 @@ export default function CustomScreener() {
           <span className="hint">{rows.length} stocks</span>
         </div>
         <div className="cs-toolbar">
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter symbol, name or sector…" aria-label="Filter results" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter symbol or sector" aria-label="Filter results" />
           <select value={sector} onChange={(event) => setSector(event.target.value)} aria-label="Sector">
             <option value="all">All sectors</option>
             {sectors.map((item) => (
@@ -630,16 +630,16 @@ export default function CustomScreener() {
           </button>
         </div>
         {visible.length ? (
-          <div className="table-wrap">
+          <div className="table-wrap cs-table-wrap">
             <table className="cs-table">
               <thead>
                 <tr>
                   <th>Symbol</th>
                   <th>Sector</th>
-                  <th>Last</th>
-                  <th>Day</th>
+                  <th className="cs-col-num">Last</th>
+                  <th className="cs-col-num">Day</th>
                   {displayMetrics.map((metric) => (
-                    <th key={metric.id}>
+                    <th key={metric.id} className="cs-col-num">
                       <button type="button" className="cs-th" onClick={() => sortBy(metric.id)}>
                         {metric.label}
                         {sortMetric === metric.id ? (sortDir === 'desc' ? ' ↓' : ' ↑') : ''}
@@ -652,16 +652,31 @@ export default function CustomScreener() {
                 {visible.map((row) => {
                   const day = snapshots[row.a.symbol]?.changePct ?? row.tech?.changePct ?? null;
                   return (
-                    <tr key={row.a.symbol} onClick={() => openStock(row.a.symbol)} tabIndex={0} role="link">
-                      <td>
+                    <tr
+                      key={row.a.symbol}
+                      onClick={() => openStock(row.a.symbol)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          openStock(row.a.symbol);
+                        }
+                      }}
+                      tabIndex={0}
+                      role="link"
+                    >
+                      <td className="cs-cell-sym">
                         <div className="sym-cell">{row.a.symbol}</div>
                         <div className="name-cell">{row.a.name ?? ''}</div>
                       </td>
-                      <td className="dim">{row.a.sector ?? '—'}</td>
-                      <td className="mono">{row.a.price != null ? fmt(row.a.price) : '—'}</td>
-                      <td className={cls('mono', (day ?? 0) >= 0 ? 'up' : 'down')}>{day == null ? '—' : fmtPct(day)}</td>
+                      <td className="cs-cell-sector" title={row.a.sector ?? undefined}>
+                        {row.a.sector ?? '—'}
+                      </td>
+                      <td className="cs-col-num">{row.a.price != null ? fmt(row.a.price) : '—'}</td>
+                      <td className={cls('cs-col-num', (day ?? 0) >= 0 ? 'up' : 'down')}>
+                        {day == null ? '—' : fmtPct(day)}
+                      </td>
                       {displayMetrics.map((metric) => (
-                        <td key={metric.id} className="mono">
+                        <td key={metric.id} className="cs-col-num">
                           {formatMetric(metric, row.values[metric.id])}
                         </td>
                       ))}
