@@ -135,8 +135,8 @@ export const useAuth = create<AuthState>((set, get) => ({
       const r = await apiPost<AuthResponse>(authPath('signup'), { email, password, displayName });
       persist(r.token);
       set({ token: r.token, user: r.user, ready: true, busy: false });
-      setWatchlistProfile(r.user.id);
-      void syncWatchlist();
+      setWatchlistProfile(r.user.id, { seedFromGuest: true });
+      void syncWatchlist({ pushLocal: true });
       return true;
     } catch (e) {
       set({ busy: false, error: failureMessage(e) });

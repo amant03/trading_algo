@@ -106,14 +106,14 @@ interface AgentsBrainFile {
 }
 
 const AGENT_BRAIN_URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
+  '/data/paper/agents.json',
+  '/data/paper/agents.json',
   '/paper/agents.json',
 ];
 
 const LEARN_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/learning.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/learning.json',
+  '/data/paper/learning.json',
+  '/data/paper/learning.json',
   '/paper/learning.json',
 ];
 

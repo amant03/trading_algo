@@ -1,4 +1,9 @@
-# AWS setup for the free-tier stack
+# AWS setup for the legacy free-tier EC2 + RDS stack
+
+> **New here? Use [`LIGHTSAIL-SETUP.md`](./LIGHTSAIL-SETUP.md) instead.** The
+> chosen production setup is one Lightsail 1 GB server + Docker PostgreSQL +
+> Adminer + a custom domain (~$7.95/month). This file documents the older
+> EC2 + RDS 12-month free-tier experiment, kept for reference.
 
 This is the one-time, click-by-click setup for deploying TradeAlgo to AWS with
 Terraform and GitHub Actions. It assumes you have never opened the AWS console

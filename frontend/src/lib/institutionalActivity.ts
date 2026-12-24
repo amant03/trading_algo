@@ -40,8 +40,8 @@ export interface InstitutionalActivity {
 
 const URLS = [
   '/institutional-activity.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/institutional-activity.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/institutional-activity.json',
+  '/data/institutional-activity.json',
+  '/data/institutional-activity.json',
 ];
 
 let artifact: Promise<InstitutionalActivity | null> | null = null;

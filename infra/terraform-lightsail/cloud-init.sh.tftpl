@@ -1,0 +1,85 @@
+#!/bin/bash
+# First-boot setup for the TradeAlgo Lightsail instance (Ubuntu 24.04).
+# Runs once as root from cloud-init. Installs Docker + compose plugin,
+# sets up 1 GB swap (needed on the 1 GB plan), fail2ban, and the nightly
+# PostgreSQL -> S3 backup cron job.
+
+set -euxo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update -y
+apt-get install -y --no-install-recommends \
+  ca-certificates curl gnupg lsb-release \
+  rsync fail2ban unattended-upgrades
+# awscli is only needed by the backup upload; keep it non-fatal if unavailable.
+apt-get install -y --no-install-recommends awscli || true
+
+# ---- 1 GB swap -----------------------------------------------------------------
+if [ ! -f /swapfile ]; then
+  fallocate -l 1G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  echo 'vm.swappiness=20' > /etc/sysctl.d/99-tradealgo-swap.conf
+  sysctl vm.swappiness=20
+fi
+
+# ---- Docker Engine + Compose plugin (official Docker apt repository) ------------
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+. /etc/os-release
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
+apt-get update -y
+apt-get install -y --no-install-recommends \
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+usermod -aG docker ubuntu || true
+
+# Keep the Docker daemon from filling the 40 GB disk with logs.
+mkdir -p /etc/docker
+cat >/etc/docker/daemon.json <<'EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+EOF
+systemctl restart docker
+
+# ---- app directory + backup script ---------------------------------------------
+mkdir -p /opt/tradealgo/backups /opt/tradealgo/data
+cat >/opt/tradealgo/pg-backup.sh <<'BACKUP_SCRIPT_EOF'
+${backup_script}
+BACKUP_SCRIPT_EOF
+chmod 700 /opt/tradealgo/pg-backup.sh
+chown -R ubuntu:ubuntu /opt/tradealgo
+
+cat >/opt/tradealgo/backup.env <<'BACKUP_ENV_EOF'
+AWS_ACCESS_KEY_ID=${backup_access_key_id}
+AWS_SECRET_ACCESS_KEY=${backup_secret_access_key}
+AWS_DEFAULT_REGION=${aws_region}
+S3_BUCKET=${backup_bucket}
+BACKUP_ENV_EOF
+chmod 600 /opt/tradealgo/backup.env
+
+# 02:00 IST = 20:30 UTC
+cat >/etc/cron.d/tradealgo-backup <<'CRON_EOF'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 20 * * * root /opt/tradealgo/pg-backup.sh >> /var/log/tradealgo-backup.log 2>&1
+CRON_EOF
+chmod 644 /etc/cron.d/tradealgo-backup
+
+# ---- basic hardening ------------------------------------------------------------
+# Drop-in sorted before 50-cloud-init.conf so key-only auth wins.
+cat >/etc/ssh/sshd_config.d/00-tradealgo-hardening.conf <<'SSH_EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PubkeyAuthentication yes
+SSH_EOF
+systemctl reload ssh || systemctl reload sshd || true
+systemctl enable --now fail2ban || true
+
+echo "TradeAlgo bootstrap complete"

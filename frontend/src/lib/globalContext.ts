@@ -49,8 +49,8 @@ export interface GlobalContext {
 
 const URLS = [
   '/global-context.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/global-context.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/global-context.json',
+  '/data/global-context.json',
+  '/data/global-context.json',
 ];
 
 export function pickGlobalContext(

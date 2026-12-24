@@ -69,8 +69,8 @@ export interface SectorFlowsArtifact {
 
 const URLS = [
   '/sector-flows.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/sector-flows.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sector-flows.json',
+  '/data/sector-flows.json',
+  '/data/sector-flows.json',
 ];
 
 export function pickSectorFlows(

@@ -3624,7 +3624,7 @@ async function artifactProfile(request: Request, symbol: string): Promise<Profil
   }
   try {
     const origin = new URL(request.url).origin;
-    const res = await fetch(`${origin}/company-profiles.json`, {
+    const res = await fetch(`${origin}/data/company-profiles.json`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(6_000),
     });
@@ -4236,7 +4236,7 @@ async function artifactRatios(request: Request, symbol: string): Promise<RatiosA
   }
   try {
     const origin = new URL(request.url).origin;
-    const res = await fetch(`${origin}/finology-ratios.json`, {
+    const res = await fetch(`${origin}/data/finology-ratios.json`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(6_000),
     });
@@ -4271,13 +4271,12 @@ async function artifactPerplexity(
   if (perplexityArtifactCache && Date.now() - perplexityArtifactCache.at < PERPLEXITY_ARTIFACT_TTL) {
     return perplexityArtifactCache.data[symbol] ?? null;
   }
-  // The daily collector publishes to `automation-data`; the Vercel bundle is
-  // only a last-resort copy. Read the fresh branch first, then fall back to the
-  // same-origin build artefact.
+  // Data artifacts are synced from the automation-data branch to our own
+  // server's /data directory by the deploy workflow. Keep the bundled copy as
+  // a fallback for local dev/Vercel builds.
   const origin = new URL(request.url).origin;
   const urls = [
-    'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json',
-    'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/perplexity-finance.json',
+    `${origin}/data/perplexity-finance.json`,
     `${origin}/perplexity-finance.json`,
   ];
   for (const url of urls) {
@@ -4614,7 +4613,7 @@ async function callAiProvider(p: AiProvider, system: string, user: string, timeo
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (p.key) headers.Authorization = `Bearer ${p.key}`;
     if (p.kind === 'openai' && p.url.includes('openrouter')) {
-      headers['HTTP-Referer'] = 'https://frontend-amantiwari201608gmailcoms-projects.vercel.app';
+      headers['HTTP-Referer'] = AI_ENV.PUBLIC_ORIGIN || 'http://localhost:5173';
       headers['X-Title'] = 'TradeAlgo concall reader';
     }
     const prompt = user.slice(0, 18000);
@@ -5654,23 +5653,16 @@ const CHAT_MAIN_CDN = 'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/fro
 const CHAT_MAIN_RAW = 'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public';
 const chatFileCache = new Map<string, { at: number; body: unknown }>();
 
-function chatIsLocalOrigin(origin?: string): boolean {
-  if (!origin) return false;
-  try {
-    const host = new URL(origin).hostname;
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
 function chatUrlCandidates(path: string, origin: string | undefined, mode: 'artifact' | 'code'): string[] {
   const base = origin ? origin.replace(/\/$/, '') : '';
-  const local = base ? [`${base}/${path}`] : [];
+  // Self-hosted deployments mirror the automation-data public directory at
+  // /data. Prefer it, then the bundled same-origin copy; GitHub/CDN URLs are
+  // only a dev fallback.
+  const local = base ? [`${base}/data/${path}`, `${base}/${path}`] : [];
   const artifact = [`${CHAT_ARTIFACT_CDN}/${path}`, `${CHAT_ARTIFACT_RAW}/${path}`];
   const code = [`${CHAT_MAIN_CDN}/${path}`, `${CHAT_MAIN_RAW}/${path}`, ...artifact];
   if (mode === 'code') return [...local, ...code];
-  return chatIsLocalOrigin(origin) ? [...local, ...artifact] : [...artifact, ...local];
+  return [...local, ...artifact];
 }
 
 async function chatFetchJson(url: string, ms: number): Promise<unknown | null> {

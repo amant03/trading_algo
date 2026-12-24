@@ -169,7 +169,7 @@ interface Artifact {
 
 const SNAPSHOT_TTL = 30 * 60 * 1000;
 const REMOTE_ARTIFACT =
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/shareholding.json';
+  '/data/shareholding.json';
 const snapshots = new Map<string, { at: number; data: OwnershipSnapshot | null }>();
 const inflight = new Map<string, Promise<OwnershipSnapshot | null>>();
 let artifact: Promise<Record<string, ShareholdingRow>> | null = null;

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import react from '@vitejs/plugin-react';
@@ -14,14 +16,34 @@ import { GET as macroGet, POST as macroPost } from './api/macro';
 
 /** Bake the production origin into social tags when Vercel (or VITE_SITE_URL) knows it. */
 function seoOrigin(): Plugin {
+  const siteOrigin = (): string => {
+    const raw = (process.env.VITE_SITE_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL || '').trim().replace(/\/$/, '');
+    return !raw ? '' : raw.startsWith('http') ? raw : `https://${raw}`;
+  };
+  let root = process.cwd();
+  let outDir = 'dist';
   return {
     name: 'seo-origin',
+    configResolved(cfg) {
+      root = cfg.root;
+      outDir = cfg.build.outDir;
+    },
     transformIndexHtml(html) {
-      const raw = (process.env.VITE_SITE_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL || '').trim().replace(/\/$/, '');
-      const origin = !raw ? '' : raw.startsWith('http') ? raw : `https://${raw}`;
+      const origin = siteOrigin();
       const canonical = origin ? `${origin}/` : '/';
       const image = origin ? `${origin}/og.png` : '/og.png';
       return html.replaceAll('__CANONICAL__', canonical).replaceAll('__OG_IMAGE__', image);
+    },
+    closeBundle() {
+      const origin = siteOrigin();
+      if (!origin) return;
+      const legacy = 'https://frontend-amantiwari201608gmailcoms-projects.vercel.app';
+      for (const file of ['robots.txt', 'sitemap.xml']) {
+        const path = resolve(root, outDir, file);
+        if (!existsSync(path)) continue;
+        const text = readFileSync(path, 'utf8');
+        if (text.includes(legacy)) writeFileSync(path, text.replaceAll(legacy, origin));
+      }
     },
   };
 }

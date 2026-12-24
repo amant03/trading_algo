@@ -5,8 +5,8 @@ import type { DepEntry, DepFile, DepRow } from '../types';
 
 const DEPENDENCY_URLS = [
   '/dependencies.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/dependencies.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/dependencies.json',
+  '/data/dependencies.json',
+  '/data/dependencies.json',
 ];
 
 const LIVE_KEY = 'tradealgo.dep.live.v1';

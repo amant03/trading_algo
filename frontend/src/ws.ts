@@ -74,8 +74,19 @@ const WL_KEY_PREFIX = 'tradealgo.watchlist.v2';
 function readCachedUserId(): number | null {
   try {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token || !token.startsWith('local.')) return null;
-    const id = Number(token.split('.')[1]);
+    if (!token) return null;
+    if (token.startsWith('local.')) {
+      const id = Number(token.split('.')[1]);
+      return Number.isFinite(id) ? id : null;
+    }
+    // Hosted API session: the JWT subject is the Postgres user id. Keep the
+    // local watchlist cache keyed by that id across reloads.
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as { sub?: unknown };
+    const id = Number(claims.sub);
     return Number.isFinite(id) ? id : null;
   } catch {
     return null;
@@ -150,17 +161,26 @@ export function setWatchlistProfile(
   if (changed) useLive.getState().setWatchlist(list);
 }
 
-/** Merge the server watchlist in when a real backend session is present. */
-export async function syncWatchlist(): Promise<void> {
+/**
+ * Sync with the hosted Postgres watchlist. The server list is authoritative
+ * for a logged-in account (so removals on one device also disappear on the
+ * next). `pushLocal` uploads a guest/device list first — used on signup.
+ */
+export async function syncWatchlist(options: { pushLocal?: boolean } = {}): Promise<void> {
   try {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
     if (!token || token.startsWith('local.')) return;
+    if (options.pushLocal) {
+      const local = useLive.getState().watchlist;
+      for (const sym of local) {
+        await post(`/api/watchlist/${encodeURIComponent(sym)}`, {}).catch(() => {});
+      }
+    }
     const server = await get<string[]>('/api/watchlist');
     if (!Array.isArray(server)) return;
-    const st = useLive.getState();
-    const merged = [...new Set([...st.watchlist, ...server])];
-    useLive.getState().setWatchlist(merged);
-    writeList(watchlistKey(activeWatchlistUserId), merged);
+    const cleaned = [...new Set(server.map((s) => String(s).toUpperCase()))];
+    useLive.getState().setWatchlist(cleaned);
+    writeList(watchlistKey(activeWatchlistUserId), cleaned);
   } catch {
     // no backend — local list stands
   }
@@ -382,11 +402,11 @@ export const CAP_LABEL: Record<string, string> = { large: 'Large cap', mid: 'Mid
 // Automation-data first: it is republished daily by CI, while the bundle's
 // same-origin copy only changes when main is promoted/deployed.
 const SECTOR_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/sectors.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sectors.json',
+  '/data/sectors.json',
+  '/data/sectors.json',
   '/sectors.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/sectors.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/sectors.json',
+  '/data/sectors.json',
+  '/data/sectors.json',
 ];
 
 type SectorFile = { sectors?: Record<string, { sector?: string; industry?: string }> };
@@ -449,11 +469,11 @@ function seedInstrumentsIfEmpty(): void {
 // host caches for only ~5 minutes. Same-origin/main copies are last-resort
 // fallbacks from the last redeploy.
 const UNIVERSE_URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/universe.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/universe.json',
+  '/data/universe.json',
+  '/data/universe.json',
   '/universe.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/universe.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/universe.json',
+  '/data/universe.json',
+  '/data/universe.json',
 ];
 
 async function loadUniverse(): Promise<boolean> {
@@ -591,9 +611,9 @@ function stopRelay(): void {
  *  every run (fetched live, no redeploy needed); the bundle's copies are a
  *  last-resort fallback only. Automation-data first, then the bundle. */
 const SNAPSHOT_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/snapshot.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/snapshot.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/snapshot.json',
+  '/data/snapshot.json',
+  '/data/snapshot.json',
+  '/data/snapshot.json',
   '/snapshot.json',
 ];
 
@@ -601,14 +621,14 @@ const SNAPSHOT_URLS = [
 // analysis.json are visible immediately instead of waiting on jsDelivr's
 // longer branch cache; jsDelivr remains the fallback and CDN.
 const ANALYSIS_URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/analysis.json',
+  '/data/analysis.json',
+  '/data/analysis.json',
   '/analysis.json',
 ];
 
 const NEWS_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/news.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/news.json',
+  '/data/news.json',
+  '/data/news.json',
   '/news.json',
 ];
 
@@ -616,8 +636,8 @@ const NEWS_URLS = [
 // Symbol-matched posts also live in news.json; this file additionally
 // carries macro posts that belong to no single symbol.
 const X_NEWS_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/x-news.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/x-news.json',
+  '/data/x-news.json',
+  '/data/x-news.json',
   '/x-news.json',
 ];
 

@@ -21,8 +21,8 @@ export interface FiiDiiFile {
 }
 
 const URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/fii-dii.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/fii-dii.json',
+  '/data/fii-dii.json',
+  '/data/fii-dii.json',
   '/fii-dii.json',
 ];
 

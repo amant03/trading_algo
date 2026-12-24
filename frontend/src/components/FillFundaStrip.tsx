@@ -24,8 +24,8 @@ interface FillFunda {
 }
 
 const FILLS_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/fills.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/fills.json',
+  '/data/fills.json',
+  '/data/fills.json',
   '/fills.json',
 ];
 

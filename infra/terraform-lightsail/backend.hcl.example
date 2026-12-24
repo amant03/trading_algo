@@ -1,0 +1,5 @@
+bucket         = "trading-algo-tfstate-123456789012" # replace 123456789012 with your AWS account id
+key            = "trading-algo/lightsail/terraform.tfstate"
+region         = "ap-south-1"
+dynamodb_table = "trading-algo-tf-lock"
+encrypt        = true

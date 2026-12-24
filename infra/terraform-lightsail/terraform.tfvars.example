@@ -1,0 +1,17 @@
+aws_region     = "ap-south-1"
+project_name   = "trading-algo"
+environment    = "production"
+owner          = "amant03"
+bundle_id      = "micro_3_0" # 1 GB / $7 per month. Use small_3_0 ($12) for 2 GB.
+blueprint_id   = "ubuntu_24_04"
+
+# Your alert email (AWS Budgets sends 80% / 100% alerts here).
+budget_alert_email = "you@example.com"
+budget_limit_usd   = 12
+
+# Identifies the deploy key pair. Copy the matching .pub file here and the
+# private key into the LIGHTSAIL_SSH_KEY GitHub secret.
+# ssh_public_key = "ssh-ed25519 AAAA... tradealgo-deploy"
+
+# Optional: restrict SSH to your own IP after you stop using GitHub Actions SSH deploys.
+# ssh_cidrs = ["203.0.113.7/32"]

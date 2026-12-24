@@ -18,13 +18,13 @@ interface SectorItem {
 // which left this panel on the 28 Sep snapshot while stock news moved on.
 // The same-origin copy is only the last deploy's fallback.
 const SECTOR_URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sector-news.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/sector-news.json',
+  '/data/sector-news.json',
+  '/data/sector-news.json',
   '/sector-news.json',
 ];
 const MAP_URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sectors.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/sectors.json',
+  '/data/sectors.json',
+  '/data/sectors.json',
   '/sectors.json',
 ];
 

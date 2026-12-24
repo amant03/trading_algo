@@ -53,9 +53,9 @@ const QUICK = ['RELIANCE', 'HDFCBANK', 'INFY', 'TCS', 'SBIN', 'ITC', 'LT', 'TATA
 // Universe symbol -> TradingView ticker (scripts/ci/tv-map.ts). Covers
 // 99.7% of the 5,138-stock universe; unmapped symbols fall back to NSE:SYM.
 const TVMAP_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/tv-map.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/tv-map.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/tv-map.json',
+  '/data/tv-map.json',
+  '/data/tv-map.json',
+  '/data/tv-map.json',
   '/tv-map.json',
 ];
 interface TvMapFile { universe: number; resolved: number; map: Record<string, string> }

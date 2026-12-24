@@ -127,8 +127,8 @@ export interface SectorAnalysis {
 }
 
 const URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/sector-analysis.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/sector-analysis.json',
+  '/data/sector-analysis.json',
+  '/data/sector-analysis.json',
   '/sector-analysis.json',
 ];
 
