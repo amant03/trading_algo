@@ -76,6 +76,33 @@ export function isStockArticleTitle(title: string, symbol: string, name: string)
 
 export type ArticleKind = 'stock' | 'sector' | null;
 
+function articleKindWords(
+  words: string[],
+  padded: string,
+  selfId: Identity,
+  candidates: Identity[],
+): ArticleKind {
+  const selfHit = identityHit(words, padded, selfId);
+  if (selfHit.symbolHit) return 'stock';
+
+  let peerHit = false;
+  const wordSet = new Set(words);
+  for (const otherId of candidates) {
+    if (otherId.symbol === selfId.symbol) continue;
+    const phrase = otherId.symbolWords.join(' ');
+    const symbolHit = phrase.length > 0 && padded.includes(` ${phrase} `);
+    let present = 0;
+    for (const tok of otherId.coreTokens) if (wordSet.has(tok)) present += 1;
+    const looseHit = present >= Math.min(2, otherId.coreTokens.length) && present > 0;
+    if (!symbolHit && !looseHit) continue;
+    if (selfId.sector && otherId.sector && otherId.sector !== selfId.sector) return null;
+    peerHit = true;
+  }
+
+  if (selfHit.coreHit) return 'stock';
+  return peerHit ? 'sector' : null;
+}
+
 /**
  * Classify a headline for one stock's news list:
  * - 'stock'  — about this company (symbol phrase, or all core tokens)
@@ -92,22 +119,37 @@ export function articleKind(
 ): ArticleKind {
   const words = newsWords(title);
   const padded = ` ${words.join(' ')} `;
-  const selfId = identityOf(self);
-  const selfHit = identityHit(words, padded, selfId);
-  if (selfHit.symbolHit) return 'stock';
+  return articleKindWords(words, padded, identityOf(self), candidates.map(identityOf));
+}
 
-  let peerHit = false;
-  for (const other of candidates) {
-    if (other.symbol.toUpperCase() === selfId.symbol) continue;
-    const otherId = identityOf(other);
-    const hit = identityHit(words, padded, otherId);
-    if (!hit.symbolHit && !hit.looseHit) continue;
-    if (selfId.sector && otherId.sector && otherId.sector !== selfId.sector) return null;
-    peerHit = true;
+interface NewsIndex {
+  bySymbol: Map<string, Identity>;
+  byToken: Map<string, Identity[]>;
+}
+
+// Tokenising 1,400+ companies for every symbol in news.json was the biggest
+// main-thread stall on Screener/Insights (seconds of regex work per load).
+// Reuse the identity/token index while the instruments array is unchanged.
+let indexedInstruments: NewsIdentityInput[] | null = null;
+let indexedValue: NewsIndex | null = null;
+
+function newsIndex(instruments: NewsIdentityInput[]): NewsIndex {
+  if (indexedInstruments === instruments && indexedValue) return indexedValue;
+  const bySymbol = new Map<string, Identity>();
+  const byToken = new Map<string, Identity[]>();
+  for (const inst of instruments) {
+    const id = identityOf(inst);
+    bySymbol.set(id.symbol, id);
+    const tokens = new Set([...id.coreTokens, ...id.symbolWords.filter((t) => t.length > 2)]);
+    for (const tok of tokens) {
+      const arr = byToken.get(tok);
+      if (arr) arr.push(id);
+      else byToken.set(tok, [id]);
+    }
   }
-
-  if (selfHit.coreHit) return 'stock';
-  return peerHit ? 'sector' : null;
+  indexedInstruments = instruments;
+  indexedValue = { bySymbol, byToken };
+  return indexedValue;
 }
 
 /**
@@ -120,33 +162,22 @@ export function filterRelevantNews<T extends { title: string; publishedAt?: stri
   symbol: string,
   instruments: NewsIdentityInput[],
 ): T[] {
+  if (!articles.length) return [];
   const wanted = symbol.trim().toUpperCase();
-  const selfInst = instruments.find((i) => i.symbol.toUpperCase() === wanted);
-  const self: NewsIdentityInput = selfInst ?? { symbol: wanted, name: wanted, sector: '' };
-
-  // Index other companies by their discriminating tokens so each headline only
-  // checks companies it could actually be about.
-  const byToken = new Map<string, NewsIdentityInput[]>();
-  for (const inst of instruments) {
-    if (inst.symbol.toUpperCase() === wanted) continue;
-    const id = identityOf(inst);
-    for (const tok of new Set([...id.coreTokens, ...id.symbolWords.filter((t) => t.length > 2)])) {
-      const arr = byToken.get(tok) ?? [];
-      arr.push(inst);
-      byToken.set(tok, arr);
-    }
-  }
+  const index = newsIndex(instruments);
+  const self = index.bySymbol.get(wanted) ?? identityOf({ symbol: wanted, name: wanted, sector: '' });
 
   const seen = new Set<string>();
   const out: T[] = [];
   for (const a of articles) {
     if (!a?.title) continue;
     const words = newsWords(a.title);
-    const candidates = new Map<string, NewsIdentityInput>();
+    const padded = ` ${words.join(' ')} `;
+    const candidates = new Map<string, Identity>();
     for (const w of words) {
-      for (const inst of byToken.get(w) ?? []) candidates.set(inst.symbol.toUpperCase(), inst);
+      for (const id of index.byToken.get(w) ?? []) candidates.set(id.symbol, id);
     }
-    if (articleKind(a.title, self, [...candidates.values()]) == null) continue;
+    if (articleKindWords(words, padded, self, [...candidates.values()]) == null) continue;
     const key = words.join(' ');
     if (seen.has(key)) continue;
     seen.add(key);

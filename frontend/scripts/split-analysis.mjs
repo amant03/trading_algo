@@ -53,10 +53,63 @@ if (!raw?.stocks) process.exit(0);
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 
+const SUMMARY_METRIC_KEYS = [
+  'pe', 'pb', 'ps', 'peg', 'roe', 'roce', 'roa', 'netMargin', 'operatingMargin', 'grossMargin',
+  'revenueGrowth', 'earningsGrowth', 'growth', 'debtToEquity', 'currentRatio', 'quickRatio',
+  'dividendYield', 'eps', 'bookValue', 'beta', 'fiftyTwoWeekHigh', 'fiftyTwoWeekLow', 'avgVolume',
+  'promoterHolding', 'fiiHolding', 'targetLow', 'targetMean', 'targetHigh', 'analysts',
+];
+
+/** Compact row for list screens (Screener/Insights): enough for scores,
+ *  filters and tables, but strips financial statements, descriptions, peers,
+ *  reports, theses and summaries that only the stock page needs. */
+function summaryEntry(stock) {
+  if (!stock || typeof stock !== 'object') return null;
+  const srcMetrics = stock.metrics && typeof stock.metrics === 'object' ? stock.metrics : {};
+  const metrics = {};
+  for (const key of SUMMARY_METRIC_KEYS) metrics[key] = srcMetrics[key] ?? null;
+  const pickScreen = (s) =>
+    s && typeof s === 'object'
+      ? { score: s.score, grade: s.grade, ...(Array.isArray(s.flags) ? { flags: s.flags } : {}) }
+      : null;
+  const v = stock.verdict && typeof stock.verdict === 'object' ? stock.verdict : null;
+  return {
+    symbol: stock.symbol,
+    name: stock.name ?? null,
+    sector: stock.sector ?? null,
+    industry: stock.industry ?? null,
+    price: stock.price ?? 0,
+    marketCap: stock.marketCap ?? null,
+    metrics,
+    screens: stock.screens
+      ? {
+          buffett: pickScreen(stock.screens.buffett),
+          lynch: pickScreen(stock.screens.lynch),
+          graham: pickScreen(stock.screens.graham),
+        }
+      : null,
+    management: stock.management
+      ? { score: stock.management.score ?? null, grade: stock.management.grade ?? null }
+      : null,
+    verdict: v
+      ? {
+          score: v.score,
+          grade: v.grade,
+          rating: v.rating,
+          fairValueMid: v.fairValueMid ?? null,
+          marginOfSafety: v.marginOfSafety,
+          targetMean: v.targetMean ?? null,
+          analysts: v.analysts ?? null,
+        }
+      : null,
+  };
+}
+
 let n = 0;
 let bytes = 0;
 let max = 0;
 const generatedAt = typeof raw.generatedAt === 'string' ? raw.generatedAt : null;
+const summaryStocks = {};
 for (const [symbol, stock] of Object.entries(raw.stocks)) {
   if (!stock || typeof stock !== 'object') continue;
   const payload = JSON.stringify({
@@ -67,11 +120,17 @@ for (const [symbol, stock] of Object.entries(raw.stocks)) {
   // Raw filename: the API URL encodes `&` (M&M -> M%26M.json) and static
   // servers decode the request path back to the real filename.
   writeFileSync(join(outDir, `${symbol}.json`), payload);
+  const summary = summaryEntry(stock);
+  if (summary) summaryStocks[symbol] = summary;
   n += 1;
   bytes += payload.length;
   if (payload.length > max) max = payload.length;
 }
 
+const summaryJson = JSON.stringify({ generatedAt, stocks: summaryStocks });
+writeFileSync(join(root, 'public', 'analysis-summary.json'), summaryJson);
+
 console.log(
-  `split-analysis: source=${source}; ${n} symbols, ${(bytes / 1024 / 1024).toFixed(2)} MB total, largest ${(max / 1024).toFixed(1)} KB`,
+  `split-analysis: source=${source}; ${n} symbols, ${(bytes / 1024 / 1024).toFixed(2)} MB per-symbol, ` +
+    `summary ${(summaryJson.length / 1024).toFixed(0)} KB, largest ${(max / 1024).toFixed(1)} KB`,
 );

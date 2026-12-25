@@ -625,9 +625,8 @@ const SNAPSHOT_URLS = [
 // analysis.json are visible immediately instead of waiting on jsDelivr's
 // longer branch cache; jsDelivr remains the fallback and CDN.
 const ANALYSIS_URLS = [
-  '/data/analysis.json',
-  '/data/analysis.json',
-  '/analysis.json',
+  '/analysis-summary.json',
+  '/data/analysis-summary.json',
 ];
 
 const NEWS_URLS = [
@@ -846,20 +845,9 @@ export async function ensureSymbolAnalysis(symbol: string): Promise<boolean> {
   return task;
 }
 
-// Full analysis/news are needed only by aggregate desks. The landing page and
-// a single stock page must never download the whole fundamentals book.
-const FULL_DATA_ROUTES = [
-  '/insights',
-  '/screener',
-  '/sectors',
-  '/sector/',
-  '/ratio-test',
-  '/watchlist',
-  '/compare',
-  '/technical-charts',
-  '/paper',
-];
-
+// Full fundamentals summary is needed only by the Screener. Every other page
+// uses the lightweight universe/snapshot feed, per-symbol analysis, or its own
+// artifact. News feed is needed on the dashboard and insights screener.
 export function ensureRouteData(pathname: string): void {
   if (pathname.startsWith('/stock/')) {
     const raw = pathname.split('/')[2] ?? '';
@@ -871,9 +859,10 @@ export function ensureRouteData(pathname: string): void {
     }
     return;
   }
-  if (FULL_DATA_ROUTES.some((route) => pathname === route || pathname.startsWith(route))) {
+  if (pathname === '/screener' || pathname === '/insights') {
     void loadAnalysis();
     void loadNews();
+    return;
   }
 }
 
