@@ -31,10 +31,10 @@ interface ChartEventsFile {
 }
 
 const URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/chart-events.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/chart-events.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/chart-events.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/chart-events.json',
+  '/data/chart-events.json',
+  '/data/chart-events.json',
+  '/data/chart-events.json',
+  '/data/chart-events.json',
   '/chart-events.json',
 ];
 

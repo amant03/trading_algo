@@ -108,8 +108,8 @@ export function pickBestMatch(matches: PatternMatch[]): PatternMatch | null {
 }
 
 const URLS = [
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/chart-patterns.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/chart-patterns.json',
+  '/data/chart-patterns.json',
+  '/data/chart-patterns.json',
   '/chart-patterns.json',
 ];
 

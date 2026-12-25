@@ -215,8 +215,8 @@ export function buildKeyIssues(
 const CONCALL_URLS = (symbol: string): string[] => {
   const file = `${encodeURIComponent(symbol)}.json`;
   return [
-    `https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/cc/${file}`,
-    `https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/cc/${file}`,
+    `/data/cc/${file}`,
+    `/data/cc/${file}`,
     `/cc/${file}`,
   ];
 };

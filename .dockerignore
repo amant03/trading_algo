@@ -18,6 +18,11 @@ dist
 build
 coverage
 
+# Prebuild regenerates these
+frontend/public/analysis
+frontend/public/analysis-summary.json
+frontend/public/sig
+
 .infra
 tmp
 .scratch

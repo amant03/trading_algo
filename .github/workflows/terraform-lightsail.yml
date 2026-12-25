@@ -1,0 +1,251 @@
+name: Terraform Lightsail
+
+# Provisions the single-server Lightsail stack (instance, static IP, firewall,
+# S3 backups, IAM backup user, budget). Plan on PR/push; apply only manually
+# with confirmation or on push to main? No — manual dispatch only, so a merge
+# never creates a $7/month server by surprise.
+#
+# Required GitHub configuration (docs/devops/LIGHTSAIL-SETUP.md):
+#   Secret  AWS_ROLE_ARN       OIDC role from docs/devops/AWS-SETUP.md
+#   Variable TF_STATE_BUCKET   state bucket name
+#   Variable TF_LOCK_TABLE     DynamoDB lock table name
+#   Secret  BUDGET_ALERT_EMAIL email for budget alerts
+
+on:
+  pull_request:
+    paths:
+      - 'infra/terraform-lightsail/**'
+      - 'scripts/aws/**'
+      - '.github/workflows/terraform-lightsail.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/terraform-lightsail/**'
+      - 'scripts/aws/**'
+      - '.github/workflows/terraform-lightsail.yml'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'plan only, or plan + apply'
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - apply
+      confirm:
+        description: 'Type APPLY to confirm apply (only when action=apply)'
+        required: false
+        default: ''
+
+concurrency:
+  group: terraform-lightsail-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TF_VERSION: '1.9.8'
+  TF_IN_AUTOMATION: '1'
+  TF_INPUT: '0'
+  TF_STATE_KEY: 'trading-algo/lightsail/terraform.tfstate'
+
+jobs:
+  validate:
+    name: Format and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/terraform-lightsail
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init (no backend, no credentials)
+        run: terraform init -backend=false -input=false -no-color
+
+      - name: terraform validate
+        run: terraform validate -no-color
+
+  plan:
+    name: Plan
+    needs: validate
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: infra/terraform-lightsail
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Preflight configuration check
+        id: preflight
+        env:
+          ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}
+          PUBLIC_KEY: ${{ vars.LIGHTSAIL_PUBLIC_KEY }}
+        run: |
+          missing=0
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::warning::Secret AWS_ROLE_ARN is not set. See docs/devops/AWS-SETUP.md."
+            missing=1
+          fi
+          if [ -z "$STATE_BUCKET" ]; then
+            echo "::warning::Variable TF_STATE_BUCKET is not set. See docs/devops/AWS-SETUP.md."
+            missing=1
+          fi
+          if [ -z "$LOCK_TABLE" ]; then
+            echo "::warning::Variable TF_LOCK_TABLE is not set. See docs/devops/AWS-SETUP.md."
+            missing=1
+          fi
+          if [ -z "$PUBLIC_KEY" ]; then
+            echo "::warning::Variable LIGHTSAIL_PUBLIC_KEY is not set (contents of the deploy .pub key). See docs/devops/LIGHTSAIL-SETUP.md."
+            missing=1
+          fi
+          if [ "$missing" -eq 1 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Terraform Lightsail skipped until AWS OIDC and state are configured." > plan.txt
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.preflight.outputs.skip != 'true'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: terraform-lightsail-plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init (S3 backend + DynamoDB lock)
+        if: steps.preflight.outputs.skip != 'true'
+        run: |
+          terraform init -input=false -no-color \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=${{ env.TF_STATE_KEY }}" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="dynamodb_table=${{ vars.TF_LOCK_TABLE }}" \
+            -backend-config="encrypt=true"
+
+      - name: terraform plan
+        if: steps.preflight.outputs.skip != 'true'
+        env:
+          TF_VAR_budget_alert_email: ${{ secrets.BUDGET_ALERT_EMAIL }}
+          TF_VAR_ssh_public_key: ${{ vars.LIGHTSAIL_PUBLIC_KEY }}
+        run: |
+          set -o pipefail
+          terraform plan -input=false -no-color -lock-timeout=5m -out=tfplan | tee plan.txt
+
+      - name: Upload plan artifact
+        if: success() && steps.preflight.outputs.skip != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tfplan-lightsail
+          path: |
+            infra/terraform-lightsail/tfplan
+            infra/terraform-lightsail/plan.txt
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload plan log (failed runs only)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tfplan-lightsail-log
+          path: infra/terraform-lightsail/plan.txt
+          retention-days: 3
+          if-no-files-found: warn
+
+  apply:
+    name: Apply (manual)
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+    defaults:
+      run:
+        working-directory: infra/terraform-lightsail
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Require explicit confirmation
+        if: inputs.confirm != 'APPLY'
+        run: |
+          echo "::error::Set the confirm input to APPLY to run terraform apply."
+          exit 1
+
+      - name: Preflight configuration check
+        id: preflight
+        env:
+          ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          LOCK_TABLE: ${{ vars.TF_LOCK_TABLE }}
+          PUBLIC_KEY: ${{ vars.LIGHTSAIL_PUBLIC_KEY }}
+        run: |
+          if [ -z "$ROLE_ARN" ] || [ -z "$STATE_BUCKET" ] || [ -z "$LOCK_TABLE" ] || [ -z "$PUBLIC_KEY" ]; then
+            echo "::error::Configure AWS_ROLE_ARN, TF_STATE_BUCKET, TF_LOCK_TABLE and LIGHTSAIL_PUBLIC_KEY first. See docs/devops/AWS-SETUP.md and docs/devops/LIGHTSAIL-SETUP.md."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: terraform-lightsail-apply-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init (S3 backend + DynamoDB lock)
+        run: |
+          terraform init -input=false -no-color \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=${{ env.TF_STATE_KEY }}" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="dynamodb_table=${{ vars.TF_LOCK_TABLE }}" \
+            -backend-config="encrypt=true"
+
+      - name: terraform apply
+        env:
+          TF_VAR_budget_alert_email: ${{ secrets.BUDGET_ALERT_EMAIL }}
+          TF_VAR_ssh_public_key: ${{ vars.LIGHTSAIL_PUBLIC_KEY }}
+        run: terraform apply -input=false -no-color -lock-timeout=5m -auto-approve
+
+      - name: Publish outputs
+        run: |
+          {
+            echo "### Lightsail stack applied"
+            echo ""
+            echo "Copy the static IP and deploy private key into GitHub secrets:"
+            echo '```'
+            terraform output -no-color instance_ip
+            terraform output -no-color ssh_command
+            echo '```'
+            echo "Private key: run \`terraform output -raw deploy_private_key\` locally (or read from the job log if enabled)."
+          } >> "$GITHUB_STEP_SUMMARY"

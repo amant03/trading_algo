@@ -1,0 +1,91 @@
+# Single-server web image for AWS Lightsail (and any Docker host).
+#
+# One Node process serves:
+#   - the built React SPA (frontend/dist)
+#   - /auth/* and /api/watchlist/* (Fastify + PostgreSQL)
+#   - /api/live, /api/chart, /api/macro ... (the frontend/api relays)
+#
+# Build args:
+#   VITE_API_URL=https://yourdomain.com  -> server accounts instead of local ones
+#   VITE_SITE_URL=https://yourdomain.com -> canonical/OG tags in index.html
+
+ARG NODE_VERSION=20.19.1
+
+# ---- build the frontend -----------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS build
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY services/shared/package.json ./services/shared/
+COPY services/api/package.json ./services/api/
+COPY services/executor/package.json ./services/executor/
+COPY services/market-data/package.json ./services/market-data/
+COPY services/fundamentals/package.json ./services/fundamentals/
+COPY services/algorithm-engine/package.json ./services/algorithm-engine/
+COPY services/news/package.json ./services/news/
+COPY frontend/package.json ./frontend/
+RUN npm ci --no-audit --no-fund
+
+COPY . .
+
+ARG VITE_API_URL=
+ARG VITE_SITE_URL=
+ENV VITE_API_URL=${VITE_API_URL} \
+    VITE_SITE_URL=${VITE_SITE_URL} \
+    CI=true
+RUN npm --prefix frontend run build
+
+# ---- production dependencies only ------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS deps
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY services/shared/package.json ./services/shared/
+COPY services/api/package.json ./services/api/
+COPY services/executor/package.json ./services/executor/
+COPY services/market-data/package.json ./services/market-data/
+COPY services/fundamentals/package.json ./services/fundamentals/
+COPY services/algorithm-engine/package.json ./services/algorithm-engine/
+COPY services/news/package.json ./services/news/
+COPY frontend/package.json ./frontend/
+RUN npm ci --omit=dev --no-audit --no-fund
+
+# ---- runtime ----------------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+
+ARG GIT_SHA=unknown
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="tradealgo-web" \
+      org.opencontainers.image.description="TradeAlgo web app (SPA + Fastify auth/relays + PostgreSQL)" \
+      org.opencontainers.image.source="https://github.com/amant03/trading_algo" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="UNLICENSED"
+
+ENV NODE_ENV=production \
+    NODE_OPTIONS=--enable-source-maps \
+    WEB_ROOT=/app/frontend/dist
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json package-lock.json tsconfig.json tsconfig.scripts.json ./
+COPY services ./services
+COPY scripts ./scripts
+COPY frontend/api ./frontend/api
+COPY --from=build /app/frontend/dist ./frontend/dist
+
+RUN useradd --create-home --uid 10001 app \
+    && chown -R app:app /app
+USER app
+
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+# Apply schema + migrations, then serve the site. One replica only, so there is
+# no migration race; migrations are idempotent and tracked in schema_migrations.
+CMD ["sh", "-c", "node --import tsx scripts/db/apply-schema.ts && exec node --import tsx services/api/src/web.ts"]

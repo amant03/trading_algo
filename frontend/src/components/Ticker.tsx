@@ -31,7 +31,8 @@ export default function Ticker() {
       <div className="ticker-viewport">
         <div
           className="ticker-track"
-          style={{ animationDuration: `${Math.max(30, halfCount * 4)}s` }}
+          // Keep the strip lively: 32 names across ~64s instead of ~2 min.
+          style={{ animationDuration: `${Math.max(28, halfCount * 2)}s` }}
         >
           {sequence.map((s, i) => (
             <StockLink
@@ -39,6 +40,7 @@ export default function Ticker() {
               symbol={s.symbol}
               className="ticker-item"
               style={{ textDecoration: 'none' }}
+              sameTab
               aria-hidden={i >= halfCount || undefined}
               tabIndex={i >= halfCount ? -1 : undefined}
             >

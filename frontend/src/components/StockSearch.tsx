@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
-import { openStock } from '../lib/stockNav';
+import { stockPath } from '../lib/stockNav';
 import { fmtPct, cls } from '../format';
 import { rankSearch } from '../lib/searchRank';
 import { GLOBAL_ASSETS, GLOBAL_CLASS_LABEL, assetPath } from '../lib/globalAssets';
@@ -141,7 +141,9 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
       navigate(assetPath(row.raw ?? row.symbol));
       return;
     }
-    openStock(row.symbol);
+    // Same-tab navigation: a search result should feel instant, not spawn a
+    // background tab (which mobile browsers often hide behind the current one).
+    navigate(stockPath(row.symbol));
   };
 
   // Ctrl+K / Cmd+K focuses search from anywhere (standard command-palette key).

@@ -13,6 +13,8 @@ coverage/
 frontend/node_modules/
 frontend/dist/
 frontend/public/sig/
+frontend/public/analysis/
+frontend/public/analysis-summary.json
 keyring/
 *.pem
 *.pfx

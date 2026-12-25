@@ -1,33 +1,53 @@
 name: Validate Compose
 
 on:
+  pull_request:
+    paths:
+      - 'docker-compose.yml'
+      - 'docker-compose.lightsail.yml'
+      - 'docker/**'
+      - 'scripts/cloud-init.sh'
+      - 'scripts/aws/**'
+      - '.env.example'
+      - '.github/workflows/validate-compose.yml'
   push:
     branches: [main]
     paths:
       - 'docker-compose.yml'
+      - 'docker-compose.lightsail.yml'
       - 'docker/**'
       - 'scripts/cloud-init.sh'
+      - 'scripts/aws/**'
       - '.env.example'
+      - '.github/workflows/validate-compose.yml'
   workflow_dispatch:
 
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Shellcheck cloud-init
+      - name: Shellcheck scripts
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck -S warning scripts/cloud-init.sh
+          shellcheck -S warning scripts/cloud-init.sh scripts/aws/pg-backup.sh
 
-      - name: Validate compose file
+      - name: Validate compose files
         run: |
           cp .env.example .env
           echo 'DOMAIN=203-0-113-10.nip.io' >> .env
-          docker compose config --quiet && echo 'compose file valid'
+          echo 'ADMIN_DOMAIN=admin.203-0-113-10.nip.io' >> .env
+          echo 'ACME_EMAIL=admin@example.com' >> .env
+          echo 'ADMIN_HASH=test-hash' >> .env
+          echo 'POSTGRES_PASSWORD=test-password' >> .env
+          echo 'CORS_ORIGINS=https://203-0-113-10.nip.io' >> .env
+          docker compose config --quiet && echo 'local compose valid'
+          docker compose -f docker-compose.lightsail.yml config --quiet && echo 'lightsail compose valid'
 
       - name: Build service image
         run: docker build -f docker/Dockerfile.svc -t tradealgo-svc:ci .
 
+      - name: Build web image
+        run: docker build -f docker/Dockerfile.web -t tradealgo-web:ci --build-arg VITE_API_URL=https://example.com --build-arg VITE_SITE_URL=https://example.com .

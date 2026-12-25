@@ -7,8 +7,9 @@ craft in eight modules, then **practise** it in the Paper Lab with simulated cas
 Progressive disclosure is the design rule: the verdict and the top ideas come first — the full
 formulas, indicator decks and ledgers are one click deeper.
 
-> **Live site**: static build on Vercel, fed by the nightly GitHub Actions pipeline (data refreshes
-> automatically; the top bar always says how fresh it is).
+> **Live site**: self-hosted on AWS Lightsail (Caddy + React SPA + Fastify API +
+> PostgreSQL + Adminer) at your own domain; nightly GitHub Actions updates data.
+> See [`docs/devops/LIGHTSAIL-SETUP.md`](docs/devops/LIGHTSAIL-SETUP.md).
 > **Local dev**: frontend on `http://127.0.0.1:5173`, API on `http://127.0.0.1:8080`.
 
 ## Product surface
@@ -34,8 +35,8 @@ footer disclaimer always tell you what you're looking at. Nothing here is invest
 | Database | PostgreSQL 16 |
 | Backend | Node.js 20 + TypeScript microservices (KafkaJS, Fastify, `pg`) |
 | Frontend | React 18 + Vite + TypeScript + Zustand + TradingView lightweight-charts |
-| CI | GitHub Actions → JSON snapshots on the `automation-data` branch (jsDelivr-backed) |
-| Hosting | Vercel (static + serverless relays for live Yahoo/Screener/TradingView data) |
+| CI | GitHub Actions -> JSON snapshots on the utomation-data branch (synced to server /data) |
+| Hosting | AWS Lightsail 1 GB: Caddy + React SPA + Fastify API/relays + PostgreSQL 16 + Adminer (Docker Compose) |
 | Language | TypeScript (strict, ESM) — run with `tsx` |
 
 **Node 20+ is required** (`.nvmrc` pins 20.19.1; Node 16 breaks the Vite build).

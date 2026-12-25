@@ -18,10 +18,10 @@ export interface TechFile {
 }
 
 const TECH_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/tech-screen.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/tech-screen.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/frontend/public/tech-screen.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public/tech-screen.json',
+  '/data/tech-screen.json',
+  '/data/tech-screen.json',
+  '/data/tech-screen.json',
+  '/data/tech-screen.json',
   '/tech-screen.json',
 ];
 

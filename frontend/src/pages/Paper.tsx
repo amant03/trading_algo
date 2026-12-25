@@ -78,8 +78,8 @@ interface PaperReport {
 }
 
 const DAILY_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/daily.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/daily.json',
+  '/data/paper/daily.json',
+  '/data/paper/daily.json',
   '/paper/daily.json',
 ];
 
@@ -104,8 +104,8 @@ interface DailyReport {
 }
 
 const PAPER_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/latest.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/latest.json',
+  '/data/paper/latest.json',
+  '/data/paper/latest.json',
   '/paper/latest.json',
 ];
 

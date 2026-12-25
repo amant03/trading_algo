@@ -34,8 +34,8 @@ export interface SectorDealTarget {
 
 const URLS = [
   '/named-deals.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/named-deals.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/named-deals.json',
+  '/data/named-deals.json',
+  '/data/named-deals.json',
 ];
 
 export function pickNamedDeals(

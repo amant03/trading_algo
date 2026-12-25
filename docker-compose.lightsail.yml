@@ -1,0 +1,154 @@
+# Single-server production stack for AWS Lightsail (Mumbai, 1 GB / $7 plan).
+#
+#   /opt/tradealgo/.env is created on the server by the deploy workflow and
+#   holds every secret. The image is built and published to GHCR by CI; the
+#   server only pulls and restarts.
+#
+# Services:
+#   caddy     - public :80/:443, automatic HTTPS, reverse proxy
+#   app       - SPA + Fastify API (auth, watchlists) + frontend/api relays
+#   postgres  - PostgreSQL 16, private Docker network, persistent volume
+#   adminer   - PostgreSQL UI, reachable only through admin.<domain> + basic auth
+#
+# No Kafka, no RDS, no NAT, no ALB. Backups are disk dumps + nightly S3 upload
+# installed by the Terraform cloud-init script.
+
+name: tradealgo
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  app:
+    image: ghcr.io/amant03/trading_algo-web:${TAG:-latest}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      PORT: '8080'
+      TRUST_PROXY: 'true'
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WEB_ROOT: /app/frontend/dist
+      DATA_ROOT: /app/data
+      PUBLIC_ORIGIN: https://${DOMAIN}
+      PGHOST: postgres
+      PGPORT: '5432'
+      PGDATABASE: ${POSTGRES_DB:-trading_platform}
+      PGUSER: ${POSTGRES_USER:-trading_app}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PG_POOL_SIZE: '8'
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
+      # Optional free-tier AI / data enhancements. All are safe to leave empty.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      SCREENER_COOKIE: ${SCREENER_COOKIE:-}
+      IMPORT_KEY: ${IMPORT_KEY:-}
+      REPO_PAT: ${REPO_PAT:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      # Automation-data frontend/public mirror, synced by the deploy workflow.
+      - ./data:/app/data:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - node -e "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 420m
+    logging: *logging
+    networks:
+      - edge
+      - app
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-trading_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-trading_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - max_connections=40
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
+    logging: *logging
+    networks:
+      - app
+
+  adminer:
+    image: adminer:6
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+      ADMINER_DESIGN: hydra
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 96m
+    logging: *logging
+    networks:
+      - app
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?set ADMIN_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_HASH: ${ADMIN_HASH:?set ADMIN_HASH in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      app:
+        condition: service_healthy
+      adminer:
+        condition: service_started
+    mem_limit: 64m
+    logging: *logging
+    networks:
+      - edge
+      - app
+
+networks:
+  edge:
+  app:
+
+volumes:
+  pgdata:
+  caddydata:
+  caddyconfig:

@@ -31,8 +31,8 @@ export interface CompanyFactsArtifact {
 }
 
 const URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/company-facts.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/company-facts.json',
+  '/data/company-facts.json',
+  '/data/company-facts.json',
   '/company-facts.json',
 ];
 

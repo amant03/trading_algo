@@ -1,66 +1,63 @@
-# Money Guardrails — keep the project at ₹0
+# Money guardrails — keep the project around ₹700/month (~$8)
 
-The rule: **never attach a payment method unless a hard provider-side budget is
-already in place.** If a service has no card and no paid plan, the worst case is
-that the free limit is reached and the feature stops, not a bill.
+The rule: **no resource without a known flat price and an alert.** No
+third-party app SaaS, no paid AI keys, no managed databases until revenue
+justifies it.
 
-## Recommended $0 stack
+## Chosen stack (vanilla, self-hosted on AWS)
 
-| Layer | Service | Free plan | Card needed? | Hard limit |
-|---|---|---|---|---|
-| Frontend | Vercel Hobby | 100 GB bandwidth, 12 functions | No | Deployments stop; no bill |
-| CI/CD | GitHub Actions (public repo) | Unlimited minutes | No | None needed |
-| Images | GHCR (public) | Free | No | Storage quota |
-| Auth + profiles + watchlists | Supabase Free | 50k MAU, 500 MB DB, 5 GB egress | **No** | Pauses/blocks; no overage |
-| AI summaries | Current free chain (Pollinations / OpenRouter free) | Free | **No** | Rate limited; no bill |
-| Uptime | UptimeRobot Free | 50 monitors | No | Monitoring stops |
-| Errors | Sentry Free | 5k errors/month | No | Events drop |
-| Batch data | GitHub Actions + `automation-data` | Unlimited public minutes | No | Workflow fails |
-| Domain | Optional | ~₹800/year | Yes | Only real spend; skip if not needed |
+| Layer               | Software / service                                                    |                Cost | Hard limit                                  |
+| ------------------- | --------------------------------------------------------------------- | ------------------: | ------------------------------------------- |
+| Server              | AWS Lightsail Micro 1 GB (`micro_3_0`)                                |        **$7.00/mo** | Flat plan; Terraform rejects larger bundles |
+| Database            | PostgreSQL 16 in Docker on the same server                            |                  $0 | 40 GB SSD shared                            |
+| DB admin            | Adminer (basic auth, `noindex`)                                       |                  $0 | Behind Caddy                                |
+| Reverse proxy + TLS | Caddy 2 (Let's Encrypt)                                               |                  $0 | Automatic certificates                      |
+| App/API/relays      | Node 20 + Fastify (`services/api/src/web.ts`)                         |                  $0 | One process, 420 MB cap                     |
+| Backups             | `pg_dump` -> S3 (30-day lifecycle)                                    |           ~$0.01/mo | Bucket lifecycle expires old dumps          |
+| CI/CD               | GitHub Actions + GHCR                                                 | $0 for public repos | No paid runners                             |
+| DNS                 | Cloudflare DNS (domain bought at Cloudflare Registrar)                |                  $0 | —                                           |
+| Domain              | `.com` at Cloudflare Registrar                                        |     **$11.17/year** | Only recurring external spend               |
+| Batch data          | GitHub Actions -> `automation-data` -> synced to server `/data`       |                  $0 | Workflow fails if broken                    |
+| AI summaries        | Keyless Pollinations free + optional OpenRouter free key ($0 credits) |                  $0 | No card / no paid key                       |
+| Budget alerts       | AWS Budgets ($12/month canary)                                        |                  $0 | First two budgets free                      |
 
-## AI summary — what to use
+**Total: ≈ $7.95/month (~₹670/month), ≈ $95/year (~₹8,000/year).**
 
-The current concall/insight AI chain in `frontend/api/macro.ts` is:
+Full guide: [`LIGHTSAIL-SETUP.md`](./LIGHTSAIL-SETUP.md) · cost ledger:
+[`LIGHTSAIL-COSTS.md`](./LIGHTSAIL-COSTS.md).
 
-1. `OPENROUTER_API_KEY` with `openrouter/free` (only if the key is set)
-2. Pollinations free keyless
-3. `OPENAI_API_KEY` (paid — **leave unset**)
-4. `GEMINI_API_KEY` (free tier possible, but only if billing is disabled)
+## Hard money rules
 
-To guarantee **₹0**:
-
-- Do **not** add `OPENAI_API_KEY` or any provider with a card on file.
-- If you add `OPENROUTER_API_KEY`, create it with **$0 credits** and no card.
-  The free model still works; paid fallback cannot charge.
-- Do not enable billing on the Gemini project.
-- Prefer precomputing summaries in GitHub Actions and serving cached JSON, so a
-  user refresh never triggers a live LLM call. I can implement this if you want
-  summaries for all stocks/concalls.
-
-## AWS — optional, and the only real bill risk
-
-The Terraform scaffold in `infra/terraform/` is free-tier-safe, but:
-
-- AWS Free Tier is **12 months from account creation** on legacy accounts.
-- New accounts (after 15 Jul 2025) may receive **6 months of credits**, not a
-  12-month free tier. Check **Billing → Free Tier** before applying.
-- After the free period the stack is roughly **$30–35/month**.
-- Do **not** apply Terraform until:
-  1. Billing → Free Tier shows the legacy 12-month countdown, and
-  2. a **$1 monthly budget** with alerts at 50% and 100% exists, and
-  3. Free Tier usage alerts are enabled.
-- Never create a second EC2/RDS instance, NAT Gateway, Load Balancer, ECR repo,
-  or unattached Elastic IP.
-- Run `terraform destroy` when idle; confirm the Elastic IP list is empty.
-
-If the account is credits-based and you want a permanent $0 server, use Oracle
-Cloud Always Free (4 OCPU / 24 GB ARM) instead, or skip the VM entirely — the
-public site already runs on Vercel + GitHub Actions.
+1. **Never add a paid API key.** `OPENAI_API_KEY` stays unset. `GEMINI_API_KEY`
+   only with billing disabled. `OPENROUTER_API_KEY` only on a key with **$0
+   credits and no payment method**. The keyless Pollinations path costs nothing.
+2. **Never create AWS resources outside Terraform.** No EC2/RDS/NAT/ALB/ECR,
+   no extra Lightsail instances, no extra static IPs, no unattached IPs, no
+   snapshots unless you accept ~$0.05/GB-month.
+3. **Stopping Lightsail still bills.** To stop paying, run `terraform destroy`
+   (after downloading any backup you need) or delete the instance.
+4. **Keep the $12/month AWS Budget and email alerts on.** Also enable Billing →
+   Free Tier alerts. Terraform creates the budget (`budget_limit_usd = 12`,
+   alerts at 80%/100% actual and 100% forecasted).
+5. **Do not apply the legacy `infra/terraform/` EC2 + RDS stack** unless you
+   deliberately want the free-tier experiment. After its free period it costs
+   ~$30–35/month. Lightsail is the chosen path.
+6. **No third-party app SaaS.** Supabase, Neon, Sentry, Grafana Cloud, Auth0,
+   Vercel hosting etc. are not used. GitHub is code host + CI/CD; Cloudflare is
+   registrar + DNS; the free LLM API is optional and free.
+7. **Domain auto-renew stays on.** ~$11.17/year is the only planned yearly
+   charge.
+8. **Backups stay small.** 30-day S3 lifecycle + 7-day local rotation are
+   already configured. Don't disable the lifecycle.
 
 ## Monthly 2-minute checklist
 
-1. Vercel → Usage: bandwidth and function invocations under Hobby limits.
-2. Supabase → Usage: database under 500 MB; no payment method attached.
-3. GitHub → Settings → Billing: public repo, no paid runners.
-4. AI providers: no paid key or billing enabled.
-5. If AWS is active: Billing → Budgets and Free Tier usage; destroy idle stacks.
+1. AWS → Budgets: current month ≈ $7 (+ S3 cents). Investigate anything above
+   $10 before month end.
+2. AWS → Lightsail: one Micro instance running; no snapshots.
+3. AWS → S3: only `trading-algo-lightsail-backups-*` and
+   `trading-algo-tfstate-*`.
+4. GitHub → Actions: Terraform and Deploy Lightsail green; no paid runners.
+5. AI providers: no card/billing enabled.
+6. Adminer: still reachable only via `admin.<domain>` with basic auth; never
+   open PostgreSQL port 5432 in the Lightsail firewall.

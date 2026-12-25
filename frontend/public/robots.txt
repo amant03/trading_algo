@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://frontend-amantiwari201608gmailcoms-projects.vercel.app/sitemap.xml
+Sitemap: __SITE_ORIGIN__/sitemap.xml

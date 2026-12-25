@@ -984,6 +984,58 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+// ---- per-symbol analysis (the full analysis.json is now 13+ MB) ------------
+// The build (and the Lightsail deploy) writes one small file per symbol under
+// /analysis/<SYMBOL>.json (fresh data is at /data/analysis). Serve that
+// directly. A missing symbol falls through to the on-demand /api/funda relay
+// instead of downloading/parsing the whole book.
+function analysisJson(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'public, max-age=300, stale-while-revalidate=600',
+    },
+  });
+}
+
+async function analysisResponse(request: Request, rawSymbol: string): Promise<Response> {
+  const symbol = rawSymbol.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol)) {
+    return analysisJson({ error: 'missing or invalid symbol' }, 400);
+  }
+  let origin = '';
+  try {
+    origin = new URL(request.url).origin;
+  } catch {
+    origin = '';
+  }
+  const file = `${encodeURIComponent(symbol)}.json`;
+  const direct = origin ? [`${origin}/analysis/${file}`, `${origin}/data/analysis/${file}`] : [];
+  for (const url of direct) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!res.ok) continue;
+      const ct = res.headers.get('content-type') ?? '';
+      if (ct.includes('text/html')) continue;
+      const data = (await res.json()) as { generatedAt?: string; stock?: unknown; sparkline?: unknown };
+      if (data?.stock && typeof data.stock === 'object') {
+        return analysisJson({
+          generatedAt: data.generatedAt ?? null,
+          stock: data.stock,
+          sparkline: data.sparkline ?? null,
+        });
+      }
+    } catch {
+      // try the next path
+    }
+  }
+  return analysisJson({ error: 'analysis not available', symbol }, 404);
+}
+
 async function getMacro(request?: Request): Promise<Response> {
   // Dependency lookup shares this function. A separate /api/deps file is a 13th
   // serverless function, and the Hobby plan rejects the deployment at 12.
@@ -993,6 +1045,7 @@ async function getMacro(request?: Request): Promise<Response> {
     const q = new URL(request.url).searchParams;
     // Peer comparison shares this function too. /api/macro?peers=SYMBOL and
     // /api/macro?suggest= read the company page. A bare ?symbol= is still deps.
+    if (q.has('analysis')) return analysisResponse(request, q.get('analysis') ?? '');
     if (q.has('concall')) return concallResponse(request);
     if (q.has('profile')) return finologyResponse(request);
     if (q.has('ownership')) return ownershipResponse(request);
@@ -3624,7 +3677,7 @@ async function artifactProfile(request: Request, symbol: string): Promise<Profil
   }
   try {
     const origin = new URL(request.url).origin;
-    const res = await fetch(`${origin}/company-profiles.json`, {
+    const res = await fetch(`${origin}/data/company-profiles.json`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(6_000),
     });
@@ -4236,7 +4289,7 @@ async function artifactRatios(request: Request, symbol: string): Promise<RatiosA
   }
   try {
     const origin = new URL(request.url).origin;
-    const res = await fetch(`${origin}/finology-ratios.json`, {
+    const res = await fetch(`${origin}/data/finology-ratios.json`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(6_000),
     });
@@ -4271,13 +4324,12 @@ async function artifactPerplexity(
   if (perplexityArtifactCache && Date.now() - perplexityArtifactCache.at < PERPLEXITY_ARTIFACT_TTL) {
     return perplexityArtifactCache.data[symbol] ?? null;
   }
-  // The daily collector publishes to `automation-data`; the Vercel bundle is
-  // only a last-resort copy. Read the fresh branch first, then fall back to the
-  // same-origin build artefact.
+  // Data artifacts are synced from the automation-data branch to our own
+  // server's /data directory by the deploy workflow. Keep the bundled copy as
+  // a fallback for local dev/Vercel builds.
   const origin = new URL(request.url).origin;
   const urls = [
-    'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json',
-    'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/perplexity-finance.json',
+    `${origin}/data/perplexity-finance.json`,
     `${origin}/perplexity-finance.json`,
   ];
   for (const url of urls) {
@@ -4614,7 +4666,7 @@ async function callAiProvider(p: AiProvider, system: string, user: string, timeo
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (p.key) headers.Authorization = `Bearer ${p.key}`;
     if (p.kind === 'openai' && p.url.includes('openrouter')) {
-      headers['HTTP-Referer'] = 'https://frontend-amantiwari201608gmailcoms-projects.vercel.app';
+      headers['HTTP-Referer'] = AI_ENV.PUBLIC_ORIGIN || 'http://localhost:5173';
       headers['X-Title'] = 'TradeAlgo concall reader';
     }
     const prompt = user.slice(0, 18000);
@@ -5654,23 +5706,16 @@ const CHAT_MAIN_CDN = 'https://cdn.jsdelivr.net/gh/amant03/trading_algo@main/fro
 const CHAT_MAIN_RAW = 'https://raw.githubusercontent.com/amant03/trading_algo/main/frontend/public';
 const chatFileCache = new Map<string, { at: number; body: unknown }>();
 
-function chatIsLocalOrigin(origin?: string): boolean {
-  if (!origin) return false;
-  try {
-    const host = new URL(origin).hostname;
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
 function chatUrlCandidates(path: string, origin: string | undefined, mode: 'artifact' | 'code'): string[] {
   const base = origin ? origin.replace(/\/$/, '') : '';
-  const local = base ? [`${base}/${path}`] : [];
+  // Self-hosted deployments mirror the automation-data public directory at
+  // /data. Prefer it, then the bundled same-origin copy; GitHub/CDN URLs are
+  // only a dev fallback.
+  const local = base ? [`${base}/data/${path}`, `${base}/${path}`] : [];
   const artifact = [`${CHAT_ARTIFACT_CDN}/${path}`, `${CHAT_ARTIFACT_RAW}/${path}`];
   const code = [`${CHAT_MAIN_CDN}/${path}`, `${CHAT_MAIN_RAW}/${path}`, ...artifact];
   if (mode === 'code') return [...local, ...code];
-  return chatIsLocalOrigin(origin) ? [...local, ...artifact] : [...artifact, ...local];
+  return [...local, ...artifact];
 }
 
 async function chatFetchJson(url: string, ms: number): Promise<unknown | null> {

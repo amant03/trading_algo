@@ -6,10 +6,13 @@
     { "source": "/universe.json", "destination": "/universe.json" },
     { "source": "/snapshot.json", "destination": "/snapshot.json" },
     { "source": "/analysis.json", "destination": "/analysis.json" },
+    { "source": "/analysis-summary.json", "destination": "/analysis-summary.json" },
     { "source": "/news.json", "destination": "/news.json" },
     { "source": "/chart-events.json", "destination": "/chart-events.json" },
     { "source": "/dependencies.json", "destination": "/dependencies.json" },
     { "source": "/sig/:file", "destination": "/sig/:file" },
+    { "source": "/analysis/:file", "destination": "/analysis/:file" },
+    { "source": "/data/:path*", "destination": "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/:path*" },
     { "source": "/cc/:file", "destination": "/cc/:file" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
@@ -50,7 +53,11 @@
     },
     {
       "source": "/analysis.json",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }]
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }]
+    },
+    {
+      "source": "/analysis-summary.json",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }]
     },
     {
       "source": "/tech-screen.json",
@@ -71,6 +78,14 @@
     {
       "source": "/sig/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }]
+    },
+    {
+      "source": "/analysis/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }]
+    },
+    {
+      "source": "/data/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }]
     },
     {
       "source": "/cc/(.*)",

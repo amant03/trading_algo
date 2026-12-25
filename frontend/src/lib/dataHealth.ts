@@ -112,8 +112,8 @@ export interface DataHealth {
 
 const URLS = [
   '/data-health.json',
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/data-health.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/data-health.json',
+  '/data/data-health.json',
+  '/data/data-health.json',
 ];
 
 export function pickDataHealth(files: Array<DataHealth | null | undefined>): DataHealth | null {

@@ -1,0 +1,25 @@
+# Caddy config for the single-server AWS Lightsail deployment.
+#
+# Environment variables are supplied by docker-compose.lightsail.yml:
+#   DOMAIN, ADMIN_DOMAIN, ACME_EMAIL, ADMIN_USER, ADMIN_HASH
+# Caddy obtains and renews Let's Encrypt certificates automatically.
+
+{
+    email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+    encode zstd gzip
+    reverse_proxy app:8080
+}
+
+{$ADMIN_DOMAIN} {
+    encode zstd gzip
+    basic_auth {
+        {$ADMIN_USER} {$ADMIN_HASH}
+    }
+    header {
+        X-Robots-Tag "noindex, nofollow"
+    }
+    reverse_proxy adminer:8080
+}

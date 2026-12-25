@@ -71,6 +71,20 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build web image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/Dockerfile.web
+          load: true
+          push: false
+          tags: tradealgo-web:ci
+          build-args: |
+            VITE_API_URL=https://example.com
+            VITE_SITE_URL=https://example.com
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Scan image for vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

@@ -44,8 +44,8 @@ interface WeekStore {
 }
 
 const WEEK_URLS = [
-  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/week.json',
-  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/week.json',
+  '/data/paper/week.json',
+  '/data/paper/week.json',
   '/paper/week.json',
 ];
 
