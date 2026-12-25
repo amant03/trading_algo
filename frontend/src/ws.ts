@@ -367,9 +367,13 @@ async function pollOnce(): Promise<boolean> {
 
 function startPolling(): void {
   if (pollTimer) return;
+  // Static/CDN builds have no /api/instruments endpoints; the relay + snapshot
+  // feed already keeps them live. Polling here only caused 404 storms.
+  if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) return;
   let inFlight = false;
   const tick = async () => {
-    if (useLive.getState().mode === 'live') return; // WS took over
+    const st = useLive.getState();
+    if (st.mode === 'live' || st.mode === 'relay' || st.mode === 'snapshot') return;
     if (inFlight) return; // previous poll still pending — never overlap
     inFlight = true;
     try {
@@ -642,9 +646,12 @@ const X_NEWS_URLS = [
 ];
 
 async function loadJson<T>(urls: string[]): Promise<T | null> {
-  for (const url of urls) {
+  for (const url of new Set(urls)) {
     try {
-      const res = await fetchWithTimeout(url, { cache: 'no-store' });
+      // Heavy JSON artifacts stay cacheable: the browser reuses them across
+      // stock tabs/reloads instead of re-downloading 13+ MB every time. The
+      // payloads refresh nightly; 5 minutes of HTTP caching is harmless.
+      const res = await fetchWithTimeout(url, {});
       if (!res.ok) continue;
       const ct = res.headers.get('content-type') ?? '';
       if (ct.includes('text/html')) continue;
@@ -806,6 +813,70 @@ async function loadAnalysisOnce(): Promise<boolean> {
   return true;
 }
 
+// One symbol (~10-25 KB) instead of the 13+ MB analysis book. The relay reads
+// the per-symbol file built/synced from automation-data.
+const symbolAnalysisInflight = new Map<string, Promise<boolean>>();
+
+// Indices have price history only — never ask the fundamentals book for them.
+const INDEX_ONLY_SYMBOLS = new Set(['NIFTY', 'NIFTY50', 'SENSEX', 'BANKNIFTY', 'NIFTYIT', 'NIFTYMIDCAP']);
+
+export async function ensureSymbolAnalysis(symbol: string): Promise<boolean> {
+  const sym = symbol.trim().toUpperCase();
+  if (!sym || INDEX_ONLY_SYMBOLS.has(sym)) return false;
+  const existing = useLive.getState().fundamentals[sym];
+  if (existing && !staleAnalysis(sym)) return true;
+  const pending = symbolAnalysisInflight.get(sym);
+  if (pending) return pending;
+  const task = (async () => {
+    try {
+      const res = await fetchWithTimeout(`/api/macro?analysis=${encodeURIComponent(sym)}`, {}, 12_000);
+      if (!res.ok) return false;
+      const data = (await res.json()) as { stock?: StockAnalysis; sparkline?: Sparkline };
+      if (!data?.stock) return false;
+      const spark: Record<string, Sparkline> = data.sparkline ? { [sym]: data.sparkline } : {};
+      useLive.getState().setAnalysis({ [sym]: data.stock }, spark);
+      return true;
+    } catch {
+      return false;
+    }
+  })().finally(() => {
+    symbolAnalysisInflight.delete(sym);
+  });
+  symbolAnalysisInflight.set(sym, task);
+  return task;
+}
+
+// Full analysis/news are needed only by aggregate desks. The landing page and
+// a single stock page must never download the whole fundamentals book.
+const FULL_DATA_ROUTES = [
+  '/insights',
+  '/screener',
+  '/sectors',
+  '/sector/',
+  '/ratio-test',
+  '/watchlist',
+  '/compare',
+  '/technical-charts',
+  '/paper',
+];
+
+export function ensureRouteData(pathname: string): void {
+  if (pathname.startsWith('/stock/')) {
+    const raw = pathname.split('/')[2] ?? '';
+    try {
+      const sym = decodeURIComponent(raw).toUpperCase();
+      if (sym) void ensureSymbolAnalysis(sym);
+    } catch {
+      // malformed URL — Stock page shows its not-found state
+    }
+    return;
+  }
+  if (FULL_DATA_ROUTES.some((route) => pathname === route || pathname.startsWith(route))) {
+    void loadAnalysis();
+    void loadNews();
+  }
+}
+
 // ---- on-demand fundamentals ----------------------------------------------
 // Fills the gaps the nightly batch hasn't reached yet by asking the
 // /api/funda relay (free Yahoo data). Watchlisted/previously viewed stocks are
@@ -862,8 +933,19 @@ async function fetchFundaBatch(
 }
 
 export async function ensureFundamentals(symbols: string[]): Promise<void> {
-  // Let the published analysis land first so an automatic background fill
-  // merges into the published verdict instead of winning a race on a fresh tab.
+  // Let a pending per-symbol (or full) analysis land first so an automatic
+  // background fill merges into the published verdict instead of racing it.
+  for (const s of symbols) {
+    const sym = s.trim().toUpperCase();
+    const pending = symbolAnalysisInflight.get(sym);
+    if (pending) {
+      try {
+        await pending;
+      } catch {
+        // fall through; the published row may still be absent
+      }
+    }
+  }
   if (analysisInflight) {
     try {
       await analysisInflight;
@@ -954,8 +1036,6 @@ async function loadCiSnapshot(): Promise<boolean> {
   if (data.signals?.length) live.replaceSignals(data.signals);
   if (data.generatedAt) live.setSnapshotAt(new Date(data.generatedAt).getTime());
   if (live.mode === 'offline') live.setMode('snapshot');
-  void loadAnalysis();
-  void loadNews();
   return true;
 }
 
@@ -987,18 +1067,15 @@ export function connectLive() {
     ensureSnapshot();
     startRelay();
     void syncWatchlist();
-    void loadAnalysis();
-    void loadNews();
-    // Heavy JSON (news ~1MB, analysis ~10MB): every 10 min while the NSE
-    // session is live, every 30 min otherwise — the CI publishes on a
-    // schedule, so off-hours refetches only burn bandwidth (issues.md E3).
+    ensureRouteData(window.location.pathname);
+    // Heavy JSON (news ~1MB, analysis ~13MB) stays route-aware: only reload
+    // what the current screen actually uses.
     let lastHeavy = 0;
     setInterval(() => {
       const gap = isIstSessionNow() ? 600_000 : 1_800_000;
       if (Date.now() - lastHeavy < gap) return;
       lastHeavy = Date.now();
-      void loadNews();
-      void loadAnalysis();
+      ensureRouteData(window.location.pathname);
       ensureFundamentals(useLive.getState().watchlist.slice(0, 12));
     }, 600_000);
     // watchlist edits trigger on-demand fundamentals for the newly added symbol
@@ -1009,14 +1086,21 @@ export function connectLive() {
   connectSocket();
 }
 
-function connectSocket() {
+function configuredWsUrl(): string {
+  const raw = (import.meta.env.VITE_WS_URL as string | undefined) ?? '';
+  // Quick Cloudflare tunnels expire; a stale one baked into a build must not
+  // trigger reconnect/polling noise forever.
+  return /trycloudflare\.com/i.test(raw) ? '' : raw;
+}
 
-  const staticHost = import.meta.env.PROD && !import.meta.env.VITE_WS_URL;
+function connectSocket() {
+  const wsUrl = configuredWsUrl();
+  const staticHost = import.meta.env.PROD && !wsUrl;
   if (staticHost) return;
 
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const url = import.meta.env.VITE_WS_URL ?? `${proto}://${location.host}/ws`;
+  const url = wsUrl || `${proto}://${location.host}/ws`;
 
   try {
     socket = new WebSocket(url);

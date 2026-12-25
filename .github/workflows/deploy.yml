@@ -1,270 +1,60 @@
-name: Deploy Lightsail
-
-# Builds the single web image (SPA + Fastify auth/watchlist API + relays) and
-# deploys it to the Lightsail server over SSH.
-#
-# Required GitHub configuration (see docs/devops/LIGHTSAIL-SETUP.md):
-#   Repository variable:  APP_DOMAIN        e.g. tradealgo.example.com
-#   Repository secrets:   LIGHTSAIL_HOST    static IP from `terraform output`
-#                         LIGHTSAIL_SSH_KEY contents of `terraform output -raw deploy_private_key`
-#                         ADMINER_PASSWORD  strong password for https://admin.<domain>
-# Optional:
-#   Variables: ACME_EMAIL (default admin@<domain>), ADMIN_USER (default admin)
-#   Secrets:   OPENROUTER_API_KEY, SCREENER_COOKIE, IMPORT_KEY, REPO_PAT
+name: Deploy Frontend
 
 on:
   push:
     branches: [main]
     paths:
       - 'frontend/**'
-      - 'services/**'
-      - 'scripts/db/**'
-      - 'scripts/aws/**'
-      - 'docker/Dockerfile.web'
-      - 'docker/Caddyfile.aws'
-      - 'docker-compose.lightsail.yml'
+      - 'vercel.json'
       - '.github/workflows/deploy.yml'
+  # Daily rebuild after the 03:00 IST automation. The prebuild script pulls the
+  # latest signals from automation-data, so /sig stays fresh without pushing to
+  # protected main. 22:30 UTC = 04:00 IST.
   schedule:
-    # Daily rebuild after the 03:00 IST data pipeline, same as the old deploy.
     - cron: '30 22 * * *'
   workflow_dispatch:
 
 concurrency:
-  group: lightsail-deploy
+  group: vercel-deploy
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/amant03/trading_algo-web
+  VERCEL_ORG_ID: team_oOhpBKL5kXIqTy5qsX1TR1k1
+  VERCEL_PROJECT_ID: prj_ADQhdcMbS0rOdLTsznQcbW6Ht7dd
 
 jobs:
-  config:
-    name: Check deploy configuration
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      ready: ${{ steps.check.outputs.ready }}
-    steps:
-      - name: Preflight
-        id: check
-        env:
-          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
-          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
-          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
-          ADMINER_PASSWORD: ${{ secrets.ADMINER_PASSWORD }}
-        run: |
-          missing=0
-          if [ -z "$APP_DOMAIN" ] || ! printf '%s' "$APP_DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$'; then
-            echo "::warning::Repository variable APP_DOMAIN is missing or not a bare domain (e.g. tradealgo.example.com). See docs/devops/LIGHTSAIL-SETUP.md."
-            missing=1
-          fi
-          if [ -z "$LIGHTSAIL_HOST" ]; then
-            echo "::warning::Secret LIGHTSAIL_HOST is not set. See docs/devops/LIGHTSAIL-SETUP.md."
-            missing=1
-          fi
-          if [ -z "$LIGHTSAIL_SSH_KEY" ]; then
-            echo "::warning::Secret LIGHTSAIL_SSH_KEY is not set. See docs/devops/LIGHTSAIL-SETUP.md."
-            missing=1
-          fi
-          if [ -z "$ADMINER_PASSWORD" ]; then
-            echo "::warning::Secret ADMINER_PASSWORD is not set. See docs/devops/LIGHTSAIL-SETUP.md."
-            missing=1
-          fi
-          if [ "$missing" -eq 1 ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Lightsail deploy skipped"
-              echo ""
-              echo "Configure APP_DOMAIN, LIGHTSAIL_HOST, LIGHTSAIL_SSH_KEY and ADMINER_PASSWORD. See docs/devops/LIGHTSAIL-SETUP.md."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
-  build:
-    name: Build and push web image
-    needs: config
-    if: needs.config.outputs.ready == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Image metadata
-        id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
-        with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=sha,format=long
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build and push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: docker/Dockerfile.web
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VITE_API_URL=https://${{ vars.APP_DOMAIN }}
-            VITE_SITE_URL=https://${{ vars.APP_DOMAIN }}
-            GIT_SHA=${{ github.sha }}
-            VERSION=${{ github.ref_name }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
   deploy:
-    name: Deploy to Lightsail
-    needs: [config, build]
-    if: needs.config.outputs.ready == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    permissions:
-      contents: read
-      packages: read
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare SSH + deploy env
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install deps + Vercel CLI
+        run: |
+          npm ci --no-audit --no-fund
+          npm i -g vercel@latest --no-audit --no-fund
+
+      - name: Deploy to Vercel (production)
+        # VITE_API_URL (optional repo secret): https origin of the self-hosted
+        # API (e.g. https://203-0-113-10.nip.io). Baked into the bundle at
+        # build time; when unset the frontend stays same-origin (static/CDN
+        # mode exactly as before).
+        run: vercel deploy --prod --yes --token "${{ secrets.VERCEL_TOKEN }}" --build-env VITE_API_URL="${{ secrets.VITE_API_URL }}"
         env:
-          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
-          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
-          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
-          ADMINER_PASSWORD: ${{ secrets.ADMINER_PASSWORD }}
-          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
-          ADMIN_USER: ${{ vars.ADMIN_USER }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          SCREENER_COOKIE: ${{ secrets.SCREENER_COOKIE }}
-          IMPORT_KEY: ${{ secrets.IMPORT_KEY }}
-          REPO_PAT: ${{ secrets.REPO_PAT }}
+          VERCEL_ORG_ID: ${{ env.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ env.VERCEL_PROJECT_ID }}
+
+      - name: Extract deployment URL to summary
+        if: always()
         run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$LIGHTSAIL_SSH_KEY" > ~/.ssh/lightsail.pem
-          chmod 600 ~/.ssh/lightsail.pem
-          ssh-keyscan -H "$LIGHTSAIL_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          echo "Deployment triggered for commit \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
 
-          ssh -i ~/.ssh/lightsail.pem -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST" "mkdir -p /opt/tradealgo"
-
-          # Preserve database + JWT secrets across deploys; refresh everything else.
-          EXISTING=$(mktemp)
-          if ssh -i ~/.ssh/lightsail.pem -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST" "test -f /opt/tradealgo/.env"; then
-            scp -q -i ~/.ssh/lightsail.pem -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST:/opt/tradealgo/.env" "$EXISTING"
-          fi
-          read_env() {
-            grep -E "^$1=" "$EXISTING" 2>/dev/null | head -n 1 | cut -d= -f2- | sed "s/^'//; s/'$//" || true
-          }
-          PG_PASSWORD=$(read_env POSTGRES_PASSWORD)
-          # First deploy: use the same strong password the operator already
-          # stored for Adminer, so they can actually log in to PostgreSQL via
-          # Adminer without reading server files. Later deploys preserve it.
-          [ -n "$PG_PASSWORD" ] || PG_PASSWORD="$ADMINER_PASSWORD"
-          JWT_SECRET=$(read_env JWT_SECRET)
-          [ -n "$JWT_SECRET" ] || JWT_SECRET=$(openssl rand -hex 32)
-          rm -f "$EXISTING"
-
-          # Caddy bcrypt hash for Adminer basic auth.
-          ADMIN_HASH=$(docker run --rm caddy:2-alpine caddy hash-password --plaintext "$ADMINER_PASSWORD" | tr -d '\r\n')
-          ADMIN_USER_EFFECTIVE=${ADMIN_USER:-admin}
-          ACME_EMAIL_EFFECTIVE=${ACME_EMAIL:-admin@$APP_DOMAIN}
-
-          quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
-          umask 077
-          {
-            echo "POSTGRES_DB=$(quote trading_platform)"
-            echo "POSTGRES_USER=$(quote trading_app)"
-            echo "POSTGRES_PASSWORD=$(quote "$PG_PASSWORD")"
-            echo "JWT_SECRET=$(quote "$JWT_SECRET")"
-            echo "DOMAIN=$(quote "$APP_DOMAIN")"
-            echo "ADMIN_DOMAIN=$(quote "admin.$APP_DOMAIN")"
-            echo "ACME_EMAIL=$(quote "$ACME_EMAIL_EFFECTIVE")"
-            echo "ADMIN_USER=$(quote "$ADMIN_USER_EFFECTIVE")"
-            echo "ADMIN_HASH=$(quote "$ADMIN_HASH")"
-            echo "CORS_ORIGINS=$(quote "https://$APP_DOMAIN")"
-            [ -z "${OPENROUTER_API_KEY:-}" ] || echo "OPENROUTER_API_KEY=$(quote "$OPENROUTER_API_KEY")"
-            [ -z "${SCREENER_COOKIE:-}" ] || echo "SCREENER_COOKIE=$(quote "$SCREENER_COOKIE")"
-            [ -z "${IMPORT_KEY:-}" ] || echo "IMPORT_KEY=$(quote "$IMPORT_KEY")"
-            [ -z "${REPO_PAT:-}" ] || echo "REPO_PAT=$(quote "$REPO_PAT")"
-          } > .env.deploy
-
-          scp -q -i ~/.ssh/lightsail.pem -o BatchMode=yes docker-compose.lightsail.yml "ubuntu@$LIGHTSAIL_HOST:/opt/tradealgo/docker-compose.lightsail.yml"
-          scp -q -i ~/.ssh/lightsail.pem -o BatchMode=yes docker/Caddyfile.aws "ubuntu@$LIGHTSAIL_HOST:/opt/tradealgo/Caddyfile"
-          scp -q -i ~/.ssh/lightsail.pem -o BatchMode=yes scripts/aws/pg-backup.sh "ubuntu@$LIGHTSAIL_HOST:/opt/tradealgo/pg-backup.sh"
-          scp -q -i ~/.ssh/lightsail.pem -o BatchMode=yes .env.deploy "ubuntu@$LIGHTSAIL_HOST:/opt/tradealgo/.env.new"
-          ssh -i ~/.ssh/lightsail.pem -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST" \
-            "chmod 600 /opt/tradealgo/.env.new && mv /opt/tradealgo/.env.new /opt/tradealgo/.env && chmod 700 /opt/tradealgo/pg-backup.sh"
-
-      - name: Sync data artifacts from automation-data
-        env:
-          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
-        run: |
-          set -euo pipefail
-          git fetch --depth=1 origin automation-data:refs/remotes/origin/automation-data
-          rm -rf /tmp/tradealgo-data && mkdir -p /tmp/tradealgo-data
-          git archive origin/automation-data frontend/public | tar -x -C /tmp/tradealgo-data --strip-components=2
-          ssh -i ~/.ssh/lightsail.pem -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST" "mkdir -p /opt/tradealgo/data"
-          rsync -az --delete -e "ssh -i ~/.ssh/lightsail.pem -o BatchMode=yes" /tmp/tradealgo-data/ "ubuntu@$LIGHTSAIL_HOST:/opt/tradealgo/data/"
-
-      - name: Log in to GHCR on the server
-        env:
-          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/lightsail.pem -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST" \
-            "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
-
-      - name: Pull image, restart and smoke test
-        env:
-          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
-          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
-          TAG: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          ssh -i ~/.ssh/lightsail.pem -o BatchMode=yes "ubuntu@$LIGHTSAIL_HOST" bash -s <<REMOTE
-          set -euo pipefail
-          cd /opt/tradealgo
-          export TAG='$TAG'
-          docker compose -f docker-compose.lightsail.yml pull
-          docker compose -f docker-compose.lightsail.yml up -d --remove-orphans --wait
-          docker logout ghcr.io >/dev/null 2>&1 || true
-          docker image prune -f >/dev/null 2>&1 || true
-          ok=0
-          for i in \$(seq 1 12); do
-            if curl -fsS --resolve '$APP_DOMAIN:443:127.0.0.1' "https://$APP_DOMAIN/api/health" >/dev/null \
-              && curl -fsS -o /dev/null --resolve '$APP_DOMAIN:443:127.0.0.1' "https://$APP_DOMAIN/"; then
-              ok=1
-              break
-            fi
-            sleep 5
-          done
-          if [ "\$ok" -ne 1 ]; then
-            echo "Smoke test failed — recent logs:"
-            docker compose -f docker-compose.lightsail.yml logs --tail=80 caddy app || true
-            exit 1
-          fi
-          echo "Smoke test passed: https://$APP_DOMAIN"
-          REMOTE
-
-      - name: Summary
-        if: always() && needs.config.outputs.ready == 'true'
-        run: |
-          echo "Deployed \`${{ github.sha }}\` to https://${{ vars.APP_DOMAIN }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Adminer: https://admin.${{ vars.APP_DOMAIN }} (basic auth)" >> "$GITHUB_STEP_SUMMARY"

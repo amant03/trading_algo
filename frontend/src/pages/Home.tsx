@@ -16,7 +16,7 @@ export default function Home() {
         </div>
         <div className="home-trending">
           {TRENDING.map((symbol) => (
-            <StockLink key={symbol} className="home-chip" symbol={symbol}>
+            <StockLink key={symbol} className="home-chip" symbol={symbol} sameTab>
               {symbol}
             </StockLink>
           ))}

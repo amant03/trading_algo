@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "node scripts/split-signals.mjs",
+    "predev": "node scripts/split-signals.mjs && node scripts/split-analysis.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/split-signals.mjs",
+    "prebuild": "node scripts/split-signals.mjs && node scripts/split-analysis.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
-import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, reloadFundamentals, CAP_LABEL } from '../ws';
+import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, ensureSymbolAnalysis, reloadFundamentals, CAP_LABEL } from '../ws';
 import { fmt, fmtPct, fmtMoney, fmtCompact, fmtSessionStamp, cls } from '../format';
 import LivePrice from '../components/LivePrice';
 import { useToast } from '../components/Toasts';
@@ -750,23 +750,17 @@ export default function Stock() {
     if (INDEX_PAGE[upper]) {
       setModelAttempted(true);
     } else {
-      void ensureFundamentals([upper]).finally(() => setModelAttempted(true));
+      // Fetch just this symbol's analysis (~10-25 KB) before letting the
+      // on-demand fundamentals relay fill any gaps.
+      void ensureSymbolAnalysis(upper)
+        .catch(() => false)
+        .then(() => ensureFundamentals([upper]))
+        .finally(() => setModelAttempted(true));
       void fetchRelayNews(upper).then((arts) => {
         if (arts.length) setStockNewsArt(filterRelevantNews(arts, upper, useLive.getState().instruments));
       });
-      get<Signal[]>(`/api/instruments/${upper}/signals?limit=30`)
-        .then((apiSignals) => {
-          if (apiSignals.length) {
-            setSignals(apiSignals);
-          } else {
-            // API returned empty - one symbol file, never the full history dump
-            loadSignalsFromJson(upper).then(setSignals).catch(() => {});
-          }
-        })
-        .catch(() => {
-          // API 404 on the static host - one symbol file, never the full history dump
-          loadSignalsFromJson(upper).then(setSignals).catch(() => {});
-        });
+      // One symbol file (~tens of KB) — no pointless 404 to the full backend.
+      loadSignalsFromJson(upper).then(setSignals).catch(() => {});
     }
 
     // Keep this stock's own quote warm while the page is open: the bulk relay

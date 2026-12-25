@@ -984,6 +984,58 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+// ---- per-symbol analysis (the full analysis.json is now 13+ MB) ------------
+// The build (and the Lightsail deploy) writes one small file per symbol under
+// /analysis/<SYMBOL>.json (fresh data is at /data/analysis). Serve that
+// directly. A missing symbol falls through to the on-demand /api/funda relay
+// instead of downloading/parsing the whole book.
+function analysisJson(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'public, max-age=300, stale-while-revalidate=600',
+    },
+  });
+}
+
+async function analysisResponse(request: Request, rawSymbol: string): Promise<Response> {
+  const symbol = rawSymbol.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol)) {
+    return analysisJson({ error: 'missing or invalid symbol' }, 400);
+  }
+  let origin = '';
+  try {
+    origin = new URL(request.url).origin;
+  } catch {
+    origin = '';
+  }
+  const file = `${encodeURIComponent(symbol)}.json`;
+  const direct = origin ? [`${origin}/analysis/${file}`, `${origin}/data/analysis/${file}`] : [];
+  for (const url of direct) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!res.ok) continue;
+      const ct = res.headers.get('content-type') ?? '';
+      if (ct.includes('text/html')) continue;
+      const data = (await res.json()) as { generatedAt?: string; stock?: unknown; sparkline?: unknown };
+      if (data?.stock && typeof data.stock === 'object') {
+        return analysisJson({
+          generatedAt: data.generatedAt ?? null,
+          stock: data.stock,
+          sparkline: data.sparkline ?? null,
+        });
+      }
+    } catch {
+      // try the next path
+    }
+  }
+  return analysisJson({ error: 'analysis not available', symbol }, 404);
+}
+
 async function getMacro(request?: Request): Promise<Response> {
   // Dependency lookup shares this function. A separate /api/deps file is a 13th
   // serverless function, and the Hobby plan rejects the deployment at 12.
@@ -993,6 +1045,7 @@ async function getMacro(request?: Request): Promise<Response> {
     const q = new URL(request.url).searchParams;
     // Peer comparison shares this function too. /api/macro?peers=SYMBOL and
     // /api/macro?suggest= read the company page. A bare ?symbol= is still deps.
+    if (q.has('analysis')) return analysisResponse(request, q.get('analysis') ?? '');
     if (q.has('concall')) return concallResponse(request);
     if (q.has('profile')) return finologyResponse(request);
     if (q.has('ownership')) return ownershipResponse(request);

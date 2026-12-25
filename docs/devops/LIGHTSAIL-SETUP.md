@@ -366,7 +366,7 @@ Do this after Step 8 creates the server (see Step 9).
 Terraform is already written in `infra/terraform-lightsail/`.
 
 1. Open GitHub → **Actions** → **Terraform Lightsail** → **Run workflow**.
-2. Branch `main`, Action **plan**, Confirm empty → **Run workflow**.
+2. Branch `main` (or the PR branch containing these files), Action **plan**, Confirm empty → **Run workflow**.
 3. Read the plan. It should propose adding about 15 resources (1 Lightsail
    instance, static IP + attachment, key pair, firewall ports, S3 bucket +
    policy/encryption/lifecycle, IAM user/policy/access key, budget). Nothing
@@ -571,7 +571,8 @@ To actually stop paying:
 | `docker/Caddyfile.aws`                       | Automatic HTTPS for app + basic-auth Adminer subdomain                                                                                    |
 | `scripts/aws/pg-backup.sh`                   | Nightly `pg_dump` -> local + S3                                                                                                           |
 | `infra/terraform-lightsail/`                 | Lightsail instance, static IP, firewall, key pair, S3 backups, IAM backup user, budget, cloud-init                                        |
-| `.github/workflows/deploy.yml`               | Build/push GHCR image, sync automation-data, deploy over SSH, smoke test                                                                  |
+| .github/workflows/deploy-lightsail.yml | Build/push GHCR image, sync automation-data, deploy over SSH, smoke test |
+| .github/workflows/deploy.yml | Existing Vercel deploy — kept so the current public site keeps updating until the AWS cutover is green; remove it afterwards. |
 | `.github/workflows/terraform-lightsail.yml`  | fmt/validate, plan, manual apply with confirmation                                                                                        |
 
 See [`LIGHTSAIL-COSTS.md`](./LIGHTSAIL-COSTS.md) for the cost ledger and

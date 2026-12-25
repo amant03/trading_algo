@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Topbar from './components/Topbar';
 import Ticker from './components/Ticker';
@@ -9,6 +9,7 @@ import Seo from './components/Seo';
 import { Toasts } from './components/Toasts';
 import AskChat from './components/AskChat';
 import RouteScroll from './components/RouteScroll';
+import { ensureRouteData } from './ws';
 import Home from './pages/Home';
 import './learn.css';
 import './insights.css';
@@ -52,12 +53,19 @@ function RouteFallback() {
 }
 
 export default function App() {
-  const path = useLocation().pathname;
+  const pathname = useLocation().pathname;
+  const path = pathname;
   const learning = path.startsWith('/learn');
   const stock = path.startsWith('/stock/');
   const globalAsset = path.startsWith('/asset/');
   const home = path === '/';
   const insights = path === '/insights';
+
+  // Load heavy artifacts only for the screen that needs them: the landing
+  // page and single-stock tabs never download the full 13+ MB analysis book.
+  useEffect(() => {
+    ensureRouteData(pathname);
+  }, [pathname]);
   // Insights uses the full width; its sections live in a compact in-page rail.
   return (
     <div className="app">
