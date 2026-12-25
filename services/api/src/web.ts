@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { config, dbReady, logger, pool, query } from '@trading/shared';
 import { authHook, registerAuthRoutes, requireAuth } from './auth.js';
@@ -104,40 +104,54 @@ async function serveFile(
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return reply.code(405).send({ error: 'method not allowed' });
   }
-  let decoded = pathname;
+  let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
     return reply.code(400).send({ error: 'bad path' });
   }
   const rel = decoded.replace(/^\/+/, '');
-  let filePath = resolve(root, rel);
+  const filePath = resolve(root, rel);
   if (filePath !== root && !filePath.startsWith(root + sep)) {
     return reply.code(404).type('text/plain').send('Not found');
   }
+  let servedPath = filePath;
+  let data: Buffer | null = null;
   try {
-    const info = await stat(filePath);
-    if (info.isDirectory()) filePath = join(filePath, 'index.html');
+    data = await readFile(servedPath);
   } catch {
-    if (!spaFallback || extname(rel)) return reply.code(404).type('text/plain').send('Not found');
-    // Extensionless SPA routes (e.g. /insights, /stock/TCS) get index.html.
-    filePath = join(root, 'index.html');
+    data = null;
   }
-  try {
-    const data = await readFile(filePath);
-    const ext = extname(filePath).toLowerCase();
-    reply.header('content-type', MIME[ext] ?? 'application/octet-stream');
-    if (filePath.includes(`${sep}assets${sep}`)) {
-      reply.header('cache-control', 'public, max-age=31536000, immutable');
-    } else if (ext === '.html') {
-      reply.header('cache-control', 'no-cache');
-    } else {
-      reply.header('cache-control', 'public, max-age=300');
+  if (data == null && !extname(rel)) {
+    try {
+      const indexPath = join(filePath, 'index.html');
+      data = await readFile(indexPath);
+      servedPath = indexPath;
+    } catch {
+      data = null;
     }
-    return reply.send(req.method === 'HEAD' ? undefined : data);
-  } catch {
-    return reply.code(404).type('text/plain').send('Not found');
+    if (data == null && spaFallback) {
+      // Extensionless SPA routes (e.g. /insights, /stock/TCS) get index.html.
+      try {
+        const indexPath = join(root, 'index.html');
+        data = await readFile(indexPath);
+        servedPath = indexPath;
+      } catch {
+        data = null;
+      }
+    }
   }
+  if (data == null) return reply.code(404).type('text/plain').send('Not found');
+  const ext = extname(servedPath).toLowerCase();
+  reply.header('content-type', MIME[ext] ?? 'application/octet-stream');
+  if (servedPath.includes(`${sep}assets${sep}`)) {
+    reply.header('cache-control', 'public, max-age=31536000, immutable');
+  } else if (ext === '.html') {
+    reply.header('cache-control', 'no-cache');
+  } else {
+    reply.header('cache-control', 'public, max-age=300');
+  }
+  return reply.send(req.method === 'HEAD' ? undefined : data);
 }
 
 async function main(): Promise<void> {
@@ -172,6 +186,22 @@ async function main(): Promise<void> {
   await registerAuthRoutes(app);
 
   // ---------------- per-user watchlist (Postgres) ----------------
+  const watchWrites = new Map<number, number[]>();
+  const WATCH_WINDOW_MS = 10 * 60_000;
+  const WATCH_MAX_WRITES = 200;
+  const watchWriteLimited = (userId: number): boolean => {
+    const now = Date.now();
+    const recent = (watchWrites.get(userId) ?? []).filter((t) => now - t < WATCH_WINDOW_MS);
+    if (recent.length >= WATCH_MAX_WRITES) {
+      watchWrites.set(userId, recent);
+      return true;
+    }
+    recent.push(now);
+    watchWrites.set(userId, recent);
+    if (watchWrites.size > 1000) watchWrites.clear();
+    return false;
+  };
+
   app.get('/api/watchlist', async (req) => {
     if (!req.user) return [];
     const res = await query<{ symbol: string }>(
@@ -189,6 +219,9 @@ async function main(): Promise<void> {
         .trim()
         .toUpperCase();
       if (!WATCH_SYMBOL_RE.test(symbol)) return reply.code(400).send({ error: 'invalid symbol' });
+      if (watchWriteLimited(req.user!.id)) {
+        return reply.code(429).send({ error: 'too many watchlist changes — try again later' });
+      }
       await query(
         `INSERT INTO watchlists (user_id, symbol, name, instrument_ids)
          VALUES ($1, $2, 'Default', '{}')
@@ -207,6 +240,9 @@ async function main(): Promise<void> {
         .trim()
         .toUpperCase();
       if (!WATCH_SYMBOL_RE.test(symbol)) return reply.code(400).send({ error: 'invalid symbol' });
+      if (watchWriteLimited(req.user!.id)) {
+        return reply.code(429).send({ error: 'too many watchlist changes — try again later' });
+      }
       await query('DELETE FROM watchlists WHERE user_id = $1 AND symbol = $2', [req.user!.id, symbol]);
       return { ok: true, symbol };
     },

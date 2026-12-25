@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -36,13 +36,16 @@ function seoOrigin(): Plugin {
     },
     closeBundle() {
       const origin = siteOrigin();
-      if (!origin) return;
-      const legacy = 'https://frontend-amantiwari201608gmailcoms-projects.vercel.app';
       for (const file of ['robots.txt', 'sitemap.xml']) {
         const path = resolve(root, outDir, file);
-        if (!existsSync(path)) continue;
-        const text = readFileSync(path, 'utf8');
-        if (text.includes(legacy)) writeFileSync(path, text.replaceAll(legacy, origin));
+        try {
+          const text = readFileSync(path, 'utf8');
+          if (text.includes('__SITE_ORIGIN__')) {
+            writeFileSync(path, text.replaceAll('__SITE_ORIGIN__', origin));
+          }
+        } catch {
+          // optional public file missing — nothing to rewrite
+        }
       }
     },
   };

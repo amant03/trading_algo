@@ -24,8 +24,8 @@ if [ ! -f "$COMPOSE_FILE" ]; then
 fi
 
 if [ -f "$ENV_FILE" ]; then
-  # shellcheck disable=SC1090
   set -a
+  # shellcheck disable=SC1090
   . "$ENV_FILE"
   set +a
 fi

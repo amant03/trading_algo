@@ -112,6 +112,7 @@ const generatedAt = typeof raw.generatedAt === 'string' ? raw.generatedAt : null
 const summaryStocks = {};
 for (const [symbol, stock] of Object.entries(raw.stocks)) {
   if (!stock || typeof stock !== 'object') continue;
+  if (!/^[A-Z0-9][A-Z0-9&_.-]{0,29}$/i.test(symbol)) continue;
   const payload = JSON.stringify({
     generatedAt,
     stock,

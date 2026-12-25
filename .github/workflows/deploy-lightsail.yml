@@ -33,6 +33,9 @@ concurrency:
   group: lightsail-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 env:
   IMAGE: ghcr.io/amant03/trading_algo-web
 

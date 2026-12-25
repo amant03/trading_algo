@@ -822,6 +822,8 @@ const INDEX_ONLY_SYMBOLS = new Set(['NIFTY', 'NIFTY50', 'SENSEX', 'BANKNIFTY', '
 export async function ensureSymbolAnalysis(symbol: string): Promise<boolean> {
   const sym = symbol.trim().toUpperCase();
   if (!sym || INDEX_ONLY_SYMBOLS.has(sym)) return false;
+  // Never use an unvalidated URL/path fragment as an object key.
+  if (!/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(sym)) return false;
   const existing = useLive.getState().fundamentals[sym];
   if (existing && !staleAnalysis(sym)) return true;
   const pending = symbolAnalysisInflight.get(sym);
@@ -1077,9 +1079,16 @@ export function connectLive() {
 
 function configuredWsUrl(): string {
   const raw = (import.meta.env.VITE_WS_URL as string | undefined) ?? '';
+  if (!raw) return '';
   // Quick Cloudflare tunnels expire; a stale one baked into a build must not
-  // trigger reconnect/polling noise forever.
-  return /trycloudflare\.com/i.test(raw) ? '' : raw;
+  // trigger reconnect/polling noise forever. Compare the parsed hostname.
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    if (host === 'trycloudflare.com' || host.endsWith('.trycloudflare.com')) return '';
+  } catch {
+    return '';
+  }
+  return raw;
 }
 
 function connectSocket() {
