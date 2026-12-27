@@ -136,11 +136,22 @@ assert.equal(axisTitle(ordered, 'right'), 'P/E');
 const xTicks5y = axisTicks(Date.parse('2021-12-17T00:00:00Z'), Date.parse('2026-12-17T00:00:00Z'), 6);
 assert.deepEqual(
   xTicks5y.map((tick) => tick.label),
-  ['2022', '2023', '2024', '2025', '2026'],
+  ['Jan 2022', 'Jan 2023', 'Jan 2024', 'Jan 2025', 'Jan 2026'],
 );
 const xTicks1m = axisTicks(Date.parse('2026-11-17T00:00:00Z'), Date.parse('2026-12-17T00:00:00Z'), 6);
 assert.ok(xTicks1m.length >= 2 && xTicks1m.length <= 6);
 assert.ok(xTicks1m.every((tick) => !tick.label.includes('2026')));
+const xTicksLongShortData = axisTicks(
+  Date.parse('2026-11-17T00:00:00Z'),
+  Date.parse('2026-12-17T00:00:00Z'),
+  6,
+  true,
+);
+assert.ok(xTicksLongShortData.length >= 2);
+assert.ok(
+  xTicksLongShortData.every((tick) => tick.label.includes('2026')),
+  'a long-range selection still shows the year when the stock has only weeks of history',
+);
 const paired = pairedScales(ordered);
 assert.ok(paired.left && paired.right);
 assert.ok(paired.left.min <= 101.77 && paired.left.max >= 151.04);

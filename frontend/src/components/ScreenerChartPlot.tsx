@@ -68,7 +68,7 @@ function roundedBar(x: number, y: number, w: number, h: number): string {
   return `M${x},${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} H${x} Z`;
 }
 
-export default function ScreenerChartPlot({ series }: { series: ChartSeries[] }) {
+export default function ScreenerChartPlot({ series, showYear = false }: { series: ChartSeries[]; showYear?: boolean }) {
   const metricKey = series.map((item) => item.metric).join('|');
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [hover, setHover] = useState<{ t: number; x: number; y: number | null } | null>(null);
@@ -141,7 +141,7 @@ export default function ScreenerChartPlot({ series }: { series: ChartSeries[] })
   const anchor = visible.find((item) => item.kind === 'line') ?? visible.find((item) => item.kind === 'bar') ?? null;
   const columns = hover ? tooltipColumns(visible, hover.t) : [];
   const maxTicks = Math.max(3, Math.min(7, Math.floor(inner / (compact ? 68 : 84))));
-  const xTicks = bounds ? axisTicks(bounds.t0, bounds.t1, maxTicks) : [];
+  const xTicks = bounds ? axisTicks(bounds.t0, bounds.t1, maxTicks, showYear) : [];
 
   useLayoutEffect(() => {
     const tip = tipRef.current;
