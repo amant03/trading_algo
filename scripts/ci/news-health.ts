@@ -55,21 +55,25 @@ export interface HealthThresholds {
   minFinanceWires: number;
   maxFailedQueryRatio: number;
   warnFailedQueryRatio: number;
+  minXSymbols: number;
+  minDistinctSources: number;
 }
 
 const DEFAULT_THRESHOLDS: HealthThresholds = {
-  newsStaleHours: 30,
-  newsWarnHours: 18,
+  newsStaleHours: 6,
+  newsWarnHours: 3,
   fullRunMaxHours: 26,
-  sectorStaleHours: 30,
-  sectorWarnHours: 18,
-  workflowMaxHours: 30,
+  sectorStaleHours: 6,
+  sectorWarnHours: 3,
+  workflowMaxHours: 6,
   minTotalSymbols: 3000,
   minSymbolsWithNews: 300,
   minFinanceItems: 5,
   minFinanceWires: 1,
   maxFailedQueryRatio: 0.1,
   warnFailedQueryRatio: 0.02,
+  minXSymbols: 100,
+  minDistinctSources: 20,
 };
 
 export const DEFAULT_REQUIRED_SYMBOLS = ['MAHABANK', 'RELIANCE', 'HDFCBANK', 'TCS', 'SBIN'];
@@ -106,6 +110,12 @@ export interface NewsHealthReport {
     financeItems: number | null;
     financeWires: number | null;
     requiredMissing: string[];
+    xArticles: number | null;
+    xSymbols: number | null;
+    directFeedsOk: number | null;
+    directFeedsFailed: number | null;
+    directFetched: number | null;
+    distinctSources: number | null;
     workflowConclusion: string | null;
     workflowCreatedAt: string | null;
     workflowUrl: string | null;
@@ -212,6 +222,12 @@ export function evaluateNewsHealth(input: NewsHealthInput): NewsHealthReport {
   let failedQueries: number | null = null;
   let failedQueryRatio: number | null = null;
   let failedSymbols: number | null = null;
+  let xArticles: number | null = null;
+  let xSymbols: number | null = null;
+  let directFeedsOk: number | null = null;
+  let directFeedsFailed: number | null = null;
+  let directFetched: number | null = null;
+  let distinctSources: number | null = null;
   const requiredMissing: string[] = [];
 
   if (!news) {
@@ -229,6 +245,47 @@ export function evaluateNewsHealth(input: NewsHealthInput): NewsHealthReport {
           severity: 'fail',
           code: 'news_coverage_low',
           message: `only ${symbolsWithNews} symbols have news (minimum ${thresholds.minSymbolsWithNews})`,
+        });
+      }
+      let xCount = 0;
+      let xSymbolCount = 0;
+      const sourceSet = new Set<string>();
+      for (const rows of Object.values(items)) {
+        if (!Array.isArray(rows)) continue;
+        let hasX = false;
+        for (const row of rows) {
+          if (!isRecord(row)) continue;
+          if (typeof row.source === 'string' && row.source.trim()) sourceSet.add(row.source.trim());
+          if (row.via === 'x') {
+            hasX = true;
+            xCount += 1;
+          }
+        }
+        if (hasX) xSymbolCount += 1;
+      }
+      xArticles = xCount;
+      xSymbols = xSymbolCount;
+      distinctSources = sourceSet.size;
+      if (xArticles === 0) {
+        findings.push({ severity: 'fail', code: 'x_news_missing', message: 'no X/Twitter posts in the news window' });
+      } else if (xSymbolCount < thresholds.minXSymbols) {
+        findings.push({
+          severity: 'fail',
+          code: 'x_coverage_low',
+          message: `only ${xSymbolCount} symbols have X/Twitter news (minimum ${thresholds.minXSymbols})`,
+        });
+      } else if (xSymbolCount < thresholds.minXSymbols * 3) {
+        findings.push({
+          severity: 'warn',
+          code: 'x_coverage_thin',
+          message: `X/Twitter news covers ${xSymbolCount} symbols (target ${thresholds.minXSymbols * 3}+)`,
+        });
+      }
+      if (distinctSources < thresholds.minDistinctSources) {
+        findings.push({
+          severity: 'fail',
+          code: 'source_coverage_low',
+          message: `only ${distinctSources} distinct news sources (minimum ${thresholds.minDistinctSources})`,
         });
       }
       for (const symbol of requiredSymbols) {
@@ -304,6 +361,41 @@ export function evaluateNewsHealth(input: NewsHealthInput): NewsHealthReport {
       const fetched = asNumber(meta.fetchedArticles);
       if (fetched !== null && fetched <= 0) {
         findings.push({ severity: 'fail', code: 'news_no_articles_fetched', message: 'last run fetched 0 live articles' });
+      }
+      const xSearchFetched = asNumber(meta.xSearchFetched);
+      if (xSearchFetched !== null) {
+        if (xSearchFetched <= 0) {
+          findings.push({
+            severity: 'fail',
+            code: 'x_search_empty',
+            message: 'X/Twitter public search returned 0 posts in the last run',
+          });
+        }
+      }
+      directFeedsOk = asNumber(meta.directFeedsOk);
+      directFeedsFailed = asNumber(meta.directFeedsFailed);
+      directFetched = asNumber(meta.directFetched);
+      if (directFeedsOk !== null) {
+        if (directFeedsOk <= 0) {
+          findings.push({
+            severity: 'fail',
+            code: 'direct_feeds_failed',
+            message: `all direct publisher feeds failed (${directFeedsFailed ?? '?'} failed)`,
+          });
+        } else if ((directFeedsFailed ?? 0) > 0) {
+          findings.push({
+            severity: 'warn',
+            code: 'direct_feeds_partial',
+            message: `${directFeedsFailed} direct publisher feeds failed (${directFeedsOk} ok)`,
+          });
+        }
+        if ((directFetched ?? 0) <= 0) {
+          findings.push({
+            severity: 'fail',
+            code: 'direct_feeds_empty',
+            message: 'direct publisher feeds returned 0 articles',
+          });
+        }
       }
       if (failedSymbols !== null && failedSymbols > 0 && metaCheckedSymbols) {
         const ratio = failedSymbols / metaCheckedSymbols;
@@ -457,6 +549,12 @@ export function evaluateNewsHealth(input: NewsHealthInput): NewsHealthReport {
       financeItems,
       financeWires,
       requiredMissing,
+      xArticles,
+      xSymbols,
+      directFeedsOk,
+      directFeedsFailed,
+      directFetched,
+      distinctSources,
       workflowConclusion,
       workflowCreatedAt,
       workflowUrl,
@@ -480,6 +578,9 @@ function renderMarkdown(report: NewsHealthReport, repo: string): string {
   lines.push(`| last full-universe run | ${s.lastFullRunAt ?? 'missing'} (${s.lastFullRunAgeHours ?? '?'}h ago) |`);
   lines.push(`| Google News queries / failed | ${s.queries ?? '?'} / ${s.failedQueries ?? '?'}${s.failedQueryRatio !== null ? ` (${(s.failedQueryRatio * 100).toFixed(1)}%)` : ''} |`);
   lines.push(`| failed symbols | ${s.failedSymbols ?? '?'} |`);
+  lines.push(`| X/Twitter items / symbols | ${s.xArticles ?? '?'} / ${s.xSymbols ?? '?'} |`);
+  lines.push(`| direct feeds ok / failed / articles | ${s.directFeedsOk ?? '?'} / ${s.directFeedsFailed ?? '?'} / ${s.directFetched ?? '?'} |`);
+  lines.push(`| distinct news sources | ${s.distinctSources ?? '?'} |`);
   lines.push(`| sector-news.json generated | ${s.sectorNewsGeneratedAt ?? 'missing'} (${s.sectorNewsAgeHours ?? '?'}h ago) |`);
   lines.push(`| sectors / Finance items / wires | ${s.sectorCount ?? '?'} / ${s.financeItems ?? '?'} / ${s.financeWires ?? '?'} |`);
   lines.push(`| missing required symbols | ${s.requiredMissing.length ? s.requiredMissing.join(', ') : 'none'} |`);
@@ -497,7 +598,7 @@ function renderMarkdown(report: NewsHealthReport, repo: string): string {
   lines.push('Artifacts checked:');
   lines.push(`- https://raw.githubusercontent.com/${repo}/${BRANCH}/frontend/public/news.json`);
   lines.push(`- https://raw.githubusercontent.com/${repo}/${BRANCH}/frontend/public/sector-news.json`);
-  lines.push(`- https://github.com/${repo}/actions/workflows/automation.yml`);
+  lines.push(`- https://github.com/${repo}/actions/workflows/news-scrape.yml`);
   lines.push('');
   return lines.join('\n');
 }
@@ -553,7 +654,7 @@ async function fetchLatestWorkflow(repo: string): Promise<WorkflowInfo | null> {
   try {
     const token = process.env.GITHUB_TOKEN?.trim();
     const res = await fetch(
-      `https://api.github.com/repos/${repo}/actions/workflows/automation.yml/runs?event=schedule&per_page=15`,
+      `https://api.github.com/repos/${repo}/actions/workflows/news-scrape.yml/runs?event=schedule&per_page=15`,
       {
         headers: {
           'User-Agent': UA,
@@ -619,6 +720,70 @@ async function sendAlertEmail(report: NewsHealthReport, markdown: string, html: 
   console.log(`news-health: alert sent to ${to} via ${host}:${port}`);
 }
 
+/**
+ * GitHub issue alert fallback (also reaches the owner's inbox via GitHub
+ * notifications when SMTP secrets are not configured). Keeps one stable open
+ * issue, updates it with a reminder if the failure persists, and closes it
+ * automatically when scraping recovers.
+ */
+async function syncGithubIssue(report: NewsHealthReport, markdown: string): Promise<void> {
+  const token = process.env.GITHUB_TOKEN?.trim();
+  const repo = (process.env.GITHUB_REPOSITORY || DEFAULT_REPO).trim();
+  if (!token || !repo) return;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': UA,
+    'X-GitHub-Api-Version': '2022-11-28',
+    'Content-Type': 'application/json',
+  };
+  const title = '[news-scraper] Health check FAILED';
+  const listRes = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=100`, { headers });
+  if (!listRes.ok) return;
+  const issues = (await listRes.json()) as Array<{ number: number; title: string; updated_at?: string; pull_request?: unknown }>;
+  const existing = issues.find((issue) => issue.title === title && !issue.pull_request);
+  const runUrl =
+    process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID
+      ? `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`
+      : '';
+  const body = `${markdown}${runUrl ? `\nWorkflow run: ${runUrl}\n` : ''}`;
+  if (!report.ok) {
+    if (!existing) {
+      const createRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ title, body }),
+      });
+      if (createRes.ok) console.log('news-health: opened GitHub issue alert');
+      return;
+    }
+    const updatedAt = Date.parse(existing.updated_at ?? '');
+    const staleFor = Number.isFinite(updatedAt) ? Date.now() - updatedAt : Infinity;
+    if (staleFor > 6 * 3_600_000) {
+      const commentRes = await fetch(`https://api.github.com/repos/${repo}/issues/${existing.number}/comments`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ body }),
+      });
+      if (commentRes.ok) console.log(`news-health: reminded on GitHub issue #${existing.number}`);
+    }
+    return;
+  }
+  if (existing) {
+    await fetch(`https://api.github.com/repos/${repo}/issues/${existing.number}/comments`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ body: `News scraping recovered (${report.status}).\n\n${body}` }),
+    });
+    await fetch(`https://api.github.com/repos/${repo}/issues/${existing.number}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ state: 'closed' }),
+    });
+    console.log(`news-health: closed recovered GitHub issue #${existing.number}`);
+  }
+}
+
 interface CliArgs {
   root?: string;
   noEmail: boolean;
@@ -677,6 +842,12 @@ async function main(): Promise<void> {
     }
   }
   console.log(markdown);
+
+  try {
+    await syncGithubIssue(report, markdown);
+  } catch (err) {
+    console.error(`news-health: GitHub issue alert failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   if (!report.ok) {
     try {

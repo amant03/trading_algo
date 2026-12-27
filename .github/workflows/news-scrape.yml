@@ -1,0 +1,121 @@
+name: News scrape (all stocks, all sources)
+
+# Automation 1: dedicated all-source news scraper.
+#   * Google News RSS per stock batch (normal + legal/regulatory)
+#   * X/Twitter: public site:x.com search per stock batch (Google News index,
+#     no login/cookies) + curated channel timelines via scripts/ci/x-news.ts
+#   * Direct publisher quick feeds (ET, Moneycontrol, Business Standard,
+#     Livemint, NDTV Profit, CNBC-TV18)
+#   * Sector policy/regulator wires (sector-news.ts)
+#
+# Hourly runs rotate through the full listed-equity universe (1,200 symbols
+# per run, all ~5,200 every few hours); the 03:15 IST run covers every symbol
+# in one pass. Publishes news.json / x-news.json / sector-news.json to the
+# automation-data branch, which the live UI reads directly.
+on:
+  schedule:
+    - cron: '10 * * * *' # hourly quick pass (rotates 1,200 symbols)
+    - cron: '45 21 * * *' # 03:15 IST full-universe pass
+  workflow_dispatch:
+    inputs:
+      max_symbols:
+        description: 'Symbols to check this run (blank = auto)'
+        required: false
+        default: ''
+
+concurrency:
+  # Same lock as automation.yml / concalls so the nightly force-push never
+  # races this workflow's automation-data update.
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+      X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Resolve batch size
+        run: |
+          if [ "${{ github.event.schedule }}" = "45 21 * * *" ]; then
+            echo "NEWS_MAX_SYMBOLS=8000" >> "$GITHUB_ENV"
+          else
+            echo "NEWS_MAX_SYMBOLS=${{ github.event.inputs.max_symbols || '1200' }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Pre-stage previous published news artifacts
+        run: |
+          mkdir -p frontend/public
+          for f in news.json x-news.json sectors.json universe.json; do
+            tmp=$(mktemp)
+            if curl --retry 3 --retry-all-errors -fsSL \
+              "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "$tmp"; then
+              mv "$tmp" "frontend/public/$f"
+            else
+              rm -f "$tmp"
+              echo "no previous $f on automation-data"
+            fi
+          done
+
+      - name: Scrape all-stock news (Google News, X/Twitter, publisher feeds)
+        env:
+          NEWS_POOL_SIZE: '10'
+          NEWS_BATCH_SIZE: '8'
+          NEWS_INDIVIDUAL_TOP: '250'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/news.ts
+
+      - name: Refresh sector news wires
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-news.ts
+
+      - name: Validate artifacts before publish
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish news artifacts to automation-data
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/news-publish
+          cp frontend/public/news.json /tmp/news-publish/news.json
+          cp frontend/public/x-news.json /tmp/news-publish/x-news.json
+          cp frontend/public/sector-news.json /tmp/news-publish/sector-news.json
+          git fetch origin automation-data
+          git checkout --force --detach origin/automation-data
+          mkdir -p frontend/public
+          cp /tmp/news-publish/news.json frontend/public/news.json
+          cp /tmp/news-publish/x-news.json frontend/public/x-news.json
+          cp /tmp/news-publish/sector-news.json frontend/public/sector-news.json
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          git add frontend/public/news.json frontend/public/x-news.json frontend/public/sector-news.json
+          if git diff --cached --quiet; then
+            echo "News artifacts unchanged"
+            exit 0
+          fi
+          git commit -m "chore(news): refresh all-source news #$GITHUB_RUN_NUMBER"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            echo "automation-data moved - rebasing news artifacts (attempt $attempt)"
+            git fetch origin automation-data
+            git rebase FETCH_HEAD || { git rebase --abort || true; exit 1; }
+            sleep 5
+          done
+          echo "news publish push failed after retries" >&2
+          exit 1

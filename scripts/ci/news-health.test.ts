@@ -13,11 +13,12 @@ const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
 const HOUR = 3_600_000;
 
 function healthyNews() {
-  const item = (title: string) => ({
+  const item = (title: string, source = 'Google News', x = false) => ({
     title,
-    source: 'Google News',
+    source,
     url: 'https://example.com/news',
     publishedAt: iso(2 * HOUR),
+    ...(x ? { via: 'x' } : {}),
   });
   return {
     generatedAt: iso(1 * HOUR),
@@ -37,16 +38,29 @@ function healthyNews() {
       failedSymbolsSample: [],
       xFetched: 200,
       xMatched: 30,
+      xSearchFetched: 300,
+      xSearchMatched: 60,
+      xArticles: 301,
+      xSymbols: 301,
+      directFeedsOk: 8,
+      directFeedsFailed: 0,
+      directFetched: 300,
+      directMatched: 120,
+      distinctSources: 30,
       durationMs: 60_000,
     },
     items: {
-      MAHABANK: [item('Bank of Maharashtra fraud: RBI seeks details')],
-      RELIANCE: [item('Reliance Industries shares gain')],
+      MAHABANK: [item('Bank of Maharashtra fraud: RBI seeks details', 'X', true)],
+      RELIANCE: [item('Reliance Industries shares gain', 'Economic Times Markets')],
       HDFCBANK: [item('HDFC Bank Q3 results')],
       TCS: [item('TCS wins deal')],
       SBIN: [item('State Bank of India news')],
       ...Object.fromEntries(
-        Array.from({ length: 300 }, (_, i) => [`DUMMY${i}`, [item(`Company ${i} shares move`)] ]),
+        Array.from({ length: 300 }, (_, i) => {
+          const x = i < 300;
+          const source = i % 5 === 0 ? 'X' : `Source ${i % 25}`;
+          return [`DUMMY${i}`, [item(`Company ${i} shares move`, source, x)]];
+        }),
       ),
     },
   };
@@ -140,5 +154,22 @@ const smallUniverse = healthyNews();
 smallUniverse.meta.totalSymbols = 1400;
 const small = evaluateNewsHealth({ now, news: smallUniverse, sectorNews: healthySectorNews(), workflow: healthyWorkflow });
 assert(!small.ok && small.findings.some((f) => f.code === 'news_universe_small'), 'old analyst-only universe must fail');
+
+// X/Twitter coverage disappeared -> fail.
+const noX = healthyNews();
+for (const rows of Object.values(noX.items)) {
+  for (const row of rows as Array<Record<string, unknown>>) delete row.via;
+}
+const noXReport = evaluateNewsHealth({ now, news: noX, sectorNews: healthySectorNews(), workflow: healthyWorkflow });
+assert(!noXReport.ok && noXReport.findings.some((f) => f.code === 'x_news_missing'), 'missing X news must fail');
+
+// Direct publisher feeds all failed / X public search empty -> fail.
+const noFeeds = healthyNews();
+noFeeds.meta.directFeedsOk = 0;
+noFeeds.meta.directFeedsFailed = 8;
+noFeeds.meta.xSearchFetched = 0;
+const feedReport = evaluateNewsHealth({ now, news: noFeeds, sectorNews: healthySectorNews(), workflow: healthyWorkflow });
+assert(feedReport.findings.some((f) => f.code === 'direct_feeds_failed'), 'failed direct feeds must fail');
+assert(feedReport.findings.some((f) => f.code === 'x_search_empty'), 'empty X search must fail');
 
 console.log('news-health: ok');

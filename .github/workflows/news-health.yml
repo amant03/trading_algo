@@ -1,18 +1,23 @@
-name: News scraper health check (email alert)
+name: News scraper health check (alert)
 
-# After the nightly full-universe automation (03:00 IST) and after the
-# market-hours runs, verify the published news artifacts and email REPORT_TO
-# when scraping is stale, incomplete, failing queries, missing required stocks
-# (e.g. MAHABANK), missing the Finance sector basket, or when the latest
-# scheduled automation run failed. Healthy runs stay silent (no email).
+# Automation 2: verifies the all-source news scraper is actually working.
+# Runs hourly after the scrape workflow and checks:
+#   * news.json freshness + completed full-universe runs
+#   * Google News query failure rate / failed symbols
+#   * X/Twitter coverage (via=x items and symbols, X public search non-empty)
+#   * direct publisher feeds (ok/failed/articles) and distinct source count
+#   * required stocks, including MAHABANK
+#   * sector-news.json Finance basket + regulator wires
+#   * latest scheduled news-scrape.yml run succeeded
 #
-# Uses the same SMTP secrets as the Daily Agent:
+# On FAIL it opens/updates a GitHub issue (GitHub notifications reach the
+# owner's email) and also emails REPORT_TO when optional SMTP secrets exist:
 #   secrets: SMTP_USER, SMTP_PASS, SMTP_FROM (optional), REPORT_TO
 #   vars:    SMTP_HOST (default smtp.gmail.com), SMTP_PORT (default 587)
+# Healthy runs stay silent and close the failure issue if it was open.
 on:
   schedule:
-    - cron: '0 5 * * *' # 10:30 IST — after the 03:00 IST nightly full run
-    - cron: '30 12 * * *' # 18:00 IST — daytime market-hours check
+    - cron: '45 * * * *' # hourly at :45, after the :10 scrape run
   workflow_dispatch:
 
 concurrency:
@@ -22,6 +27,7 @@ concurrency:
 permissions:
   contents: read
   actions: read
+  issues: write
 
 jobs:
   news-health:
@@ -45,7 +51,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Check news scraper health (emails on failure)
+      - name: Check news scraper health (issue + email alert on failure)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
