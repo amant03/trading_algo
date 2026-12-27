@@ -7700,3 +7700,186 @@ body .ib-table .ib-sort-arrow {
   font-family: var(--font-mono);
   font-size: 9.5px;
 }
+
+/* ---------- Commodity comparison charts & cost breakup ---------- */
+body .mb-quote-btn {
+  appearance: none;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+body .mb-quote-btn:hover,
+body .mb-quote-btn:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+body .mb-benchmark-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+body .mb-benchmark-link:hover { text-decoration: underline; }
+
+body .modal-panel.cmp-modal { width: min(920px, calc(100vw - 28px)); }
+body .cmp-modal .modal-body { padding: 14px 22px 20px; }
+body .cmp-modal-note { margin: 12px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--dim); }
+
+body .cmp { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+body .cmp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+body .cmp-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; color: var(--muted); }
+body .cmp-legend span { display: inline-flex; align-items: center; gap: 5px; }
+body .cmp-legend i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+body .cmp-ranges { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--radius-sm); overflow: hidden; }
+body .cmp-ranges button {
+  border: 0;
+  background: var(--panel);
+  color: var(--muted);
+  padding: 4px 9px;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+body .cmp-ranges button + button { border-left: 1px solid var(--line); }
+body .cmp-ranges button.active { background: var(--accent-soft); color: var(--accent); }
+body .cmp-empty {
+  padding: 24px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel2);
+  color: var(--dim);
+  font-size: 11.5px;
+  text-align: center;
+}
+body .cmp-chart-wrap { position: relative; min-width: 0; }
+body .cmp-chart { display: block; width: 100%; height: auto; overflow: visible; touch-action: none; }
+body .cmp-grid { stroke: var(--line); stroke-width: 1; }
+body .cmp-axis { stroke: var(--line2); stroke-width: 1; }
+body .cmp-tick { fill: var(--dim); font-family: var(--font-mono); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+body .cmp-guide { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+body .cmp-tip {
+  position: absolute;
+  top: 6px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 2px;
+  min-width: 150px;
+  padding: 6px 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10px;
+  pointer-events: none;
+  z-index: 2;
+}
+body .cmp-tip b { color: var(--text); font-family: var(--font-mono); font-size: 9.5px; }
+body .cmp-tip span { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+body .cmp-tip i { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+body .cmp-tip strong { color: var(--text); font-family: var(--font-mono); font-weight: 600; margin-left: auto; }
+body .cmp-tip small { color: var(--dim); font-family: var(--font-mono); }
+body .cmp-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 14px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+body .cmp-stats b { font-family: var(--font-mono); font-weight: 600; color: var(--text); }
+body .cmp-stats b.up { color: var(--up); }
+body .cmp-stats b.down { color: var(--down); }
+body .cmp-stats small { color: var(--dim); }
+body .cmp-note { margin: 0; font-size: 10px; line-height: 1.45; color: var(--dim); }
+body .cmp-compact .cmp-tip { font-size: 9.5px; }
+
+body .cm-panel { margin-top: 14px; }
+body .cm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+body .cm-tabs button {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+body .cm-tabs button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+body .cm-note { margin: 0 0 10px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+
+body .cost-breakup {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+body .cost-breakup-loading { font-size: 11px; color: var(--dim); }
+body .cost-breakup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+body .cost-breakup-head .hint { font-size: 10px; color: var(--dim); }
+body .cost-breakup-lead { margin: 0 0 10px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+body .cost-breakup-lead b { color: var(--text); font-family: var(--font-mono); font-weight: 600; }
+body .cost-bar {
+  display: flex;
+  width: 100%;
+  height: 14px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  margin-bottom: 8px;
+}
+body .cost-bar span { display: block; min-width: 2px; height: 100%; }
+body .cost-rows {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+body .cost-rows li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--text);
+}
+body .cost-rows li:first-child { border-top: 0; }
+body .cost-rows i { width: 8px; height: 8px; border-radius: 2px; }
+body .cost-rows b { font-weight: 600; }
+body .cost-rows small { min-width: 72px; text-align: right; color: var(--dim); font-size: 10px; }
+body .cost-breakup-note { margin: 8px 0 0; font-size: 10px; line-height: 1.45; color: var(--dim); }
+
+@media (max-width: 640px) {
+  body .cmp-modal .modal-body { padding: 12px 14px 16px; }
+  body .cmp-modal .modal-head { padding: 16px 14px 12px; }
+  body .cost-rows li { grid-template-columns: 10px minmax(0, 1fr) auto; }
+  body .cost-rows small { grid-column: 2 / -1; text-align: left; min-width: 0; }
+}
