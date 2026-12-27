@@ -100,4 +100,22 @@ assert(
   'unrelated headline still rejected once the identity is known',
 );
 
+// Regression: a two-token company (Bank of Maharashtra) must not lose its
+// headlines to a different-sector company that merely shares one generic token
+// ("Maharashtra", "Pune") in the full 5k-instrument universe.
+const strongSelfRows = [
+  { title: 'Bank Of Maharashtra Cyber Fraud: Pune Police Question 30 People', publishedAt: '2026-12-25T16:46:17Z' },
+  { title: 'Bank of Maharashtra shares fall 6% after cyber attack', publishedAt: '2026-12-23T10:00:00Z' },
+  { title: 'RBI seeks details from Bank of Maharashtra on OTP cyberattack', publishedAt: '2026-12-22T05:11:14Z' },
+];
+const strongSelfUniverse: NewsIdentityInput[] = [
+  { symbol: 'MAHABANK', name: 'Bank of Maharashtra', sector: 'Finance' },
+  { symbol: 'MAHACORP', name: 'Maharashtra Corporation Ltd.', sector: 'Producer Manufacturing' },
+  { symbol: 'BDI', name: 'B. D. Industries (Pune) Limited', sector: 'Producer Manufacturing' },
+  { symbol: 'SBIN', name: 'State Bank of India', sector: 'Finance' },
+];
+const strongSelfKept = filterRelevantNews(strongSelfRows, 'MAHABANK', strongSelfUniverse);
+assert(strongSelfKept.length === 3, `Bank of Maharashtra keeps all headlines (got ${strongSelfKept.length})`);
+assert(strongSelfKept[0].title.includes('Cyber Fraud'), 'MAHABANK headlines stay newest first');
+
 console.log('newsRelevance: ok');
