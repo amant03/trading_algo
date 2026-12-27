@@ -187,4 +187,46 @@ assert.equal(errors(validateDocument('paper/week.json', paperWeek)).length, 0, '
 const paperLearning = { updatedAt: now, strategies: { ma_cross: {} }, lessons: [] };
 assert.equal(errors(validateDocument('paper/learning.json', paperLearning)).length, 0, 'valid paper learning passes');
 
+const commodityMap = {
+  generatedAt: now,
+  schemaVersion: 1,
+  symbols: {
+    RELIANCE: {
+      symbol: 'RELIANCE',
+      name: 'Reliance Industries Ltd',
+      links: [
+        {
+          id: 'brent',
+          name: 'Brent crude oil',
+          ticker: 'BZ=F',
+          role: 'cost',
+          note: 'Crude drives refining.',
+          basis: 'symbol',
+        },
+      ],
+      costSplit: [{ label: 'Raw materials', pct: 65 }],
+      rawMaterialPct: 65,
+      factorLabels: ['Crude oil prices'],
+    },
+    TCS: {
+      symbol: 'TCS',
+      name: 'Tata Consultancy Services Ltd',
+      links: [],
+      costSplit: null,
+      rawMaterialPct: null,
+      factorLabels: [],
+    },
+  },
+};
+assert.equal(errors(validateDocument('commodity-map.json', commodityMap)).length, 0, 'valid commodity map passes');
+const badCommodity = structuredClone(commodityMap);
+(badCommodity.symbols.RELIANCE.links[0] as { ticker: string }).ticker = '';
+assert(errors(validateDocument('commodity-map.json', badCommodity)).length > 0, 'empty link ticker fails');
+const badCost = structuredClone(commodityMap);
+badCost.symbols.RELIANCE.rawMaterialPct = 150;
+assert(errors(validateDocument('commodity-map.json', badCost)).length > 0, 'rawMaterialPct > 100 fails');
+const futureCommodity = structuredClone(commodityMap);
+futureCommodity.generatedAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+assert(errors(validateDocument('commodity-map.json', futureCommodity)).length > 0, 'future commodity map fails');
+
 console.log('validate-artifacts: ok');

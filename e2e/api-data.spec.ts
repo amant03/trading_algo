@@ -47,6 +47,8 @@ for (const f of [
 ]) {
   FRESHNESS[f] = SLOW;
 }
+// Weekly derived map: one missed Sunday is a warning, two is a failure.
+FRESHNESS['commodity-map.json'] = { warnDays: 7, errorDays: 10 };
 // Artifacts the publish-gate validator does not cover yet: shape-light
 // checks only (exists, parses, fresh).
 const EXTRA_FILES = ['data-health.json', 'paper/agents.json', 'paper/agent-brain.json'];

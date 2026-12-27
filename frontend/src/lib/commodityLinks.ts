@@ -6,6 +6,15 @@ export interface CommodityLink {
   note: string;
 }
 
+export type CommodityLinkBasis = 'symbol' | 'sector-slug' | 'sector-text' | 'filing';
+export type CommodityLinkConfidence = 'high' | 'medium' | 'low';
+
+export interface DerivedCommodityLink extends CommodityLink {
+  basis: CommodityLinkBasis;
+  confidence: CommodityLinkConfidence;
+  evidence?: string | null;
+}
+
 const link = (
   id: string,
   name: string,
@@ -134,20 +143,140 @@ const SECTOR_LINKS: Record<string, CommodityLink[]> = {
 /** Last-resort sector/industry keyword match when a stock has no slug. */
 function linksFromText(text: string): CommodityLink[] {
   const t = text.toLowerCase();
-  if (/regulated gas|gas distribution|city gas|lng|natural gas/.test(t)) {
+  if (/gas distributor|regulated gas|gas distribution|city gas|\blng\b|natural gas/.test(t)) {
     return [COMMODITY_LINKS.natgas(NATURAL_GAS_COST)];
   }
-  if (/crude|refin|oil & gas|oil and gas|petroleum/.test(t)) return [COMMODITY_LINKS.brent(CRUDE_COST)];
-  if (/tyre|tire|rubber/.test(t)) return SECTOR_LINKS.tyres;
-  if (/paint|coating/.test(t)) return SECTOR_LINKS.paints;
-  if (/jewell/.test(t)) return SECTOR_LINKS.jewellery;
-  if (/textile|cotton|apparel/.test(t)) return SECTOR_LINKS.textiles;
-  if (/cable|wire/.test(t)) return SECTOR_LINKS['cables-wires'];
-  if (/cement/.test(t)) return SECTOR_LINKS.cement;
-  if (/aluminium|aluminum|alumina/.test(t)) {
+  if (
+    /oil refining|integrated oil|oil & gas production|oil and gas production|oilfield services|refin|crude|petroleum/.test(
+      t,
+    )
+  ) {
+    return [COMMODITY_LINKS.brent(CRUDE_COST)];
+  }
+  if (/\bsteel\b|iron ore|coking coal/.test(t)) {
+    return [COMMODITY_LINKS.ironOre('Iron ore and coking coal are primary steel inputs; iron ore is the traded benchmark.')];
+  }
+  if (/\balumin(i)?um\b|alumina|bauxite/.test(t)) {
     return [COMMODITY_LINKS.aluminium('Aluminium and alumina prices drive realisations and input costs.')];
   }
+  if (/\bcopper\b/.test(t)) return [COMMODITY_LINKS.copper('Copper is the primary input for conductors and electrical products.')];
+  if (/\bzinc\b/.test(t)) return [COMMODITY_LINKS.zinc('Zinc realisations move with the LME zinc benchmark.')];
+  if (/jewell|\bgold\b/.test(t)) return SECTOR_LINKS.jewellery;
+  if (/\bsilver\b/.test(t)) return [COMMODITY_LINKS.silver('Silver is a precious-metal input and by-product benchmark.')];
+  if (/tyre|tire|rubber/.test(t)) return SECTOR_LINKS.tyres;
+  if (/paint|coating/.test(t)) return SECTOR_LINKS.paints;
+  if (/textile|cotton|apparel|footwear/.test(t)) return SECTOR_LINKS.textiles;
+  if (/cable|wire/.test(t)) return SECTOR_LINKS['cables-wires'];
+  if (/cement|construction materials/.test(t)) return SECTOR_LINKS.cement;
+  if (/electric utilit|alternative power|power generation|utilities/.test(t)) return SECTOR_LINKS.power;
+  if (/chemical/.test(t)) return SECTOR_LINKS.chemicals;
+  if (/auto parts|motor vehicles|trucks|farm machinery|automotive/.test(t)) return SECTOR_LINKS.auto;
+  if (/airlines|air freight|courier|trucking|marine shipping/.test(t)) {
+    return [COMMODITY_LINKS.brent('Fuel and freight are material operating costs linked to crude oil.')];
+  }
+  if (/packaging|containers/.test(t)) {
+    return [COMMODITY_LINKS.brent('Resins, plastics and packaging films are crude-linked inputs.')];
+  }
+  if (/\bsugar\b/.test(t)) return [COMMODITY_LINKS.sugar('Sugar realisations and cane costs are linked to the sugar cycle.')];
   return [];
+}
+
+const RAW_INPUT_RULES: { re: RegExp; make: () => CommodityLink }[] = [
+  { re: /\bnatural gas\b|\blng\b|piped natural gas/, make: () => COMMODITY_LINKS.natgas(NATURAL_GAS_COST) },
+  {
+    re: /crude oil|crude\b|furnace oil|naphtha|petroleum|polymers?|resins?|solvents?|plastics?|petro/i,
+    make: () => COMMODITY_LINKS.brent(CRUDE_COST),
+  },
+  { re: /\bcopper\b/, make: () => COMMODITY_LINKS.copper('Copper is the primary conductor input.') },
+  { re: /alumin(i)?um|alumina|bauxite/, make: () => COMMODITY_LINKS.aluminium('Aluminium and alumina prices drive realisations and input costs.') },
+  { re: /\bzinc\b/, make: () => COMMODITY_LINKS.zinc('Zinc realisations move with the LME zinc benchmark.') },
+  { re: /iron ore|coking coal|\bsteel\b/, make: () => COMMODITY_LINKS.ironOre('Iron ore and coking coal are primary steel inputs.') },
+  { re: /\bgold\b/, make: () => COMMODITY_LINKS.gold('Gold is a primary raw material for jewellery.') },
+  { re: /\bsilver\b/, make: () => COMMODITY_LINKS.silver('Silver is a precious-metal input and by-product benchmark.') },
+  { re: /cotton|yarn/, make: () => COMMODITY_LINKS.cotton('Cotton and yarn prices are key raw-material benchmarks.') },
+  { re: /\bsugar\b/, make: () => COMMODITY_LINKS.sugar('Sugar realisations and cane costs are linked to the sugar cycle.') },
+  {
+    re: /rubber|carbon black/,
+    make: () =>
+      COMMODITY_LINKS.brent(
+        'Rubber, carbon black and process oils are petro-linked inputs; crude oil is shown as the traded proxy.',
+      ),
+  },
+  { re: /ammonia/, make: () => COMMODITY_LINKS.natgas('Ammonia is made from natural gas; gas is a key feedstock.') },
+];
+
+function isFinancialSector(text: string): boolean {
+  return /\b(bank|banking|nbfc|finance|financial|insurance|asset management|investment trust|real estate|software|it services|telecom)\b/i.test(
+    text,
+  );
+}
+
+/**
+ * Derive commodity links with provenance for the weekly all-stock artifact.
+ * Explicit symbol and curated sector rules win; filing evidence is only used
+ * when material raw-material lines are present and never for financials.
+ */
+export function deriveCommodityLinks(input: {
+  symbol: string;
+  sectorSlug?: string | null;
+  sectorText?: string | null;
+  rawInputs?: string[];
+  factorLabels?: string[];
+  rawMaterialPct?: number | null;
+}): DerivedCommodityLink[] {
+  const key = input.symbol.trim().toUpperCase();
+  const tagged = (links: CommodityLink[], basis: CommodityLinkBasis, confidence: CommodityLinkConfidence, evidence?: string | null) =>
+    links.map((item) => ({ ...item, basis, confidence, ...(evidence ? { evidence } : {}) }));
+  let links: DerivedCommodityLink[] = [];
+  if (Object.prototype.hasOwnProperty.call(SYMBOL_LINKS, key)) {
+    links = tagged(SYMBOL_LINKS[key], 'symbol', 'high');
+  } else if (input.sectorSlug && SECTOR_LINKS[input.sectorSlug]) {
+    links = tagged(SECTOR_LINKS[input.sectorSlug], 'sector-slug', 'high');
+  } else {
+    const text = `${input.sectorSlug ?? ''} ${input.sectorText ?? ''}`;
+    const textLinks = linksFromText(text);
+    if (textLinks.length) links = tagged(textLinks, 'sector-text', 'medium');
+  }
+
+  const sectorText = `${input.sectorSlug ?? ''} ${input.sectorText ?? ''}`;
+  const materiality = input.rawMaterialPct ?? null;
+  const canUseFiling =
+    !isFinancialSector(sectorText) &&
+    (materiality != null ? materiality >= 30 : (input.rawInputs?.length ?? 0) > 0) &&
+    (materiality !== null && materiality >= 30 ? true : (input.factorLabels ?? []).includes('Input costs'));
+  if (canUseFiling) {
+    const existing = new Set(links.map((item) => item.ticker));
+    const candidates: { text: string; link: CommodityLink }[] = [];
+    for (const raw of input.rawInputs ?? []) {
+      for (const rule of RAW_INPUT_RULES) {
+        if (rule.re.test(raw)) candidates.push({ text: raw, link: rule.make() });
+      }
+    }
+    if (links.length === 0 && candidates.length === 0) {
+      for (const label of input.factorLabels ?? []) {
+        if (!/crude|steel|metal/i.test(label)) continue;
+        if (/crude/i.test(label)) candidates.push({ text: label, link: COMMODITY_LINKS.brent(CRUDE_COST) });
+        if (/steel|metal/i.test(label)) {
+          candidates.push({
+            text: label,
+            link: COMMODITY_LINKS.ironOre('Steel and metal prices are key input/output benchmarks.'),
+          });
+        }
+      }
+    }
+    for (const candidate of candidates) {
+      if (existing.has(candidate.link.ticker)) continue;
+      existing.add(candidate.link.ticker);
+      links.push({
+        ...candidate.link,
+        basis: 'filing',
+        confidence: materiality != null && materiality >= 40 ? 'medium' : 'low',
+        evidence: candidate.text.slice(0, 180),
+      });
+      if (links.length >= 3) break;
+    }
+  }
+  return links;
 }
 
 export function commodityLinksForStock(
@@ -155,8 +284,5 @@ export function commodityLinksForStock(
   sectorSlug?: string | null,
   sectorText?: string | null,
 ): CommodityLink[] {
-  const key = symbol.trim().toUpperCase();
-  if (Object.prototype.hasOwnProperty.call(SYMBOL_LINKS, key)) return SYMBOL_LINKS[key];
-  if (sectorSlug && SECTOR_LINKS[sectorSlug]) return SECTOR_LINKS[sectorSlug];
-  return linksFromText(`${sectorSlug ?? ''} ${sectorText ?? ''}`);
+  return deriveCommodityLinks({ symbol, sectorSlug, sectorText }).map(({ basis: _basis, confidence: _confidence, evidence: _evidence, ...item }) => item);
 }

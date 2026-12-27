@@ -123,6 +123,7 @@ function main(): void {
   });
   const concalls = readJson<{ generatedAt?: string }>('concalls.json');
   const dependencies = readJson<{ generatedAt?: string }>('dependencies.json');
+  const commodityMap = readJson<{ generatedAt?: string }>('commodity-map.json');
   const shareholding = readJson<{ generatedAt?: string }>('shareholding.json');
   const finology = readJson<{ generatedAt?: string }>('finology-ratios.json');
   const sectorNews = readJson<{ generatedAt?: string }>('sector-news.json');
@@ -136,6 +137,7 @@ function main(): void {
     freshnessRow('news', 'News', news?.generatedAt, 86400, 'news.json'),
     freshnessRow('concalls', 'Concall reads', concalls?.generatedAt, 172800, 'concalls.json'),
     freshnessRow('dependencies', 'Supply-chain map', dependencies?.generatedAt, 172800, 'dependencies.json'),
+    freshnessRow('commodityMap', 'Commodity & cost map', commodityMap?.generatedAt, 691200, 'commodity-map.json'),
     freshnessRow('sector', 'Sector rotation', readJson<{ generatedAt?: string }>('sector-analysis.json')?.generatedAt, 129600, 'sector-analysis.json'),
     freshnessRow('sectorNews', 'Sector news', sectorNews?.generatedAt, 129600, 'sector-news.json'),
     freshnessRow('flows', 'FII/DII flows', readJson<{ generatedAt?: string }>('fii-dii.json')?.generatedAt, 129600, 'fii-dii.json'),
