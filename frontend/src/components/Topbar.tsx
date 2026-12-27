@@ -143,6 +143,9 @@ function ProfileMenu() {
               <Link to="/watchlist" role="menuitem" className="profile-menu-item" onClick={close}>
                 Watchlist
               </Link>
+              <Link to="/kite-cli" role="menuitem" className="profile-menu-item" onClick={close}>
+                Kite CLI
+              </Link>
               <Link to="/profile#profiles" role="menuitem" className="profile-menu-item" onClick={close}>
                 Switch profile
               </Link>
@@ -165,6 +168,9 @@ function ProfileMenu() {
                 <span className="profile-menu-name">Your profile</span>
                 <span className="profile-menu-email">Keep a separate watchlist for each profile.</span>
               </div>
+              <Link to="/kite-cli" role="menuitem" className="profile-menu-item" onClick={close}>
+                Kite CLI
+              </Link>
               <Link to="/login" role="menuitem" className="profile-menu-item" onClick={close}>
                 Log in
               </Link>

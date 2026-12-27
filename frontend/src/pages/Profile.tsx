@@ -266,6 +266,22 @@ export default function Profile() {
 
       <div className="panel reveal" style={{ marginBottom: 16 }}>
         <div className="panel-title">
+          <h3>Kite CLI</h3>
+          <Link className="hint" to="/kite-cli">
+            Open Kite CLI
+          </Link>
+        </div>
+        <p className="muted" style={{ fontSize: 13, lineHeight: 1.55, marginBottom: 10 }}>
+          Type commands for live quotes, stock research, the paper book and your watchlist. It runs in this browser on
+          TradeAlgo data; no broker login is needed.
+        </p>
+        <Link className="btn" to="/kite-cli">
+          Open Kite CLI
+        </Link>
+      </div>
+
+      <div className="panel reveal" style={{ marginBottom: 16 }}>
+        <div className="panel-title">
           <h3>Your watchlist</h3>
           <Link className="hint" to="/watchlist">
             Open watchlist →
