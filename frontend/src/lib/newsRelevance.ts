@@ -127,9 +127,9 @@ interface NewsIndex {
   byToken: Map<string, Identity[]>;
 }
 
-// Tokenising 1,400+ companies for every symbol in news.json was the biggest
-// main-thread stall on Screener/Insights (seconds of regex work per load).
-// Reuse the identity/token index while the instruments array is unchanged.
+// Tokenising 5,000+ companies for every symbol in news.json was the biggest
+// main-thread stall on Screener/Insights. Reuse the identity/token index while
+// the instruments array is unchanged.
 let indexedInstruments: NewsIdentityInput[] | null = null;
 let indexedValue: NewsIndex | null = null;
 
@@ -152,10 +152,29 @@ function newsIndex(instruments: NewsIdentityInput[]): NewsIndex {
   return indexedValue;
 }
 
+function dedupeNewestFirst<T extends { title: string; publishedAt?: string }>(articles: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const a of articles) {
+    if (!a?.title) continue;
+    const key = newsWords(a.title).join(' ');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(a);
+  }
+  return out.sort((a, b) => {
+    const ta = Date.parse(a.publishedAt ?? '') || 0;
+    const tb = Date.parse(b.publishedAt ?? '') || 0;
+    return tb - ta;
+  });
+}
+
 /**
  * Keep only this stock's (and its sector peers') articles, deduped by headline
- * and newest first. `instruments` supplies company names/sectors; without a
- * matching instrument the symbol itself is the identity.
+ * and newest first. `instruments` supplies company names/sectors. When the
+ * instrument list has not loaded this symbol's metadata yet (e.g. the universe
+ * request is still in flight), do not drop the server-filtered bucket — news.ts
+ * already strips headlines that belong to another company.
  */
 export function filterRelevantNews<T extends { title: string; publishedAt?: string }>(
   articles: T[],
@@ -165,7 +184,8 @@ export function filterRelevantNews<T extends { title: string; publishedAt?: stri
   if (!articles.length) return [];
   const wanted = symbol.trim().toUpperCase();
   const index = newsIndex(instruments);
-  const self = index.bySymbol.get(wanted) ?? identityOf({ symbol: wanted, name: wanted, sector: '' });
+  const self = index.bySymbol.get(wanted);
+  if (!self) return dedupeNewestFirst(articles);
 
   const seen = new Set<string>();
   const out: T[] = [];

@@ -133,6 +133,7 @@ async function unionNews() {
   }
   local.items = items;
   local.symbols = Object.keys(items).length;
+  if (local.meta && typeof local.meta === 'object') local.meta.symbolsWithNews = local.symbols;
   writeFileSync(join(PUBLIC, 'news.json'), JSON.stringify(local));
   console.log(`merge-artifacts: news union +${added} remote symbols -> ${local.symbols} total (7-day window)`);
 }

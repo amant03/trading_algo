@@ -25,8 +25,13 @@ const SECTORS_RAW_URL = 'https://raw.githubusercontent.com/amant03/trading_algo/
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 // 90 days so the 3-month duration option on the stock page has headlines to
-// page through; 60 per sector keeps the file near ~400 KB.
+// page through; 60 per sector keeps the file near ~400 KB. A fixed wire quota
+// keeps policy/regulator headlines visible even when member-company stories
+// are more numerous.
 const PER_SECTOR = 60;
+const WIRE_KEEP = 24;
+const MAX_RSS_PER_QUERY = 24;
+const RSS_ATTEMPTS = 3;
 const KEEP_DAYS = 90;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -100,7 +105,15 @@ interface SectorItem {
 
 // Extra policy/regulator wires per TV sector; default query covers the rest.
 const SECTOR_QUERIES: Record<string, string[]> = {
-  Finance: ['insurance sector India IRDAI', 'RBI banks India policy'],
+  Finance: [
+    'RBI banks India policy',
+    'insurance sector India IRDAI',
+    'banking sector India news credit growth',
+    'NBFC India RBI rules news',
+    'SEBI mutual funds FPI India news',
+    'Nifty Bank banking stocks India news',
+    'home loan gold loan personal loan India banks',
+  ],
   'Health Technology': ['pharma sector India USFDA'],
   Communications: ['telecom sector India TRAI'],
   Utilities: ['power sector India policy'],
@@ -137,27 +150,44 @@ function decode(s: string): string {
 
 interface RssArticle { title: string; link: string; pubDate: string; source: string }
 
-async function fetchRss(query: string): Promise<RssArticle[]> {
-  const out: RssArticle[] = [];
-  try {
-    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-IN&gl=IN&ceid=IN%3Aen`;
-    const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: abortAfter(15_000) });
-    if (!res.ok) return out;
-    const xml = await res.text();
-    // Google News article links are often 600–800 characters. A short cap
-    // drops </link> and the headline is stored with an empty url.
-    for (const body of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
-      const title = decode(body.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
-      const link = decode(body.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? '').trim();
-      const pubDate = decode(body.match(/<pubDate>([^<]*?)<\/pubDate>/)?.[1] ?? '');
-      const source = decode(body.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] ?? 'Google News');
-      if (title && /^https?:\/\//i.test(link)) out.push({ title, link, pubDate, source });
-      if (out.length >= 12) break;
+interface RssResult { rows: RssArticle[]; ok: boolean }
+
+async function fetchRss(query: string): Promise<RssResult> {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-IN&gl=IN&ceid=IN%3Aen`;
+  for (let attempt = 1; attempt <= RSS_ATTEMPTS; attempt += 1) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: abortAfter(15_000) });
+      if (!res.ok) {
+        if (attempt < RSS_ATTEMPTS) {
+          const retryAfter = Number(res.headers.get('retry-after') ?? '');
+          await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 8_000) : 500 * 2 ** (attempt - 1));
+          continue;
+        }
+        return { rows: [], ok: false };
+      }
+      const xml = await res.text();
+      const out: RssArticle[] = [];
+      // Google News article links are often 600–800 characters. Parse the
+      // whole item block instead of capping the line length.
+      for (const body of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
+        const title = decode(body.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+        const link = decode(body.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? '').trim();
+        const pubDate = decode(body.match(/<pubDate>([^<]*?)<\/pubDate>/)?.[1] ?? '');
+        const source = decode(body.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] ?? 'Google News');
+        if (title && /^https?:\/\//i.test(link)) out.push({ title, link, pubDate, source });
+        if (out.length >= MAX_RSS_PER_QUERY) break;
+      }
+      return { rows: out, ok: true };
+    } catch {
+      if (attempt < RSS_ATTEMPTS) {
+        await sleep(500 * 2 ** (attempt - 1));
+        continue;
+      }
+      // sector wire unavailable — member headlines still cover the sector
+      return { rows: [], ok: false };
     }
-  } catch {
-    // sector wire unavailable — member headlines still cover the sector
   }
-  return out;
+  return { rows: [], ok: false };
 }
 
 async function loadJson<T>(local: string, remote: string): Promise<T | null> {
@@ -230,9 +260,14 @@ async function main(): Promise<void> {
   // 2) sector wires (policy/regulator headlines)
   const sectors = [...new Set(symSector.values())].sort();
   let wireCount = 0;
+  let wireQueries = 0;
+  let wireFailedQueries = 0;
   for (const sector of sectors) {
     for (const q of rssQuery(sector)) {
-      const arts = await fetchRss(q);
+      wireQueries += 1;
+      const rss = await fetchRss(q);
+      if (!rss.ok) wireFailedQueries += 1;
+      const arts = rss.rows;
       for (const a of arts) {
         // Attach member symbols mentioned in the headline (whole-word).
         const upper = ` ${a.title.toUpperCase()} `;
@@ -247,17 +282,26 @@ async function main(): Promise<void> {
           symbols: hits, kind: 'sector',
         })) wireCount += 1;
       }
-      await sleep(500);
+      await sleep(300);
     }
     console.log(`sector-news: ${sector} wires done`);
   }
 
   const out: Record<string, SectorItem[]> = {};
+  let keptWire = 0;
+  let keptMember = 0;
   const toResolve: SectorItem[] = [];
   for (const [sector, list] of buckets) {
-    out[sector] = list
+    const sorted = [...list].sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));
+    // Reserve slots for regulator/policy wires so member headlines cannot
+    // crowd them out of the 60-item bucket.
+    const wires = sorted.filter((item) => item.kind === 'sector').slice(0, WIRE_KEEP);
+    const members = sorted.filter((item) => item.kind === 'member').slice(0, PER_SECTOR - wires.length);
+    out[sector] = [...wires, ...members]
       .sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1))
       .slice(0, PER_SECTOR);
+    keptWire += out[sector].filter((item) => item.kind === 'sector').length;
+    keptMember += out[sector].filter((item) => item.kind === 'member').length;
     for (const item of out[sector]) {
       if (item.url.includes('news.google.com/')) toResolve.push(item);
     }
@@ -274,8 +318,26 @@ async function main(): Promise<void> {
   const opened = toResolve.filter((item) => !item.url.includes('news.google.com/')).length;
   console.log(`sector-news: resolved ${opened}/${toResolve.length} headlines to publisher URLs`);
   mkdirSync(PUB, { recursive: true });
-  writeFileSync(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), sectorCount: Object.keys(out).length, sectors: out }));
-  console.log(`sector-news: ${Object.keys(out).length} sectors · ${memberCount} member + ${wireCount} wire items -> ${OUT}`);
+  writeFileSync(
+    OUT,
+    JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      sectorCount: Object.keys(out).length,
+      meta: {
+        sectors: Object.keys(out).length,
+        memberItems: keptMember,
+        wireItems: keptWire,
+        wireQueries,
+        wireFailedQueries,
+        memberSeen: memberCount,
+        wireSeen: wireCount,
+      },
+      sectors: out,
+    }),
+  );
+  console.log(
+    `sector-news: ${Object.keys(out).length} sectors · ${keptMember} member + ${keptWire} wire items (wireQueries=${wireQueries}, failed=${wireFailedQueries}) -> ${OUT}`,
+  );
 }
 
 main().catch((e) => {

@@ -80,4 +80,24 @@ assert(kept.length === 2, `expected stock+sector kept (2), got ${kept.length}: $
 assert(kept[0].title.startsWith('Bajaj Auto'), 'newest relevant first');
 assert(kept[1].title.startsWith('Eicher'), 'sector peer kept after stock news');
 
+// Regression: before the full universe loads, an instrument list without the
+// stock must not wipe its already server-filtered news bucket (Bank of
+// Maharashtra / MAHABANK). Filtering resumes once the universe has the name.
+const mahabankRows = [
+  { title: 'Bank of Maharashtra cyber fraud: RBI seeks details', publishedAt: '2026-12-22T05:11:14Z' },
+  { title: 'Banking stocks in focus: Bank of India, Bank of Maharashtra', publishedAt: '2026-12-26T17:13:19Z' },
+  { title: 'Bank of Maharashtra cyber fraud: RBI seeks details', publishedAt: '2026-12-22T06:11:14Z' },
+];
+const beforeUniverse = filterRelevantNews(mahabankRows, 'MAHABANK', []);
+assert(beforeUniverse.length === 2, `unknown symbol keeps deduped rows (got ${beforeUniverse.length})`);
+assert(beforeUniverse[0].title.startsWith('Banking stocks'), 'unknown symbol rows still newest first');
+
+const mahabankIdentity = [{ symbol: 'MAHABANK', name: 'Bank of Maharashtra', sector: 'Finance' }];
+const afterUniverse = filterRelevantNews(mahabankRows, 'MAHABANK', mahabankIdentity);
+assert(afterUniverse.length === 2, 'MAHABANK keeps Bank of Maharashtra headlines with full universe');
+assert(
+  filterRelevantNews([{ title: 'Bajaj Finance gold loan book triples', publishedAt: '2026-12-20T00:00:00Z' }], 'MAHABANK', mahabankIdentity).length === 0,
+  'unrelated headline still rejected once the identity is known',
+);
+
 console.log('newsRelevance: ok');
