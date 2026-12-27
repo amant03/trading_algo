@@ -65,11 +65,11 @@ A plain-language definition tied to the chapter that first uses the term.
 _Avoid_: Jargon list
 
 **Paper Trades**:
-The simulated trading surface under `/paper`. Its default tab is a league of thirteen independent agents, each starting every NSE session with ₹10,000 and capped at a 2% loss per trade. Trades use virtual money and are not sent to an exchange.
+The simulated trading surface under `/paper`. Its default tab is a league of fourteen independent agents, each starting every NSE session with ₹10,000 and capped at a 2% loss per trade. Trades use virtual money and are not sent to an exchange.
 _Avoid_: Live trading account, India Paper Lab
 
 **Agent league**:
-Thirteen side-by-side paper accounts: ten strategy agents (MA cross, RSI reversal, MACD, Bollinger, VWAP, Donchian, Stochastic, sector rotation, news fusion, Bot Brain ensemble) plus three chart-pattern agents fed by the nightly Technical Charts scan. Each agent has its own P&L, trade ledger and lesson so strategies are comparable.
+Fourteen side-by-side paper accounts: eleven strategy agents (MA cross, RSI reversal, MACD, Bollinger, VWAP, Donchian, Stochastic, sector rotation, news fusion, Bot Brain ensemble, Kite CLI terminal checklist) plus three chart-pattern agents fed by the nightly Technical Charts scan. Each agent has its own P&L, trade ledger and lesson so strategies are comparable.
 _Avoid_: Portfolio (they are independent accounts)
 
 **Backtesting**:

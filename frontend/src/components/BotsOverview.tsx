@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { rollupBook } from '../lib/paperBook';
+import { withKiteCliBot } from '../lib/kiteCliBot';
 import Modal from './Modal';
 
 /**
@@ -112,6 +113,7 @@ const STRAT_LABELS = new Map([
   ['pattern_breakout', 'Pattern Breakout'],
   ['pattern_reversal', 'Pattern Reversal'],
   ['pattern_confluence', 'Pattern Confluence'],
+  ['kite_cli', 'Kite CLI'],
 ]);
 
 const inr = (n: number | null | undefined, digits = 0): string =>
@@ -235,7 +237,7 @@ export default function BotsOverview() {
             if (!res.ok) return null;
             const ct = res.headers.get('content-type') ?? '';
             if (ct.includes('text/html')) return null;
-            const json = (await res.json()) as AgentsFile;
+            const json = withKiteCliBot((await res.json()) as AgentsFile);
             if (!json || !Array.isArray(json.days)) return null;
             return { json, stamp: Date.parse(json.ts) || 0 };
           } catch {

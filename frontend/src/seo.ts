@@ -68,9 +68,9 @@ const STATIC: Record<string, StaticPage> = {
       'What TradeAlgo simulates: NSE and BSE research, peer comparison, algorithm signals, and a virtual portfolio. Educational, not advice.',
   },
   '/paper': {
-    title: 'Paper Trades — 13 Simulated Agents | TradeAlgo',
+    title: 'Paper Trades - 14 Simulated Agents | TradeAlgo',
     description:
-      'Thirteen simulated Indian trading agents, each starting with ₹10,000 a day. Compare profit, loss, win rate and the exact strategy logic behind every trade. No real orders.',
+      'Fourteen simulated Indian trading agents, each starting with ₹10,000 a day. Compare profit, loss, win rate and the exact strategy logic behind every trade. No real orders.',
   },
   '/technical-charts': {
     title: 'Technical Charts — 30 Chart Patterns on NSE | TradeAlgo',
