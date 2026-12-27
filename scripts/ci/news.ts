@@ -2,23 +2,22 @@
 // business channels on X (scripts/ci/x-news.ts -> x-news.json, matched posts
 // merged into the per-symbol buckets below).
 //
-// Every automation run this pulls the latest headlines for each NSE symbol,
+// Every automation run this pulls the latest headlines for each NSE/BSE symbol,
 // merges them with whatever is already in `frontend/public/news.json`, prunes
 // anything older than 7 days and writes the result back. The deployed UI reads
 // this file straight off the `automation-data` branch (raw.githubusercontent)
 // so news updates every 2 hours during market hours with zero redeploys.
 //
-// Symbol coverage follows the fundamentals coverage (SEED + whatever is in
-// `analysis.json`), so the nightly analysis batch automatically widens the
-// news net too. HEADLESS-ness: no DB required — pure Google News RSS.
-//
-// Symbols are fetched in a persisted round-robin cursor (stored in news.json)
-// so every covered stock is refreshed over consecutive runs instead of only
-// the first N entries. All RSS rows older than 7 days are dropped on ingest.
+// Symbol coverage is the full listed equity universe: `sectors.json`,
+// `universe.json` (EQ/BE/BZ), `analysis.json` and the seed — not only the
+// analyst coverage slice. The nightly run fetches the whole universe; the
+// market-hours runs advance the same persisted round-robin cursor for intraday
+// refreshes. All RSS rows older than 7 days are dropped on ingest.
 //
 // Env knobs:
 //   NEWS_MAX_SYMBOLS  cap on how many symbols are live-fetched this run
-//                     (market-hours runs use a smaller slice than the nightly run)
+//   NEWS_POOL_SIZE    parallel symbol workers (default 10)
+//   NEWS_RSS_ATTEMPTS retries per query on 429/5xx/network failure (default 3)
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -34,15 +33,23 @@ import {
   postToCoreItem,
   type XNewsItem,
 } from './x-news.js';
-import { isFreshNews, normalizeNewsTitle, rotateSymbols } from './news-core.js';
+import {
+  buildNewsUniverse,
+  isFreshNews,
+  normalizeNewsTitle,
+  rotateSymbols,
+} from './news-core.js';
 
 const NEWS_FILE = join(process.cwd(), 'frontend', 'public', 'news.json');
 const X_NEWS_FILE = join(process.cwd(), 'frontend', 'public', 'x-news.json');
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
+const UNIVERSE_FILE = join(process.cwd(), 'frontend', 'public', 'universe.json');
+const SECTORS_FILE = join(process.cwd(), 'frontend', 'public', 'sectors.json');
 const KEEP_DAYS = 7;
 const PER_SYMBOL = 12;
 const FETCH_TIMEOUT_MS = 10_000;
-const POOL_SIZE = 8;
+const POOL_SIZE = Math.max(1, Number(process.env.NEWS_POOL_SIZE ?? 10) || 10);
+const RSS_ATTEMPTS = Math.max(1, Number(process.env.NEWS_RSS_ATTEMPTS ?? 3) || 3);
 const US_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
@@ -58,6 +65,20 @@ interface Article {
   handle?: string;
 }
 
+interface ScrapeStats {
+  queries: number;
+  failedQueries: number;
+  emptyQueries: number;
+  fetched: number;
+  failedSymbols: number;
+  failedSymbolsSample: string[];
+}
+
+interface RssResult {
+  rows: Article[];
+  ok: boolean;
+}
+
 function decode(s: string): string {
   return s
     .replace(/&amp;/g, '&')
@@ -68,66 +89,124 @@ function decode(s: string): string {
     .replace(/&nbsp;/g, ' ');
 }
 
+function readJsonFile<T>(path: string): T | null {
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function backoffMs(attempt: number): number {
+  return Math.min(8_000, 400 * 2 ** (attempt - 1) + Math.floor(Math.random() * 200));
+}
+
 // Relevance lives in frontend/src/lib/newsRelevance.ts: a headline counts as
 // this stock's news only when it carries the symbol phrase or every core
 // company token. Any-token matching is what put Bajaj Finance stories into
 // Bajaj Auto's bucket.
 
-async function fetchRss(query: string): Promise<Article[]> {
+function parseRss(xml: string): Article[] {
+  const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
+  const out: Article[] = [];
+  for (const it of items) {
+    const titleM = it.match(/<title>([\s\S]*?)<\/title>/);
+    const linkM = it.match(/<link>([\s\S]*?)<\/link>/);
+    const dateM = it.match(/<pubDate>([^<]*?)<\/pubDate>/);
+    const srcM = it.match(/<source[^>]*>([\s\S]*?)<\/source>/);
+    if (!titleM || !linkM) continue;
+    const raw = decode(titleM[1].trim());
+    if (!raw) continue;
+    const parsedDate = dateM ? new Date(dateM[1]) : new Date();
+    out.push({
+      title: raw.replace(/^Top Stories\s*/, ''),
+      source: srcM ? decode(srcM[1].trim()) : 'Google News',
+      url: linkM[1].trim(),
+      publishedAt: Number.isFinite(parsedDate.getTime()) ? parsedDate.toISOString() : new Date().toISOString(),
+      symbol: '',
+    });
+  }
+  return out;
+}
+
+async function fetchRss(query: string): Promise<RssResult> {
   const url =
     'https://news.google.com/rss/search?q=' +
     encodeURIComponent(query) +
     '&hl=en-IN&gl=IN&ceid=IN:en';
-  try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': US_UA, Accept: 'application/rss+xml' },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) return [];
-    const xml = await res.text();
-    const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
-    const out: Article[] = [];
-    for (const it of items) {
-      const titleM = it.match(/<title>([\s\S]*?)<\/title>/);
-      const linkM = it.match(/<link>([\s\S]*?)<\/link>/);
-      const dateM = it.match(/<pubDate>([^<]*?)<\/pubDate>/);
-      const srcM = it.match(/<source[^>]*>([\s\S]*?)<\/source>/);
-      if (!titleM || !linkM) continue;
-      const raw = decode(titleM[1].trim());
-      if (!raw) continue;
-      out.push({
-        title: raw.replace(/^Top Stories\s*/, ''),
-        source: srcM ? decode(srcM[1].trim()) : 'Google News',
-        url: linkM[1].trim(),
-        publishedAt: dateM ? new Date(dateM[1]).toISOString() : new Date().toISOString(),
-        symbol: '',
+  for (let attempt = 1; attempt <= RSS_ATTEMPTS; attempt += 1) {
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': US_UA, Accept: 'application/rss+xml,application/xml,text/xml,*/*' },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
+      if (!res.ok) {
+        if (attempt < RSS_ATTEMPTS) {
+          // Google rate-limits bursts with 429/503; honour Retry-After when present.
+          const retryAfter = Number(res.headers.get('retry-after') ?? '');
+          await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 8_000) : backoffMs(attempt));
+          continue;
+        }
+        return { rows: [], ok: false };
+      }
+      const xml = await res.text();
+      return { rows: parseRss(xml), ok: true };
+    } catch {
+      if (attempt < RSS_ATTEMPTS) {
+        await sleep(backoffMs(attempt));
+        continue;
+      }
+      return { rows: [], ok: false };
     }
-    return out;
-  } catch {
-    return [];
   }
+  return { rows: [], ok: false };
+}
+
+function queriesFor(symbol: string, name: string): string[] {
+  const cleanName = name.replace(/"/g, ' ').trim();
+  const subject =
+    cleanName && cleanName.toUpperCase() !== symbol ? `"${cleanName}" OR "${symbol}"` : `"${symbol}"`;
+  return [
+    `${subject} stock news NSE when:7d`,
+    `${subject} NSE fraud OR scam OR law suit OR SEBI OR CBI OR ED OR court OR FIR OR investigation OR penalty when:7d`,
+  ];
 }
 
 async function main(): Promise<void> {
   const previous: Record<string, Article[]> = {};
   let previousCursor = 0;
-  if (existsSync(NEWS_FILE)) {
-    try {
-      const prev = JSON.parse(readFileSync(NEWS_FILE, 'utf8')) as {
-        cursor?: number;
-        items?: Record<string, Article[]>;
-      };
-      if (prev.items) Object.assign(previous, prev.items);
-      if (typeof prev.cursor === 'number' && Number.isFinite(prev.cursor)) {
-        previousCursor = prev.cursor;
-      }
-    } catch {
-      // ignore corrupt previous file
+  let previousFullRunAt: string | null = null;
+  let previousGeneratedAt: string | null = null;
+  const previousFile = readJsonFile<{
+    generatedAt?: string;
+    cursor?: number;
+    items?: Record<string, Article[]>;
+    meta?: { lastFullRunAt?: string | null };
+  }>(NEWS_FILE);
+  if (previousFile) {
+    if (previousFile.items) Object.assign(previous, previousFile.items);
+    if (typeof previousFile.cursor === 'number' && Number.isFinite(previousFile.cursor)) {
+      previousCursor = previousFile.cursor;
+    }
+    if (
+      typeof previousFile.generatedAt === 'string' &&
+      Number.isFinite(Date.parse(previousFile.generatedAt))
+    ) {
+      previousGeneratedAt = previousFile.generatedAt;
+    }
+    if (
+      typeof previousFile.meta?.lastFullRunAt === 'string' &&
+      Number.isFinite(Date.parse(previousFile.meta.lastFullRunAt))
+    ) {
+      previousFullRunAt = previousFile.meta.lastFullRunAt;
     }
   }
 
-  const cutoff = Date.now() - KEEP_DAYS * 86_400_000;
+  const startedAt = Date.now();
+  const cutoff = startedAt - KEEP_DAYS * 86_400_000;
   const merged: Record<string, Map<string, Article>> = {};
 
   const pushTo = (sym: string, a: Article) => {
@@ -149,22 +228,18 @@ async function main(): Promise<void> {
     }
   }
 
-  // ---- symbol universe: SEED + every symbol the analyst model covers ------
-  const wanted = new Map<string, string>(); // symbol -> name
-  for (const s of SEED) wanted.set(s.symbol, s.name);
-  if (existsSync(ANALYSIS_FILE)) {
-    try {
-      const a = JSON.parse(readFileSync(ANALYSIS_FILE, 'utf8')) as { stocks?: Record<string, any> };
-      if (a.stocks) {
-        for (const [sym, e] of Object.entries(a.stocks)) {
-          if (!sym || wanted.has(sym)) continue;
-          wanted.set(sym, typeof e?.name === 'string' ? e.name : sym);
-        }
-      }
-    } catch {
-      // ignore corrupt analysis file
-    }
-  }
+  // ---- full listed-equity universe: seed + analysis + sectors + universe --
+  const analysis = readJsonFile<{ stocks?: Record<string, { name?: string }> }>(ANALYSIS_FILE);
+  const universe = readJsonFile<{ stocks?: Array<{ symbol?: string; name?: string; series?: string }> }>(
+    UNIVERSE_FILE,
+  );
+  const sectors = readJsonFile<{ sectors?: Record<string, unknown> }>(SECTORS_FILE);
+  const wanted = buildNewsUniverse({
+    seed: SEED,
+    analysis: analysis?.stocks ?? null,
+    universe,
+    sectors,
+  });
 
   const max = Number(process.env.NEWS_MAX_SYMBOLS ?? 150);
   const allSymbols = [...wanted.entries()];
@@ -174,21 +249,20 @@ async function main(): Promise<void> {
     nextCursor,
   } = rotateSymbols(allSymbols, previousCursor, max);
 
-  // ---- parallel live fetch (pooled) --------------------------------------
+  // ---- parallel live fetch (pooled, retried, stats tracked) --------------
   const tasks: { sym: string; name: string; queries: string[] }[] = [];
   for (const [sym, name] of symbols) {
-    tasks.push({
-      sym,
-      name,
-      queries: [
-        `"${name}" stock NSE when:7d`,
-        `"${name}" OR "${sym}" NSE law suit OR fraud OR scam OR SEBI OR CBI OR ED OR court OR FIR OR investigation OR penalty when:7d`,
-        `${sym} NS news India market when:7d`,
-      ],
-    });
+    tasks.push({ sym, name, queries: queriesFor(sym, name) });
   }
 
-  let fetched = 0;
+  const stats: ScrapeStats = {
+    queries: 0,
+    failedQueries: 0,
+    emptyQueries: 0,
+    fetched: 0,
+    failedSymbols: 0,
+    failedSymbolsSample: [],
+  };
   let cursor = 0;
   const worker = async () => {
     while (true) {
@@ -197,17 +271,29 @@ async function main(): Promise<void> {
       if (idx >= tasks.length) return;
       const task = tasks[idx];
       const seen: string[] = [];
+      let okQueries = 0;
       for (const q of task.queries) {
-        const hits = await fetchRss(q);
-        fetched += hits.length;
-        for (const a of hits) {
-          if (!isStockArticleTitle(a.title, task.sym, task.name)) continue;
-          const n = normalizeNewsTitle(a.title);
-          if (seen.includes(n)) continue;
-          seen.push(n);
-          pushTo(task.sym, a);
+        stats.queries += 1;
+        const res = await fetchRss(q);
+        if (!res.ok) {
+          stats.failedQueries += 1;
+        } else {
+          okQueries += 1;
+          if (!res.rows.length) stats.emptyQueries += 1;
+          stats.fetched += res.rows.length;
+          for (const a of res.rows) {
+            if (!isStockArticleTitle(a.title, task.sym, task.name)) continue;
+            const n = normalizeNewsTitle(a.title);
+            if (seen.includes(n)) continue;
+            seen.push(n);
+            pushTo(task.sym, a);
+          }
         }
-        await new Promise((r) => setTimeout(r, 60));
+        await sleep(60);
+      }
+      if (task.queries.length > 0 && okQueries === 0) {
+        stats.failedSymbols += 1;
+        if (stats.failedSymbolsSample.length < 50) stats.failedSymbolsSample.push(task.sym);
       }
     }
   };
@@ -222,11 +308,13 @@ async function main(): Promise<void> {
   if (process.env.X_NEWS !== '0') {
     try {
       const previousX: XNewsItem[] = [];
-      try {
-        const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
-        if (Array.isArray(prev.items)) previousX.push(...prev.items);
-      } catch {
-        // missing or corrupt previous file — start from an empty window
+      if (existsSync(X_NEWS_FILE)) {
+        try {
+          const prev = JSON.parse(readFileSync(X_NEWS_FILE, 'utf8')) as { items?: XNewsItem[] };
+          if (Array.isArray(prev.items)) previousX.push(...prev.items);
+        } catch {
+          // ignore corrupt previous file
+        }
       }
       const index = buildSymbolIndex(wanted);
       // Recompute carried-over matches so matcher fixes apply immediately
@@ -287,14 +375,39 @@ async function main(): Promise<void> {
       .slice(0, PER_SYMBOL);
   }
 
+  const nowIso = new Date().toISOString();
+  const fullCoverage = allSymbols.length > 0 && symbols.length >= allSymbols.length;
+  const meta = {
+    totalSymbols: allSymbols.length,
+    checkedSymbols: symbols.length,
+    cursorStart: startCursor,
+    cursorNext: nextCursor,
+    fullCoverage,
+    // Carry the last full pass across partial market-hours batches. On the
+    // very first run after upgrading from an older news.json (no meta), seed
+    // it from the previous snapshot time so the health check has a baseline.
+    lastFullRunAt: fullCoverage ? nowIso : (previousFullRunAt ?? previousGeneratedAt),
+    queries: stats.queries,
+    failedQueries: stats.failedQueries,
+    emptyQueries: stats.emptyQueries,
+    fetchedArticles: stats.fetched,
+    symbolsWithNews: Object.keys(items).length,
+    failedSymbols: stats.failedSymbols,
+    failedSymbolsSample: stats.failedSymbolsSample,
+    xFetched,
+    xMatched,
+    durationMs: Date.now() - startedAt,
+  };
+
   mkdirSync(join(process.cwd(), 'frontend', 'public'), { recursive: true });
   writeFileSync(
     NEWS_FILE,
     JSON.stringify(
       {
-        generatedAt: new Date().toISOString(),
+        generatedAt: nowIso,
         symbols: Object.keys(items).length,
         cursor: nextCursor,
+        meta,
         items,
       },
       null,
@@ -303,7 +416,7 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `news: ${Object.keys(items).length} symbols with news (live fetched=${fetched}/${tasks.length}, checked ${symbols.length}/${allSymbols.length} symbols cursor ${startCursor}->${nextCursor}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`,
+    `news: ${Object.keys(items).length} symbols with news (live fetched=${stats.fetched}/${tasks.length}, checked ${symbols.length}/${allSymbols.length} symbols cursor ${startCursor}->${nextCursor}, failedQueries=${stats.failedQueries}/${stats.queries}, failedSymbols=${stats.failedSymbols}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`,
   );
 }
 

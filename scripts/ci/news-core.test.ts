@@ -1,7 +1,13 @@
 // Regression: news.ts used to fetch the same first N symbols on every run,
 // leaving everything past the cap (e.g. MAHABANK) without Google News forever,
 // and accepted RSS rows older than the 7-day window.
-import { isFreshNews, normalizeNewsTitle, rotateSymbols } from './news-core.ts';
+import {
+  buildNewsUniverse,
+  isFreshNews,
+  isValidNewsSymbol,
+  normalizeNewsTitle,
+  rotateSymbols,
+} from './news-core.ts';
 
 function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message);
@@ -53,5 +59,34 @@ assert(
     'bankofmaharashtratanks6oncyberfraud',
   'normalize strips punctuation/case',
 );
+
+// Full-equity universe: sectors.json + fresh EQ listings, never BSE debt/MFs.
+const universe = buildNewsUniverse({
+  seed: [{ symbol: 'TCS', name: 'Tata Consultancy Services Ltd' }],
+  analysis: { SBIN: { name: 'State Bank of India' } },
+  universe: {
+    stocks: [
+      { symbol: 'MAHABANK', name: 'Bank of Maharashtra', series: 'EQ' },
+      { symbol: 'NEWIPO', name: 'New IPO Ltd', series: 'BE' },
+      { symbol: '08ABB', name: 'Nippon India Mutual Fund', series: 'B' },
+      { symbol: 'DEBTY', name: 'Some Bond', series: 'X' },
+      { symbol: 'SECTORX', name: 'Sector Mapped Ltd', series: 'X' },
+    ],
+  },
+  sectors: {
+    sectors: {
+      MAHABANK: { sector: 'Finance', industry: 'Major Banks' },
+      SECTORX: { sector: 'Finance', industry: 'Investment Banks/Brokers' },
+      'TESTSYM': { sector: 'Finance', industry: 'Investment Banks/Brokers' },
+    },
+  },
+});
+const universeSymbols = [...universe.keys()];
+assert(universeSymbols.join(',') === 'MAHABANK,NEWIPO,SBIN,SECTORX,TCS,TESTSYM', `universe symbols: ${universeSymbols.join(',')}`);
+assert(universe.get('MAHABANK') === 'Bank of Maharashtra', 'universe keeps the company name');
+assert(!universe.has('08ABB') && !universe.has('DEBTY'), 'BSE mutual-fund/debt series excluded');
+assert(universe.get('SECTORX') === 'Sector Mapped Ltd', 'sector-mapped code keeps its listing name');
+assert(universe.get('TESTSYM') === 'TESTSYM', 'sector-only code falls back to the symbol');
+assert(isValidNewsSymbol('M&M') && !isValidNewsSymbol('bad sym'), 'symbol validation');
 
 console.log('news-core: ok');

@@ -782,7 +782,7 @@ export default function Stock() {
   useEffect(() => {
     const rawArt = newsBySymbol[upper];
     if (!rawArt?.length) return;
-    const art = filterRelevantNews(rawArt, upper, useLive.getState().instruments);
+    const art = filterRelevantNews(rawArt, upper, storeInstruments);
     if (!art.length) return;
     setStockNewsArt((prev) => {
       // The live symbol fetch can return far more than the nightly artifact.
@@ -790,7 +790,7 @@ export default function Stock() {
       const sameSymbol = prev.length > 0 && prev.every((a) => a.symbol === upper);
       return sameSymbol && prev.length >= art.length ? prev : art;
     });
-  }, [newsBySymbol, upper]);
+  }, [newsBySymbol, upper, storeInstruments]);
 
   useEffect(() => {
     let live = true;

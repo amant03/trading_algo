@@ -1,0 +1,69 @@
+name: News scraper health check (email alert)
+
+# After the nightly full-universe automation (03:00 IST) and after the
+# market-hours runs, verify the published news artifacts and email REPORT_TO
+# when scraping is stale, incomplete, failing queries, missing required stocks
+# (e.g. MAHABANK), missing the Finance sector basket, or when the latest
+# scheduled automation run failed. Healthy runs stay silent (no email).
+#
+# Uses the same SMTP secrets as the Daily Agent:
+#   secrets: SMTP_USER, SMTP_PASS, SMTP_FROM (optional), REPORT_TO
+#   vars:    SMTP_HOST (default smtp.gmail.com), SMTP_PORT (default 587)
+on:
+  schedule:
+    - cron: '0 5 * * *' # 10:30 IST — after the 03:00 IST nightly full run
+    - cron: '30 12 * * *' # 18:00 IST — daytime market-hours check
+  workflow_dispatch:
+
+concurrency:
+  group: news-health
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  news-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout published data
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: automation-data
+          path: published
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Check news scraper health (emails on failure)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          REPORT_TO: ${{ secrets.REPORT_TO }}
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/news-health.ts --root published/frontend/public
+
+      - name: Upload health report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: news-health-report
+          path: |
+            reports/news-health.md
+            reports/news-health.json
+          retention-days: 30
+          if-no-files-found: ignore
