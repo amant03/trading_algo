@@ -5,6 +5,7 @@ import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
 import { rollupBook } from '../lib/paperBook';
 import { istToday, resolveTodayDay } from '../lib/agentLeagueDay';
+import { withKiteCliBot } from '../lib/kiteCliBot';
 import Modal from './Modal';
 
 interface SetupFeatures {
@@ -318,6 +319,7 @@ const STRAT_LABEL: Record<string, string> = {
   pattern_breakout: 'Pattern breakout',
   pattern_reversal: 'Pattern reversal',
   pattern_confluence: 'Pattern confluence',
+  kite_cli: 'Kite CLI checklist',
 };
 
 const EXIT_LABEL: Record<string, string> = {
@@ -1003,7 +1005,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
             if (!res.ok) return null;
             const ct = res.headers.get('content-type') ?? '';
             if (ct.includes('text/html')) return null;
-            const json = (await res.json()) as AgentsFile;
+            const json = withKiteCliBot((await res.json()) as AgentsFile);
             if (!json || !Array.isArray(json.days)) return null;
             return { json, stamp: Date.parse(json.ts) || 0 };
           } catch {

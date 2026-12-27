@@ -258,6 +258,17 @@ const AGENTS: AgentCfg[] = [
     logic: 'Needs either two bullish chart patterns on the same stock or one match at 75%+ confidence. The most selective of the three pattern agents.',
     rules: ['2 bullish patterns OR one ≥ 75%', 'Trigger cleared', 'Morning entry only', '2% hard stop'],
   },
+  {
+    num: 14,
+    id: 'agent-14',
+    name: 'Kite CLI',
+    strategy: 'kite_cli',
+    family: 'trend',
+    tagline: 'Runs the terminal checklist before every entry.',
+    logic: 'The Kite CLI bot checks trend, momentum, RSI and VWAP together: SMA7 above SMA21, MACD histogram positive and rising, RSI(14) between 45 and 68, and a green close above the rolling VWAP on real volume. Mirrors the checklist for shorts.',
+    rules: ['SMA7 > SMA21 and price above both', 'MACD histogram positive and rising', 'RSI(14) between 45 and 68', 'Close above VWAP on volume', '2% hard stop'],
+    params: { vwapWindow: 30, volWindow: 10, rsiLow: 45, rsiHigh: 68 },
+  },
 ];
 
 // ---- types ------------------------------------------------------------------
@@ -808,6 +819,13 @@ function techSnapshot(bars: Bar[]): string {
   );
 }
 
+/** Average volume of the bars just before the signal bar. */
+function kiteAverageVolume(bars: Bar[], window: number): number {
+  const slice = bars.slice(-Math.max(2, window) - 1, -1);
+  if (!slice.length) return 0;
+  return slice.reduce((sum, bar) => sum + bar.v, 0) / slice.length;
+}
+
 /** Bullish signal for one method, with the actual numbers in the reason. */
 function signalFor(
   strategy: string,
@@ -905,6 +923,43 @@ function signalFor(
         return { dir: 'BUY', why: `Stochastic %K ${x.k.toFixed(1)} crossed above %D ${x.d.toFixed(1)} in the oversold zone (<${oversoldMax})`, strength: (oversoldMax - x.k) / Math.max(1, oversoldMax) };
       }
       return null;
+    }
+    case 'kite_cli': {
+      const fast = sma(c, 7);
+      const slow = sma(c, 21);
+      const sF = fast[fast.length - 1];
+      const sS = slow[slow.length - 1];
+      if (!Number.isFinite(sF) || !Number.isFinite(sS)) return null;
+      if (!(sF > sS && last > sF && last > sS)) return null;
+      const hist = macd(c, 12, 26, 9).map((m) => m.histogram);
+      const hNow = hist[hist.length - 1];
+      const hPrev = hist[hist.length - 2];
+      if (!Number.isFinite(hNow) || !Number.isFinite(hPrev) || hNow <= 0 || hNow < hPrev) return null;
+      const r = rsi(c, 14);
+      const rNow = r[r.length - 1];
+      const rsiLow = p.rsiLow ?? 45;
+      const rsiHigh = p.rsiHigh ?? 68;
+      if (!Number.isFinite(rNow) || rNow < rsiLow || rNow > rsiHigh) return null;
+      const vwapWindow = Math.max(10, Math.min(bars.length, p.vwapWindow ?? 30));
+      const window = bars.slice(-vwapWindow);
+      const vw = vwapAt(window, window.length - 1);
+      if (!(vw > 0) || last <= vw) return null;
+      const avgVol = kiteAverageVolume(bars, p.volWindow ?? 10);
+      const bar = bars[bars.length - 1];
+      if (avgVol > 0 && bar.v < avgVol * 0.9) return null;
+      if (bar.o != null && last <= bar.o) return null;
+      const strength = Math.min(
+        1,
+        0.4 +
+          Math.max(0, hNow - hPrev) / 4 +
+          (rNow >= 50 && rNow <= 62 ? 0.15 : 0) +
+          Math.max(0, last / vw - 1) * 8,
+      );
+      return {
+        dir: 'BUY',
+        why: `Kite CLI checklist: SMA7 ${sF.toFixed(2)} > SMA21 ${sS.toFixed(2)}, MACD hist ${hNow.toFixed(3)} rising, RSI ${rNow.toFixed(1)} in range, close above VWAP ${vw.toFixed(2)} on volume`,
+        strength,
+      };
     }
     default:
       return null;
@@ -1011,6 +1066,43 @@ export function signalForShort(
         return { dir: 'SELL', why: `Stochastic %K ${x.k.toFixed(1)} crossed below %D ${x.d.toFixed(1)} in the overbought zone (>65)`, strength: (x.k - 65) / 35 };
       }
       return null;
+    }
+    case 'kite_cli': {
+      const fast = sma(c, 7);
+      const slow = sma(c, 21);
+      const sF = fast[fast.length - 1];
+      const sS = slow[slow.length - 1];
+      if (!Number.isFinite(sF) || !Number.isFinite(sS)) return null;
+      if (!(sF < sS && last < sF && last < sS)) return null;
+      const hist = macd(c, 12, 26, 9).map((m) => m.histogram);
+      const hNow = hist[hist.length - 1];
+      const hPrev = hist[hist.length - 2];
+      if (!Number.isFinite(hNow) || !Number.isFinite(hPrev) || hNow >= 0 || hNow > hPrev) return null;
+      const r = rsi(c, 14);
+      const rNow = r[r.length - 1];
+      const rsiLow = 100 - (p.rsiHigh ?? 68);
+      const rsiHigh = 100 - (p.rsiLow ?? 45);
+      if (!Number.isFinite(rNow) || rNow < rsiLow || rNow > rsiHigh) return null;
+      const vwapWindow = Math.max(10, Math.min(bars.length, p.vwapWindow ?? 30));
+      const window = bars.slice(-vwapWindow);
+      const vw = vwapAt(window, window.length - 1);
+      if (!(vw > 0) || last >= vw) return null;
+      const avgVol = kiteAverageVolume(bars, p.volWindow ?? 10);
+      const bar = bars[bars.length - 1];
+      if (avgVol > 0 && bar.v < avgVol * 0.9) return null;
+      if (bar.o != null && last >= bar.o) return null;
+      const strength = Math.min(
+        1,
+        0.4 +
+          Math.max(0, hPrev - hNow) / 4 +
+          (rNow >= 38 && rNow <= 50 ? 0.15 : 0) +
+          Math.max(0, vw / last - 1) * 8,
+      );
+      return {
+        dir: 'SELL',
+        why: `Kite CLI short checklist: SMA7 ${sF.toFixed(2)} < SMA21 ${sS.toFixed(2)}, MACD hist ${hNow.toFixed(3)} falling, RSI ${rNow.toFixed(1)} in range, close below VWAP ${vw.toFixed(2)} on volume`,
+        strength,
+      };
     }
     default:
       return null;
@@ -1170,6 +1262,7 @@ const SWEEP_VARIANTS: Record<string, Record<string, number>[]> = {
     { kPeriod: 9, dPeriod: 3, oversoldMax: 30 },
     { kPeriod: 14, dPeriod: 5, oversoldMax: 40 },
   ],
+  'agent-14': [{ vwapWindow: 20 }, { vwapWindow: 40 }],
 };
 
 /** Which method each agent's account represents, for the walk-forward vote. */
@@ -3497,7 +3590,7 @@ async function main(): Promise<void> {
       sessions: archived.length,
       patternFeedGeneratedAt,
       agents: AGENTS,
-      note: `Thirteen independent bots. Each runs intraday, swing and trend books (longs and shorts) from ₹${CAPITAL_PER_AGENT.toLocaleString('en-IN')} of paper capital; every trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
+      note: `Fourteen independent bots. Each runs intraday, swing and trend books (longs and shorts) from ₹${CAPITAL_PER_AGENT.toLocaleString('en-IN')} of paper capital; every trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
       costNote: 'Simulated fills: 0.05% slippage per side. Brokerage, STT, stamp duty, market impact and circuit limits are not modelled.',
     },
     today: archived[0] ?? null,

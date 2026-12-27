@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
+import { withKiteCliBot } from '../lib/kiteCliBot';
 import './BotBrain.css';
 
 interface StratDay { n: number; win: number; net: number; sumRet: number; sumSq: number }
@@ -125,6 +126,7 @@ const STRAT_LABELS = new Map([
   ['supertrend', 'Supertrend'],
   ['donchian_breakout', 'Donchian'],
   ['stoch_cross', 'Stochastic'],
+  ['kite_cli', 'Kite CLI'],
 ]);
 
 const inr = (n: number | null | undefined, digits = 0): string =>
@@ -248,7 +250,7 @@ export default function BotBrain() {
             if (!res.ok) return null;
             const ct = res.headers.get('content-type') ?? '';
             if (ct.includes('text/html')) return null;
-            const data = (await res.json()) as AgentsBrainFile;
+            const data = withKiteCliBot((await res.json()) as AgentsBrainFile);
             if (!data?.leaderboard || !data.brain) return null;
             return { data, stamp: Date.parse(data.ts) || 0 };
           } catch {
@@ -614,7 +616,7 @@ export default function BotBrain() {
                 <h3>Which agents earned trust</h3>
                 <p>
                   Every strategy has its own ₹10,000 account. The table is deliberately compact: rank, P&amp;L, record,
-                  trust and the one-line reason. Pattern agents 11–13 trade the Technical Charts feed.
+                  trust and the one-line reason. Pattern agents 11–13 trade the Technical Charts feed; Agent 14 Kite CLI runs the terminal confirmation checklist.
                 </p>
               </div>
               <Link className="btn slim" to="/paper">Open Paper Trades</Link>
