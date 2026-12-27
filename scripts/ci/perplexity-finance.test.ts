@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseKeyIssues, parseMovements } from './perplexity-finance.ts';
+import { mergeMovements, parseKeyIssues, parseMovements } from './perplexity-finance.ts';
 
 const issues = parseKeyIssues({
   controversial_issues: [
@@ -93,6 +93,52 @@ assert.deepEqual(
 // A wrapped payload is unwrapped instead of reading as empty.
 const wrapped = parseMovements({ entries: [{ description: 'Wrapped entry.', price: 1 }] });
 assert.equal(wrapped.length, 1, 'wrapped timeline payload is accepted');
+
+// A refresh that no longer returns older timeline entries must keep the full
+// saved history instead of dropping what Perplexity removed.
+const archived = mergeMovements(
+  [
+    {
+      date: '2026-12-09T17:03:01+05:30',
+      description: 'Old entry still useful.',
+      price: 485,
+      changePct: -1,
+      afterHoursChangePct: null,
+      sources: [],
+    },
+    {
+      date: '2026-12-01T16:00:00+05:30',
+      description: 'Older entry removed upstream.',
+      price: 470,
+      changePct: 2,
+      afterHoursChangePct: null,
+      sources: [],
+    },
+  ],
+  [
+    {
+      date: '2026-12-14T17:25:00+05:30',
+      description: 'Fresh entry.',
+      price: 500,
+      changePct: 3,
+      afterHoursChangePct: null,
+      sources: [],
+    },
+    {
+      date: '2026-12-09T17:03:01+05:30',
+      description: 'Old entry updated with the same day.',
+      price: 486,
+      changePct: -0.8,
+      afterHoursChangePct: null,
+      sources: [],
+    },
+  ],
+);
+assert.equal(archived.length, 3, 'history survives a refresh that drops old entries');
+assert.equal(archived[0].description, 'Fresh entry.');
+assert.equal(archived[1].description, 'Old entry updated with the same day.');
+assert.equal(archived[2].description, 'Older entry removed upstream.');
+assert.equal(mergeMovements(archived, []).length, 3, 'an empty timeline response keeps the archive');
 
 assert.deepEqual(parseKeyIssues(null), []);
 assert.deepEqual(parseMovements({}), []);

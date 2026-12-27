@@ -220,6 +220,33 @@ export function parseMovements(data: unknown): PriceMovement[] {
   return out;
 }
 
+function movementDay(value: string | null): string {
+  if (!value) return '';
+  const ts = Date.parse(value);
+  if (!Number.isFinite(ts)) return value.slice(0, 10);
+  return new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function movementKey(move: PriceMovement): string {
+  const day = movementDay(move.date);
+  if (day) return `day:${day}`;
+  return `text:${move.description.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 160)}`;
+}
+
+/** Keep every timeline entry we have ever seen. Perplexity drops old entries
+ *  from the live timeline, so a refresh may only return the last few days; the
+ *  saved artifact must still show the full history on the stock page. */
+export function mergeMovements(previous: PriceMovement[], fresh: PriceMovement[]): PriceMovement[] {
+  const byKey = new Map<string, PriceMovement>();
+  for (const move of Array.isArray(previous) ? previous : []) byKey.set(movementKey(move), move);
+  for (const move of Array.isArray(fresh) ? fresh : []) byKey.set(movementKey(move), move);
+  const timestamp = (move: PriceMovement): number => {
+    const parsed = move.date ? Date.parse(move.date) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  return [...byKey.values()].sort((a, b) => timestamp(b) - timestamp(a));
+}
+
 /** Stories & Analysis = the publisher-news cards, thumbnails included. */
 export function parseStories(data: unknown): PublisherStory[] {
   if (!Array.isArray(data)) return [];
@@ -323,12 +350,18 @@ export function selectSymbols(artifact: Artifact): string[] {
     .filter(Boolean);
   if (explicit && explicit.length) return explicit;
 
-  const batch = Number(process.env.PERPLEXITY_BATCH ?? 150);
+  const batch = Number(process.env.PERPLEXITY_BATCH ?? 2000);
   const staleDays = Number(process.env.PERPLEXITY_STALE_DAYS ?? 3);
   const cutoff = Date.now() - staleDays * 86_400_000;
 
-  const analysis = readJson<AnalysisLike>(join(process.cwd(), 'frontend', 'public', 'analysis.json'));
-  const symbols = Object.keys(analysis?.stocks ?? {});
+  const universePath =
+    process.env.PERPLEXITY_UNIVERSE_FILE || join(process.cwd(), 'frontend', 'public', 'analysis.json');
+  const analysis = readJson<AnalysisLike>(universePath);
+  // The nightly automation artifact carries the newest listed symbols; the
+  // checked-in analysis.json can lag behind it.
+  const symbols = [
+    ...new Set([...Object.keys(analysis?.stocks ?? {}), ...Object.keys(artifact.data ?? {})]),
+  ];
   return symbols
     .filter((symbol) => {
       const existing = artifact.data[symbol];
@@ -340,7 +373,7 @@ export function selectSymbols(artifact: Artifact): string[] {
       const fetched = Date.parse(existing.fetchedAt);
       return !Number.isFinite(fetched) || fetched < cutoff;
     })
-    .slice(0, Number.isFinite(batch) && batch > 0 ? batch : 150);
+    .slice(0, Number.isFinite(batch) && batch > 0 ? batch : 2000);
 }
 
 export function readArtifact(): Artifact {
@@ -417,16 +450,17 @@ async function main(): Promise<void> {
       console.warn(`perplexity-finance: ${symbol} failed`);
     } else {
       const previous = artifact.data[symbol];
-      // The timeline is intentionally blank while the session is live. Keep
-      // the last saved narrative instead of replacing it with an empty list.
+      // The timeline is intentionally blank while the session is live, and
+      // older entries disappear as Perplexity rolls its window forward. Union
+      // the saved history with the fresh entries so nothing is ever lost.
       const merged: PerplexityRow = {
         ...row,
         keyIssues: row.keyIssues.length ? row.keyIssues : previous?.keyIssues ?? [],
-        movements: row.movements.length ? row.movements : previous?.movements ?? [],
+        movements: mergeMovements(previous?.movements ?? [], row.movements),
       };
-      // Still no timeline after retries: keep the old fetch stamp so the row
-      // reads as stale (and is retried next run) instead of freshly empty.
-      if (!merged.movements.length && previous?.fetchedAt) {
+      // Still no live timeline after retries: keep the old fetch stamp so the
+      // row reads as stale (and is retried next run) instead of freshly empty.
+      if (!row.movements.length && previous?.fetchedAt) {
         merged.fetchedAt = previous.fetchedAt;
       }
       artifact.data[symbol] = merged;
