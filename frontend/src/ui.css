@@ -3928,46 +3928,6 @@ body .cc-status {
   text-decoration: underline;
 }
 
-/* ---------- Notable Price Movement: read-more modal ---------- */
-.movement-more {
-  margin-top: 10px;
-}
-
-.movement-modal-back {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  background: rgba(15, 23, 42, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.movement-modal {
-  width: min(680px, 100%);
-  max-height: min(80dvh, 760px);
-  display: flex;
-  flex-direction: column;
-  padding: 18px 20px;
-}
-
-.movement-modal-head {
-  align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.movement-modal-head .btn {
-  margin-left: auto;
-  flex: none;
-}
-
-.movement-modal-list {
-  overflow-y: auto;
-  min-height: 0;
-}
-
 /* Today's trades before today's session is published: the section shows the
    latest published session (labelled in AgentLeague) instead of nothing. */
 body .pt-today-fallback {

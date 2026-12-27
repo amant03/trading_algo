@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { HistoryRow } from '../types';
+import { useEffect, useState } from 'react';
 import { loadPerplexity, sourceHost, type PerplexitySnapshot, type PriceMovement } from '../lib/perplexity';
+import Modal from './Modal';
+
+const MOVE_PREVIEW = 3;
 
 function money(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -12,36 +14,6 @@ function moveDate(value: string | null): string {
   const ts = Date.parse(value);
   if (!Number.isFinite(ts)) return value;
   return new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-/** Perplexity has no narrative for every small cap; fall back to the daily
- *  closes we already load for the chart so the section still appears. */
-function movesFromCandles(rows: HistoryRow[] | undefined): PriceMovement[] {
-  if (!rows || rows.length < 2) return [];
-  const byDay = new Map<string, HistoryRow>();
-  for (const row of rows) {
-    const day = new Date(row.t * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    const previous = byDay.get(day);
-    if (!previous || row.t > previous.t) byDay.set(day, row);
-  }
-  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  if (days.length < 2) return [];
-  const out: PriceMovement[] = [];
-  for (let index = Math.max(1, days.length - 30); index < days.length; index += 1) {
-    const [, row] = days[index];
-    const prev = days[index - 1][1].c;
-    const pct = prev ? ((row.c - prev) / prev) * 100 : null;
-    const direction = pct == null ? 'closed' : pct >= 0 ? 'up' : 'down';
-    out.push({
-      date: new Date(row.t * 1000).toISOString(),
-      description: `Closed at ${money(row.c)}${pct == null ? '' : `, ${direction} ${Math.abs(pct).toFixed(2)}% versus the previous close`}.`,
-      price: row.c,
-      changePct: pct,
-      afterHoursChangePct: null,
-      sources: [],
-    });
-  }
-  return out.reverse();
 }
 
 function MovementList({ items }: { items: PriceMovement[] }) {
@@ -98,18 +70,16 @@ function MovementList({ items }: { items: PriceMovement[] }) {
   );
 }
 
-const MOVE_PREVIEW = 3;
-
-export default function NotablePriceMovement({ symbol, rows }: { symbol: string; rows?: HistoryRow[] }) {
+export default function NotablePriceMovement({ symbol }: { symbol: string }) {
   const [data, setData] = useState<PerplexitySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState(false);
+  const [movesOpen, setMovesOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
     setLoading(true);
     setData(null);
-    setExpanded(false);
+    setMovesOpen(false);
     loadPerplexity(symbol)
       .then((result) => {
         if (live) setData(result);
@@ -125,14 +95,7 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
     };
   }, [symbol]);
 
-  const fallback = useMemo(() => movesFromCandles(rows), [rows]);
-  const fromSource = data?.movements.length ? data.movements : [];
-  // The Perplexity timeline is the source of truth whenever it has any
-  // entries - many mid caps legitimately have only 1-4. The NSE-derived
-  // moves are only a fallback for symbols with no timeline at all; never
-  // replace a short real timeline with a month of generic candle closes.
-  const usingSource = fromSource.length > 0;
-  const movements = usingSource ? fromSource : fallback;
+  const movements = data?.movements.length ? data.movements : [];
 
   if (!loading && !movements.length) return null;
 
@@ -140,9 +103,7 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
     <section className="panel pp-panel" aria-labelledby="notable-movement-title">
       <div className="panel-title">
         <h3 id="notable-movement-title">Notable Price Movement</h3>
-        <span className="hint">
-          {usingSource ? 'source - Perplexity Finance' : 'computed from NSE candles'}
-        </span>
+        <span className="hint">source - Perplexity Finance</span>
       </div>
 
       {loading && !movements.length ? (
@@ -153,17 +114,20 @@ export default function NotablePriceMovement({ symbol, rows }: { symbol: string;
         </div>
       ) : (
         <>
-          <MovementList items={expanded ? movements : movements.slice(0, MOVE_PREVIEW)} />
+          <MovementList items={movements.slice(0, MOVE_PREVIEW)} />
           {movements.length > MOVE_PREVIEW ? (
-            <button
-              type="button"
-              className="movement-more"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? 'Show less' : `Read more (${movements.length - MOVE_PREVIEW} more)`}
+            <button type="button" className="movement-more" onClick={() => setMovesOpen(true)}>
+              Read more ({movements.length - MOVE_PREVIEW} more)
             </button>
           ) : null}
+          <Modal
+            open={movesOpen}
+            onClose={() => setMovesOpen(false)}
+            eyebrow={`${symbol.toUpperCase()} · ${movements.length} movements`}
+            title="Notable price movement"
+          >
+            <MovementList items={movements} />
+          </Modal>
         </>
       )}
     </section>
