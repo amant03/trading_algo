@@ -849,7 +849,8 @@ export async function ensureSymbolAnalysis(symbol: string): Promise<boolean> {
 
 // Full fundamentals summary is needed only by the Screener. Every other page
 // uses the lightweight universe/snapshot feed, per-symbol analysis, or its own
-// artifact. News feed is needed on the dashboard and insights screener.
+// artifact. News feed is needed on the dashboard, stock pages (company news +
+// the news meter) and insights screener.
 export function ensureRouteData(pathname: string): void {
   if (pathname.startsWith('/stock/')) {
     const raw = pathname.split('/')[2] ?? '';
@@ -859,6 +860,11 @@ export function ensureRouteData(pathname: string): void {
     } catch {
       // malformed URL — Stock page shows its not-found state
     }
+    void loadNews();
+    return;
+  }
+  if (pathname === '/') {
+    void loadNews();
     return;
   }
   if (pathname === '/screener' || pathname === '/insights') {
