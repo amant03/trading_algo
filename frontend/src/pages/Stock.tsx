@@ -33,7 +33,7 @@ import RatingGauge from '../components/RatingGauge';
 import InfoTip from '../components/InfoTip';
 import { techInfoFor } from '../lib/techInfo';
 import { technicalRating, analystRating } from '../lib/ratings';
-import { filterRelevantNews } from '../lib/newsRelevance';
+import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
 import OverviewFinance from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
@@ -758,7 +758,11 @@ export default function Stock() {
         .then(() => ensureFundamentals([upper]))
         .finally(() => setModelAttempted(true));
       void fetchRelayNews(upper).then((arts) => {
-        if (arts.length) setStockNewsArt(filterRelevantNews(arts, upper, useLive.getState().instruments));
+        if (!arts.length) return;
+        const instruments = useLive.getState().instruments;
+        const published = filterRelevantNews(useLive.getState().newsBySymbol[upper] ?? [], upper, instruments);
+        const relay = filterRelevantNews(arts, upper, instruments);
+        setStockNewsArt(mergeNewsFeeds(published, relay));
       });
       // One symbol file (~tens of KB) — no pointless 404 to the full backend.
       loadSignalsFromJson(upper).then(setSignals).catch(() => {});
@@ -785,12 +789,11 @@ export default function Stock() {
     if (!rawArt?.length) return;
     const art = filterRelevantNews(rawArt, upper, storeInstruments);
     if (!art.length) return;
-    setStockNewsArt((prev) => {
-      // The live symbol fetch can return far more than the nightly artifact.
-      // Never shrink a full list back to the 12-item feed copy.
-      const sameSymbol = prev.length > 0 && prev.every((a) => a.symbol === upper);
-      return sameSymbol && prev.length >= art.length ? prev : art;
-    });
+    setStockNewsArt((prev) =>
+      // Keep both the published bucket (Google News + X + direct feeds) and
+      // any live relay headlines; dedupe by headline, newest first.
+      mergeNewsFeeds(art, prev.filter((a) => a.symbol === upper)),
+    );
   }, [newsBySymbol, upper, storeInstruments]);
 
   useEffect(() => {
