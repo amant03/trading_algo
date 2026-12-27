@@ -35,6 +35,7 @@ import {
 } from './x-news.js';
 import {
   buildNewsUniverse,
+  buildScrapeTasks,
   isFreshNews,
   normalizeNewsTitle,
   rotateSymbols,
@@ -50,6 +51,8 @@ const PER_SYMBOL = 12;
 const FETCH_TIMEOUT_MS = 10_000;
 const POOL_SIZE = Math.max(1, Number(process.env.NEWS_POOL_SIZE ?? 10) || 10);
 const RSS_ATTEMPTS = Math.max(1, Number(process.env.NEWS_RSS_ATTEMPTS ?? 3) || 3);
+const BATCH_SIZE = Math.max(1, Number(process.env.NEWS_BATCH_SIZE ?? 8) || 8);
+const INDIVIDUAL_TOP = Math.max(0, Number(process.env.NEWS_INDIVIDUAL_TOP ?? 250) || 0);
 const US_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
@@ -165,16 +168,6 @@ async function fetchRss(query: string): Promise<RssResult> {
   return { rows: [], ok: false };
 }
 
-function queriesFor(symbol: string, name: string): string[] {
-  const cleanName = name.replace(/"/g, ' ').trim();
-  const subject =
-    cleanName && cleanName.toUpperCase() !== symbol ? `"${cleanName}" OR "${symbol}"` : `"${symbol}"`;
-  return [
-    `${subject} stock news NSE when:7d`,
-    `${subject} NSE fraud OR scam OR law suit OR SEBI OR CBI OR ED OR court OR FIR OR investigation OR penalty when:7d`,
-  ];
-}
-
 async function main(): Promise<void> {
   const previous: Record<string, Article[]> = {};
   let previousCursor = 0;
@@ -230,9 +223,9 @@ async function main(): Promise<void> {
 
   // ---- full listed-equity universe: seed + analysis + sectors + universe --
   const analysis = readJsonFile<{ stocks?: Record<string, { name?: string }> }>(ANALYSIS_FILE);
-  const universe = readJsonFile<{ stocks?: Array<{ symbol?: string; name?: string; series?: string }> }>(
-    UNIVERSE_FILE,
-  );
+  const universe = readJsonFile<{
+    stocks?: Array<{ symbol?: string; name?: string; series?: string; mktCap?: number | null }>;
+  }>(UNIVERSE_FILE);
   const sectors = readJsonFile<{ sectors?: Record<string, unknown> }>(SECTORS_FILE);
   const wanted = buildNewsUniverse({
     seed: SEED,
@@ -249,12 +242,23 @@ async function main(): Promise<void> {
     nextCursor,
   } = rotateSymbols(allSymbols, previousCursor, max);
 
-  // ---- parallel live fetch (pooled, retried, stats tracked) --------------
-  const tasks: { sym: string; name: string; queries: string[] }[] = [];
-  for (const [sym, name] of symbols) {
-    tasks.push({ sym, name, queries: queriesFor(sym, name) });
-  }
+  // The largest names get individual queries (never crowded out by the RSS
+  // 100-item cap); smaller caps share batched OR queries to stay under
+  // Google's datacenter-IP rate limit.
+  const individual = new Set(
+    [...(universe?.stocks ?? [])]
+      .map((row) => ({
+        symbol: String(row?.symbol ?? '').trim().toUpperCase(),
+        mktCap: typeof row?.mktCap === 'number' && Number.isFinite(row.mktCap) ? row.mktCap : 0,
+      }))
+      .filter((row) => wanted.has(row.symbol))
+      .sort((a, b) => b.mktCap - a.mktCap)
+      .slice(0, INDIVIDUAL_TOP)
+      .map((row) => row.symbol),
+  );
+  const tasks = buildScrapeTasks(symbols, { individual, batchSize: BATCH_SIZE });
 
+  // ---- parallel live fetch (pooled, retried, stats tracked) --------------
   const stats: ScrapeStats = {
     queries: 0,
     failedQueries: 0,
@@ -270,7 +274,6 @@ async function main(): Promise<void> {
       cursor += 1;
       if (idx >= tasks.length) return;
       const task = tasks[idx];
-      const seen: string[] = [];
       let okQueries = 0;
       for (const q of task.queries) {
         stats.queries += 1;
@@ -282,18 +285,19 @@ async function main(): Promise<void> {
           if (!res.rows.length) stats.emptyQueries += 1;
           stats.fetched += res.rows.length;
           for (const a of res.rows) {
-            if (!isStockArticleTitle(a.title, task.sym, task.name)) continue;
-            const n = normalizeNewsTitle(a.title);
-            if (seen.includes(n)) continue;
-            seen.push(n);
-            pushTo(task.sym, a);
+            for (const [sym, name] of task.symbols) {
+              if (!isStockArticleTitle(a.title, sym, name)) continue;
+              pushTo(sym, a);
+            }
           }
         }
         await sleep(60);
       }
       if (task.queries.length > 0 && okQueries === 0) {
-        stats.failedSymbols += 1;
-        if (stats.failedSymbolsSample.length < 50) stats.failedSymbolsSample.push(task.sym);
+        for (const [sym] of task.symbols) {
+          stats.failedSymbols += 1;
+          if (stats.failedSymbolsSample.length < 50) stats.failedSymbolsSample.push(sym);
+        }
       }
     }
   };
@@ -380,6 +384,8 @@ async function main(): Promise<void> {
   const meta = {
     totalSymbols: allSymbols.length,
     checkedSymbols: symbols.length,
+    tasks: tasks.length,
+    batchSize: BATCH_SIZE,
     cursorStart: startCursor,
     cursorNext: nextCursor,
     fullCoverage,
@@ -416,7 +422,7 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `news: ${Object.keys(items).length} symbols with news (live fetched=${stats.fetched}/${tasks.length}, checked ${symbols.length}/${allSymbols.length} symbols cursor ${startCursor}->${nextCursor}, failedQueries=${stats.failedQueries}/${stats.queries}, failedSymbols=${stats.failedSymbols}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`,
+    `news: ${Object.keys(items).length} symbols with news (live fetched=${stats.fetched}, tasks=${tasks.length}, checked ${symbols.length}/${allSymbols.length} symbols cursor ${startCursor}->${nextCursor}, failedQueries=${stats.failedQueries}/${stats.queries}, failedSymbols=${stats.failedSymbols}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`,
   );
 }
 
