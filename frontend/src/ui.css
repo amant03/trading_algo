@@ -7118,3 +7118,525 @@ body .mf-holdings-table td.on { color: var(--accent); font-weight: 650; }
   body .mf-kpis { grid-template-columns: minmax(0, 1fr); }
   body .mf-holding-meta { align-items: flex-start; text-align: left; }
 }
+
+
+/* ---------- Kite CLI: expanded workspaces (trading, options, portfolio, bids) ---------- */
+.kcli-ws-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.kcli-block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.kcli-block-head h3 {
+  margin: 0;
+}
+
+.kcli-chart-panel {
+  min-width: 0;
+}
+
+.kcli-terminal .advchart {
+  background: var(--panel);
+  border-color: var(--line);
+  box-shadow: none;
+  padding: 12px 14px;
+}
+
+.kcli-terminal .advchart-title,
+.kcli-terminal .advchart-sub,
+.kcli-terminal .advchart-footer {
+  color: var(--muted);
+}
+
+.kcli-chart-toolbar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.kcli-chart-toolbar h3 {
+  margin: 0;
+}
+
+.kcli-symbol-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kcli-pill {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.kcli-pill:hover {
+  color: var(--text);
+  border-color: var(--line2);
+}
+
+.kcli-pill.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.kcli-indicator-strip {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.kcli-indicator-strip b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.kcli-trade-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.kcli-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.kcli-ticket-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kcli-ticket-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.kcli-ticket-head p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.kcli-seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.kcli-seg button {
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kcli-seg button + button {
+  border-left: 1px solid var(--line);
+}
+
+.kcli-seg button.active.buy {
+  background: var(--up);
+  color: var(--ink);
+}
+
+.kcli-seg button.active.sell {
+  background: var(--down);
+  color: var(--ink);
+}
+
+.kcli-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.kcli-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kcli-field .input,
+.kcli-field .select {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.kcli-field b {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.kcli-field small {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.kcli-ticket-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kcli-ticket-actions .btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.kcli-review {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg2);
+}
+
+.kcli-review h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.kcli-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px 14px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kcli-review-grid b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.kcli-msg {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.kcli-msg.ok {
+  color: var(--up);
+}
+
+.kcli-msg.err {
+  color: var(--down);
+}
+
+.kcli-mini-head {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.kcli-order-status.amber,
+.kcli-terminal .amber {
+  color: var(--amber);
+}
+
+.kcli-figure-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.kcli-figure b small {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.kcli-facts-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kcli-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.kcli-sip-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.kcli-sip-form .kcli-field {
+  width: 150px;
+}
+
+.kcli-sip-form .btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.kcli-sip-name {
+  display: block;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.kcli-option-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.kcli-option-symbol {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.kcli-option-toolbar .btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.kcli-option-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.kcli-option-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kcli-option-summary b {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.kcli-option-table {
+  min-width: 620px;
+  font-size: 11.5px;
+}
+
+.kcli-option-table .kcli-opt-side-head {
+  text-align: center;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.kcli-option-table tr.is-atm td {
+  background: var(--accent-soft);
+}
+
+.kcli-option-table td.kcli-strike {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.kcli-table-scroll .kcli-table {
+  min-width: 560px;
+}
+
+.kcli-mini-btn {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kcli-mini-btn:hover {
+  color: var(--text);
+  border-color: var(--line2);
+}
+
+.kcli-note-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.kcli-note-form .input {
+  flex: 1 1 240px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.kcli-note-form .btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.kcli-note-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.kcli-note-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.kcli-note-list li:last-child {
+  border-bottom: 0;
+}
+
+.kcli-note-time {
+  font-size: 10.5px;
+}
+
+.kcli-note-text {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.kcli-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding-top: 8px;
+}
+
+.kcli-theme-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kcli-theme-select {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.kcli-pill:focus-visible,
+.kcli-mini-btn:focus-visible,
+.kcli-seg button:focus-visible,
+.kcli-theme-select:focus-visible,
+.kcli-ticket-actions .btn:focus-visible,
+.kcli-sip-form .btn:focus-visible,
+.kcli-note-form .btn:focus-visible,
+.kcli-option-toolbar .btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 960px) {
+  .kcli-ws-grid-2,
+  .kcli-trade-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .kcli-figure-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .kcli-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kcli-option-symbol {
+    flex-wrap: wrap;
+  }
+
+  .kcli-sip-form .kcli-field {
+    width: calc(50% - 5px);
+  }
+}
+
+.kcli-option-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}

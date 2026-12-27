@@ -272,8 +272,8 @@ export default function Profile() {
           </Link>
         </div>
         <p className="muted" style={{ fontSize: 13, lineHeight: 1.55, marginBottom: 10 }}>
-          Type commands for live quotes, stock research, the paper book and your watchlist. It runs in this browser on
-          TradeAlgo data; no broker login is needed.
+          Type commands or switch workspaces for quotes, option chains, charts, paper trading, portfolio, GTT orders,
+          alerts, SIPs and IPO bids. Paper orders stay in this browser; no broker login is needed.
         </p>
         <Link className="btn" to="/kite-cli">
           Open Kite CLI

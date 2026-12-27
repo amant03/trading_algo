@@ -95,7 +95,7 @@ const STATIC: Record<string, StaticPage> = {
   '/kite-cli': {
     title: 'Kite CLI - Command Terminal | TradeAlgo',
     description:
-      'Query NSE quotes, stock research and the paper book from a keyboard terminal. A TradeAlgo web terminal; it does not connect to a broker or place live orders.',
+      'Keyboard terminal for NSE quotes, option chains, charts, paper trading, portfolio, GTT orders, alerts, SIPs and IPO bids. Paper orders are simulated; no broker connection.',
   },
   '/vibe': {
     title: 'Vibe-Trading Desk Review | TradeAlgo',
