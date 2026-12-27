@@ -92,6 +92,11 @@ const STATIC: Record<string, StaticPage> = {
     description:
       'Save NSE and BSE tickers and jump back to price, chart, peers, and news. The watchlist stays with your TradeAlgo account.',
   },
+  '/kite-cli': {
+    title: 'Kite CLI - Command Terminal | TradeAlgo',
+    description:
+      'Query NSE quotes, stock research and the paper book from a keyboard terminal. A TradeAlgo web terminal; it does not connect to a broker or place live orders.',
+  },
   '/vibe': {
     title: 'Vibe-Trading Desk Review | TradeAlgo',
     description:
