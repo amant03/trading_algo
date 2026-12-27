@@ -103,9 +103,9 @@ const STATIC: Record<string, StaticPage> = {
       'Read a desk-style review of simulated trades: shadow books, swarm notes, and an alpha bench. Research tooling, not a broker.',
   },
   '/test': {
-    title: 'TradingView Paper Lab | TradeAlgo',
+    title: 'Paper Lab | TradeAlgo',
     description:
-      'Try simulated fills against TradingView quotes and technical ratings. A local virtual wallet only — no exchange execution.',
+      'Try simulated fills against live quotes and technical ratings. A local virtual wallet only — no exchange execution.',
   },
   '/us': {
     title: 'US Market Screener | TradeAlgo',

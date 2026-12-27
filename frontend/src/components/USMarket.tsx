@@ -103,7 +103,7 @@ export default function USMarket() {
         if (data.rows?.length) {
           setRows(data.rows);
           setTs(data.ts ?? Date.now());
-          setSource(data.source === 'cache' ? 'cache · TradingView' : 'live · TradingView');
+          setSource(data.source === 'cache' ? 'cached' : 'live');
           setErr(null);
           setLoading(false);
           return;
@@ -118,7 +118,7 @@ export default function USMarket() {
         if (direct.length) {
           setRows(direct);
           setTs(Date.now());
-          setSource('live · TradingView (direct)');
+          setSource('live');
           setErr(null);
         } else {
           setErr('US screener returned no rows — retry in a moment.');
@@ -171,18 +171,14 @@ export default function USMarket() {
     <div>
       <div className="panel reveal" style={{ marginBottom: 12, padding: '12px 16px' }}>
         <div className="panel-title" style={{ marginBottom: 8 }}>
-          <h3>US Market — live via TradingView screener</h3>
+          <h3>US Market</h3>
           <span className="hint">
             {loading ? 'fetching…' : `${filtered.length} stocks · ${source}${ts ? ` · ${new Date(ts).toLocaleTimeString('en-IN')}` : ''}`}
           </span>
         </div>
         <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
-          Same data source as the{' '}
-          <a href="https://github.com/deepentropy/tvscreener" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
-            tvscreener
-          </a>{' '}
-          Python library (TradingView scanner <span className="mono">global/scan</span>, market <span className="mono">america</span>, sorted by market cap).
-          Auto-refreshes every 60s. Search filters by ticker or company name.
+          Live US market quotes sorted by market cap. Auto-refreshes every 60s. Search filters by ticker or company
+          name.
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           <input

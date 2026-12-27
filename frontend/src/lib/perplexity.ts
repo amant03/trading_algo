@@ -66,11 +66,3 @@ function isSnapshot(data: unknown): data is PerplexitySnapshot {
   const body = data as Partial<PerplexitySnapshot>;
   return Array.isArray(body.keyIssues) && Array.isArray(body.movements);
 }
-
-export function sourceHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return 'source';
-  }
-}

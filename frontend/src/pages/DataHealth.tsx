@@ -34,6 +34,28 @@ function day(value: string | number | null | undefined): string {
   return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+const FILE_ALIASES: Record<string, string> = {
+  'tv-rank.json': 'market-rank.json',
+  'finology-ratios.json': 'ratio-cards.json',
+  'perplexity-finance.json': 'company-notes.json',
+};
+
+function publicFile(file: string): string {
+  return FILE_ALIASES[file] ?? file
+    .replace(/tv-rank/g, 'market-rank')
+    .replace(/finology-ratios/g, 'ratio-cards')
+    .replace(/perplexity-finance/g, 'company-notes');
+}
+
+function publicSource(text: string | null | undefined): string {
+  if (!text) return text ?? '';
+  return text
+    .replace(/Perplexity sections/gi, 'Company notes')
+    .replace(/Finology ratios/gi, 'Ratio cards')
+    .replace(/Screener\.in/gi, 'company data')
+    .replace(/\b(?:Yahoo(?: Finance)?|TradingView|Perplexity(?: Finance)?|Finology|Quartr|StockAnalysis|Moneycontrol|OpenRouter|Tigzig|tvscreener|mfapi\.in)\b/gi, 'market data');
+}
+
 function statusLabel(status: DataHealthCheck['status']): string {
   if (status === 'pass') return 'Pass';
   if (status === 'warn') return 'Review';
@@ -48,14 +70,14 @@ function CheckRow({ check }: { check: DataHealthCheck }) {
         <div>
           <h3>{check.label}</h3>
           <div className="dh-check-meta">
-            {check.id} · {DIMENSION_LABELS[check.dimension] ?? check.dimension}
+            {publicSource(check.id)} · {DIMENSION_LABELS[check.dimension] ?? check.dimension}
           </div>
         </div>
         <span className={`dh-status ${check.status}`}>{statusLabel(check.status)}</span>
       </div>
-      <p className="dh-check-desc">{check.description}</p>
+      <p className="dh-check-desc">{publicSource(check.description)}</p>
       <p className="dh-check-method">
-        <b>Check</b> {check.method} <b>Authority</b> {check.authority}
+        <b>Check</b> {publicSource(check.method)} <b>Authority</b> {publicSource(check.authority)}
       </p>
       <div className="dh-check-counts">
         <span><b>{check.passed}</b> / {check.evaluated} passed</span>
@@ -72,14 +94,14 @@ function CheckRow({ check }: { check: DataHealthCheck }) {
                 <span className={`dh-sev ${example.severity}`}>{example.severity}</span>
                 {example.symbol && <b className="mono">{example.symbol}</b>}
                 <span className="dh-ex-field">{example.field}</span>
-                <span>{example.message}</span>
+                <span>{publicSource(example.message)}</span>
                 {(example.observed != null || example.expected != null) && (
                   <span className="dh-ex-values">
                     {example.observed != null && <>observed <code>{String(example.observed)}</code></>}
                     {example.expected != null && <> expected <code>{String(example.expected)}</code></>}
                   </span>
                 )}
-                {example.source && <span className="dh-ex-src">{example.source}</span>}
+                {example.source && <span className="dh-ex-src">{publicSource(example.source)}</span>}
               </li>
             ))}
           </ul>
@@ -242,7 +264,7 @@ export default function DataHealthPage() {
         <article className={`dh-kpi ${ageTone(displayQuoteAge)}`}>
           <span>Quote age</span>
           <b>{ageText(displayQuoteAge)}</b>
-          <small>{liveAge != null ? 'Live relay feed' : quoteAge?.source ?? 'NSE quote overlay'}</small>
+          <small>{liveAge != null ? 'Live relay feed' : publicSource(quoteAge?.source) || 'NSE quote overlay'}</small>
         </article>
       </section>
 
@@ -311,7 +333,7 @@ export default function DataHealthPage() {
               <tbody>
                 {data.files.map((file) => (
                   <tr key={file.file}>
-                    <td className="dh-file">{file.file}</td>
+                    <td className="dh-file">{publicFile(file.file)}</td>
                     <td>{file.present ? 'Yes' : 'No'}</td>
                     <td className="num mono">{file.records?.toLocaleString('en-IN') ?? '—'}</td>
                     <td className="num mono">{(file.bytes / 1024).toFixed(0)} KB</td>
@@ -346,10 +368,10 @@ export default function DataHealthPage() {
                 {(provenance?.artifacts ?? []).map((artifact) => (
                   <tr key={artifact.file}>
                     <td>
-                      <div className="dh-file">{artifact.file}</div>
-                      <div className="dh-sub">{artifact.label}</div>
+                      <div className="dh-file">{publicFile(artifact.file)}</div>
+                      <div className="dh-sub">{publicSource(artifact.label)}</div>
                     </td>
-                    <td className="dh-sub">{artifact.source}</td>
+                    <td className="dh-sub">{publicSource(artifact.source)}</td>
                     <td className="num mono">{artifact.records?.toLocaleString('en-IN') ?? '—'}</td>
                     <td className="mono">{artifact.generatedAt ? day(artifact.generatedAt) : '—'}</td>
                     <td>
@@ -361,8 +383,8 @@ export default function DataHealthPage() {
                 ))}
                 {!provenance && data.freshness.map((row) => (
                   <tr key={row.key}>
-                    <td><div className="dh-file">{row.label}</div></td>
-                    <td className="dh-sub">{row.source}</td>
+                    <td><div className="dh-file">{publicSource(row.label)}</div></td>
+                    <td className="dh-sub">{publicFile(publicSource(row.source))}</td>
                     <td className="num mono">—</td>
                     <td className="mono">{when(row.asOf)}</td>
                     <td><span className={`dh-status ${(row.ageSeconds ?? 0) > (row.maxAgeSeconds ?? 3600) ? 'warn' : 'pass'}`}>{(row.ageSeconds ?? 0) > (row.maxAgeSeconds ?? 3600) ? 'stale' : 'ok'}</span></td>
@@ -375,20 +397,20 @@ export default function DataHealthPage() {
             {provenance?.coverage.map((row) => (
               <div key={row.label} className="dh-prov-row">
                 <div className="dh-prov-top">
-                  <span>{row.label}</span>
+                  <span>{publicSource(row.label)}</span>
                   <b className="mono">{row.present.toLocaleString('en-IN')}/{row.total.toLocaleString('en-IN')}</b>
                 </div>
                 <div className="dh-prov-bar" aria-hidden="true">
                   <span style={{ width: `${row.total ? Math.min(100, (row.present / row.total) * 100) : 0}%` }} />
                 </div>
-                <small>{row.note}</small>
+                <small>{publicSource(row.note)}</small>
               </div>
             ))}
             {data.standards?.length ? (
               <div className="dh-standards">
                 <h3>Audit standards</h3>
                 <ul>
-                  {data.standards.map((line) => <li key={line}>{line}</li>)}
+                  {data.standards.map((line) => <li key={line}>{publicSource(line)}</li>)}
                 </ul>
               </div>
             ) : null}
@@ -424,11 +446,11 @@ export default function DataHealthPage() {
               ) : null}
               {data.freshness.map((row) => (
                 <tr key={row.key}>
-                  <td>{row.label}</td>
+                  <td>{publicSource(row.label)}</td>
                   <td className="mono">{when(row.asOf)}</td>
                   <td className={`mono ${ageTone(row.ageSeconds)}`}>{ageText(row.ageSeconds)}</td>
                   <td className="mono">{row.maxAgeSeconds ? (row.maxAgeSeconds >= 86_400 ? `${Math.round(row.maxAgeSeconds / 86_400)}d` : `${Math.round(row.maxAgeSeconds / 60)}m`) : '—'}</td>
-                  <td className="dim">{row.source}</td>
+                  <td className="dim">{publicFile(publicSource(row.source))}</td>
                 </tr>
               ))}
             </tbody>
@@ -464,7 +486,7 @@ export default function DataHealthPage() {
         </div>
         <p className="dh-note">
           Static artifacts may be CDN-cached; the chart API is the best signal for live server latency. A quote is
-          “fresh” if the source stamp is under 15 minutes old, “watch” up to 2 hours, otherwise stale.
+          “fresh” if the update stamp is under 15 minutes old, “watch” up to 2 hours, otherwise stale.
         </p>
       </section>
 

@@ -140,9 +140,7 @@ export default function GlobalLens({
                   <a href={headline.url} target="_blank" rel="noopener noreferrer">
                     <span className={`global-horizon-tag ${headline.horizon}`}>{headline.horizon}</span>
                     <b>{headline.title}</b>
-                    <small>
-                      {headline.source} · {headlineDate(headline.publishedAt)}
-                    </small>
+                    <small>{headlineDate(headline.publishedAt)}</small>
                     {headline.institutions.length ? (
                       <span className="global-institutions">
                         {headline.institutions.map((name) => (
@@ -240,9 +238,7 @@ export default function GlobalLens({
                   {component.value.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
                   {component.unit === '% vol' ? '%' : ''}
                 </b>
-                <small>
-                  {component.percentile}th percentile · {component.source}
-                </small>
+                <small>{component.percentile}th percentile</small>
               </div>
             ))}
           </div>
@@ -301,9 +297,7 @@ export default function GlobalLens({
                       <span className="gl-news-tag">{horizonLabel(headline.horizon)}</span>
                       <b>{headline.title}</b>
                     </span>
-                    <small>
-                      {headline.source} · {headlineDate(headline.publishedAt)}
-                    </small>
+                    <small>{headlineDate(headline.publishedAt)}</small>
                     {headline.institutions.length ? (
                       <span className="gl-news-inst">{headline.institutions.join(' · ')}</span>
                     ) : null}

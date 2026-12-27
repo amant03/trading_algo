@@ -290,7 +290,7 @@ export default function SectorDealPopup({
         )}
 
         <p className="sector-deal-source">
-          Source: NSE large deals (bulk and block). FII/DII labels are inferred from the disclosed client name.
+          Large deals (bulk and block) from the exchange. FII/DII labels are inferred from the disclosed client name.
         </p>
       </div>
     </div>,

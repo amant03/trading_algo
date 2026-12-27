@@ -133,7 +133,7 @@ export const terminal: Module = {
         'Open any row’s full working, then continue to the stock page, without treating scores as probabilities.',
       ],
       blocks: [
-        p('Go to /screener and notice the default: a Stock table tab where you build your own metric filters. The ranked score boards are the second tab, and a third runs a live TradingView scan. That default is a quiet warning — this terminal ranks the same market several ways, and a rank means nothing until you know which ranking produced it.'),
+        p('Go to /screener and notice the default: a Stock table tab where you build your own metric filters. The ranked score boards are the second tab, and a third runs a live market scan. That default is a quiet warning — this terminal ranks the same market several ways, and a rank means nothing until you know which ranking produced it.'),
         h('The two lenses'),
         p('The Technical lens is a daily chart read mapped from −1 to +1 onto 0 to 100, so 50 is neutral: oscillators count for half, moving averages for the other half, each point voted buy, neutral or sell. The Fundamental lens blends Buffett quality (45%), Lynch growth at a fair price (35%) and Graham margin of safety (20%). Neither lens knows about the other — a high chart score says nothing about debt, a high business score nothing about trend.'),
         keyIdea('Overall score = 50% technical + 50% fundamental. It exists only when both scores exist. If either side is missing, there is no blended rank to debate — the name simply is not in that table yet.'),
@@ -144,7 +144,7 @@ export const terminal: Module = {
           ['Score boards — Technical table', 'Daily chart score, with oscillator and moving-average sub-scores', '“What does the chart say today, and which indicators agree?”'],
           ['Score boards — Fundamental table', 'Buffett, Lynch and Graham checklist scores', '“Does the business pass quality, growth and value checks?”'],
           ['Score boards — Blended table', 'The 50/50 average, with a Strong on both filter', '“Where do chart and business agree, and where do they split?”'],
-          ['Live scan tab', 'A live TradingView scan of currently attractive names', '“What is screens as attractive right now?” — then verify on the stock page'],
+          ['Live scan tab', 'A live market scan of currently attractive names', '“What is screens as attractive right now?” — then verify on the stock page'],
         ),
         h('“Strong on both” is stricter than a high average'),
         p('A blended score can hide a split: 90 on the chart and 40 on the business averages 65, same as a calm 65-and-65 name, but a different research problem. The Blended table therefore has a “Do they agree?” column and a Strong on both toggle — technical above 55 and fundamental at buy level (58+ or rated Buy), the same group the Insights hero counts. Filter for corroboration, or remove it deliberately for one-sided ideas.'),
@@ -174,7 +174,7 @@ export const terminal: Module = {
         'Scores are model checks on a 0–100 scale. They are not probabilities, forecasts or recommendations.',
       ],
       terms: [
-        { term: 'Technical lens', definition: 'The daily chart score on the screener: TradingView-style oscillator and moving-average votes mapped from −1…+1 onto 0–100. Swing weather, not business quality.' },
+        { term: 'Technical lens', definition: 'The daily chart score on the screener: oscillator and moving-average votes mapped from −1…+1 onto 0–100. Swing weather, not business quality.' },
         { term: 'Fundamental lens', definition: 'The business checklist score blending Buffett quality (45%), Lynch growth-at-a-fair-price (35%) and Graham margin of safety (20%).' },
         { term: 'Overall score', definition: 'The screener’s blended rank: half technical score plus half fundamental score, computed only for names that have both.' },
         { term: 'Strong on both', definition: 'Agreement filter: technical score above 55 and fundamental verdict at buy level (58+ or rated Buy) at the same time.' },
@@ -336,7 +336,7 @@ export const terminal: Module = {
       outcomes: [
         'Read key ratios, financial charts and the three screen boxes on the Fundamentals section as one argument.',
         'Compare a company with peers on the stock page instead of against a universal “good” number.',
-        'Apply the Screener.in-first source hierarchy and handle coverage gaps and dashes honestly.',
+        'Apply the fundamentals-first source hierarchy and handle coverage gaps and dashes honestly.',
       ],
       blocks: [
         p('Fundamentals live in two places. Overview gives the compressed version: quick ratios under the chart, ratio charts, a peer snapshot and a compact ownership strip. Explore research → Fundamentals stacks the full argument — verdict gauge, fair-value bar, key ratios, financials, screen boxes, peers, reports and management risk. The Insights brief’s fundamental card is just a headline over those layers. Read it last, not first.'),
@@ -361,7 +361,7 @@ export const terminal: Module = {
           'Check the shareholding panel for who owned the story recently — promoter, FII, DII and public — before calling the business settled.',
         ),
         h('Sources, coverage gaps, and the humble dash'),
-        p('For fundamentals, the terminal is Screener.in-first: ratios, financials and shareholding are built Screener.in-first, with charts labelling consolidated versus standalone and the period fetched. Prices are separate — real market data, with official exchange prices outranking everything for quotes. On conflict, trust Screener.in and note the date, rather than averaging two vintages into a fictional third. Coverage gaps are shown, not hidden: no model yet means an explicit empty state and an import-or-nightly-batch path, and the fair-value bar explains when no usable estimator exists instead of inventing a range.'),
+        p('For fundamentals, the terminal is fundamentals-first: ratios, financials and shareholding are built from company disclosures, with charts labelling consolidated versus standalone and the period fetched. Prices are separate — real market data, with official exchange prices outranking everything for quotes. On conflict, trust the filed numbers and note the date, rather than averaging two vintages into a fictional third. Coverage gaps are shown, not hidden: no model yet means an explicit empty state and an import-or-nightly-batch path, and the fair-value bar explains when no usable estimator exists instead of inventing a range.'),
         example(
           'Reading a dash correctly',
           'Bad: “Debt to equity shows a dash, so debt is zero and the stock is safe.”',
@@ -380,7 +380,7 @@ export const terminal: Module = {
       terms: [
         { term: 'Margin of safety', definition: 'How far the price sits from the model fair-value mid-point, shown as a percentage. Positive means price below the model band’s mid; negative means above it.' },
         { term: 'Coverage gap', definition: 'A company the fundamental feed has not built yet: no model, no verdict, no blended screener row — shown as an explicit empty state with an import path.' },
-        { term: 'Screener.in-first', definition: 'The terminal’s source rule for fundamentals, ROE and shareholding: Screener.in data wins conflicts, while exchange prices remain authoritative for quotes.' },
+        { term: 'Fundamentals-first', definition: 'The terminal’s source rule for fundamentals, ROE and shareholding: company disclosures and fundamental data win conflicts, while exchange prices remain authoritative for quotes.' },
         { term: 'Fair-value band', definition: 'The model’s low–mid–high estimate plotted against the current price. When no usable estimator exists, the bar says unavailable rather than guessing.' },
       ],
       practice: [
@@ -414,13 +414,13 @@ export const terminal: Module = {
         {
           prompt: 'Two websites disagree on a company’s ROE. Under this terminal’s stated hierarchy, you first trust:',
           choices: [
-            'Screener.in, and note the consolidated/standalone label and period on the chart',
+            'The filed financial statements, and note the consolidated/standalone label and period on the chart',
             'Whichever number is higher',
             'A social-media summary of the annual report',
             'The price chart, since price is always right',
           ],
           answer: 0,
-          why: 'Fundamentals here are Screener.in-first, with consolidated-versus-standalone labelling on the charts. Exchange prices outrank everything for quotes, but they say nothing about ROE.',
+          why: 'Fundamentals here come from company disclosures and fundamental data, with consolidated-versus-standalone labelling on the charts. Exchange prices outrank everything for quotes, but they say nothing about ROE.',
         },
       ],
       related: [
@@ -450,7 +450,7 @@ export const terminal: Module = {
           ['Concall read (Insights compact card, Explore → Earnings calls)', 'AI summary of a transcript, filing extract or presentation — provenance line states which', 'A map to the transcript; verify quotes in the source document'],
           ['Documents panel (Overview)', 'Announcement and report listings linking to source files, with an important-items filter', 'Primary documents; open the filing before trusting any summary snippet'],
           ['Daily FII/DII flow (Insights → Big money)', 'Session cash-market and F&O activity figures', 'Today’s positioning weather; not a holdings statement'],
-          ['Quarterly shareholding (stock Ownership panel)', 'Filed ownership pattern per quarter, filled by the nightly Screener.in batch', 'Who owned the company last quarter; silent about this week’s trading'],
+          ['Quarterly shareholding (stock Ownership panel)', 'Filed ownership pattern per quarter, filled by the nightly automation batch', 'Who owned the company last quarter; silent about this week’s trading'],
         ),
         h('Two clocks for institutional money'),
         p('The Big money disclosure holds two views: daily FII/DII cash flow this session, and where quarterly ownership moved. Its adding/reducing figures come from latest shareholding filings, not today’s flow. On the stock page, ownership shows the quarterly pattern, while named deals list actual disclosed deals when any exist. Both clocks can move oppositely — a holder can sell today yet show a higher quarterly percentage if the share count changed.'),

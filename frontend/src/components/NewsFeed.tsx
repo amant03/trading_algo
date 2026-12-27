@@ -39,7 +39,6 @@ export default function NewsFeed({ items, limit = 15 }: { items: NewsItem[]; lim
               <div className="news-headline">{n.headline}</div>
             )}
             <div className="news-meta">
-              <span>{n.source}</span>
               {n.category && n.category !== 'NEWS' ? <span>{n.category}</span> : null}
               <span>{timeAgo(n.publishedAt)}</span>
             </div>

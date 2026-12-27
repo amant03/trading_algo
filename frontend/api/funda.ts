@@ -1597,7 +1597,7 @@ export function reportLinks(symbol: string, name: string, quarterEnd: string | n
         ? new Date(`${quarterEnd}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
         : null,
       links: [
-        { label: 'Screener — quarterly financials', url: `https://www.screener.in/company/${symbol}/#quarters`, kind: 'financials' },
+        { label: 'Quarterly financials', url: `https://www.screener.in/company/${symbol}/#quarters`, kind: 'financials' },
         { label: 'Search latest quarter results', url: qSearch, kind: 'search' },
       ],
     },
@@ -1605,7 +1605,7 @@ export function reportLinks(symbol: string, name: string, quarterEnd: string | n
       label: 'Latest annual',
       period: null,
       links: [
-        { label: 'Screener — annual financials', url: `https://www.screener.in/company/${symbol}/`, kind: 'financials' },
+        { label: 'Annual financials', url: `https://www.screener.in/company/${symbol}/`, kind: 'financials' },
         { label: 'Search annual report PDF', url: aSearch, kind: 'search' },
       ],
     },

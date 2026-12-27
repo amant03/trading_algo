@@ -344,7 +344,7 @@ export default function WeekDuel() {
       )}
 
       <div className="muted" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.65 }}>
-        Generated {new Date(store.ts).toLocaleString('en-IN')} · 5-min NSE bars via Yahoo Finance · intraday only, squared off daily
+        Generated {new Date(store.ts).toLocaleString('en-IN')} · 5-min NSE bars · intraday only, squared off daily
         <br />
         Simulated fills: 0.05% slippage per side; brokerage, STT, stamp duty, impact and circuit limits are not modelled.
         <br />

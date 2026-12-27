@@ -20,7 +20,13 @@ function EquityChart({ points }: { points: { ts: number; equity: number }[] }) {
     if (!ref.current) return;
     const chart = createChart(ref.current, {
       height: 260,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#566173', fontFamily: "'IBM Plex Mono', monospace", fontSize: 11 },
+      layout: {
+        background: { type: ColorType.Solid, color: 'transparent' },
+        textColor: '#566173',
+        fontFamily: "'IBM Plex Mono', monospace",
+        fontSize: 11,
+        attributionLogo: false,
+      },
       grid: { vertLines: { color: 'rgba(15,23,42,0.06)' }, horzLines: { color: 'rgba(15,23,42,0.06)' } },
       rightPriceScale: { borderColor: '#e2e8f0' },
       timeScale: { borderColor: '#e2e8f0', timeVisible: true, secondsVisible: false },

@@ -175,14 +175,14 @@ export default function Test() {
       const row = r.symbols?.[0] ?? null;
       if (!row || row.close == null) {
         setTv(null);
-        setError(`No TradingView data for ${clean} — this listing may not be on TradingView. Try another symbol.`);
+        setError(`No market data for ${clean} — this listing may not be covered. Try another symbol.`);
       } else {
         setTv(row);
         setAsOf(r.asOf);
       }
     } catch (e) {
       setTv(null);
-      setError(e instanceof Error ? e.message : 'TradingView snapshot failed.');
+      setError(e instanceof Error ? e.message : 'Market snapshot failed.');
     } finally {
       setLoading(false);
     }
@@ -199,7 +199,7 @@ export default function Test() {
   const place = () => {
     setMsg(null);
     if (!tv || tv.close == null) {
-      setMsg('No live price yet — wait for the TradingView snapshot.');
+      setMsg('No live price yet — wait for the market snapshot.');
       return;
     }
     const q = Math.floor(Number(qty));
@@ -262,10 +262,10 @@ export default function Test() {
 
   return (
     <div>
-      <h1 style={{ marginBottom: 4 }}>Test <span className="muted" style={{ fontSize: 13 }}>· TradingView paper lab</span></h1>
+      <h1 style={{ marginBottom: 4 }}>Test <span className="muted" style={{ fontSize: 13 }}>· paper lab</span></h1>
       <p className="muted" style={{ marginBottom: 20, fontSize: 13 }}>
-        Live snapshot from TradingView's scanner (unofficial API) + simulated paper fills at the TV price.
-        No real money, no real orders — a sandbox for trying TV-driven ideas.
+        Live market snapshot + simulated paper fills at the live price.
+        No real money, no real orders — a sandbox for trying trading ideas.
       </p>
 
       <div className="panel reveal" style={{ marginBottom: 16 }}>
@@ -302,7 +302,7 @@ export default function Test() {
           ))}
         </div>
         <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-          TradingView ticker: <b>{tvTicker}</b>
+          Ticker: <b>{tvTicker}</b>
           {coverage ? ` · covers ${coverage.resolved.toLocaleString('en-IN')}/${coverage.universe.toLocaleString('en-IN')} universe stocks` : ''}
         </p>
       </div>
@@ -313,7 +313,7 @@ export default function Test() {
           <button className="btn" style={{ marginTop: 8 }} onClick={() => load(tvTicker)}>Retry</button>
         </div>
       ) : !tv ? (
-        <div className="panel reveal"><div className="empty">Loading TradingView snapshot…</div></div>
+        <div className="panel reveal"><div className="empty">Loading market snapshot…</div></div>
       ) : (
         <>
           <div className="panel reveal" style={{ marginBottom: 16 }}>
@@ -325,7 +325,7 @@ export default function Test() {
             </div>
             <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
               <div>
-                <div className="muted" style={{ fontSize: 11 }}>TRADINGVIEW 1D RATING</div>
+                <div className="muted" style={{ fontSize: 11 }}>1D TECHNICAL RATING</div>
                 <div className={gauge.cls} style={{ fontSize: 22, fontWeight: 800 }}>
                   {gauge.text}
                   <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
@@ -445,7 +445,7 @@ export default function Test() {
       </div>
 
       <p className="muted" style={{ fontSize: 11, marginTop: 12 }}>
-        Data: TradingView scanner via an unofficial API (rate-limited, may lag the exchange).
+        Data: live market scanner (rate-limited, may lag the exchange).
         All Test trades are simulated paper fills for learning — not investment advice.
       </p>
     </div>

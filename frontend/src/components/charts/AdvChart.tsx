@@ -728,8 +728,7 @@ export default function AdvChart({
                             >
                               {article.title}
                               <span className="advchart-tip-news-meta">
-                                {article.source}
-                                {Number.isFinite(ts) ? ` - ${timeAgo(ts)}` : ''}
+                                {Number.isFinite(ts) ? timeAgo(ts) : ''}
                               </span>
                             </a>
                           );

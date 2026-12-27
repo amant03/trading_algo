@@ -340,7 +340,7 @@ function trendAnswer(ctx: StockContext): AiAnswer {
 function mgmtAnswer(ctx: StockContext): AiAnswer {
   const a = ctx.analysis;
   const mgmt = a?.management;
-  if (!mgmt) return { text: `Management scan for ${ctx.symbol} is pending (Yahoo officers + public news litigation scan).`, tone: 'HOLD' };
+  if (!mgmt) return { text: `Management scan for ${ctx.symbol} is pending (officer records + public news litigation scan).`, tone: 'HOLD' };
   const lines = [`Management & governance on ${ctx.symbol}: score ${mgmt.score}/100 (${mgmt.grade}).`, mgmt.thesis];
   if (mgmt.founders.length) lines.push(`Leadership: ${mgmt.founders.map((f) => `${f.name} (${f.role})`).join(', ')}.`);
   if (mgmt.cases.length) {

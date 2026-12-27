@@ -235,7 +235,7 @@ function FundDetail({
           </div>
 
           <p className="mf-source">
-            {details.source} · fetched {details.fetchedAt.slice(0, 10)}. AUM is fund-level across plans; expense ratios
+            Fetched {details.fetchedAt.slice(0, 10)}. AUM is fund-level across plans; expense ratios
             are plan-level. Holdings are the scheme’s disclosed portfolio, estimated values are stake × market cap.
           </p>
         </>
@@ -465,7 +465,7 @@ export default function Funds() {
                 </div>
               )}
               <p className="mf-note">
-                Source: quarterly shareholding disclosures via Screener.in. Only holders at or above 1% are named;
+                Quarterly shareholding disclosures. Only holders at or above 1% are named;
                 small or newly exited positions can be absent. Stake value is an estimate at the current market cap.
               </p>
             </section>

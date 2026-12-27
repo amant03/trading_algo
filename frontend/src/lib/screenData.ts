@@ -138,7 +138,7 @@ export function useScreenData(): ScreenData {
         if (cancel) return;
         setTechRows(data.rows ?? []);
         setAsOf(data.asOf ?? null);
-        setSource(data.source ? `automation · ${data.source}` : 'automation · TradingView India');
+        setSource('automated technical scan');
         setErr(null);
       })
       .catch((e: unknown) => {

@@ -258,7 +258,7 @@ function sourceBadgeOf(call: ConcallBrief): { label: string; href: string | null
     return { label: 'Summary', href: call.sourceUrl || call.url, kind: 'stockanalysis' };
   }
   if (origin === 'openrouter' || origin === 'ai') {
-    return { label: call.sourceLabel || (origin === 'ai' ? 'Free AI summary' : 'OpenRouter AI summary'), href: call.url, kind: 'ai' };
+    return { label: 'AI summary', href: call.url, kind: 'ai' };
   }
   return null;
 }
@@ -1321,7 +1321,6 @@ export default function ConcallPanel({
               <div key={n.url} className="news-art">
                 <a href={n.url} target="_blank" rel="noopener noreferrer">{n.title}</a>
                 <div className="news-meta">
-                  <span>{n.source}</span>
                   <span>{n.aroundFiling ? 'around the filing' : 'later headline'}</span>
                   {n.overlap && <span>overlap {n.overlap}</span>}
                 </div>

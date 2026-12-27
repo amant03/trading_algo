@@ -235,8 +235,8 @@ function coverageLine(entry: DepEntry | null): string | null {
   if (!c) return null;
   if (!c.pageFound) {
     return (entry?.suppliers.length || entry?.customers.length)
-      ? 'This company’s own filings could not be read (no Screener page found at the last check) — names below are inferred only from counterparties that named it. The pass retries monthly.'
-      : 'No Screener company page was found for this symbol at the last check — there are no filings to read yet. The weekly pass retries monthly.';
+      ? 'This company’s own filings could not be read (no company page found at the last check) — names below are inferred only from counterparties that named it. The pass retries monthly.'
+      : 'No company page was found for this symbol at the last check — there are no filings to read yet. The weekly pass retries monthly.';
   }
   const range = c.quartersFrom && c.quartersTo && c.quartersFrom !== c.quartersTo
     ? ` (${c.quartersTo} – ${c.quartersFrom})`
@@ -666,7 +666,7 @@ export default function DependenciesPanel({
       ) : (
         <div className="empty">
           {shown?.coverage && !shown.coverage.pageFound
-            ? `${self} has no Screener company page to read filings from (checked ${checked ?? 'recently'}). The pass retries monthly and on demand below.`
+            ? `${self} has no company page to read filings from (checked ${checked ?? 'recently'}). The pass retries monthly and on demand below.`
             : `${self} has no saved dependency map yet. The pass works largest-first across ${topN} names, reading up to 8 quarterly results and 3 annual reports each.`}
           {loader}
         </div>

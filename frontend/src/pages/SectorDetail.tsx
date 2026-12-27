@@ -290,7 +290,7 @@ function Constituents({
                 <td className={cls('num', (m.monthlyReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(m.monthlyReturn)}</td>
                 <td className={cls('num', (m.threeMonthReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(m.threeMonthReturn)}</td>
                 <td className={cls('num', (m.yearReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(m.yearReturn)}</td>
-                <td className="num" title={m.scoreSource === 'tradingview' ? 'Technical score from the TradingView screen, blended with returns' : 'Model score from trend, RSI and returns'}>
+                <td className="num" title={m.scoreSource === 'tradingview' ? 'Technical score from the technical screen, blended with returns' : 'Model score from trend, RSI and returns'}>
                   <b>{m.score.toFixed(1)}</b>
                 </td>
                 <td className={cls('num', m.rsScore >= 0 ? 'up' : 'down')}>{m.rsScore.toFixed(0)}</td>
@@ -515,7 +515,7 @@ export default function SectorDetail() {
           <div>
             <b>Stock score</b>
             <p>
-              45% technical score (TradingView where available, otherwise a trend/RSI model), 30% 1-month
+              45% technical score (technical screen where available, otherwise a trend/RSI model), 30% 1-month
               return percentile, 15% 3-month return percentile and 10% relative-strength percentile inside the
               basket.
             </p>
@@ -529,10 +529,11 @@ export default function SectorDetail() {
             </p>
           </div>
           <div>
-            <b>Source</b>
+            <b>Method</b>
             <p>
-              {data.source}. Last close {asOf}. Educational research, not investment advice. Prices can be
-              delayed or adjusted; verify before acting.
+              Sector baskets are equal-weight indices of covered NSE names, built from daily closing prices. Last
+              close {asOf}. Educational research, not investment advice. Prices can be delayed or adjusted; verify
+              before acting.
             </p>
           </div>
         </div>
