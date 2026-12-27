@@ -6,6 +6,7 @@ import {
   articleKind,
   filterRelevantNews,
   isStockArticleTitle,
+  mergeNewsFeeds,
   type NewsIdentityInput,
 } from './newsRelevance.ts';
 
@@ -117,5 +118,20 @@ const strongSelfUniverse: NewsIdentityInput[] = [
 const strongSelfKept = filterRelevantNews(strongSelfRows, 'MAHABANK', strongSelfUniverse);
 assert(strongSelfKept.length === 3, `Bank of Maharashtra keeps all headlines (got ${strongSelfKept.length})`);
 assert(strongSelfKept[0].title.includes('Cyber Fraud'), 'MAHABANK headlines stay newest first');
+
+// mergeNewsFeeds keeps X/published headlines alongside the larger relay feed.
+const merged = mergeNewsFeeds(
+  [
+    { title: 'Bank of Maharashtra cyber fraud: Pune arrests', publishedAt: '2026-12-27T10:00:00Z', url: 'https://x.com/a/1' },
+    { title: 'Bank of Maharashtra shares fall', publishedAt: '2026-12-24T10:00:00Z', url: 'https://x.com/a/2' },
+  ],
+  [
+    { title: 'Bank of Maharashtra cyber fraud: Pune arrests', publishedAt: '2026-12-27T10:00:00Z', url: 'https://news.google.com/dup' },
+    { title: 'Old relay story', publishedAt: '2026-12-20T10:00:00Z', url: 'https://news.google.com/old' },
+  ],
+);
+assert(merged.length === 3, `merge dedupes by headline (got ${merged.length})`);
+assert(merged[0].url === 'https://x.com/a/1', 'published (X) item wins duplicate and newest is first');
+assert(merged.some((a) => a.title === 'Old relay story'), 'relay-only stories are preserved');
 
 console.log('newsRelevance: ok');

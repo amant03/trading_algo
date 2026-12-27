@@ -216,4 +216,31 @@ export function filterRelevantNews<T extends { title: string; publishedAt?: stri
   });
 }
 
+/**
+ * Merge the published per-stock feed (Google News + X/Twitter + direct
+ * publisher feeds) with the live relay feed without dropping either source.
+ * Dedupes by headline, newest first; when both carry the same headline the
+ * earlier list wins (pass the published feed first so its direct X/publisher
+ * metadata is kept).
+ */
+export function mergeNewsFeeds<T extends { title: string; publishedAt?: string }>(
+  ...lists: T[][]
+): T[] {
+  const all = lists.flat().filter((a) => a?.title);
+  all.sort((a, b) => {
+    const ta = Date.parse(a.publishedAt ?? '') || 0;
+    const tb = Date.parse(b.publishedAt ?? '') || 0;
+    return tb - ta;
+  });
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const a of all) {
+    const key = newsWords(a.title).join(' ');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(a);
+  }
+  return out;
+}
+
 export type { NewsArticle };
