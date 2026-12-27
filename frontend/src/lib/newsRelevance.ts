@@ -84,6 +84,11 @@ function articleKindWords(
 ): ArticleKind {
   const selfHit = identityHit(words, padded, selfId);
   if (selfHit.symbolHit) return 'stock';
+  // Two or more distinct core tokens ("bank" + "maharashtra") are a strong
+  // self identity. A single-token company elsewhere ("Maharashtra Corporation",
+  // "B. D. Industries (Pune)") must not veto that headline for the company it
+  // actually names.
+  if (selfHit.coreHit && selfId.coreTokens.length >= 2) return 'stock';
 
   let peerHit = false;
   const wordSet = new Set(words);
