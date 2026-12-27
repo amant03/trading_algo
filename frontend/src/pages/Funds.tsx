@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import Modal from '../components/Modal';
+import MutualFundTrackerPanel from '../components/MutualFundTrackerPanel';
 import {
   cleanSchemeQuery,
   fundPageHref,
@@ -40,6 +42,119 @@ function holderStatus(holder: OwnershipInvestor): { label: string; tone: 'up' | 
   if (holder.deltaPp !== null) return { label: 'Unchanged', tone: 'flat' };
   if (holder.latest === null && holder.previous !== null) return { label: 'Below 1% now', tone: 'flat' };
   return { label: 'Disclosed', tone: 'flat' };
+}
+
+function HolderHistoryChart({ holder }: { holder: OwnershipInvestor }) {
+  const series = holder.series;
+  if (series.length < 2) {
+    return <p className="hint mh-empty">Only one disclosed quarter is on file for this holder.</p>;
+  }
+  const w = 560;
+  const h = 200;
+  const pad = { l: 42, r: 14, t: 18, b: 28 };
+  const values = series.map((point) => point.value);
+  const minValue = Math.min(...values);
+  const maxValue = Math.max(...values);
+  const spread = Math.max(maxValue - minValue, 0.5);
+  const min = Math.max(0, minValue - spread * 0.15);
+  const max = maxValue + spread * 0.15;
+  const x = (index: number) => pad.l + (index / (series.length - 1)) * (w - pad.l - pad.r);
+  const y = (value: number) => pad.t + (1 - (value - min) / (max - min || 1)) * (h - pad.t - pad.b);
+  const path = series.map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point.value).toFixed(1)}`).join(' ');
+  const ticks = [max, (max + min) / 2, min];
+  return (
+    <div className="mh-chart-wrap">
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        className="mh-chart"
+        role="img"
+        aria-label={`${holder.name} quarterly holding history`}
+      >
+        {ticks.map((tick) => (
+          <g key={tick}>
+            <line x1={pad.l} x2={w - pad.r} y1={y(tick)} y2={y(tick)} className="mh-grid" />
+            <text x={pad.l - 6} y={y(tick) + 3} textAnchor="end" className="mh-tick">{tick.toFixed(2)}%</text>
+          </g>
+        ))}
+        <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round" />
+        {series.map((point, index) => (
+          <g key={`${point.label}-${index}`}>
+            <circle cx={x(index)} cy={y(point.value)} r="3.2" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.2" />
+            {(() => {
+              const step = series.length > 8 ? Math.ceil(series.length / 4) : 1;
+              return index === 0 || index === series.length - 1 || index % step === 0 ? (
+                <text x={x(index)} y={h - 7} textAnchor="middle" className="mh-tick">{point.label}</text>
+              ) : null;
+            })()}
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function HolderHistoryModal({
+  holder,
+  onClose,
+  latestLabel,
+  marketCap,
+}: {
+  holder: OwnershipInvestor | null;
+  onClose: () => void;
+  latestLabel: string;
+  marketCap: number | null;
+}) {
+  if (!holder) return null;
+  const series = [...holder.series].reverse();
+  const status = holderStatus(holder);
+  return (
+    <Modal open onClose={onClose} title={holder.name} eyebrow={`Holder history · ${latestLabel}`} className="mh-modal">
+      <div className="mh-summary">
+        <span className="mf-k">Latest disclosed holding</span>
+        <b>{holder.latest !== null ? formatPct(holder.latest) : '—'}</b>
+        <span className={status.tone === 'up' ? 'up' : status.tone === 'down' ? 'down' : 'muted'}>
+          {status.label}
+          {holder.deltaPp !== null ? ` · ${fmtPp(holder.deltaPp)}` : ''}
+        </span>
+        {holder.latest !== null && marketCap != null && (
+          <small>
+            Estimated stake value ≈ ₹{((holder.latest / 100) * marketCap).toLocaleString('en-IN', { maximumFractionDigits: 1 })} cr
+          </small>
+        )}
+      </div>
+      <HolderHistoryChart holder={holder} />
+      <div className="mf-table-wrap mh-table-wrap">
+        <table className="mf-table mh-table">
+          <thead>
+            <tr>
+              <th>Quarter</th>
+              <th className="num">Stake</th>
+              <th className="num">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {series.map((point, index) => {
+              const previous = series[index + 1];
+              const delta = previous ? Math.round((point.value - previous.value) * 100) / 100 : null;
+              return (
+                <tr key={`${point.label}-${index}`}>
+                  <td>{point.label}</td>
+                  <td className="num mono">{formatPct(point.value)}</td>
+                  <td className={`num mono ${delta != null && delta > 0.005 ? 'up' : delta != null && delta < -0.005 ? 'down' : ''}`}>
+                    {delta != null ? fmtPp(delta) : 'First disclosure'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mf-note">
+        Quarterly shareholding disclosures, holders at or above 1% of equity. A missing quarter can mean the stake fell
+        below 1%, not necessarily a sale.
+      </p>
+    </Modal>
+  );
 }
 
 function SchemeRow({
@@ -257,6 +372,7 @@ export default function Funds() {
   const [selectedName, setSelectedName] = useState('');
   const [details, setDetails] = useState<FundSchemeDetails | null>(null);
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     if (!symbol) {
@@ -269,6 +385,7 @@ export default function Funds() {
     setOwnership(null);
     setStock(null);
     setShareRow(null);
+    setHistoryOpen(false);
     loadOwnership(symbol)
       .then((result) => {
         if (!live) return;
@@ -473,10 +590,10 @@ export default function Funds() {
             <section className="mf-panel mf-detail-panel">
               <div className="mf-panel-head">
                 <h2>Scheme details</h2>
-                {activeHolder?.url ? (
-                  <a href={activeHolder.url} target="_blank" rel="noopener noreferrer">
+                {activeHolder ? (
+                  <button type="button" className="mf-link-btn" onClick={() => setHistoryOpen(true)}>
                     Holder history
-                  </a>
+                  </button>
                 ) : null}
               </div>
               <h3 className="mf-scheme-title">{activeHolder?.name ?? 'No scheme selected'}</h3>
@@ -493,6 +610,14 @@ export default function Funds() {
           </div>
         </>
       )}
+
+      <MutualFundTrackerPanel symbol={symbol} />
+      <HolderHistoryModal
+        holder={historyOpen ? activeHolder : null}
+        onClose={() => setHistoryOpen(false)}
+        latestLabel={latestLabel}
+        marketCap={marketCapCr}
+      />
     </div>
   );
 }

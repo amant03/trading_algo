@@ -7883,3 +7883,128 @@ body .cost-breakup-note { margin: 8px 0 0; font-size: 10px; line-height: 1.45; c
   body .cost-rows li { grid-template-columns: 10px minmax(0, 1fr) auto; }
   body .cost-rows small { grid-column: 2 / -1; text-align: left; min-width: 0; }
 }
+
+/* ---------- Funds page: monthly MF tracker & in-app holder history ---------- */
+body .mf-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+body .mf-link-btn:hover { text-decoration: underline; }
+
+body .mf-tracker-panel { margin-top: 14px; }
+body .mf-tracker-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+body .mf-tracker-summary > div {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel2);
+}
+body .mf-tracker-summary .mf-k { display: block; margin-bottom: 3px; }
+body .mf-tracker-summary b {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+body .mf-tracker-summary b.up { color: var(--up); }
+body .mf-tracker-summary b.down { color: var(--down); }
+body .mf-tracker-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+body .mf-tracker-tools > span {
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+body .mf-tracker-search {
+  width: min(280px, 100%);
+  padding: 6px 9px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+}
+body .mf-tracker-wrap {
+  max-height: 460px;
+  overflow: auto;
+}
+body .mf-tracker-table { min-width: 760px; }
+body .mf-tracker-table td { vertical-align: top; }
+body .mf-fund-name {
+  display: block;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+body .mf-fund-meta {
+  display: block;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+  font-size: 9.5px;
+  color: var(--dim);
+}
+body .mf-tracker-more { margin-top: 9px; }
+
+body .modal-panel.mh-modal { width: min(840px, calc(100vw - 28px)); }
+body .mh-modal .modal-body { padding: 14px 22px 20px; }
+body .mh-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 10px;
+  margin-bottom: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel2);
+}
+body .mh-summary b { font-family: var(--font-mono); font-size: 16px; font-weight: 650; }
+body .mh-summary > span.up { color: var(--up); }
+body .mh-summary > span.down { color: var(--down); }
+body .mh-summary > span.muted { color: var(--muted); }
+body .mh-summary small { flex-basis: 100%; color: var(--dim); font-size: 10px; }
+body .mh-chart-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  padding: 4px 6px;
+  margin-bottom: 10px;
+}
+body .mh-chart { display: block; width: 100%; height: auto; }
+body .mh-grid { stroke: var(--line); stroke-width: 1; }
+body .mh-tick { fill: var(--dim); font-family: var(--font-mono); font-size: 9.5px; }
+body .mh-table-wrap { max-height: 240px; overflow: auto; }
+body .mh-table { min-width: 380px; }
+body .mh-empty { padding: 12px 0; }
+@media (max-width: 640px) {
+  body .mf-tracker-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body .mh-modal .modal-body { padding: 12px 14px 16px; }
+  body .mh-modal .modal-head { padding: 16px 14px 12px; }
+}

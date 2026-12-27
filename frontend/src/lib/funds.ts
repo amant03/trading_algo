@@ -96,6 +96,56 @@ export function fundPageHref(params: {
   return `/funds${query ? `?${query}` : ''}`;
 }
 
+export interface MutualFundTrackerRow {
+  name: string;
+  fundHouse: string | null;
+  manager: string | null;
+  aumCr: number | null;
+  pctOfAum: number | null;
+  shares: number | null;
+  previousShares: number | null;
+  changeShares: number | null;
+  monthlyShares: { label: string; shares: number | null }[];
+}
+
+export interface MutualFundTracker {
+  symbol: string;
+  asOf: string | null;
+  months: string[];
+  fundCount: number;
+  totalFunds: number;
+  totalShares: number | null;
+  previousTotalShares: number | null;
+  changeShares: number | null;
+  funds: MutualFundTrackerRow[];
+  fetchedAt: string;
+  source: string;
+}
+
+const trackerCache = new Map<string, Promise<MutualFundTracker | null>>();
+
+/** Monthly all-fund holdings for one stock, proxied through our serverless API. */
+export function loadMutualFundTracker(symbol: string): Promise<MutualFundTracker | null> {
+  const key = symbol.trim().toUpperCase();
+  if (!key) return Promise.resolve(null);
+  const hit = trackerCache.get(key);
+  if (hit) return hit;
+  const task = fetch(`/api/macro?mf=${encodeURIComponent(key)}`, {
+    headers: { Accept: 'application/json' },
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const body = (await res.json()) as { tracker?: MutualFundTracker | null };
+      return body.tracker ?? null;
+    })
+    .catch(() => {
+      trackerCache.delete(key);
+      return null;
+    });
+  trackerCache.set(key, task);
+  return task;
+}
+
 export interface FundPortfolioHolding {
   symbol: string | null;
   name: string;
