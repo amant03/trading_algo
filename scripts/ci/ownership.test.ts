@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  normalizeMutualFundTracker,
   parsePledgeHtml,
   parseScreenerCompanyId,
   parseShareholdingInvestors,
@@ -109,5 +110,55 @@ assert.equal(newFund?.latest, 1.05);
 assert.equal(newFund?.previous, null);
 assert.equal(newFund?.deltaPp, null);
 assert.equal(parseShareholdingInvestors(null, 'fii', ['Sep 2026']).length, 0);
+
+const tracker = normalizeMutualFundTracker(
+  'ETERNAL',
+  {
+    first_month_end: '2026-11-30',
+    month_name_1: 'Nov-26',
+    month_name_2: 'Oct-26',
+    month_name_3: 'Sep-26',
+    month_name_4: 'Aug-26',
+    stock_data: [
+      {
+        s_name1: 'HDFC Flexi Cap Fund(G)',
+        fund_house: 'HDFC Mutual Fund',
+        fund_mgr1: 'Amit Ganatra',
+        aum: 124983.04,
+        percent_aum: 3.6,
+        month_name_1: 117835391,
+        month_name_2: 120845940,
+        month_name_3: 117248952,
+        month_name_4: 117248952,
+      },
+      {
+        s_name1: 'SBI Nifty 50 ETF',
+        fund_house: 'SBI Mutual Fund',
+        fund_mgr1: 'Viral Chhadva',
+        aum: 234452.66,
+        percent_aum: 2.29,
+        month_name_1: 140582818,
+        month_name_2: 140761145,
+        month_name_3: 140542473,
+        month_name_4: 140229585,
+      },
+      { s_name1: 'Exited Fund', fund_house: 'Test MF', aum: null, percent_aum: null, month_name_1: null, month_name_2: 1000 },
+      { s_name1: 'No holdings', month_name_1: null, month_name_2: null, month_name_3: null, month_name_4: null },
+    ],
+  },
+  '2026-12-01T00:00:00.000Z',
+);
+assert.ok(tracker);
+assert.equal(tracker.symbol, 'ETERNAL');
+assert.equal(tracker.asOf, '2026-11-30');
+assert.equal(tracker.funds.length, 3);
+assert.equal(tracker.funds[0].name, 'SBI Nifty 50 ETF');
+assert.equal(tracker.funds[0].aumCr, 234452.66);
+assert.equal(tracker.fundCount, 2);
+assert.equal(tracker.totalShares, 140582818 + 117835391);
+assert.equal(tracker.previousTotalShares, 140761145 + 120845940 + 1000);
+assert.equal(tracker.funds[0].changeShares, 140582818 - 140761145);
+assert.equal(normalizeMutualFundTracker('X', { stock_data: [] }), null);
+assert.equal(normalizeMutualFundTracker('X', null), null);
 
 console.log('ownership: ok');

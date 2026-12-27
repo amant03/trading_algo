@@ -1049,6 +1049,7 @@ async function getMacro(request?: Request): Promise<Response> {
     if (q.has('concall')) return concallResponse(request);
     if (q.has('profile')) return finologyResponse(request);
     if (q.has('ownership')) return ownershipResponse(request);
+    if (q.has('mf')) return mutualFundHoldingsResponse(request);
     if (q.has('ratios')) return ratiosResponse(request);
     if (q.has('perplexity')) return perplexityResponse(request);
     if (q.has('ogImage')) return ogImageResponse(request);
@@ -4064,6 +4065,187 @@ async function ownershipResponse(request: Request): Promise<Response> {
     return peersJson(body);
   } catch (err) {
     return peersJson({ error: err instanceof Error ? err.message : 'shareholding lookup failed' }, 502);
+  }
+}
+
+// GET /api/macro?mf=ETERNAL
+// Monthly mutual-fund portfolio holdings for one stock, proxied and cached
+// server-side so the UI never sends the reader to an external tracker.
+
+export interface MutualFundTrackerRow {
+  name: string;
+  fundHouse: string | null;
+  manager: string | null;
+  aumCr: number | null;
+  pctOfAum: number | null;
+  shares: number | null;
+  previousShares: number | null;
+  changeShares: number | null;
+  monthlyShares: { label: string; shares: number | null }[];
+}
+
+export interface MutualFundTracker {
+  symbol: string;
+  asOf: string | null;
+  months: string[];
+  fundCount: number;
+  totalFunds: number;
+  totalShares: number | null;
+  previousTotalShares: number | null;
+  changeShares: number | null;
+  funds: MutualFundTrackerRow[];
+  fetchedAt: string;
+  source: string;
+}
+
+const RV_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const MF_TTL = 6 * 3600 * 1000;
+const mfCache = new Map<string, { at: number; body: MutualFundTracker | null }>();
+let rvIndex: { at: number; map: Map<string, number> } | null = null;
+
+function rvNum(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function normalizeMutualFundTracker(
+  symbol: string,
+  payload: unknown,
+  fetchedAt = new Date().toISOString(),
+): MutualFundTracker | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const body = payload as Record<string, unknown>;
+  const rawRows = Array.isArray(body.stock_data) ? body.stock_data : [];
+  if (!rawRows.length) return null;
+  const labels = [body.month_name_1, body.month_name_2, body.month_name_3, body.month_name_4].filter(
+    (value): value is string => typeof value === 'string' && value.trim() !== '',
+  );
+  const rows: MutualFundTrackerRow[] = [];
+  for (const raw of rawRows) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    const name = typeof row.s_name1 === 'string' ? row.s_name1.trim() : '';
+    if (!name) continue;
+    const shares = rvNum(row.month_name_1);
+    const previousShares = rvNum(row.month_name_2);
+    const monthlyShares = [
+      { label: typeof body.month_name_1 === 'string' ? body.month_name_1 : 'Latest', shares },
+      { label: typeof body.month_name_2 === 'string' ? body.month_name_2 : 'Prev', shares: previousShares },
+      { label: typeof body.month_name_3 === 'string' ? body.month_name_3 : '', shares: rvNum(row.month_name_3) },
+      { label: typeof body.month_name_4 === 'string' ? body.month_name_4 : '', shares: rvNum(row.month_name_4) },
+    ].filter((point) => point.label);
+    if (!monthlyShares.some((point) => point.shares !== null)) continue;
+    rows.push({
+      name,
+      fundHouse: typeof row.fund_house === 'string' && row.fund_house.trim() ? row.fund_house.trim() : null,
+      manager: typeof row.fund_mgr1 === 'string' && row.fund_mgr1.trim() ? row.fund_mgr1.trim() : null,
+      aumCr: rvNum(row.aum),
+      pctOfAum: rvNum(row.percent_aum),
+      shares,
+      previousShares,
+      changeShares: shares !== null && previousShares !== null ? shares - previousShares : null,
+      monthlyShares,
+    });
+  }
+  if (!rows.length) return null;
+  const strength = (row: MutualFundTrackerRow) =>
+    row.shares ?? row.previousShares ?? row.monthlyShares.find((point) => point.shares !== null)?.shares ?? 0;
+  rows.sort((a, b) => strength(b) - strength(a) || a.name.localeCompare(b.name));
+  const totalShares = rows.reduce((sum, row) => sum + (row.shares ?? 0), 0);
+  const previousTotalShares = rows.reduce((sum, row) => sum + (row.previousShares ?? 0), 0);
+  const hasCurrent = rows.some((row) => row.shares !== null);
+  const hasPrevious = rows.some((row) => row.previousShares !== null);
+  return {
+    symbol: symbol.trim().toUpperCase(),
+    asOf: typeof body.first_month_end === 'string' ? body.first_month_end : null,
+    months: labels,
+    fundCount: rows.filter((row) => row.shares !== null && row.shares > 0).length,
+    totalFunds: rows.length,
+    totalShares: hasCurrent ? totalShares : null,
+    previousTotalShares: hasPrevious ? previousTotalShares : null,
+    changeShares: hasCurrent && hasPrevious ? totalShares - previousTotalShares : null,
+    funds: rows,
+    fetchedAt,
+    source: 'AMFI / AMC monthly portfolio disclosures',
+  };
+}
+
+function rvCookieHeader(res: Response): string {
+  const headerWithCookies = res.headers as Headers & { getSetCookie?: () => string[] };
+  const list = typeof headerWithCookies.getSetCookie === 'function' ? headerWithCookies.getSetCookie() : [];
+  return list.map((value) => value.split(';')[0]).join('; ');
+}
+
+async function rvFincode(symbol: string): Promise<number | null> {
+  if (!rvIndex || Date.now() - rvIndex.at > 24 * 3600 * 1000) {
+    const res = await fetch('https://www.rupeevest.com/mf_stock_portfolio/get_search_data_stock', {
+      headers: {
+        'User-Agent': RV_UA,
+        Accept: 'application/json, text/javascript, */*; q=0.01',
+        'X-Requested-With': 'XMLHttpRequest',
+        Referer: 'https://www.rupeevest.com/Mutual-Fund-Holdings',
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      stock_data_search?: { fincode?: number; stock_search?: string }[];
+    };
+    const map = new Map<string, number>();
+    for (const row of data.stock_data_search ?? []) {
+      const parts = (row.stock_search ?? '').split('|').map((part) => part.trim());
+      const ticker = (parts[2] ?? '').toUpperCase();
+      if (ticker && typeof row.fincode === 'number') map.set(ticker, row.fincode);
+    }
+    rvIndex = { at: Date.now(), map };
+  }
+  return rvIndex.map.get(symbol) ?? null;
+}
+
+async function fetchMutualFundTracker(symbol: string): Promise<MutualFundTracker | null> {
+  const fincode = await rvFincode(symbol);
+  if (!fincode) return null;
+  const pageUrl = `https://www.rupeevest.com/Mutual-Fund-Holdings/${fincode}`;
+  const pageRes = await fetch(pageUrl, {
+    headers: { 'User-Agent': RV_UA, Accept: 'text/html' },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!pageRes.ok) return null;
+  const html = await pageRes.text();
+  const csrf = html.match(/<meta name="csrf-token" content="([^"]+)"/)?.[1] ?? '';
+  const cookie = rvCookieHeader(pageRes);
+  const res = await fetch('https://www.rupeevest.com/mf_stock_portfolio/get_stock_detail_new', {
+    method: 'POST',
+    headers: {
+      'User-Agent': RV_UA,
+      Accept: 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest',
+      'X-CSRF-Token': csrf,
+      Referer: pageUrl,
+      Cookie: cookie,
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Robots-Tag': 'noindex',
+    },
+    body: `fincode=${fincode}`,
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return null;
+  const payload = await res.json();
+  return normalizeMutualFundTracker(symbol, payload);
+}
+
+async function mutualFundHoldingsResponse(request: Request): Promise<Response> {
+  const symbol = (new URL(request.url).searchParams.get('mf') ?? '').trim().toUpperCase();
+  if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+  const hit = mfCache.get(symbol);
+  if (hit && Date.now() - hit.at < MF_TTL) return peersJson({ tracker: hit.body });
+  try {
+    const tracker = await fetchMutualFundTracker(symbol);
+    mfCache.set(symbol, { at: Date.now(), body: tracker });
+    capCache(mfCache, PAGE_CACHE_MAX);
+    return peersJson({ tracker });
+  } catch {
+    return peersJson({ tracker: null, error: 'mutual fund holdings unavailable' }, 502);
   }
 }
 
