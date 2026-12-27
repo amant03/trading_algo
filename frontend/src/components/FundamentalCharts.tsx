@@ -223,10 +223,10 @@ export default function FundamentalCharts({
 
       <p className="fc-note">
         {fromScreener
-          ? `Screener.in ${live?.consolidated ? 'consolidated' : 'standalone'} · ${fetched ?? 'latest'}`
+          ? `${live?.consolidated ? 'Consolidated' : 'Standalone'} · ${fetched ?? 'latest'}`
           : yahooFinancials
-            ? 'Yahoo Finance annual statements. P/B and EV/EBITDA are not in that feed.'
-            : 'Annual statements fallback · the quarterly Screener chart is unavailable right now.'}
+            ? 'Annual statements. P/B and EV/EBITDA are not in this feed.'
+            : 'Annual statements fallback · the quarterly chart is unavailable right now.'}
       </p>
     </section>
   );

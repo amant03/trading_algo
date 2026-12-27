@@ -1464,7 +1464,7 @@ async function buildEntry(symbol: string, origin: string): Promise<Entry> {
   const selfPhrase = phraseOf(selfName);
   const companyId = (html.match(/data-company-id="(\d+)"/) ?? [])[1] ?? null;
   const sources: { label: string; url: string }[] = [
-    { label: 'Screener company page', url: page.url },
+    { label: 'Company filings page', url: page.url },
   ];
   const ratingUrl = [...html.matchAll(/href="(https:\/\/(?:www\.crisil\.com|www\.icra\.in|www\.careratings\.com|www\.indiaratings\.co\.in)[^"]+)"/g)]
     .map((m) => m[1].replace(/ /g, '%20'))
@@ -1836,7 +1836,7 @@ async function buildDeepEntry(
 
   const sourceSeen = new Set<string>();
   const sources = [
-    { label: 'Screener company page', url: page.url },
+    { label: 'Company filings page', url: page.url },
     ...hashed.map((t) => ({ label: t.label, url: t.url })),
   ].filter((s) => {
     if (sourceSeen.has(s.url)) return false;

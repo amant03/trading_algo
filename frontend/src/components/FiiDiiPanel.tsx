@@ -579,8 +579,8 @@ export default function FiiDiiPanel() {
             </p>
           ) : null}
           <p>
-            Sources: {file.sources.nsdl} · {file.sources.moneycontrol} · NSE bulk/block deals
-            {activity ? ' · Screener quarterly shareholding' : ''}
+            Sources: exchange bulk/block deals
+            {activity ? ' · quarterly shareholding filings' : ''}
             {flows?.source.reported ? ' · NSDL fortnightly sector FPI' : ''}. Updated{' '}
             {formatIst(file.generatedAt)} IST.
           </p>

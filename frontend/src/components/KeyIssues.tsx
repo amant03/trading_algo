@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { loadPerplexity, sourceHost, type PerplexitySnapshot } from '../lib/perplexity';
+import { loadPerplexity, type PerplexitySnapshot } from '../lib/perplexity';
 import { buildKeyIssues } from '../lib/stockStory';
 import type { NewsArticle, StockAnalysis } from '../types';
 
@@ -45,9 +45,6 @@ export default function KeyIssues({
     <section className="panel pp-panel" aria-labelledby="key-issues-title">
       <div className="panel-title">
         <h3 id="key-issues-title">Key Issues</h3>
-        <span className="hint">
-          {usingFallback ? 'model, management and coverage' : 'both sides - Perplexity Finance'}
-        </span>
       </div>
 
       {state === 'loading' || (!data && !usingFallback) ? (
@@ -86,27 +83,6 @@ export default function KeyIssues({
                   <span className="issue-label">Risk</span>
                   {issue.negative}
                 </p>
-              ) : null}
-              {issue.sources.length ? (
-                <div className="movement-sources">
-                  {issue.sources.slice(0, 3).map((source) => (
-                    <a
-                      key={source.url}
-                      className="source-chip"
-                      href={source.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={source.title}
-                    >
-                      <img
-                        src={`https://www.google.com/s2/favicons?sz=32&domain=${sourceHost(source.url)}`}
-                        alt=""
-                        loading="lazy"
-                      />
-                      {sourceHost(source.url)}
-                    </a>
-                  ))}
-                </div>
               ) : null}
             </article>
           ))}

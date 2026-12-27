@@ -354,7 +354,6 @@ export default function CompanyNewsCard({
                         <span className="company-news-story-mark">
                           <PublisherMark host={host} source={article.source} />
                         </span>
-                        <span className="company-news-story-source">{article.source}</span>
                         {Number.isFinite(ts) ? (
                           <>
                             <span aria-hidden="true">-+</span>

@@ -15,9 +15,9 @@ export const ENGINES: { market: string; rules: string }[] = [
 export const INTERVALS = ['1m', '5m', '15m', '30m', '1H', '4H', '1D', '1W', '1M'];
 
 export const SOURCES: { market: string; chain: string; here: string }[] = [
-  { market: 'India', chain: 'Yahoo, then a local file', here: 'Yahoo daily' },
-  { market: 'US, Hong Kong, Canada, UK, Korea', chain: 'Yahoo', here: 'Yahoo daily when you type the suffix' },
-  { market: 'Crypto, forex, metals', chain: 'Yahoo', here: 'Yahoo daily when you type the Yahoo symbol' },
+  { market: 'India', chain: 'Market data feed, then a local file', here: 'Daily bars' },
+  { market: 'US, Hong Kong, Canada, UK, Korea', chain: 'Market data feed', here: 'Daily bars when you type the suffix' },
+  { market: 'Crypto, forex, metals', chain: 'Market data feed', here: 'Daily bars when you type the market symbol' },
   { market: 'China A-shares, funds, macro', chain: 'Not connected', here: 'Left blank' },
   { market: 'Paper journal', chain: 'This site', here: 'Closed sells for the symbols you type' },
   { market: 'Fundamentals', chain: 'analysis.json', here: 'PE, ROE, rating, fair value' },
@@ -26,7 +26,7 @@ export const SOURCES: { market: string; chain: string; here: string }[] = [
 export const SKILLS: { category: string; count: number; here: string }[] = [
   { category: 'Analysis', count: 23, here: 'Comps, valuation gap, and the memo use the names you type.' },
   { category: 'Strategy', count: 19, here: 'Moving average, RSI, MACD, and Donchian are walked forward.' },
-  { category: 'Data sources', count: 10, here: 'Yahoo is the source that answers. The others are named and not called.' },
+  { category: 'Data sources', count: 10, here: 'The market data feed answers. The others are named and not called.' },
   { category: 'Tools', count: 10, here: 'The run writes metrics, a holdout, and a bootstrap band.' },
   { category: 'Asset classes', count: 9, here: 'Equities you type. Options, credit, and funds stay quiet.' },
   { category: 'Flow', count: 8, here: 'The paper journal is the flow we can read.' },

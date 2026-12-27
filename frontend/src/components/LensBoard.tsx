@@ -178,7 +178,7 @@ export default function LensBoard() {
         if (cancel) return;
         setTechRows(data.rows ?? []);
         setAsOf(data.asOf ?? null);
-        setSource(data.source ? `automation · ${data.source}` : 'automation · TradingView India');
+        setSource('automated technical scan');
         setErr(null);
       })
       .catch((e: unknown) => {
@@ -395,7 +395,7 @@ export default function LensBoard() {
       </div>
 
       {err && <div className="empty" style={{ marginBottom: 10 }}>{err}</div>}
-      {loading && !techRows.length && <div className="dim" style={{ marginBottom: 10, fontSize: 12 }}>Loading TradingView India technicals…</div>}
+      {loading && !techRows.length && <div className="dim" style={{ marginBottom: 10, fontSize: 12 }}>Loading technicals…</div>}
 
       <div className="grid-3" style={{ marginBottom: 16 }}>
         <ScoreChart title="Technical" hint="0–100 · daily chart rating" rows={techChart} active={picked} onPick={(s) => pick(s, 'technical')} />
@@ -439,7 +439,7 @@ export default function LensBoard() {
                 <span>/100</span>
               </div>
               <div className="dim">
-                {selectedTech?.rating ?? (techStatus === 'loading' ? 'Loading daily rating…' : 'No TradingView daily rating')} · oscillators {selectedTech?.osc?.toFixed(2) ?? '—'} · averages {selectedTech?.ma?.toFixed(2) ?? '—'}
+                {selectedTech?.rating ?? (techStatus === 'loading' ? 'Loading daily rating…' : 'No daily rating')} · oscillators {selectedTech?.osc?.toFixed(2) ?? '—'} · averages {selectedTech?.ma?.toFixed(2) ?? '—'}
               </div>
             </div>
             <div className="lens-op">× {COMBINED_HALF}</div>
@@ -488,14 +488,14 @@ export default function LensBoard() {
               </div>
               <div className="hint" style={{ marginTop: 8 }}>
                 Signals {selectedTech.buy} buy · {selectedTech.neutral} neutral · {selectedTech.sell} sell.
-                Oscillator and moving-average scores are TradingView’s own averages.
+                Oscillator and moving-average scores are the technical scan’s own averages.
               </div>
             </>
           ) : techStatus === 'loading' ? (
-            <div className="dim" style={{ marginTop: 12 }}>Loading TradingView daily rating for {picked}…</div>
+            <div className="dim" style={{ marginTop: 12 }}>Loading daily rating for {picked}…</div>
           ) : (
             <div className="empty" style={{ marginTop: 12 }}>
-              No TradingView NSE daily rating for {picked}. Fundamental details are shown below.
+              No NSE daily rating for {picked}. Fundamental details are shown below.
             </div>
           )}
 

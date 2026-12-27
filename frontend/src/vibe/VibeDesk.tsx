@@ -30,7 +30,7 @@ export function Workflow({ cards }: { cards: DeskCard[] | null }) {
     <section className="vibe-card">
       <h2>Research loop</h2>
       <ol className="vibe-steps">
-        <li>Route the names you typed to Yahoo daily bars, the paper journal, and the fundamental book.</li>
+        <li>Route the names you typed to daily market bars, the paper journal, and the fundamental book.</li>
         <li>Ground each figure in a close, a closed sell, or a stored fair value.</li>
         <li>Test four rule families on the first 70% of bars. Keep a change only when the last 30% clears the gate.</li>
         <li>Deliver the holdout, the shadow comparison, and the caveats. A figure with no source is left blank.</li>
@@ -49,7 +49,7 @@ export function Workflow({ cards }: { cards: DeskCard[] | null }) {
               <tr key={`${card.ticker}-px`}>
                 <td>{card.symbol} last</td>
                 <td>{card.last.toLocaleString(card.currency === 'INR' ? 'en-IN' : 'en-US', { maximumFractionDigits: 2 })} {card.currency}</td>
-                <td>Observed, Yahoo</td>
+                <td>Observed, market data</td>
               </tr>,
               <tr key={`${card.ticker}-hold`}>
                 <td>{card.symbol} holdout</td>
@@ -311,7 +311,7 @@ export function DataDesk({ cards }: { cards: DeskCard[] | null }) {
           ))}
         </tbody>
       </table>
-      {cards && <p className="vibe-note">Served just now: {cards.map((card) => `${card.symbol} via Yahoo ${card.ticker}`).join('; ')}.</p>}
+      {cards && <p className="vibe-note">Served just now: {cards.map((card) => `${card.symbol} (${card.ticker})`).join('; ')}.</p>}
     </section>
   );
 }

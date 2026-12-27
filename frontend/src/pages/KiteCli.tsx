@@ -1308,7 +1308,7 @@ function OptionChainWorkspace() {
           </div>
           <div className="kcli-option-foot">
             <p className="kcli-caption">
-              Source: {data.source || 'NSE'} · showing {visibleRows.length} of {rows.length} strikes · highlighted row is nearest to the underlying.
+              Showing {visibleRows.length} of {rows.length} strikes · highlighted row is nearest to the underlying.
             </p>
             {rows.length > 21 ? (
               <button type="button" className="kcli-mini-btn" onClick={() => setShowAll((value) => !value)}>
@@ -1747,7 +1747,7 @@ function BidsWorkspace() {
       {data ? (
         <div className="kcli-ws-foot">
           <span>
-            Source: {data.source || 'NSE'} · fetched {data.fetchedAt ? timeAgo(Date.parse(data.fetchedAt)) : '-'}
+            Fetched {data.fetchedAt ? timeAgo(Date.parse(data.fetchedAt)) : '-'}
           </span>
           {data.links?.[1] ? (
             <a className="kcli-ws-link" href={data.links[1].url} target="_blank" rel="noopener noreferrer">

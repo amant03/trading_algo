@@ -332,7 +332,7 @@ export function loadFundDetails(holderName: string): Promise<FundSchemeDetails |
       terDate: text(data.ter?.date),
       managers,
       allotmentDate: text(data.ssd?.allotment_date),
-      source: text(detail?.data_source) ?? 'AMFI via Tigzig',
+      source: text(detail?.data_source) ?? 'AMFI disclosures',
       fetchedAt: new Date().toISOString(),
       holdings: holdings?.holdings ?? [],
       holdingsMonth: holdings?.monthEnd ?? null,

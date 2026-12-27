@@ -100,7 +100,7 @@ export default function AttractiveScan({
       <div className="panel-title">
         <h3>Most attractive now</h3>
         <span className="hint">
-          {rankAsOf ? `live TV scan ${new Date(rankAsOf).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}` : 'scanning…'}
+          {rankAsOf ? `live scan ${new Date(rankAsOf).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}` : 'scanning…'}
           {' '}· score 0–100 = rating 35 + day 20 + week 10 + RSI 15 + volume 10 + value 10
         </span>
       </div>
@@ -143,7 +143,7 @@ export default function AttractiveScan({
         <div className="empty">{rankError} <button className="btn" style={{ marginLeft: 8 }} onClick={() => loadRank(rankMarket, rankSector, capFilter)}>Retry</button></div>
       ) : rankPool.length === 0 ? (
         <div className="empty">
-          {rankLoading ? 'Scanning TradingView…' : 'No stocks match those filters — loosen the sector or cap filter.'}
+          {rankLoading ? 'Scanning market…' : 'No stocks match those filters — loosen the sector or cap filter.'}
         </div>
       ) : (
         <>

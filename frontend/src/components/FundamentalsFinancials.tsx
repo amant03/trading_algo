@@ -172,7 +172,7 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
             <div className="stat"><div className="k">ROA</div><div className="v">{fmtUnit(financials.bank.roa, 'pct')}</div></div>
             <div className="stat"><div className="k">NPM</div><div className="v">{fmtUnit(financials.bank.npm, 'pct')}</div></div>
           </div>
-          <div className="hint" style={{ marginTop: 4 }}>NPA from the latest quarterly reporting · {financials.bank.source}</div>
+          <div className="hint" style={{ marginTop: 4 }}>NPA from the latest quarterly reporting</div>
         </div>
       )}
 

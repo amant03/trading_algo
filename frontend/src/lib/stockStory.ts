@@ -191,7 +191,7 @@ export function buildKeyIssues(
   if (bearish) {
     addIssue(issues, {
       text: clampText(bearish.title),
-      source: `Recent headline · ${bearish.source}`,
+      source: 'Recent headline',
       severity: 'low',
     });
   }

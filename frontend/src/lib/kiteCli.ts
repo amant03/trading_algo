@@ -1275,7 +1275,7 @@ async function runHistory(args: string[], flags: KiteFlags, ctx: KiteCliContext)
   const lines: KiteLine[] = [
     spanLine([
       { text: exchangeDisplay(split.symbol, split.exchange || 'NSE'), tone: 'accent' },
-      { text: `  ${range}  ${interval || 'daily'}  ${chart.source || 'relay'}  ${rows.length} rows`, tone: 'muted' },
+      { text: `  ${range}  ${interval || 'daily'}  ${rows.length} rows`, tone: 'muted' },
     ]),
   ];
   const widths = [17, 11, 11, 11, 11, 13];
@@ -1384,7 +1384,7 @@ async function runOption(sub: string[], flags: KiteFlags, ctx: KiteCliContext): 
   if (rows.length > shown.length) {
     lines.push(line(`Showing ${shown.length} of ${rows.length} strikes around the nearest strike. Add --limit 100 to widen.`, 'muted'));
   }
-  lines.push(line(`Source: ${payload.source || 'NSE'} - open interest and IV are exchange values.`, 'muted'));
+  lines.push(line('Open interest and IV are exchange values.', 'muted'));
   return emit(flags, lines, payload);
 }
 

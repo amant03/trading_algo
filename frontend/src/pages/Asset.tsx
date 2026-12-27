@@ -273,12 +273,12 @@ export default function Asset() {
             analysis={null}
             yahooFinancials={data.financials}
             global
-            title="Valuation history (Yahoo)"
+            title="Valuation history"
           />
         ) : (
           <section className="panel asset-stats">
             <div className="panel-title"><h3>Valuation history</h3></div>
-            <p className="hint">Yahoo does not publish annual statements for this instrument, so the price chart is the available history.</p>
+            <p className="hint">Annual statements are not available for this instrument, so the price chart is the available history.</p>
           </section>
         )
       ) : (

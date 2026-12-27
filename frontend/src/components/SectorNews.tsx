@@ -357,7 +357,6 @@ export default function SectorNews({ symbol }: { symbol: string }) {
                 <div className="news-headline">{a.title}</div>
               )}
               <div className="news-meta">
-                <span>{a.source}</span>
                 <SentimentBadge sentiment={classifySentiment(a.title)} />
                 <span>{new Date(a.publishedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}</span>
                 {a.kind === 'sector' ? (

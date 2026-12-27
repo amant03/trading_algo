@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadPerplexity, sourceHost, type PerplexitySnapshot, type PriceMovement } from '../lib/perplexity';
+import { loadPerplexity, type PerplexitySnapshot, type PriceMovement } from '../lib/perplexity';
 import Modal from './Modal';
 
 const MOVE_PREVIEW = 3;
@@ -22,7 +22,6 @@ function MovementList({ items }: { items: PriceMovement[] }) {
       {items.map((move, index) => {
         const pct = move.changePct;
         const tone = pct == null ? '' : pct >= 0 ? 'is-up' : 'is-down';
-        const sources = move.sources;
         return (
           <article key={`${move.date}-${index}`} className="movement-row">
             <div className="movement-head">
@@ -42,27 +41,6 @@ function MovementList({ items }: { items: PriceMovement[] }) {
               ) : null}
             </div>
             <p className="movement-text">{move.description}</p>
-            {sources.length ? (
-              <div className="movement-sources">
-                {sources.map((source) => (
-                  <a
-                    key={source.url}
-                    className="source-chip"
-                    href={source.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={source.title}
-                  >
-                    <img
-                      src={`https://www.google.com/s2/favicons?sz=32&domain=${sourceHost(source.url)}`}
-                      alt=""
-                      loading="lazy"
-                    />
-                    {sourceHost(source.url)}
-                  </a>
-                ))}
-              </div>
-            ) : null}
           </article>
         );
       })}
@@ -103,7 +81,6 @@ export default function NotablePriceMovement({ symbol }: { symbol: string }) {
     <section className="panel pp-panel" aria-labelledby="notable-movement-title">
       <div className="panel-title">
         <h3 id="notable-movement-title">Notable Price Movement</h3>
-        <span className="hint">source - Perplexity Finance</span>
       </div>
 
       {loading && !movements.length ? (

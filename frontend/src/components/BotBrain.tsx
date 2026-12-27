@@ -673,7 +673,7 @@ export default function BotBrain() {
                     <h4>{r.topic}</h4>
                     <p>{r.lesson}</p>
                     <div className="bb-research-rule"><b>Applied:</b> {r.appliedRule}</div>
-                    <a href={r.url} target="_blank" rel="noopener noreferrer">{r.source}</a>
+                    <a href={r.url} target="_blank" rel="noopener noreferrer">Read more</a>
                   </article>
                 ))}
               </div>
