@@ -18,7 +18,7 @@
   ],
   "functions": {
     "api/live.ts": { "maxDuration": 30 },
-    "api/chart.ts": { "maxDuration": 30 },
+    "api/chart.ts": { "maxDuration": 45 },
     "api/search.ts": { "maxDuration": 15 },
     "api/news.ts": { "maxDuration": 15 },
     "api/funda.ts": { "maxDuration": 30 },
@@ -28,9 +28,6 @@
     "api/attractive.ts": { "maxDuration": 30 },
     "api/techscreen.ts": { "maxDuration": 30 },
     "api/vibe.ts": { "maxDuration": 30 },
-    "api/options.ts": { "maxDuration": 30 },
-    "api/bids.ts": { "maxDuration": 30 },
-    "api/mf.ts": { "maxDuration": 15 },
     "api/macro.ts": { "maxDuration": 60, "includeFiles": "node_modules/pdf-parse/**" }
   },
   "headers": [
