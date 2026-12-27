@@ -3,6 +3,7 @@
 // and accepted RSS rows older than the 7-day window.
 import {
   buildNewsUniverse,
+  buildScrapeTasks,
   isFreshNews,
   isValidNewsSymbol,
   normalizeNewsTitle,
@@ -88,5 +89,27 @@ assert(!universe.has('08ABB') && !universe.has('DEBTY'), 'BSE mutual-fund/debt s
 assert(universe.get('SECTORX') === 'Sector Mapped Ltd', 'sector-mapped code keeps its listing name');
 assert(universe.get('TESTSYM') === 'TESTSYM', 'sector-only code falls back to the symbol');
 assert(isValidNewsSymbol('M&M') && !isValidNewsSymbol('bad sym'), 'symbol validation');
+
+// Batched scraping: every stock is covered, big caps stay individual, and the
+// request count drops from 2/symbol to 2/task.
+const scrapeSyms: Array<[string, string]> = [
+  ['RELIANCE', 'Reliance Industries Limited'],
+  ['MAHABANK', 'Bank of Maharashtra'],
+  ['FIVESTAR', 'Five-Star Business Finance Limited'],
+  ['ABC', 'ABC'],
+  ['DEF', 'Def Ltd'],
+  ['GHI', 'Ghi Industries'],
+];
+const tasks = buildScrapeTasks(scrapeSyms, { individual: new Set(['RELIANCE']), batchSize: 2 });
+assert(tasks.length === 4, `expected 1 individual + 3 batches, got ${tasks.length}`);
+assert(tasks[0].symbols.length === 1 && tasks[0].symbols[0][0] === 'RELIANCE', 'big cap stays individual');
+assert(tasks.every((t) => t.queries.length === 2), 'each task runs normal + legal query');
+assert(tasks.flatMap((t) => t.symbols.map((s) => s[0])).length === scrapeSyms.length, 'no symbol dropped');
+assert(tasks[1].queries[0].includes('"Bank of Maharashtra" OR "MAHABANK"'), 'batch query includes name and symbol');
+assert(tasks[1].queries[0].includes(' OR '), 'batch query ORs companies');
+assert(tasks[2].queries[0].includes('"ABC"') && !tasks[2].queries[0].includes('"ABC" OR "ABC"'), 'symbol-only names stay single');
+assert(tasks[2].queries[0].includes('"Def Ltd" OR "DEF"'), 'short name gets symbol fallback');
+const allTasks = buildScrapeTasks(scrapeSyms, { individual: new Set<string>(), batchSize: 100 });
+assert(allTasks.length === 1, 'batch size 100 covers all in one task');
 
 console.log('news-core: ok');

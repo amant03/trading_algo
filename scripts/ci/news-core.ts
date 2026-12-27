@@ -92,3 +92,58 @@ export function buildNewsUniverse(sources: NewsUniverseSources): Map<string, str
 
   return new Map([...picked.entries()].sort((a, b) => a[0].localeCompare(b[0])));
 }
+
+export interface ScrapeTask {
+  /** [symbol, company name] pairs covered by this task (one or a small batch). */
+  symbols: Array<[string, string]>;
+  queries: string[];
+}
+
+function quoteTerm(value: string): string {
+  return `"${value.replace(/"/g, ' ').trim()}"`;
+}
+
+/**
+ * Google News RSS query per stock is ~10k requests for the full listed
+ * universe, which trips Google's rate limit from datacenter IPs. Group small
+ * caps into OR batches (each result is re-matched to every symbol in the
+ * batch with the strict title relevance check) while the most-covered large
+ * caps keep their own query so they are never crowded out by the 100-item RSS
+ * cap. Every task issues the normal-news query and the legal/regulatory query.
+ */
+export function buildScrapeTasks(
+  symbols: Array<[string, string]>,
+  options: { individual?: Set<string>; batchSize?: number } = {},
+): ScrapeTask[] {
+  const individual = options.individual ?? new Set<string>();
+  const batchSize = Math.max(1, Math.floor(options.batchSize ?? 8) || 8);
+  const personal: Array<[string, string]> = [];
+  const grouped: Array<[string, string]> = [];
+  for (const entry of symbols) {
+    if (individual.has(entry[0])) personal.push(entry);
+    else grouped.push(entry);
+  }
+  const chunks: Array<Array<[string, string]>> = personal.map((entry) => [entry]);
+  for (let i = 0; i < grouped.length; i += batchSize) chunks.push(grouped.slice(i, i + batchSize));
+
+  return chunks.map((chunk) => {
+    const terms: string[] = [];
+    for (const [sym, name] of chunk) {
+      const cleanName = name && name.toUpperCase() !== sym ? name : '';
+      if (cleanName) {
+        const nameTerm = quoteTerm(cleanName);
+        if (!terms.includes(nameTerm)) terms.push(nameTerm);
+      }
+      const symTerm = quoteTerm(sym);
+      if (!terms.includes(symTerm)) terms.push(symTerm);
+    }
+    const subject = terms.join(' OR ');
+    return {
+      symbols: chunk,
+      queries: [
+        `${subject} stock news NSE when:7d`,
+        `${subject} NSE fraud OR scam OR law suit OR SEBI OR CBI OR ED OR court OR FIR OR investigation OR penalty when:7d`,
+      ],
+    };
+  });
+}
