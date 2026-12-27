@@ -4,6 +4,7 @@ import {
   formatPct,
   loadOwnership,
   ownershipChange,
+  type OwnershipInvestor,
   type OwnershipQuarterChange,
   type OwnershipSnapshot,
 } from '../lib/shareholding';
@@ -15,6 +16,7 @@ import {
   stockActivity,
   type InstitutionalStock,
 } from '../lib/institutionalActivity';
+import { fundPageHref, isMutualFundName } from '../lib/funds';
 
 interface Props {
   symbol: string;
@@ -45,13 +47,104 @@ function activityMatches(change: OwnershipQuarterChange, stock: InstitutionalSto
   return !stock.from || !change.from || norm(stock.from) === norm(change.from);
 }
 
+function NamedHolders({
+  symbol,
+  investors,
+}: {
+  symbol: string;
+  investors: OwnershipInvestor[];
+}) {
+  const groups = (['fii', 'dii'] as const).map((kind) => {
+    const rows = investors
+      .filter((investor) => investor.kind === kind && investor.latest !== null)
+      .sort((a, b) => Math.abs(b.deltaPp ?? 0) - Math.abs(a.deltaPp ?? 0) || (b.latest ?? 0) - (a.latest ?? 0));
+    return { kind, rows };
+  });
+
+  return (
+    <div className="ow-named">
+      <div className="ow-named-head">
+        <span className="ow-named-title">Named holders · who bought or sold</span>
+        <a
+          className="ow-mf-link"
+          href={fundPageHref({ symbol })}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Mutual funds holding {symbol}
+        </a>
+      </div>
+      {investors.length === 0 ? (
+        <p className="ow-named-empty">
+          Named FII/DII buyer and seller detail is not available for this filing right now.
+        </p>
+      ) : (
+        <div className="ow-named-grid">
+          {groups.map(({ kind, rows }) => (
+            <div className="ow-named-col" key={kind}>
+              <div className="ow-named-col-head">
+                <span>{kind === 'fii' ? 'FIIs' : 'DIIs'}</span>
+                <small>{rows.length ? `${rows.length} disclosed` : 'No named holder'}</small>
+              </div>
+              {rows.map((investor) => {
+                const delta = investor.deltaPp;
+                const label =
+                  delta !== null && delta > 0.005
+                    ? 'Bought'
+                    : delta !== null && delta < -0.005
+                      ? 'Sold'
+                      : delta !== null
+                        ? 'Unchanged'
+                        : 'Disclosed';
+                const mutualFund = kind === 'dii' && isMutualFundName(investor.name);
+                const nameNode = mutualFund ? (
+                  <a
+                    href={fundPageHref({ symbol, fund: investor.name })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open mutual fund details in a new tab"
+                  >
+                    {investor.name}
+                  </a>
+                ) : (
+                  <span title={investor.name}>{investor.name}</span>
+                );
+                return (
+                  <div className="ow-holder-row" key={`${kind}-${investor.name}`}>
+                    <div className="ow-holder-name">{nameNode}</div>
+                    <div className="ow-holder-figures">
+                      <b className="mono">{formatPct(investor.latest)}</b>
+                      <small className={delta !== null && delta > 0.005 ? 'up' : delta !== null && delta < -0.005 ? 'down' : ''}>
+                        {label}
+                        {delta !== null ? ` ${fmtPp(delta)}` : ''}
+                      </small>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="ow-named-note">
+        Latest quarter vs prior quarter, for holders at or above 1% of equity. A missing name can mean the stake fell
+        below 1%, not necessarily a sale.
+      </p>
+    </div>
+  );
+}
+
 function OwnershipChangeBlock({
+  symbol,
   change,
   activity,
+  investors,
   source,
 }: {
+  symbol: string;
   change: OwnershipQuarterChange;
   activity: InstitutionalStock | null;
+  investors: OwnershipInvestor[];
   source?: string | null;
 }) {
   const matches = activityMatches(change, activity);
@@ -138,6 +231,7 @@ function OwnershipChangeBlock({
           'No material ownership category changed in the quarter.'
         )}
       </p>
+      <NamedHolders symbol={symbol} investors={investors} />
       <p className="ow-change-note">
         Quarterly shareholding filing.{' '}
         {matches && activity
@@ -211,6 +305,15 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
       <div className="panel-title">
         <h3>Shareholding pattern</h3>
         <div className="shp-head-right">
+          <a
+            className="shp-mf-link"
+            href={fundPageHref({ symbol })}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open mutual funds holding this company in a new tab"
+          >
+            Mutual funds
+          </a>
           <span className="hint">{latest ? `Quarterly · ${latest.label}` : 'Quarterly'}</span>
           {total > PREVIEW_QUARTERS && (
             <button type="button" className="shp-toggle" onClick={() => setShowAll((value) => !value)}>
@@ -249,7 +352,13 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
           )}
 
           {change ? (
-            <OwnershipChangeBlock change={change} activity={activity} source={data.source} />
+            <OwnershipChangeBlock
+              symbol={symbol}
+              change={change}
+              activity={activity}
+              investors={data.investors ?? []}
+              source={data.source}
+            />
           ) : (
             <p className="ow-change ow-change-empty">
               Last quarter FII/DII change is not on file yet. Two consecutive quarterly filings are needed.

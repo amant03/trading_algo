@@ -306,6 +306,14 @@ export function pageMeta(pathname: string): PageMeta {
       path,
     };
   }
+  if (path === '/funds') {
+    return {
+      title: 'Mutual Fund Holdings & Details | TradeAlgo',
+      description: 'Mutual-fund schemes invested in a company, with AUM, portfolio holdings, expense ratio and fund details.',
+      path,
+      noindex: true,
+    };
+  }
   const known = STATIC[path];
   if (!known) {
     return {

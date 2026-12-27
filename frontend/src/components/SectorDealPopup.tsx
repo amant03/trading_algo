@@ -11,6 +11,7 @@ import {
   type SectorDealTarget,
 } from '../lib/namedDeals';
 import type { InstitutionalActivity } from '../lib/institutionalActivity';
+import { fundPageHref, isMutualFundName } from '../lib/funds';
 import './SectorDealPopup.css';
 
 function isSamePrint(a: NamedDeal, b: NamedDeal): boolean {
@@ -49,7 +50,20 @@ function DealRows({
               {dealDate(deal.date)}
               <small>{deal.type === 'block' ? 'Block' : 'Bulk'}</small>
             </span>
-            <span className="deal-client" title={deal.client}>{deal.client}</span>
+            <span className="deal-client" title={deal.client}>
+              {deal.category === 'DII' && isMutualFundName(deal.client) ? (
+                <a
+                  href={fundPageHref({ symbol: deal.symbol, amc: deal.client })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open mutual fund details in a new tab"
+                >
+                  {deal.client}
+                </a>
+              ) : (
+                deal.client
+              )}
+            </span>
             {showCategory ? <span className={`named-cat ${deal.category.toLowerCase()}`}>{deal.category}</span> : null}
             <span className="deal-qty mono">{fmtQty(deal.qty)}</span>
             <span

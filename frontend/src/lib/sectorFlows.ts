@@ -151,34 +151,36 @@ export function rankSectors(
   kind: 'fii' | 'dii',
   side: SectorSide,
   limit = 4,
-): { rows: SectorFlow[]; label: string } {
+): { rows: SectorFlow[]; label: string; side: SectorSide } {
   const sorted = [...window.sectors].sort((a, b) => sectorValue(b, kind) - sectorValue(a, kind));
+  if (!sorted.length) return { rows: [], label: side === 'buy' ? 'Bought' : 'Sold', side };
   if (side === 'buy') {
     const positives = sorted.filter((sector) => sectorValue(sector, kind) > 0);
     return positives.length
-      ? { rows: positives.slice(0, limit), label: 'Bought' }
-      : { rows: sorted.slice(0, limit), label: 'Smallest outflows' };
+      ? { rows: positives.slice(0, limit), label: 'Bought', side: 'buy' }
+      : { rows: sorted.slice(0, limit), label: 'Smallest outflows', side: 'sell' };
   }
   const negatives = sorted.filter((sector) => sectorValue(sector, kind) < 0).reverse();
   return negatives.length
-    ? { rows: negatives.slice(0, limit), label: 'Sold' }
-    : { rows: sorted.slice(-limit).reverse(), label: 'Smallest inflows' };
+    ? { rows: negatives.slice(0, limit), label: 'Sold', side: 'sell' }
+    : { rows: sorted.slice(-limit).reverse(), label: 'Smallest inflows', side: 'buy' };
 }
 
 export function topReported(
   period: ReportedPeriod,
   side: SectorSide,
   limit = 4,
-): { rows: ReportedSector[]; label: string } {
+): { rows: ReportedSector[]; label: string; side: SectorSide } {
   const sorted = [...period.sectors].sort((a, b) => b.netCr - a.netCr);
+  if (!sorted.length) return { rows: [], label: side === 'buy' ? 'Bought' : 'Sold', side };
   if (side === 'buy') {
     const positives = sorted.filter((sector) => sector.netCr > 0);
     return positives.length
-      ? { rows: positives.slice(0, limit), label: 'Bought' }
-      : { rows: sorted.slice(0, limit), label: 'Smallest outflows' };
+      ? { rows: positives.slice(0, limit), label: 'Bought', side: 'buy' }
+      : { rows: sorted.slice(0, limit), label: 'Smallest outflows', side: 'sell' };
   }
   const negatives = sorted.filter((sector) => sector.netCr < 0).reverse();
   return negatives.length
-    ? { rows: negatives.slice(0, limit), label: 'Sold' }
-    : { rows: sorted.slice(-limit).reverse(), label: 'Smallest inflows' };
+    ? { rows: negatives.slice(0, limit), label: 'Sold', side: 'sell' }
+    : { rows: sorted.slice(-limit).reverse(), label: 'Smallest inflows', side: 'buy' };
 }

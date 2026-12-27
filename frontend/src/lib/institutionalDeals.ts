@@ -36,17 +36,17 @@ function round(value: number, digits = 2): number {
 }
 
 /**
- * Largest named deals for one institution and side inside the recent NSE
+ * All named deals for one institution and side inside the recent NSE
  * bulk/block deal window. The exchange only names counterparties for large
  * deals, so this is a daily large-deal view — not a full stock-level holding
- * change (which is only disclosed in quarterly filings).
+ * change (which is only disclosed in quarterly filings). Callers paginate the
+ * sorted list.
  */
 export function selectNamedDeals(
   artifact: NamedDealsArtifact | null | undefined,
   kind: Institution,
   side: MoveSide,
   sessions = 5,
-  limit = 8,
 ): DealSelection {
   const window = recentDealWindow(artifact, sessions);
   if (!artifact || !window.dates.length) {
@@ -73,8 +73,31 @@ export function selectNamedDeals(
   const totalValueCr = round(rows.reduce((sum, deal) => sum + (Number.isFinite(deal.valueCr) ? deal.valueCr : 0), 0));
   return {
     window,
-    deals: rows.slice(0, Math.max(0, limit)),
+    deals: rows,
     totalCount: rows.length,
     totalValueCr,
+  };
+}
+
+export interface DealPage<T> {
+  rows: T[];
+  page: number;
+  pageCount: number;
+  from: number;
+  to: number;
+}
+
+/** Slice a sorted deal list into one page and clamp the requested page. */
+export function pageDeals<T>(rows: readonly T[], page: number, pageSize: number): DealPage<T> {
+  const size = Math.max(1, Math.floor(pageSize));
+  const pageCount = Math.max(1, Math.ceil(rows.length / size));
+  const current = Math.min(Math.max(1, Math.floor(page) || 1), pageCount);
+  const start = (current - 1) * size;
+  return {
+    rows: rows.slice(start, start + size),
+    page: current,
+    pageCount,
+    from: rows.length ? start + 1 : 0,
+    to: Math.min(rows.length, start + size),
   };
 }

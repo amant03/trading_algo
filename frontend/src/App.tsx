@@ -23,6 +23,7 @@ const Sectors = lazy(() => import('./pages/Sectors'));
 const SectorDetail = lazy(() => import('./pages/SectorDetail'));
 const RatioTest = lazy(() => import('./pages/RatioTest'));
 const Stock = lazy(() => import('./pages/Stock'));
+const Funds = lazy(() => import('./pages/Funds'));
 const AssetDetail = lazy(() => import('./pages/Asset'));
 const Trading = lazy(() => import('./pages/Trading'));
 const Algorithms = lazy(() => import('./pages/Algorithms'));
@@ -105,6 +106,7 @@ export default function App() {
               <Route path="/learn/:moduleSlug" element={<LearnModulePage />} />
               <Route path="/learn/:moduleSlug/:chapterSlug" element={<LearnChapterPage />} />
               <Route path="/stock/:symbol" element={<Stock />} />
+              <Route path="/funds" element={<Funds />} />
               <Route path="/asset/:symbol" element={<AssetDetail />} />
               <Route path="/trading" element={<RequireAuth><Trading /></RequireAuth>} />
               <Route path="/algorithms" element={<RequireAuth><Algorithms /></RequireAuth>} />
