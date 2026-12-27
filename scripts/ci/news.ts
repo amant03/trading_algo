@@ -56,6 +56,20 @@ const INDIVIDUAL_TOP = Math.max(0, Number(process.env.NEWS_INDIVIDUAL_TOP ?? 250
 const US_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
+// Quick-news publisher feeds fetched directly in addition to Google News.
+// They publish market headlines minutes before Google News indexes them and
+// the strict per-symbol matcher assigns each headline to its companies.
+const DIRECT_FEEDS: Array<{ name: string; url: string }> = [
+  { name: 'Economic Times Markets', url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms' },
+  { name: 'Economic Times Stocks', url: 'https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms' },
+  { name: 'Moneycontrol', url: 'https://www.moneycontrol.com/rss/latestnews.xml' },
+  { name: 'Moneycontrol Markets', url: 'https://www.moneycontrol.com/rss/marketreports.xml' },
+  { name: 'Business Standard Markets', url: 'https://www.business-standard.com/rss/markets-106.rss' },
+  { name: 'Livemint Markets', url: 'https://www.livemint.com/rss/markets' },
+  { name: 'NDTV Profit', url: 'https://feeds.feedburner.com/ndtvprofit-latest' },
+  { name: 'CNBC-TV18 Markets', url: 'https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml' },
+];
+
 interface Article {
   title: string;
   source: string;
@@ -63,7 +77,7 @@ interface Article {
   url: string;
   publishedAt: string; // ISO
   symbol: string;
-  /** Set for posts collected from X (scripts/ci/x-news.ts). */
+  /** Set for posts collected from X (channel timelines or public X search). */
   via?: 'x';
   handle?: string;
 }
@@ -75,6 +89,12 @@ interface ScrapeStats {
   fetched: number;
   failedSymbols: number;
   failedSymbolsSample: string[];
+  xSearchFetched: number;
+  xSearchMatched: number;
+  directFeedsOk: number;
+  directFeedsFailed: number;
+  directFetched: number;
+  directMatched: number;
 }
 
 interface RssResult {
@@ -84,6 +104,7 @@ interface RssResult {
 
 function decode(s: string): string {
   return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -112,7 +133,7 @@ function backoffMs(attempt: number): number {
 // company token. Any-token matching is what put Bajaj Finance stories into
 // Bajaj Auto's bucket.
 
-function parseRss(xml: string): Article[] {
+function parseRss(xml: string, defaultSource = 'Google News'): Article[] {
   const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
   const out: Article[] = [];
   for (const it of items) {
@@ -124,12 +145,16 @@ function parseRss(xml: string): Article[] {
     const raw = decode(titleM[1].trim());
     if (!raw) continue;
     const parsedDate = dateM ? new Date(dateM[1]) : new Date();
+    const source = srcM ? decode(srcM[1].trim()) : defaultSource;
+    const isX = source.trim().toLowerCase() === 'x';
+    const cleanTitle = raw.replace(/^Top Stories\s*/, '').replace(/\s+-\s+X$/i, '').trim();
     out.push({
-      title: raw.replace(/^Top Stories\s*/, ''),
-      source: srcM ? decode(srcM[1].trim()) : 'Google News',
-      url: linkM[1].trim(),
+      title: cleanTitle,
+      source: isX ? 'X' : source,
+      url: decode(linkM[1]).trim(),
       publishedAt: Number.isFinite(parsedDate.getTime()) ? parsedDate.toISOString() : new Date().toISOString(),
       symbol: '',
+      ...(isX ? { via: 'x' as const } : {}),
     });
   }
   return out;
@@ -159,6 +184,33 @@ async function fetchRss(query: string): Promise<RssResult> {
       return { rows: parseRss(xml), ok: true };
     } catch {
       if (attempt < RSS_ATTEMPTS) {
+        await sleep(backoffMs(attempt));
+        continue;
+      }
+      return { rows: [], ok: false };
+    }
+  }
+  return { rows: [], ok: false };
+}
+
+async function fetchPublisherFeed(feed: { name: string; url: string }): Promise<RssResult> {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const res = await fetch(feed.url, {
+        headers: { 'User-Agent': US_UA, Accept: 'application/rss+xml,application/xml,text/xml,*/*' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        if (attempt < 2) {
+          await sleep(backoffMs(attempt));
+          continue;
+        }
+        return { rows: [], ok: false };
+      }
+      const rows = parseRss(await res.text(), feed.name).filter((a) => /^https?:\/\//i.test(a.url));
+      return { rows, ok: true };
+    } catch {
+      if (attempt < 2) {
         await sleep(backoffMs(attempt));
         continue;
       }
@@ -266,6 +318,12 @@ async function main(): Promise<void> {
     fetched: 0,
     failedSymbols: 0,
     failedSymbolsSample: [],
+    xSearchFetched: 0,
+    xSearchMatched: 0,
+    directFeedsOk: 0,
+    directFeedsFailed: 0,
+    directFetched: 0,
+    directMatched: 0,
   };
   let cursor = 0;
   const worker = async () => {
@@ -277,6 +335,7 @@ async function main(): Promise<void> {
       let okQueries = 0;
       for (const q of task.queries) {
         stats.queries += 1;
+        const isXQuery = q.startsWith('site:x.com');
         const res = await fetchRss(q);
         if (!res.ok) {
           stats.failedQueries += 1;
@@ -284,10 +343,12 @@ async function main(): Promise<void> {
           okQueries += 1;
           if (!res.rows.length) stats.emptyQueries += 1;
           stats.fetched += res.rows.length;
+          if (isXQuery) stats.xSearchFetched += res.rows.length;
           for (const a of res.rows) {
             for (const [sym, name] of task.symbols) {
               if (!isStockArticleTitle(a.title, sym, name)) continue;
               pushTo(sym, a);
+              if (isXQuery) stats.xSearchMatched += 1;
             }
           }
         }
@@ -302,6 +363,25 @@ async function main(): Promise<void> {
     }
   };
   await Promise.all(Array.from({ length: Math.min(POOL_SIZE, tasks.length) }, worker));
+
+  // ---- direct publisher RSS feeds (quick headlines across platforms) ------
+  const symbolIndex = buildSymbolIndex(wanted);
+  await Promise.all(
+    DIRECT_FEEDS.map(async (feed) => {
+      const res = await fetchPublisherFeed(feed);
+      if (res.ok) stats.directFeedsOk += 1;
+      else stats.directFeedsFailed += 1;
+      stats.directFetched += res.rows.length;
+      for (const a of res.rows) {
+        if (!isFreshNews(a.publishedAt, cutoff)) continue;
+        const symbols = matchSymbolsForText(a.title, wanted, symbolIndex);
+        for (const sym of symbols) {
+          pushTo(sym, a);
+          stats.directMatched += 1;
+        }
+      }
+    }),
+  );
 
   // ---- X (Twitter) breaking posts -----------------------------------------
   // Major business channels post on X first; Google News often never carries
@@ -320,7 +400,7 @@ async function main(): Promise<void> {
           // ignore corrupt previous file
         }
       }
-      const index = buildSymbolIndex(wanted);
+      const index = symbolIndex;
       // Recompute carried-over matches so matcher fixes apply immediately
       // instead of lingering for the rest of the 7-day window.
       if (wanted.size) {
@@ -381,6 +461,20 @@ async function main(): Promise<void> {
 
   const nowIso = new Date().toISOString();
   const fullCoverage = allSymbols.length > 0 && symbols.length >= allSymbols.length;
+  const sourceSet = new Set<string>();
+  let xSymbols = 0;
+  let xArticles = 0;
+  for (const rows of Object.values(items)) {
+    let hasX = false;
+    for (const row of rows) {
+      sourceSet.add(row.source);
+      if (row.via === 'x') {
+        hasX = true;
+        xArticles += 1;
+      }
+    }
+    if (hasX) xSymbols += 1;
+  }
   const meta = {
     totalSymbols: allSymbols.length,
     checkedSymbols: symbols.length,
@@ -402,6 +496,15 @@ async function main(): Promise<void> {
     failedSymbolsSample: stats.failedSymbolsSample,
     xFetched,
     xMatched,
+    xSearchFetched: stats.xSearchFetched,
+    xSearchMatched: stats.xSearchMatched,
+    xArticles,
+    xSymbols,
+    directFeedsOk: stats.directFeedsOk,
+    directFeedsFailed: stats.directFeedsFailed,
+    directFetched: stats.directFetched,
+    directMatched: stats.directMatched,
+    distinctSources: sourceSet.size,
     durationMs: Date.now() - startedAt,
   };
 
@@ -422,7 +525,7 @@ async function main(): Promise<void> {
   );
 
   console.log(
-    `news: ${Object.keys(items).length} symbols with news (live fetched=${stats.fetched}, tasks=${tasks.length}, checked ${symbols.length}/${allSymbols.length} symbols cursor ${startCursor}->${nextCursor}, failedQueries=${stats.failedQueries}/${stats.queries}, failedSymbols=${stats.failedSymbols}), 7-day window, max ${PER_SYMBOL}/symbol; x: fetched=${xFetched} matched=${xMatched}`,
+    `news: ${Object.keys(items).length} symbols with news (live fetched=${stats.fetched}, tasks=${tasks.length}, checked ${symbols.length}/${allSymbols.length} symbols cursor ${startCursor}->${nextCursor}, failedQueries=${stats.failedQueries}/${stats.queries}, failedSymbols=${stats.failedSymbols}, sources=${sourceSet.size}), 7-day window, max ${PER_SYMBOL}/symbol; x: timeline=${xFetched}/${xMatched}, search=${stats.xSearchFetched}/${stats.xSearchMatched}, symbols=${xSymbols}; feeds: ${stats.directFeedsOk}/${DIRECT_FEEDS.length} feeds, ${stats.directMatched} matches`,
   );
 }
 

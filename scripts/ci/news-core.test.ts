@@ -103,7 +103,8 @@ const scrapeSyms: Array<[string, string]> = [
 const tasks = buildScrapeTasks(scrapeSyms, { individual: new Set(['RELIANCE']), batchSize: 2 });
 assert(tasks.length === 4, `expected 1 individual + 3 batches, got ${tasks.length}`);
 assert(tasks[0].symbols.length === 1 && tasks[0].symbols[0][0] === 'RELIANCE', 'big cap stays individual');
-assert(tasks.every((t) => t.queries.length === 2), 'each task runs normal + legal query');
+assert(tasks.every((t) => t.queries.length === 3), 'each task runs normal + legal + X query');
+assert(tasks.every((t) => t.queries[2].startsWith('site:x.com (')), 'X query searches x.com publicly');
 assert(tasks.flatMap((t) => t.symbols.map((s) => s[0])).length === scrapeSyms.length, 'no symbol dropped');
 assert(tasks[1].queries[0].includes('"Bank of Maharashtra" OR "MAHABANK"'), 'batch query includes name and symbol');
 assert(tasks[1].queries[0].includes(' OR '), 'batch query ORs companies');

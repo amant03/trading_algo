@@ -143,6 +143,9 @@ export function buildScrapeTasks(
       queries: [
         `${subject} stock news NSE when:7d`,
         `${subject} NSE fraud OR scam OR law suit OR SEBI OR CBI OR ED OR court OR FIR OR investigation OR penalty when:7d`,
+        // Latest quick posts from X/Twitter, indexed publicly by Google News.
+        // Works for every stock without a logged-in X session or bearer token.
+        `site:x.com (${subject}) when:7d`,
       ],
     };
   });

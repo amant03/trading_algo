@@ -172,13 +172,8 @@ jobs:
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json \
             -o frontend/public/perplexity-finance.json || echo "no previous Perplexity sections"
 
-      # ---- market-hours news only (no DB / services / fundamentals) -------
-      - name: Refresh per-stock news (market hours)
-        if: env.MODE == 'news'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/news.ts
-        env:
-          NEWS_MAX_SYMBOLS: '1000'
-          NEWS_POOL_SIZE: '10'
+      # ---- market-hours updates (no DB / services / fundamentals) ---------
+      # News + sector news are owned by the dedicated news-scrape.yml workflow.
 
       - name: Pre-stage paper state (market hours)
         if: env.MODE == 'news'
@@ -223,14 +218,6 @@ jobs:
       - name: Global context (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/global-context.ts
-
-      # Must run AFTER the pre-stage curl above. That curl restores the previous
-      # sector-news.json so a skipped run cannot wipe it, and running this
-      # earlier lets the curl replace the fresh file with the stale snapshot
-      # (the file was stuck on 2026-09-28 while news.json kept updating).
-      - name: Sector news (market hours)
-        if: env.MODE == 'news'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-news.ts
 
       - name: Data health report (market hours)
         if: env.MODE == 'news'
@@ -397,18 +384,9 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/management.ts
 
-      # Per-stock news for a rotating slice of the whole covered set (Google
-      # News RSS), merged with the previous 7-day window into
-      # frontend/public/news.json. Market-hours runs advance the same cursor,
-      # so every stock refreshes roughly daily.
-      - name: Refresh per-stock news (deep run)
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/news.ts
-        env:
-          # Covers the full listed-equity universe (~5,200 symbols) every day;
-          # the persisted cursor still resets after a full pass.
-          NEWS_MAX_SYMBOLS: '8000'
-          NEWS_POOL_SIZE: '10'
+      # Per-stock news (Google News, X/Twitter, publisher feeds) and sector news
+      # are refreshed hourly by the dedicated .github/workflows/news-scrape.yml
+      # workflow; this pipeline carries the latest published files through.
 
       # Signal history: runs all 8 strategies on daily bars for every covered
       # stock and writes frontend/public/signals.json. No DB dependency —
@@ -526,12 +504,6 @@ jobs:
       - name: Sector map (daily)
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sectors.ts
-
-      # Same daily refresh as per-stock news. After the pre-stage curl so the
-      # fresh sector-news.json is what gets committed, not the previous snapshot.
-      - name: Sector news (daily)
-        if: env.MODE == 'full'
-        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-news.ts
 
       # Paper trading: 5 classic strategies on a ₹1,00,000 virtual account,
       # advanced one trading day per run (see scripts/ci/paper.ts).
