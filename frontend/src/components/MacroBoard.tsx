@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import Modal from './Modal';
+import ComparisonChartModal from './ComparisonChartModal';
 import { fmt, fmtPct, cls } from '../format';
 import { macroSummary, readMacro, type MacroMoves } from '../lib/macroRead';
 
@@ -7,6 +8,7 @@ interface MacroQuote {
   id: string;
   name: string;
   group: 'Crude oil' | 'Bullion' | 'Metals' | 'Currency';
+  ticker?: string;
   unit: string;
   price: number;
   changePct: number;
@@ -32,6 +34,7 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
   const [quotes, setQuotes] = useState<MacroQuote[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [chartQuote, setChartQuote] = useState<MacroQuote | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -70,14 +73,21 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
             {quotes == null && <div className="dim">Loading commodity quotes…</div>}
             {err && <div className="empty">{err}</div>}
             {(quotes ?? []).map((q) => (
-              <div className="mb-quote" key={q.id}>
+              <button
+                type="button"
+                className="mb-quote mb-quote-btn"
+                key={q.id}
+                onClick={() => setChartQuote(q)}
+                title={`Compare ${q.name} with Nifty 50`}
+                aria-label={`Show ${q.name} vs Nifty 50 correlation chart`}
+              >
                 <span>{q.name}</span>
                 <b className="mono">{fmt(q.price)}</b>
                 <small>
                   <span className={q.changePct >= 0 ? 'up' : 'down'}>{fmtPct(q.changePct)}</span>
                   <span className="dim"> · {q.unit}</span>
                 </small>
-              </div>
+              </button>
             ))}
           </div>
           <div className="mb-action">
@@ -95,6 +105,9 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
       <Modal open={open} onClose={() => setOpen(false)} title="Commodities & correlation" className="mb-modal">
         <section className="mb-block">
           <h3>Benchmark quotes</h3>
+          <p className="mb-note" style={{ marginTop: 0, marginBottom: 10 }}>
+            Click any benchmark to see how it moved against the Nifty 50 over the same period.
+          </p>
           {quotes == null && <div className="dim">Loading commodity quotes…</div>}
           {err && <div className="empty">{err}</div>}
           {quotes?.length ? (
@@ -118,7 +131,16 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
                       </tr>
                       {rows.map((q) => (
                         <tr key={q.id}>
-                          <td>{q.name}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="mb-benchmark-link"
+                              onClick={() => setChartQuote(q)}
+                              title={`Compare ${q.name} with Nifty 50`}
+                            >
+                              {q.name}
+                            </button>
+                          </td>
                           <td className="mono">{fmt(q.price)}</td>
                           <td className={`mono ${q.changePct >= 0 ? 'up' : 'down'}`}>{fmtPct(q.changePct)}</td>
                           <td className="mono mb-unit">{q.unit}</td>
@@ -161,6 +183,16 @@ export default function MacroBoard({ niftyPct }: { niftyPct: number | null }) {
           Direct desk reads, not a fitted model. These are the usual relationships, not a forecast.
         </p>
       </Modal>
+
+      <ComparisonChartModal
+        open={Boolean(chartQuote)}
+        onClose={() => setChartQuote(null)}
+        title={chartQuote ? `${chartQuote.name} vs Nifty 50` : 'Commodity vs Nifty 50'}
+        eyebrow="Commodity & correlation"
+        primary={chartQuote ? { name: chartQuote.name, symbol: chartQuote.ticker ?? chartQuote.id, global: true } : null}
+        secondary={{ name: 'Nifty 50', symbol: '^NSEI', global: true }}
+        note="Both series are rebased to 100 at the start of the selected window. A positive correlation means the commodity and Nifty tended to rise and fall together; a negative correlation means they tended to move opposite."
+      />
     </>
   );
 }

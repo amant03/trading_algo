@@ -27,6 +27,7 @@ import DocumentsPanel from '../components/DocumentsPanel';
 import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
 import FundamentalCharts from '../components/FundamentalCharts';
+import CommodityLinkagePanel from '../components/CommodityLinkagePanel';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import InfoTip from '../components/InfoTip';
@@ -1214,6 +1215,7 @@ export default function Stock() {
           </div>
           {!indexPage && (
             <>
+          <CommodityLinkagePanel symbol={upper} />
           <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
           <RatioCharts symbol={upper} />
           <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
