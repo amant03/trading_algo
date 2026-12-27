@@ -412,6 +412,7 @@ export async function fetchChart(
     : indexTicker
       ? [indexTicker]
       : [yahooTicker(symbol), `${symbol}.BO`];
+  let best: OHLCV[] | null = null;
   for (const ticker of tickers) {
     const qs =
       `/v8/finance/chart/${encodeURIComponent(ticker)}` +
@@ -419,9 +420,16 @@ export async function fetchChart(
       `&includePrePost=false&events=div%2Csplit&lang=en-IN&region=IN`;
     const body = await yahooJson<ChartBody>(qs);
     const parsed = rowsFromChart(body);
-    if (parsed) return global ? parsed.rows : filterIstSession(parsed.rows, range);
+    if (!parsed) continue;
+    const rows = global ? parsed.rows : filterIstSession(parsed.rows, range);
+    if (!rows.length) continue;
+    if (!best || rows.length > best.length) best = rows;
+    // Yahoo can answer a daily/weekly range for a newly listed NSE symbol
+    // with one synthesized "current day" row. Keep looking for the exchange
+    // with the real series (usually BSE) instead of returning a one-bar chart.
+    if (best.length > 1) return best;
   }
-  return null;
+  return best;
 }
 
 function quoteFromMeta(symbol: string, meta: Record<string, unknown>): LiveQuote | null {
@@ -591,8 +599,14 @@ async function fetchChartWithFallback(
   interval: string,
   global = false,
 ): Promise<{ rows: OHLCV[]; interval: string; range: string } | null> {
-  const rows = await fetchChart(symbol, range, interval, global);
-  if (rows?.length) return { rows, interval, range };
+  type Got = { rows: OHLCV[]; interval: string; range: string };
+  let best: Got | null = null;
+  const consider = (rows: OHLCV[] | null, interval: string, range: string): boolean => {
+    if (!rows?.length) return false;
+    if (!best || rows.length > best.rows.length) best = { rows, interval, range };
+    return rows.length > 1;
+  };
+  if (consider(await fetchChart(symbol, range, interval, global), interval, range)) return best;
   // When Yahoo has no bars at the preferred granularity (illiquid names,
   // weekends, holidays), step down to coarser intervals, then widen the
   // range so the Stock page shows the last session instead of "No candles".
@@ -620,10 +634,9 @@ async function fetchChartWithFallback(
     max: [{ range: 'max', interval: '1mo' }],
   };
   for (const fb of FALLBACKS[range] ?? []) {
-    const r = await fetchChart(symbol, fb.range, fb.interval, global);
-    if (r?.length) return { rows: r, interval: fb.interval, range: fb.range };
+    if (consider(await fetchChart(symbol, fb.range, fb.interval, global), fb.interval, fb.range)) return best;
   }
-  return null;
+  return best;
 }
 
 // Kept inside this function file on purpose. Importing frontend/src from a
