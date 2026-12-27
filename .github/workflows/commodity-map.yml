@@ -1,0 +1,92 @@
+name: Weekly commodity & cost map
+
+# Rebuild the all-stock commodity-linkage and cost-structure artifact every
+# Sunday after the weekly dependency deep read. Reads the published supply-chain
+# filings map, sector map, universe and analysis files, then publishes
+# frontend/public/commodity-map.json to automation-data.
+#
+# Monitor: .github/workflows/commodity-map-health.yml emails REPORT_TO when
+# this week's artifact is missing, stale, broken, or this workflow fails.
+
+on:
+  schedule:
+    # Sunday 06:00 UTC = 11:30 IST, after the Sunday 02:00 UTC dependency deep run/merge.
+    - cron: '0 6 * * 0'
+  workflow_dispatch:
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    name: Refresh all-stock commodity & cost map
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage published inputs
+        run: |
+          for f in dependencies.json sectors.json sector-analysis.json universe.json analysis.json commodity-map.json; do
+            curl --retry 3 --retry-all-errors -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "frontend/public/$f" || echo "no previous $f"
+          done
+
+      - name: Build commodity & cost map for all stocks
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/commodity-map.ts
+
+      - name: Validate artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish commodity-map.json to automation-data
+        run: |
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          mkdir -p /tmp/commodity-map
+          cp frontend/public/commodity-map.json /tmp/commodity-map/commodity-map.json
+          for attempt in 1 2 3; do
+            git reset --hard HEAD >/dev/null 2>&1 || true
+            git clean -fdx >/dev/null 2>&1 || true
+            git fetch origin automation-data
+            git checkout -B automation-data origin/automation-data
+            mkdir -p frontend/public
+            cp /tmp/commodity-map/commodity-map.json frontend/public/commodity-map.json
+            git add frontend/public/commodity-map.json
+            if git diff --cached --quiet; then
+              echo "Nothing new to commit"
+              exit 0
+            fi
+            git commit -m "chore(commodity-map): weekly all-stock refresh #$GITHUB_RUN_NUMBER"
+            if git push origin HEAD:automation-data; then
+              echo "Published commodity-map.json (attempt $attempt)"
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt) — retrying"
+            sleep 5
+          done
+          echo "commodity-map publish failed after 3 attempts" >&2
+          exit 1
+
+      - name: Upload validation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: commodity-map-validation
+          path: reports/artifact-validation.json
+          retention-days: 30
+          if-no-files-found: ignore

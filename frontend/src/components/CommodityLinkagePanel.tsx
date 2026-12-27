@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import ComparisonChart from './ComparisonChart';
 import { commodityLinksForStock, type CommodityLink } from '../lib/commodityLinks';
+import { commodityStock, loadCommodityMap } from '../lib/commodityMap';
 import { loadInstitutionalActivity, stockActivity } from '../lib/institutionalActivity';
 
 export default function CommodityLinkagePanel({ symbol }: { symbol: string }) {
@@ -13,9 +14,17 @@ export default function CommodityLinkagePanel({ symbol }: { symbol: string }) {
     setLinks([]);
     setActiveId('');
     setSectorName(null);
-    loadInstitutionalActivity()
-      .then((artifact) => {
+    Promise.all([loadCommodityMap(), loadInstitutionalActivity()])
+      .then(([map, artifact]) => {
         if (!live) return;
+        const mapped = commodityStock(map, symbol);
+        if (mapped) {
+          const next: CommodityLink[] = mapped.links;
+          setLinks(next);
+          setActiveId(next[0]?.id ?? '');
+          setSectorName(mapped.sector ?? stockActivity(artifact, symbol)?.sectorName ?? null);
+          return;
+        }
         const stock = stockActivity(artifact, symbol);
         const next = commodityLinksForStock(symbol, stock?.sector ?? null, stock?.sectorName ?? null);
         setLinks(next);

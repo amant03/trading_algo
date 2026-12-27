@@ -364,6 +364,77 @@ function validateDependencies(data: unknown, file: string, issues: Issue[]): num
   return Object.keys(symbols).length;
 }
 
+function validateCommodityMap(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'commodity-map must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  if (data.schemaVersion !== 1) {
+    issues.push(error(file, 'schemaVersion', 'schemaVersion must be 1'));
+  }
+  walkNumbers(file, data, issues);
+  const symbols = isRecord(data.symbols) ? data.symbols : null;
+  if (!symbols) {
+    issues.push(error(file, 'symbols', 'symbols map is missing'));
+    return null;
+  }
+  const roles = new Set(['cost', 'revenue', 'input']);
+  const bases = new Set(['symbol', 'sector-slug', 'sector-text', 'filing']);
+  let emitted = 0;
+  const add = (check: string, message: string): void => {
+    if (emitted >= 80) return;
+    emitted += 1;
+    issues.push(error(file, check, message));
+  };
+  for (const [symbol, raw] of Object.entries(symbols)) {
+    if (!isRecord(raw)) {
+      add(`symbols.${symbol}`, 'entry must be an object');
+      continue;
+    }
+    if (!isStr(raw.name)) add(`symbols.${symbol}.name`, 'name required');
+    if (!Array.isArray(raw.links)) {
+      add(`symbols.${symbol}.links`, 'links must be an array');
+    } else {
+      for (const [index, link] of raw.links.entries()) {
+        const path = `symbols.${symbol}.links[${index}]`;
+        if (!isRecord(link)) {
+          add(path, 'link must be an object');
+          continue;
+        }
+        if (!isStr(link.id)) add(`${path}.id`, 'id required');
+        if (!isStr(link.name)) add(`${path}.name`, 'name required');
+        if (!isStr(link.ticker)) add(`${path}.ticker`, 'ticker required');
+        if (!isStr(link.role) || !roles.has(link.role)) add(`${path}.role`, 'role must be cost/revenue/input');
+        if (!isStr(link.note)) add(`${path}.note`, 'note required');
+        if (link.basis !== undefined && (!isStr(link.basis) || !bases.has(link.basis))) {
+          add(`${path}.basis`, 'basis is invalid');
+        }
+      }
+    }
+    if (raw.costSplit !== null && raw.costSplit !== undefined) {
+      if (!Array.isArray(raw.costSplit)) {
+        add(`symbols.${symbol}.costSplit`, 'costSplit must be an array or null');
+      } else {
+        for (const [index, row] of raw.costSplit.entries()) {
+          if (!isRecord(row) || !isStr(row.label) || !isNum(row.pct) || row.pct < 0 || row.pct > 100) {
+            add(`symbols.${symbol}.costSplit[${index}]`, 'costSplit row needs label and pct in 0..100');
+          }
+        }
+      }
+    }
+    if (raw.rawMaterialPct !== null && raw.rawMaterialPct !== undefined) {
+      if (!isNum(raw.rawMaterialPct) || raw.rawMaterialPct < 0 || raw.rawMaterialPct > 100) {
+        add(`symbols.${symbol}.rawMaterialPct`, 'rawMaterialPct must be 0..100');
+      }
+    }
+    if (!Array.isArray(raw.factorLabels)) {
+      add(`symbols.${symbol}.factorLabels`, 'factorLabels must be an array');
+    }
+  }
+  return Object.keys(symbols).length;
+}
+
 function validateUniverse(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'universe must be an object'));
@@ -1155,6 +1226,7 @@ export const SPECS: Spec[] = [
   { file: 'universe.json', core: true, validate: validateUniverse },
   { file: 'coverage.json', core: false, validate: validateCoverage },
   { file: 'dependencies.json', core: false, validate: validateDependencies },
+  { file: 'commodity-map.json', core: false, validate: validateCommodityMap },
   { file: 'sectors.json', core: false, validate: validateSectors },
   { file: 'sector-analysis.json', core: false, validate: validateSectorAnalysis },
   { file: 'sector-news.json', core: false, validate: validateSectorNews },

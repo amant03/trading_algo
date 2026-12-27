@@ -1296,6 +1296,7 @@ const FRESHNESS_SPECS: { file: string; label: string; maxAgeHours: number; sourc
   { file: 'global-context.json', label: 'Global lens', maxAgeHours: 36, source: 'Global market context' },
   { file: 'concalls.json', label: 'Concall reads', maxAgeHours: 48, source: 'Screener/StockAnalysis/OpenRouter concall jobs' },
   { file: 'dependencies.json', label: 'Supply-chain map', maxAgeHours: 48, source: 'Annual reports/earnings calls batch' },
+  { file: 'commodity-map.json', label: 'Commodity & cost map', maxAgeHours: 24 * 8, source: 'Weekly all-stock commodity linkage build' },
   { file: 'finology-ratios.json', label: 'Finology ratios', maxAgeHours: 24 * 8, source: 'Finology ratios job' },
   { file: 'universe.json', label: 'Universe', maxAgeHours: 24 * 14, source: 'NSE/BSE universe + IPO sync' },
   { file: 'sector-news.json', label: 'Sector news', maxAgeHours: 36, source: 'Sector news batch' },
@@ -1318,6 +1319,7 @@ function artifactRecords(data: Record<string, any>): number | null {
   }
   if (Array.isArray(data.headlines)) return data.headlines.length;
   if (isRecord(data.data)) return Object.keys(data.data).length;
+  if (isRecord(data.symbols)) return Object.keys(data.symbols).length;
   return null;
 }
 
@@ -1378,6 +1380,7 @@ function checkArtifactProvenance(root: string, analysisRaw: Record<string, any>,
     ['shareholding.json', asRecord(loadJson(root, 'shareholding.json'))],
     ['news.json', asRecord(loadJson(root, 'news.json'))],
     ['dependencies.json', asRecord(loadJson(root, 'dependencies.json'))],
+    ['commodity-map.json', asRecord(loadJson(root, 'commodity-map.json'))],
   ];
   for (const [file, data] of files) {
     evaluated += 1;

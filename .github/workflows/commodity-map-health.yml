@@ -1,0 +1,68 @@
+name: Commodity map health check (email alert)
+
+# Weekly all-stock commodity/cost-map monitor. Runs shortly after the Sunday
+# refresh and again daily to catch a missed, wiped, stale or broken artifact.
+# On FAIL it emails REPORT_TO using the repo SMTP secrets; healthy runs stay
+# silent (no email).
+#
+# Secrets: SMTP_USER, SMTP_PASS, SMTP_FROM (optional), REPORT_TO
+# Variables: SMTP_HOST (default smtp.gmail.com), SMTP_PORT (default 587)
+
+on:
+  schedule:
+    - cron: '0 8 * * 0' # Sunday 13:30 IST — after the 11:30 IST weekly refresh
+    - cron: '0 5 * * *' # Daily 10:30 IST — stale / missed-week check
+  workflow_dispatch:
+
+concurrency:
+  group: commodity-map-health
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  commodity-map-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout published data
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: automation-data
+          path: published
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Check commodity map health (emails on failure)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          REPORT_TO: ${{ secrets.REPORT_TO }}
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/commodity-map-health.ts --root published/frontend/public
+
+      - name: Upload health report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: commodity-map-health-report
+          path: |
+            reports/commodity-map-health.md
+            reports/commodity-map-health.json
+          retention-days: 30
+          if-no-files-found: ignore

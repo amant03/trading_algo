@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadDepLookup } from '../lib/deps';
-import type { DepEntry } from '../types';
+import { commodityStock, loadCommodityMap } from '../lib/commodityMap';
 
 const PALETTE = ['var(--accent)', 'var(--amber)', 'var(--accent2)', 'var(--up)', 'var(--muted)', 'var(--text)', 'var(--dim)', 'var(--line2)'];
 
@@ -11,18 +11,27 @@ export default function CostBreakup({
   symbol: string;
   grossMargin: number | null;
 }) {
-  const [entry, setEntry] = useState<DepEntry | null>(null);
+  const [costSplit, setCostSplit] = useState<{ label: string; pct: number }[] | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
 
   useEffect(() => {
     let live = true;
-    setEntry(null);
+    setCostSplit(null);
     setState('loading');
-    loadDepLookup(symbol)
-      .then((result) => {
-        if (!live) return;
-        setEntry(result);
-        setState(result ? 'ready' : 'missing');
+    loadCommodityMap()
+      .then((map) => {
+        if (!live) return null;
+        const mapped = commodityStock(map, symbol);
+        if (mapped?.costSplit?.length) {
+          setCostSplit(mapped.costSplit);
+          setState('ready');
+          return null;
+        }
+        return loadDepLookup(symbol).then((result) => {
+          if (!live) return;
+          setCostSplit(result?.costSplit ?? null);
+          setState(result?.costSplit?.length ? 'ready' : 'missing');
+        });
       })
       .catch(() => {
         if (live) setState('missing');
@@ -35,7 +44,7 @@ export default function CostBreakup({
   if (state === 'loading') {
     return <div className="cost-breakup cost-breakup-loading">Loading the filed cost breakup…</div>;
   }
-  const split = (entry?.costSplit ?? []).filter((item) => Number.isFinite(item.pct) && item.pct > 0);
+  const split = (costSplit ?? []).filter((item) => Number.isFinite(item.pct) && item.pct > 0);
   if (state === 'missing' || !split.length) return null;
 
   const total = split.reduce((sum, item) => sum + item.pct, 0);
