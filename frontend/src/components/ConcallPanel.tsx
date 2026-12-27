@@ -251,11 +251,11 @@ function isStructuredCall(call: ConcallBrief | null | undefined): call is Concal
   return Boolean(call?.sections?.length);
 }
 
-/** Honest source label + link for a concall read, when it came from StockAnalysis or AI. */
+/** Source label + link for a concall read, when it came from a stored summary or AI. */
 function sourceBadgeOf(call: ConcallBrief): { label: string; href: string | null; kind: 'stockanalysis' | 'ai' | 'other' } | null {
   const origin = call.origin ?? call.source;
   if (origin === 'stockanalysis') {
-    return { label: call.sourceLabel || 'StockAnalysis · Quartr summary', href: call.sourceUrl || call.url, kind: 'stockanalysis' };
+    return { label: 'Summary', href: call.sourceUrl || call.url, kind: 'stockanalysis' };
   }
   if (origin === 'openrouter' || origin === 'ai') {
     return { label: call.sourceLabel || (origin === 'ai' ? 'Free AI summary' : 'OpenRouter AI summary'), href: call.url, kind: 'ai' };
@@ -365,7 +365,7 @@ function SummaryModal({
       open
       onClose={onClose}
       title={`${symbol} · ${callLabel(call)} concall summary`}
-      eyebrow={badge?.kind === 'stockanalysis' ? 'StockAnalysis summary' : 'Concall summary'}
+      eyebrow="Concall summary"
       className="cc-summary-modal"
     >
       <div className="cc-summary-meta">
@@ -375,11 +375,7 @@ function SummaryModal({
           {badge && (
             <span
               className={`cc-badge ${badge.kind}`}
-              title={
-                badge.kind === 'stockanalysis'
-                  ? 'AI-generated summary by Quartr, via StockAnalysis.com'
-                  : 'AI-generated summary from the earnings call transcript'
-              }
+              title="AI-generated summary from the earnings call transcript"
             >
               {badge.label}
             </span>
@@ -387,7 +383,7 @@ function SummaryModal({
         </div>
         {sourceUrl && (
           <a className="cc-summary-source" href={sourceUrl} target="_blank" rel="noopener noreferrer">
-            Open on StockAnalysis
+            Open source
           </a>
         )}
       </div>
@@ -409,9 +405,7 @@ function SummaryModal({
         </>
       )}
       <p className="hint cc-summary-note">
-        {badge?.kind === 'stockanalysis'
-          ? "Summary from StockAnalysis.com's Quartr read of the earnings call. Verify against the transcript before acting."
-          : 'AI-generated summary from the earnings call transcript. Verify against the transcript before acting.'}
+        AI-generated summary from the earnings call transcript. Verify against the transcript before acting.
       </p>
     </Modal>
   );
@@ -911,8 +905,8 @@ export default function ConcallPanel({
   const structured = isStructuredCall(shown);
   const sourceBadge = shown ? sourceBadgeOf(shown) : null;
   // Where the tone chip's value came from: the stored nightly keyword score,
-  // a StockAnalysis/OpenRouter summary, or a free-AI read made this session.
-  const toneSource = ai ? 'AI read' : structured ? (sourceBadge?.kind === 'stockanalysis' ? 'Quartr summary' : 'AI summary') : 'keyword heuristic';
+  // a stored summary, or a free-AI read made this session.
+  const toneSource = ai ? 'AI read' : structured ? 'AI summary' : 'keyword heuristic';
 
   // Reading is opt-in. Firing this on render burned the free provider's quota
   // before anyone had asked for a summary, and left a cooldown notice on
@@ -1003,7 +997,7 @@ export default function ConcallPanel({
           <h3>Concall · {callLabel(shown)}</h3>
           <span className="cc-tone" style={{ color: toneColor(shown.tone) }} title={structured ? 'Tone of the structured summary.' : ai ? 'Classified by the free AI read of this call.' : 'Classified from keywords in the call text, not by AI.'}>tone ({toneSource}): {shown.tone}</span>
         </div>
-        {sourceBadge && <div className="hint cc-meta"><span className={`cc-badge ${sourceBadge.kind}`} title={sourceBadge.kind === 'stockanalysis' ? 'AI-generated summary by Quartr, via StockAnalysis.com' : 'AI-generated summary from the earnings call transcript'}>{sourceBadge.label}</span></div>}
+        {sourceBadge && <div className="hint cc-meta"><span className={`cc-badge ${sourceBadge.kind}`} title="AI-generated summary from the earnings call transcript">{sourceBadge.label}</span></div>}
         <p className="cc-lead">{lead}</p>
         {status && <div className="cc-status" style={{ marginTop: -4, marginBottom: 8 }}>{status}</div>}
         {onOpen && <button className="btn slim" type="button" onClick={onOpen}>Open concalls</button>}
@@ -1059,7 +1053,7 @@ export default function ConcallPanel({
             {shown.eventDate && <span>Call {when(shown.eventDate)}</span>}
             {shown.quarter && shown.period && <span>{shown.period}</span>}
             {sourceBadge && (
-              <span className={`cc-badge ${sourceBadge.kind}`} title={sourceBadge.kind === 'stockanalysis' ? 'AI-generated summary by Quartr, via StockAnalysis.com' : 'AI-generated summary from the earnings call transcript'}>{sourceBadge.label}</span>
+              <span className={`cc-badge ${sourceBadge.kind}`} title="AI-generated summary from the earnings call transcript">{sourceBadge.label}</span>
             )}
             {shown.kind === 'presentation' && <span>Read from the investor presentation — transcript not filed</span>}
             {entry.readAt && <span>Updated {when(entry.readAt)}</span>}

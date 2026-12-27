@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import Modal from './Modal';
 import { sanitizeBrief } from '../lib/companyProfile';
-import { loadCompanyFacts, stockAnalysisCompanyUrl, type CompanyFacts } from '../lib/companyFacts';
+import { loadCompanyFacts, type CompanyFacts } from '../lib/companyFacts';
 
 interface FinologyNote {
   symbol: string;
@@ -117,16 +117,6 @@ export default function CompanyBrief({ symbol }: { symbol: string }) {
               </ul>
             </div>
           )}
-
-          <p className="brief-facts-source">
-            Company facts from{' '}
-            <a href={stockAnalysisCompanyUrl(symbol)} target="_blank" rel="noopener noreferrer">
-              StockAnalysis
-            </a>
-            {facts.fetchedAt
-              ? ` · updated ${new Date(facts.fetchedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`
-              : ''}
-          </p>
         </div>
       )}
 
