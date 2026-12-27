@@ -5,6 +5,7 @@ import { clip, isUsableSummary } from '../lib/concallMine';
 import { genuinePeers, peerLabel } from '../lib/concallPeers';
 import type { AiBrief, CompareResult, CompareSide } from '../lib/concallAi';
 import { cachedRead, compareCalls, readCall } from '../lib/concallRead';
+import Modal from './Modal';
 
 const cache = new Map<string, ConcallEntry | null>();
 const inflight = new Map<string, Promise<ConcallEntry | null>>();
@@ -304,11 +305,11 @@ function SwotGrid({ swot }: { swot: ConcallSwot }) {
   );
 }
 
-function SectionCard({ section }: { section: ConcallSection }) {
+function SectionCard({ section, full = false }: { section: ConcallSection; full?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const LIMIT = 4;
-  const points = expanded ? section.points : section.points.slice(0, LIMIT);
-  const hidden = section.points.length - points.length;
+  const points = full || expanded ? section.points : section.points.slice(0, LIMIT);
+  const hidden = full ? 0 : section.points.length - points.length;
   return (
     <article className="cc-sec">
       <h4 className="cc-sec-h">{section.heading}</h4>
@@ -325,7 +326,7 @@ function SectionCard({ section }: { section: ConcallSection }) {
 }
 
 /** Structured summary blocks (StockAnalysis/Quartr or OpenRouter fallback). */
-function StructuredSections({ sections }: { sections: ConcallSection[] }) {
+function StructuredSections({ sections, full = false }: { sections: ConcallSection[]; full?: boolean }) {
   const exec = sections.filter((s) => /executive\s+summary/i.test(s.heading));
   const rest = sections.filter((s) => !/executive\s+summary/i.test(s.heading));
   return (
@@ -337,10 +338,82 @@ function StructuredSections({ sections }: { sections: ConcallSection[] }) {
       ))}
       {rest.length > 0 && (
         <div className="cc-sec-grid">
-          {rest.map((s) => <SectionCard key={s.heading} section={s} />)}
+          {rest.map((s) => <SectionCard key={s.heading} section={s} full={full} />)}
         </div>
       )}
     </div>
+  );
+}
+
+/** In-app modal for the StockAnalysis / Quartr call summary. */
+function SummaryModal({
+  call,
+  symbol,
+  onClose,
+}: {
+  call: ConcallBrief | null;
+  symbol: string;
+  onClose: () => void;
+}) {
+  if (!call) return null;
+  const badge = sourceBadgeOf(call);
+  const structured = isStructuredCall(call);
+  const usable = isUsableSummary(call.summary);
+  const sourceUrl = call.sourceUrl || badge?.href || call.url;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${symbol} · ${callLabel(call)} concall summary`}
+      eyebrow={badge?.kind === 'stockanalysis' ? 'StockAnalysis summary' : 'Concall summary'}
+      className="cc-summary-modal"
+    >
+      <div className="cc-summary-meta">
+        <div className="cc-meta">
+          {call.eventDate && <span>Call {when(call.eventDate)}</span>}
+          {call.quarter && call.period && <span>{call.period}</span>}
+          {badge && (
+            <span
+              className={`cc-badge ${badge.kind}`}
+              title={
+                badge.kind === 'stockanalysis'
+                  ? 'AI-generated summary by Quartr, via StockAnalysis.com'
+                  : 'AI-generated summary from the earnings call transcript'
+              }
+            >
+              {badge.label}
+            </span>
+          )}
+        </div>
+        {sourceUrl && (
+          <a className="cc-summary-source" href={sourceUrl} target="_blank" rel="noopener noreferrer">
+            Open on StockAnalysis
+          </a>
+        )}
+      </div>
+      {usable ? <p className="cc-lead">{call.summary}</p> : null}
+      {structured && usable ? (
+        <StructuredSections sections={call.sections!} full />
+      ) : (
+        <>
+          {call.highlights?.length ? (
+            <ul className="cc-highlights">
+              {call.highlights.map((h) => (
+                <li key={h} className="cc-li">{h}</li>
+              ))}
+            </ul>
+          ) : null}
+          <BriefSection title="Financial highlights" hint="from the call" lines={call.financials} />
+          <BriefSection title="Outlook and guidance" hint="from the call" lines={call.outlook} />
+          <BriefSection title="Risks and watch-outs" hint="from the call" lines={call.risks} />
+        </>
+      )}
+      <p className="hint cc-summary-note">
+        {badge?.kind === 'stockanalysis'
+          ? "Summary from StockAnalysis.com's Quartr read of the earnings call. Verify against the transcript before acting."
+          : 'AI-generated summary from the earnings call transcript. Verify against the transcript before acting.'}
+      </p>
+    </Modal>
   );
 }
 
@@ -804,6 +877,7 @@ export default function ConcallPanel({
   const [pick, setPick] = useState(0);
   const [view, setView] = useState<'call' | 'versus' | 'docs'>('call');
   const [swotOpen, setSwotOpen] = useState(false);
+  const [summaryCall, setSummaryCall] = useState<ConcallBrief | null>(null);
   const [reads, setReads] = useState<Record<string, AiBrief>>({});
   const [phase, setPhase] = useState<Record<string, 'reading' | 'ready' | 'filing' | 'cool'>>({});
   const [annTab, setAnnTab] = useState<'recent' | 'important' | 'search' | 'all'>('recent');
@@ -815,6 +889,7 @@ export default function ConcallPanel({
     setPick(0);
     setView('call');
     setSwotOpen(false);
+    setSummaryCall(null);
     setAnnTab('recent');
     setAnnQuery('');
     loadConcall(symbol).then((row) => {
@@ -868,6 +943,7 @@ export default function ConcallPanel({
 
   useEffect(() => {
     setSwotOpen(false);
+    setSummaryCall(null);
   }, [safePick, symbol]);
 
   if (entry === undefined) {
@@ -1026,10 +1102,10 @@ export default function ConcallPanel({
             {!structured && isUsableSummary(shown.summary) && !ai && phaseNow !== 'reading' && (
               <button className="btn slim" type="button" onClick={() => runRead(call.url, excerptOf(call))}>AI Summary</button>
             )}
-            {structured && sourceBadge?.href && (
-              <a className="btn slim" href={sourceBadge.href} target="_blank" rel="noopener noreferrer">
-                {sourceBadge.kind === 'stockanalysis' ? 'Summary on StockAnalysis' : 'Transcript'}
-              </a>
+            {structured && isUsableSummary(shown.summary) && (
+              <button className="btn slim" type="button" onClick={() => setSummaryCall(shown)}>
+                Summary
+              </button>
             )}
             {shown.slidesUrl && (
               <a className="btn slim" href={shown.slidesUrl} target="_blank" rel="noopener noreferrer">Slides</a>
@@ -1176,14 +1252,27 @@ export default function ConcallPanel({
                       const done = isUsableSummary(c.summary) || Boolean(brief);
                       const reading = phase[c.url] === 'reading';
                       const isPpt = c.kind === 'presentation';
+                      const structuredCall =
+                        isStructuredCall(c) ||
+                        ((c.source === 'stockanalysis' || c.origin === 'stockanalysis') && isUsableSummary(c.summary));
                       return (
                         <tr key={`${c.url}-${i}`}>
                           <td>{callLabel(c)}</td>
                           <td className="mono">{when(c.eventDate)}</td>
                           <td>
-                            <a href={c.url} target="_blank" rel="noopener noreferrer">
-                              {isPpt ? 'PPT' : c.source === 'stockanalysis' || c.origin === 'stockanalysis' ? 'Summary' : 'Transcript'}
-                            </a>
+                            {isPpt ? (
+                              <a href={c.url} target="_blank" rel="noopener noreferrer">PPT</a>
+                            ) : structuredCall ? (
+                              <button
+                                type="button"
+                                className="cc-link-btn"
+                                onClick={() => setSummaryCall(withRead(c, brief))}
+                              >
+                                Summary
+                              </button>
+                            ) : (
+                              <a href={c.url} target="_blank" rel="noopener noreferrer">Transcript</a>
+                            )}
                             {c.pptUrl && !isPpt && (
                               <> · <a href={c.pptUrl} target="_blank" rel="noopener noreferrer">PPT</a></>
                             )}
@@ -1247,6 +1336,7 @@ export default function ConcallPanel({
           </div>
         </>
       )}
+      <SummaryModal call={summaryCall} symbol={symbol} onClose={() => setSummaryCall(null)} />
     </div>
   );
 }

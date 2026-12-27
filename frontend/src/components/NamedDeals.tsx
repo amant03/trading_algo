@@ -9,6 +9,7 @@ import {
   sharedPriceGroups,
   type NamedDealsArtifact,
 } from '../lib/namedDeals';
+import { fundPageHref, isMutualFundName } from '../lib/funds';
 import './NamedDeals.css';
 
 export default function NamedDeals({
@@ -135,7 +136,20 @@ export default function NamedDeals({
                   <tr key={`${deal.symbol}-${deal.date}-${deal.client}-${deal.side}-${index}`}>
                     <td className="named-date">{dealDate(deal.date)}</td>
                     {showSymbol ? <td className="named-symbol">{deal.symbol}</td> : null}
-                    <td className="named-client" title={deal.client}>{deal.client}</td>
+                    <td className="named-client" title={deal.client}>
+                      {deal.category === 'DII' && isMutualFundName(deal.client) ? (
+                        <a
+                          href={fundPageHref({ symbol: deal.symbol, amc: deal.client })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open mutual fund details in a new tab"
+                        >
+                          {deal.client}
+                        </a>
+                      ) : (
+                        deal.client
+                      )}
+                    </td>
                     <td>
                       <span className={`named-cat ${deal.category.toLowerCase()}`}>{deal.category}</span>
                     </td>

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { parsePledgeHtml, parseShareholdingPattern } from '../../frontend/api/macro.ts';
+import {
+  parsePledgeHtml,
+  parseScreenerCompanyId,
+  parseShareholdingInvestors,
+  parseShareholdingPattern,
+} from '../../frontend/api/macro.ts';
 
 const screener = `
 <div id="quarterly-shp">
@@ -70,5 +75,39 @@ assert.deepEqual(
   [5.38, 5.38, 4.9],
 );
 assert.equal(parsePledgeHtml('<p>no pledge table</p>').value, null);
+
+assert.equal(
+  parseScreenerCompanyId('<div data-company-id="1274894" id="company-info"></div>'),
+  '1274894',
+);
+assert.equal(parseScreenerCompanyId('<div id="company-info"></div>'), null);
+
+const investors = parseShareholdingInvestors(
+  {
+    'Hdfc Trustee Company Limited-Hdfc Flexi Cap Fund': {
+      'Jun 2026': '4.31',
+      'Sep 2026': '4.12',
+      setAttributes: { 'data-person-url': '/people/145464/hdfc-flexic-cap-fund/' },
+    },
+    'New Fund': { 'Sep 2026': '1.05' },
+    'Stale Fund': { 'Mar 2026': '1.50' },
+  },
+  'dii',
+  ['Mar 2026', 'Jun 2026', 'Sep 2026'],
+);
+assert.equal(investors.length, 3);
+const hdfc = investors.find((investor) => investor.name.includes('Hdfc'));
+assert.ok(hdfc);
+assert.equal(hdfc.latest, 4.12);
+assert.equal(hdfc.previous, 4.31);
+assert.equal(hdfc.deltaPp, -0.19);
+assert.equal(hdfc.lastLabel, 'Sep 2026');
+assert.equal(hdfc.url, 'https://www.screener.in/people/145464/hdfc-flexic-cap-fund/');
+assert.deepEqual(hdfc.series.map((point) => point.label), ['Jun 2026', 'Sep 2026']);
+const newFund = investors.find((investor) => investor.name === 'New Fund');
+assert.equal(newFund?.latest, 1.05);
+assert.equal(newFund?.previous, null);
+assert.equal(newFund?.deltaPp, null);
+assert.equal(parseShareholdingInvestors(null, 'fii', ['Sep 2026']).length, 0);
 
 console.log('ownership: ok');

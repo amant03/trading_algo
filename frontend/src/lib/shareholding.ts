@@ -53,6 +53,18 @@ export interface OwnershipSeriesPoint {
   value: number | null;
 }
 
+export interface OwnershipInvestor {
+  name: string;
+  kind: 'fii' | 'dii';
+  latest: number | null;
+  previous: number | null;
+  deltaPp: number | null;
+  lastLabel: string | null;
+  lastValue: number | null;
+  series: { label: string; value: number }[];
+  url: string | null;
+}
+
 export interface OwnershipSnapshot {
   symbol: string;
   asOf: string | null;
@@ -61,6 +73,8 @@ export interface OwnershipSnapshot {
   pledge: { value: number | null; asOf: string | null; series: PledgePoint[] };
   fetchedAt: string;
   source?: string | null;
+  /** Named FII/DII holders from the live Screener investor disclosure. */
+  investors?: OwnershipInvestor[];
   /** Optional series stored on the shareholding artifact (fallback view). */
   fiiSeries?: OwnershipSeriesPoint[];
   diiSeries?: OwnershipSeriesPoint[];
@@ -220,6 +234,7 @@ function fromArtifact(row: ShareholdingRow | null): OwnershipSnapshot | null {
     },
     fetchedAt: row.fetchedAt,
     source: row.sources?.shareholding ?? null,
+    investors: [],
     fiiSeries: row.fiiSeries,
     diiSeries: row.diiSeries,
   };

@@ -39,13 +39,29 @@ import {
   type NamedDealsArtifact,
   type SectorDealTarget,
 } from '../lib/namedDeals';
-import { selectNamedDeals } from '../lib/institutionalDeals';
+import { pageDeals, selectNamedDeals } from '../lib/institutionalDeals';
+import { fundPageHref, isMutualFundName } from '../lib/funds';
 
 const MOVE_LIMIT = 5;
 const SECTOR_LIMIT = 3;
-const DEAL_LIMIT = 8;
+const DEAL_PAGE_SIZE = 8;
 
 const signCls = (n: number | null | undefined): string => (n == null ? '' : n > 0 ? 'up' : n < 0 ? 'down' : '');
+
+/** Page numbers for the pager: first, last and current±1, gaps as '…'. */
+function pageList(current: number, total: number): (number | '…')[] {
+  const wanted = [...new Set([1, total, current - 1, current, current + 1])]
+    .filter((page) => page >= 1 && page <= total)
+    .sort((a, b) => a - b);
+  const out: (number | '…')[] = [];
+  let prev = 0;
+  for (const page of wanted) {
+    if (page - prev > 1) out.push('…');
+    out.push(page);
+    prev = page;
+  }
+  return out;
+}
 
 function dayRange(days: FlowDay[], short = false): string {
   if (!days.length) return '—';
@@ -124,9 +140,9 @@ function SectorRankList({
   limit: number;
   onOpenSector: (target: SectorDealTarget) => void;
 }) {
-  const { rows, label } = rankSectors(window, kind, side, limit);
+  const { rows, label, side: effectiveSide } = rankSectors(window, kind, side, limit);
   return (
-    <div className={`bm-rank ${side}`}>
+    <div className={`bm-rank ${effectiveSide}`}>
       <div className="bm-rank-head">{label}</div>
       {rows.map((sector) => {
         const value = sectorValue(sector, kind);
@@ -135,12 +151,12 @@ function SectorRankList({
             type="button"
             className="bm-rank-row"
             key={sector.slug}
-            title={`Open named ${kind.toUpperCase()} ${side === 'buy' ? 'buy' : 'sell'} deals in ${sector.name}`}
+            title={`Open named ${kind.toUpperCase()} ${effectiveSide === 'buy' ? 'buy' : 'sell'} deals in ${sector.name}`}
             onClick={() =>
               onOpenSector({
                 sectorSlug: sector.slug,
                 kind,
-                side,
+                side: effectiveSide,
                 context: `${window.label} · ${windowRange(window)}`,
               })
             }
@@ -148,7 +164,7 @@ function SectorRankList({
             <span className="bm-rank-name" title={sector.name}>
               {sector.name}
               {sector.changePct != null ? (
-                <small className={signCls(sector.changePct)}>
+                <small className={signCls(sector.changePct)} title="Price change over the window">
                   {sector.changePct > 0 ? '+' : ''}
                   {sector.changePct.toFixed(1)}%
                 </small>
@@ -174,6 +190,7 @@ export default function FiiDiiPanel() {
   const [stockView, setStockView] = useState<'daily' | 'quarterly'>('daily');
   const [inst, setInst] = useState<Institution>('fii');
   const [dealSide, setDealSide] = useState<MoveSide>('buy');
+  const [dealPage, setDealPage] = useState(1);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -206,8 +223,12 @@ export default function FiiDiiPanel() {
   const summary = useMemo(() => (file ? summarizeFlows(file) : null), [file]);
   const days = useMemo(() => (file ? cashDays(file.days) : []), [file]);
   const dealSelection = useMemo(
-    () => selectNamedDeals(deals, inst, dealSide, 5, DEAL_LIMIT),
+    () => selectNamedDeals(deals, inst, dealSide, 5),
     [deals, inst, dealSide],
+  );
+  const pagedDeals = useMemo(
+    () => pageDeals(dealSelection.deals, dealPage, DEAL_PAGE_SIZE),
+    [dealSelection.deals, dealPage],
   );
 
   if (!file || !summary) {
@@ -263,7 +284,10 @@ export default function FiiDiiPanel() {
         <div className="bm-block-head">
           <div>
             <h4 id="bm-sectors-title">By sector</h4>
-            <p className="bm-sub">Model split of the cash net. Click a sector for named NSE deals.</p>
+            <p className="bm-sub">
+              Model split of the cash net. Percentages show price change over the window, not flow. Click a sector
+              for named NSE deals.
+            </p>
           </div>
           {windows.length ? (
             <div className="bm-window-tabs" role="tablist" aria-label="Sector flow window">
@@ -343,7 +367,10 @@ export default function FiiDiiPanel() {
               role="tab"
               aria-selected={stockView === 'daily'}
               className={stockView === 'daily' ? 'on' : ''}
-              onClick={() => setStockView('daily')}
+              onClick={() => {
+                setStockView('daily');
+                setDealPage(1);
+              }}
             >
               Daily deals
             </button>
@@ -352,7 +379,10 @@ export default function FiiDiiPanel() {
               role="tab"
               aria-selected={stockView === 'quarterly'}
               className={stockView === 'quarterly' ? 'on' : ''}
-              onClick={() => setStockView('quarterly')}
+              onClick={() => {
+                setStockView('quarterly');
+                setDealPage(1);
+              }}
             >
               Quarterly holdings
             </button>
@@ -368,7 +398,10 @@ export default function FiiDiiPanel() {
                 role="tab"
                 aria-selected={inst === option}
                 className={inst === option ? 'on' : ''}
-                onClick={() => setInst(option)}
+                onClick={() => {
+                  setInst(option);
+                  setDealPage(1);
+                }}
               >
                 {option.toUpperCase()}
               </button>
@@ -383,7 +416,10 @@ export default function FiiDiiPanel() {
                   role="tab"
                   aria-selected={dealSide === option}
                   className={dealSide === option ? 'on' : ''}
-                  onClick={() => setDealSide(option)}
+                  onClick={() => {
+                    setDealSide(option);
+                    setDealPage(1);
+                  }}
                 >
                   {option === 'buy' ? 'Bought' : 'Sold'}
                 </button>
@@ -414,7 +450,9 @@ export default function FiiDiiPanel() {
                   · {dealSelection.totalCount} {dealSelection.totalCount === 1 ? 'deal' : 'deals'} ·{' '}
                   {fmtDealValue(dealSelection.totalValueCr)}
                 </span>
-                <span>Top {DEAL_LIMIT} by value</span>
+                <span>
+                  Showing {pagedDeals.from}–{pagedDeals.to} of {dealSelection.totalCount} · newest first
+                </span>
               </p>
               <div className="bm-deals-wrap">
                 <table className="bm-deals-table">
@@ -429,13 +467,26 @@ export default function FiiDiiPanel() {
                     </tr>
                   </thead>
                   <tbody>
-                    {dealSelection.deals.map((deal, index) => (
+                    {pagedDeals.rows.map((deal, index) => (
                       <tr key={`${deal.symbol}-${deal.date}-${deal.client}-${deal.side}-${index}`}>
                         <td className="mono">{dealDate(deal.date)}</td>
                         <td>
                           <StockLink symbol={deal.symbol}>{deal.symbol}</StockLink>
                         </td>
-                        <td className="client" title={deal.client}>{deal.client}</td>
+                        <td className="client" title={deal.client}>
+                          {deal.category === 'DII' && isMutualFundName(deal.client) ? (
+                            <a
+                              href={fundPageHref({ symbol: deal.symbol, amc: deal.client })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Open mutual fund details in a new tab"
+                            >
+                              {deal.client}
+                            </a>
+                          ) : (
+                            deal.client
+                          )}
+                        </td>
                         <td className="num mono">{fmtDealQty(deal.qty)}</td>
                         <td className="num mono">
                           ₹{deal.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
@@ -446,6 +497,47 @@ export default function FiiDiiPanel() {
                   </tbody>
                 </table>
               </div>
+              {pagedDeals.pageCount > 1 ? (
+                <nav className="bm-deals-pager" aria-label="Deal pages">
+                  <span className="bm-deals-pager-info">
+                    Page {pagedDeals.page} of {pagedDeals.pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    className="bm-pager-btn"
+                    disabled={pagedDeals.page <= 1}
+                    onClick={() => setDealPage(pagedDeals.page - 1)}
+                  >
+                    Previous
+                  </button>
+                  {pageList(pagedDeals.page, pagedDeals.pageCount).map((page, index) =>
+                    page === '…' ? (
+                      <span key={`gap-${index}`} className="bm-pager-gap" aria-hidden="true">
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={page}
+                        type="button"
+                        className={`bm-pager-btn${page === pagedDeals.page ? ' on' : ''}`}
+                        aria-current={page === pagedDeals.page ? 'page' : undefined}
+                        aria-label={`Page ${page}`}
+                        onClick={() => setDealPage(page)}
+                      >
+                        {page}
+                      </button>
+                    ),
+                  )}
+                  <button
+                    type="button"
+                    className="bm-pager-btn"
+                    disabled={pagedDeals.page >= pagedDeals.pageCount}
+                    onClick={() => setDealPage(pagedDeals.page + 1)}
+                  >
+                    Next
+                  </button>
+                </nav>
+              ) : null}
               <p className="bm-note">
                 NSE bulk/block deals only, after the close; FII/DII label inferred from client name. Not full daily
                 holdings.

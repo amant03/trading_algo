@@ -3829,12 +3829,25 @@ interface PledgePoint {
   pledge: number | null;
 }
 
+export interface OwnershipInvestor {
+  name: string;
+  kind: 'fii' | 'dii';
+  latest: number | null;
+  previous: number | null;
+  deltaPp: number | null;
+  lastLabel: string | null;
+  lastValue: number | null;
+  series: { label: string; value: number }[];
+  url: string | null;
+}
+
 interface OwnershipBody {
   symbol: string;
   asOf: string | null;
   quarters: OwnershipQuarter[];
   rows: OwnershipRow[];
   pledge: { value: number | null; asOf: string | null; series: PledgePoint[] };
+  investors: OwnershipInvestor[];
   fetchedAt: string;
 }
 
@@ -3894,6 +3907,79 @@ export function parseShareholdingPattern(html: string): { quarters: OwnershipQua
   return { quarters, rows };
 }
 
+/** Screener puts the numeric company id on the #company-info element. */
+export function parseScreenerCompanyId(html: string): string | null {
+  return html.match(/\bdata-company-id="([^"]+)"/)?.[1]?.trim() || null;
+}
+
+/**
+ * Screener's investor endpoint returns { "Holder name": { "Sep 2026": "3.48", ...,
+ * setAttributes: { "data-person-url": "/people/..." } } }. Turn it into a
+ * quarter-aligned series and attach the latest two filing values.
+ */
+export function parseShareholdingInvestors(
+  payload: unknown,
+  kind: 'fii' | 'dii',
+  quarters: string[],
+): OwnershipInvestor[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+  const latestLabel = quarters[quarters.length - 1] ?? null;
+  const previousLabel = quarters[quarters.length - 2] ?? null;
+  const out: OwnershipInvestor[] = [];
+  for (const [name, raw] of Object.entries(payload as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const record = raw as Record<string, unknown>;
+    const attrs =
+      record.setAttributes && typeof record.setAttributes === 'object' && !Array.isArray(record.setAttributes)
+        ? (record.setAttributes as Record<string, unknown>)
+        : null;
+    const personPath = typeof attrs?.['data-person-url'] === 'string' ? (attrs['data-person-url'] as string) : null;
+    const series: { label: string; value: number }[] = [];
+    for (const label of quarters) {
+      const value = shpNumber(String(record[label] ?? ''));
+      if (value !== null) series.push({ label, value });
+    }
+    if (!series.length) continue;
+    const latest = latestLabel ? shpNumber(String(record[latestLabel] ?? '')) : null;
+    const previous = previousLabel ? shpNumber(String(record[previousLabel] ?? '')) : null;
+    const deltaPp =
+      latest !== null && previous !== null ? Math.round((latest - previous) * 100) / 100 : null;
+    const last = series[series.length - 1];
+    out.push({
+      name,
+      kind,
+      latest,
+      previous,
+      deltaPp,
+      lastLabel: last.label,
+      lastValue: last.value,
+      series,
+      url: personPath ? new URL(personPath, 'https://www.screener.in').toString() : null,
+    });
+  }
+  const strength = (investor: OwnershipInvestor) => investor.latest ?? investor.lastValue ?? 0;
+  return out.sort((a, b) => strength(b) - strength(a) || a.name.localeCompare(b.name));
+}
+
+async function screenerInvestors(
+  companyId: string,
+  classification: 'foreign_institutions' | 'domestic_institutions',
+): Promise<unknown> {
+  try {
+    const res = await fetch(
+      `https://www.screener.in/api/3/${encodeURIComponent(companyId)}/investors/${classification}/quarterly/`,
+      {
+        headers: { 'User-Agent': PEERS_UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 export function parsePledgeHtml(html: string): { value: number | null; asOf: string | null; series: PledgePoint[] } {
   const empty = { value: null, asOf: null, series: [] as PledgePoint[] };
   const re = /Promoter\s*Pledging/gi;
@@ -3951,6 +4037,18 @@ async function ownershipResponse(request: Request): Promise<Response> {
       finology.status === 'fulfilled' && finology.value
         ? parsePledgeHtml(finology.value)
         : { value: null, asOf: null, series: [] };
+    const quarterLabels = pattern.quarters.map((quarter) => quarter.label);
+    const companyId = parseScreenerCompanyId(screener.value);
+    const [fiiRaw, diiRaw] = companyId
+      ? await Promise.all([
+          screenerInvestors(companyId, 'foreign_institutions'),
+          screenerInvestors(companyId, 'domestic_institutions'),
+        ])
+      : [null, null];
+    const investors = [
+      ...parseShareholdingInvestors(fiiRaw, 'fii', quarterLabels),
+      ...parseShareholdingInvestors(diiRaw, 'dii', quarterLabels),
+    ];
 
     const body: OwnershipBody = {
       symbol,
@@ -3958,6 +4056,7 @@ async function ownershipResponse(request: Request): Promise<Response> {
       quarters: pattern.quarters,
       rows: pattern.rows,
       pledge,
+      investors,
       fetchedAt: new Date().toISOString(),
     };
     ownershipCache.set(symbol, { at: Date.now(), body });
