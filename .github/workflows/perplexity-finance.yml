@@ -13,7 +13,7 @@ on:
       batch:
         description: Symbols to refresh in this run
         required: false
-        default: '1200'
+        default: '2000'
       stale_days:
         description: Refresh entries older than this many days
         required: false
@@ -21,11 +21,11 @@ on:
       concurrency:
         description: Parallel symbols (each symbol makes two requests)
         required: false
-        default: '1'
+        default: '2'
       gap_ms:
         description: Delay after each symbol, in milliseconds
         required: false
-        default: '600'
+        default: '300'
 
 concurrency:
   group: perplexity-finance
@@ -37,7 +37,7 @@ permissions:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       NODE_OPTIONS: '--dns-result-order=ipv4first'
 
@@ -59,15 +59,20 @@ jobs:
           curl --retry 5 --retry-all-errors -fsSL \
             https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/perplexity-finance.json \
             -o frontend/public/perplexity-finance.json
+          curl --retry 5 --retry-all-errors -fsSL \
+            https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json \
+            -o /tmp/automation-analysis.json
           node -e "const a=require('./frontend/public/perplexity-finance.json'); const n=Object.keys(a.data||{}).length; if (n < 100) { console.error('previous snapshot too small: '+n); process.exit(1); } console.log('previous snapshot rows='+n);"
+          node -e "const a=require('/tmp/automation-analysis.json'); console.log('universe symbols='+Object.keys(a.stocks||{}).length);"
 
       - name: Refresh notable moves and key issues
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/perplexity-finance.ts
         env:
-          PERPLEXITY_BATCH: ${{ github.event.inputs.batch || '1200' }}
+          PERPLEXITY_UNIVERSE_FILE: /tmp/automation-analysis.json
+          PERPLEXITY_BATCH: ${{ github.event.inputs.batch || '2000' }}
           PERPLEXITY_STALE_DAYS: ${{ github.event.inputs.stale_days || '3' }}
-          PERPLEXITY_CONCURRENCY: ${{ github.event.inputs.concurrency || '1' }}
-          PERPLEXITY_GAP_MS: ${{ github.event.inputs.gap_ms || '600' }}
+          PERPLEXITY_CONCURRENCY: ${{ github.event.inputs.concurrency || '2' }}
+          PERPLEXITY_GAP_MS: ${{ github.event.inputs.gap_ms || '300' }}
 
       - name: Validate artifacts
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --report reports/artifact-validation.json

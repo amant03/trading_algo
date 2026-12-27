@@ -60,13 +60,14 @@ Notable Price Movement and Key Issues from that row; `?perplexity=SYMBOL`
 serves it and `?ogImage=URL` supplies news-card thumbnails.
 
 Rows are `version: 2`: timeline narratives are kept at full length (the page
-shows 600–1000 chars; v1 truncated them to 360) with up to five sources. A row
-with an empty `movements` list is never considered fresh — it is retried on
+shows 600-1000 chars; v1 truncated them to 360) with up to five sources. The
+collector unions each fresh timeline with the saved history by day, so entries
+Perplexity later drops from its live timeline stay on the stock page. A row
+with an empty `movements` list is never considered fresh - it is retried on
 the next run (and keeps its previous fetch stamp) instead of showing a blank
-section for the whole stale window. The stock page prefers the Perplexity
-timeline whenever it has any entries and only falls back to candle-derived
-moves for symbols Perplexity has no timeline for. A blank timeline response
-is retried twice per symbol before it is accepted.
+section for the whole stale window. The stock page renders Perplexity
+timelines from this saved history. A blank timeline response is retried twice
+per symbol before it is accepted.
 
 ### Finology ratio audit
 
