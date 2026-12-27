@@ -209,7 +209,7 @@ export default function FundamentalCharts({
       </div>
 
       {series.length ? (
-        <ScreenerChartPlot series={series} />
+        <ScreenerChartPlot series={series} showYear={days > 365} />
       ) : loading ? (
         <div className="sc-skeleton" role="status">Loading chart…</div>
       ) : (

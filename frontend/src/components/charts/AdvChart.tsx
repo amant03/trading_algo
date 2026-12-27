@@ -12,6 +12,7 @@ import { applyLiveQuote } from '../../lib/liveSeries';
 import { useLive } from '../../ws';
 import { filterRelevantNews } from '../../lib/newsRelevance';
 import { techInfoFor } from '../../lib/techInfo';
+import { chartDateShowsYear, formatChartDateLabel, type ChartRangeId } from '../../lib/chartDates';
 import InfoTip from '../InfoTip';
 
 const RANGES = [
@@ -169,15 +170,8 @@ function istDate(epochSec: number): Date {
   return new Date(epochSec * 1000);
 }
 
-function fmtT(d: Date, range: RangeId): string {
-  if (range === '1d') {
-    return d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
-  }
-  // 5D spans multiple sessions: label its X axis with dates, not clock times.
-  if (range === '10y' || range === 'max') {
-    return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' });
-  }
-  return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
+function fmtT(d: Date, range: ChartRangeId): string {
+  return formatChartDateLabel(d.getTime() / 1000, range);
 }
 
 function ChartStyleTabs({ asLine, onChoose }: { asLine: boolean; onChoose: (next: ChartStyle) => void }) {
@@ -439,8 +433,12 @@ export default function AdvChart({
   const lastSma200 = sma200[sma200.length - 1];
   const lastEma21 = ema21[ema21.length - 1];
 
-  const tickIdx = (n: number): number => Math.max(0, Math.min(rows.length - 1, Math.round((rows.length - 1) * (n / gridLines))));
-  const timeTicks = Array.from({ length: gridLines + 1 }, (_, k) => tickIdx(k));
+  const tickIdx = (n: number, steps = gridLines): number =>
+    Math.max(0, Math.min(rows.length - 1, Math.round((rows.length - 1) * (n / steps))));
+  // Long-range labels include the year; use fewer ticks on narrow charts so
+  // they do not collide.
+  const timeGridLines = chartDateShowsYear(range) && w < 560 ? 2 : gridLines;
+  const timeTicks = Array.from({ length: timeGridLines + 1 }, (_, k) => tickIdx(k, timeGridLines));
 
   const lineYs = closes.map((c) => y(c));
   const areaD = `${linePath(xs, lineYs)} L${xs[xs.length - 1].toFixed(1)},${(PAD_T + CHART_H).toFixed(1)} L${xs[0].toFixed(1)},${(PAD_T + CHART_H).toFixed(1)} Z`;

@@ -466,7 +466,12 @@ export interface AxisTick {
 
 const DAY_MS = 86_400_000;
 
-function monthTicks(t0: number, t1: number, stepMonths: number, maxTicks: number, spanDays: number): AxisTick[] {
+function monthTicks(
+  t0: number,
+  t1: number,
+  stepMonths: number,
+  maxTicks: number,
+): AxisTick[] {
   const start = new Date(t0);
   let total = start.getUTCFullYear() * 12 + start.getUTCMonth();
   const rem = ((total % stepMonths) + stepMonths) % stepMonths;
@@ -476,11 +481,7 @@ function monthTicks(t0: number, t1: number, stepMonths: number, maxTicks: number
   for (let guard = 0; guard < 400 && t <= t1; guard += 1) {
     if (t >= t0) {
       const d = new Date(t);
-      let label: string;
-      if (stepMonths >= 12) label = String(d.getUTCFullYear());
-      else if (spanDays > 730) label = `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(-2)}`;
-      else label = `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-      out.push({ t, label });
+      out.push({ t, label: `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` });
       if (out.length > maxTicks) return out;
     }
     total += stepMonths;
@@ -490,8 +491,8 @@ function monthTicks(t0: number, t1: number, stepMonths: number, maxTicks: number
 }
 
 /** Calendar-aligned x-axis ticks: day steps for a month, month steps for a
- *  year or two, half-years for three years, and Jan year marks for long ranges. */
-export function axisTicks(t0: number, t1: number, maxTicks = 6): AxisTick[] {
+ *  year or two, half-years for three years, and year marks for long ranges. */
+export function axisTicks(t0: number, t1: number, maxTicks = 6, showYear = false): AxisTick[] {
   if (!(t1 > t0)) return [{ t: t0, label: formatAxisDate(t0) }];
   const max = Math.max(2, Math.floor(maxTicks));
   const spanDays = (t1 - t0) / DAY_MS;
@@ -504,12 +505,15 @@ export function axisTicks(t0: number, t1: number, maxTicks = 6): AxisTick[] {
       const t = first + i * stepMs;
       if (t > t1) break;
       const d = new Date(t);
-      ticks.push({ t, label: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` });
+      ticks.push({
+        t,
+        label: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${showYear ? ` ${d.getUTCFullYear()}` : ''}`,
+      });
     }
     if (ticks.length >= 2) return ticks;
   }
   for (const step of [1, 2, 3, 6, 12, 24, 60, 120, 240, 600]) {
-    const ticks = monthTicks(t0, t1, step, max, spanDays);
+    const ticks = monthTicks(t0, t1, step, max);
     if (ticks.length >= 2 && ticks.length <= max) return ticks;
   }
   return axisDates(t0, t1, Math.min(4, max)).map((t) => ({ t, label: formatAxisDate(t) }));
