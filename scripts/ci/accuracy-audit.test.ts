@@ -126,6 +126,11 @@ function writeFixture(dir: string, mutate?: (data: Record<string, any>) => void)
         },
       },
     },
+    'commodity-map.json': {
+      generatedAt: at,
+      schemaVersion: 1,
+      symbols: { ABC: { symbol: 'ABC', name: 'ABC Ltd', links: [], costSplit: null, rawMaterialPct: null, factorLabels: [] } },
+    },
     'dependencies.json': {
       generatedAt: at,
       data: {
