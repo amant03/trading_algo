@@ -881,8 +881,393 @@ async function fundamentalChart(url: URL): Promise<Response> {
   return new Response(body, { status: 200, headers: jsonHeaders() });
 }
 
+// ---------------------------------------------------------------------------
+// Kite CLI relays: option chain, bids/corporate actions and mutual funds.
+// They live in this existing function so the deployment stays on the Hobby
+// plan's 12-serverless-function limit.
+// ---------------------------------------------------------------------------
+
+const KITE_NSE_BASE = 'https://www.nseindia.in';
+const KITE_NSE_HEADERS: Record<string, string> = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  Accept: 'application/json, text/plain, */*',
+  'Accept-Language': 'en-US,en;q=0.9',
+  Referer: `${KITE_NSE_BASE}/option-chain`,
+};
+const KITE_OPTION_INDEXES = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50']);
+const KITE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const KITE_SYMBOL_RE = /^[A-Z0-9][A-Z0-9&-]{0,24}$/;
+const kiteOptionCache = new Map<string, { at: number; body: string }>();
+let kiteBidsCacheAt = 0;
+let kiteBidsCacheBody = '';
+const kiteMfSearchCache = new Map<string, { at: number; body: string }>();
+const kiteMfNavCache = new Map<string, { at: number; body: string }>();
+
+function kiteJsonError(message: string, status: number): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: jsonHeaders(),
+  });
+}
+
+function kiteOptionNum(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+async function kiteNseJson<T>(url: string, timeoutMs = 12_000): Promise<T> {
+  const res = await fetch(url, { headers: KITE_NSE_HEADERS, signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new Error(`NSE returned ${res.status}`);
+  const text = await res.text();
+  if (!text.trim().startsWith('{') && !text.trim().startsWith('[')) {
+    throw new Error('NSE returned a non-JSON response');
+  }
+  return JSON.parse(text) as T;
+}
+
+interface KiteNseLeg {
+  lastPrice?: number;
+  change?: number;
+  pChange?: number;
+  openInterest?: number;
+  changeinOpenInterest?: number;
+  pchangeinOpenInterest?: number;
+  totalTradedVolume?: number;
+  impliedVolatility?: number;
+  buyPrice1?: number;
+  sellPrice1?: number;
+  buyQuantity1?: number;
+  sellQuantity1?: number;
+  totalBuyQuantity?: number;
+  totalSellQuantity?: number;
+  identifier?: string | null;
+}
+
+interface KiteNseChainRow {
+  strikePrice?: number;
+  CE?: KiteNseLeg | null;
+  PE?: KiteNseLeg | null;
+}
+
+function kiteNormalizeLeg(leg: KiteNseLeg | null | undefined) {
+  if (!leg) return null;
+  return {
+    identifier: typeof leg.identifier === 'string' && leg.identifier ? leg.identifier : null,
+    ltp: kiteOptionNum(leg.lastPrice),
+    change: kiteOptionNum(leg.change),
+    changePct: kiteOptionNum(leg.pChange),
+    oi: kiteOptionNum(leg.openInterest),
+    oiChange: kiteOptionNum(leg.changeinOpenInterest),
+    oiChangePct: kiteOptionNum(leg.pchangeinOpenInterest),
+    volume: kiteOptionNum(leg.totalTradedVolume),
+    iv: kiteOptionNum(leg.impliedVolatility),
+    bid: kiteOptionNum(leg.buyPrice1),
+    ask: kiteOptionNum(leg.sellPrice1),
+    bidQty: kiteOptionNum(leg.buyQuantity1),
+    askQty: kiteOptionNum(leg.sellQuantity1),
+    totalBuyQty: kiteOptionNum(leg.totalBuyQuantity),
+    totalSellQty: kiteOptionNum(leg.totalSellQuantity),
+  };
+}
+
+async function kiteOptionsRelay(url: URL): Promise<Response> {
+  const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
+  if (!KITE_SYMBOL_RE.test(symbol)) return kiteJsonError('missing or invalid symbol', 400);
+  const requestedExpiry = (url.searchParams.get('expiry') ?? '').trim();
+  const key = `${symbol}:${requestedExpiry}`;
+  const hit = kiteOptionCache.get(key);
+  if (hit && Date.now() - hit.at < 30_000) {
+    return new Response(hit.body, { status: 200, headers: jsonHeaders() });
+  }
+  const type = KITE_OPTION_INDEXES.has(symbol) ? 'Indices' : 'Equity';
+  try {
+    const info = await kiteNseJson<{ expiryDates?: string[] }>(
+      `${KITE_NSE_BASE}/api/option-chain-contract-info?symbol=${encodeURIComponent(symbol)}`,
+    );
+    const expiries = (info.expiryDates ?? []).map((e) => String(e));
+    if (!expiries.length) return kiteJsonError(`No listed option expiries found for ${symbol}`, 404);
+    let normalizedRequested = '';
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(requestedExpiry);
+    if (iso) {
+      const month = KITE_MONTHS[Number(iso[2]) - 1];
+      if (month) normalizedRequested = `${iso[3]}-${month}-${iso[1]}`;
+    } else {
+      normalizedRequested = requestedExpiry;
+    }
+    const expiry =
+      (normalizedRequested &&
+        expiries.find((e) => e.toLowerCase() === normalizedRequested.toLowerCase())) ||
+      expiries[0];
+    const chainUrl =
+      `${KITE_NSE_BASE}/api/option-chain-v3?type=${type}&symbol=${encodeURIComponent(symbol)}` +
+      `&expiry=${encodeURIComponent(expiry)}`;
+    const body = await kiteNseJson<{
+      records?: { data?: KiteNseChainRow[]; underlyingValue?: number; expiryDates?: string[] };
+    }>(chainUrl);
+    const records = body.records ?? {};
+    const rawRows = Array.isArray(records.data) ? records.data : [];
+    const rows = rawRows
+      .filter((row) => kiteOptionNum(row.strikePrice) != null)
+      .map((row) => ({
+        strike: Number(row.strikePrice),
+        ce: kiteNormalizeLeg(row.CE),
+        pe: kiteNormalizeLeg(row.PE),
+      }))
+      .sort((a, b) => a.strike - b.strike);
+    let ceOi = 0;
+    let peOi = 0;
+    for (const r of rows) {
+      if (r.ce?.oi) ceOi += r.ce.oi;
+      if (r.pe?.oi) peOi += r.pe.oi;
+    }
+    const payload = {
+      symbol,
+      type,
+      expiry,
+      expiries,
+      underlyingValue: kiteOptionNum(records.underlyingValue),
+      pcr: ceOi > 0 ? peOi / ceOi : null,
+      totalCeOi: ceOi,
+      totalPeOi: peOi,
+      fetchedAt: new Date().toISOString(),
+      source: 'NSE option chain',
+      rows,
+    };
+    const bodyText = JSON.stringify(payload);
+    kiteOptionCache.set(key, { at: Date.now(), body: bodyText });
+    if (kiteOptionCache.size > 40) {
+      const oldest = [...kiteOptionCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (oldest) kiteOptionCache.delete(oldest[0]);
+    }
+    return new Response(bodyText, { status: 200, headers: jsonHeaders() });
+  } catch (error) {
+    return kiteJsonError(
+      `NSE option chain unavailable: ${error instanceof Error ? error.message : 'request failed'}`,
+      502,
+    );
+  }
+}
+
+function kiteDdMmYyyy(date: Date): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
+    .format(date)
+    .replace(/\//g, '-');
+}
+
+interface KiteRawIpo {
+  symbol?: string;
+  companyName?: string;
+  issueStartDate?: string;
+  issueEndDate?: string;
+  issuePrice?: string;
+  issueSize?: string;
+  issueType?: string;
+  segment?: string;
+  series?: string;
+  status?: string;
+  category?: string;
+}
+
+interface KiteRawAction {
+  symbol?: string;
+  comp?: string;
+  series?: string;
+  faceVal?: string;
+  subject?: string;
+  exDate?: string;
+  recDate?: string;
+}
+
+async function kiteBidsRelay(): Promise<Response> {
+  if (kiteBidsCacheAt && Date.now() - kiteBidsCacheAt < 60_000) {
+    return new Response(kiteBidsCacheBody, { status: 200, headers: jsonHeaders() });
+  }
+  const from = kiteDdMmYyyy(new Date(Date.now()));
+  const to = kiteDdMmYyyy(new Date(Date.now() + 45 * 86_400_000));
+  const actionsUrl =
+    `${KITE_NSE_BASE}/api/corporates-corporateActions?index=equities` +
+    `&from_date=${encodeURIComponent(from)}&to_date=${encodeURIComponent(to)}`;
+  const errors: string[] = [];
+  let rawIpos: KiteRawIpo[] = [];
+  let rawActions: KiteRawAction[] = [];
+  const settled = await Promise.allSettled([
+    kiteNseJson<KiteRawIpo[]>(`${KITE_NSE_BASE}/api/ipo-current-issue`),
+    kiteNseJson<KiteRawAction[]>(actionsUrl),
+  ]);
+  if (settled[0].status === 'fulfilled' && Array.isArray(settled[0].value)) {
+    rawIpos = settled[0].value;
+  } else if (settled[0].status === 'rejected') {
+    errors.push(`IPOs: ${settled[0].reason instanceof Error ? settled[0].reason.message : 'request failed'}`);
+  }
+  if (settled[1].status === 'fulfilled' && Array.isArray(settled[1].value)) {
+    rawActions = settled[1].value;
+  } else if (settled[1].status === 'rejected') {
+    errors.push(
+      `Corporate actions: ${settled[1].reason instanceof Error ? settled[1].reason.message : 'request failed'}`,
+    );
+  }
+  if (!rawIpos.length && !rawActions.length && errors.length) {
+    return new Response(JSON.stringify({ error: errors.join('; ') }), {
+      status: 502,
+      headers: jsonHeaders(),
+    });
+  }
+  const seenIpo = new Set<string>();
+  const ipos: Array<{
+    symbol: string;
+    name: string;
+    startDate: string;
+    endDate: string;
+    price: string;
+    issueSize: string | null;
+    issueType: string;
+    segment: string;
+    series: string;
+    status: string;
+  }> = [];
+  for (const row of rawIpos) {
+    const symbol = String(row.symbol ?? '').trim().toUpperCase();
+    if (!symbol || seenIpo.has(symbol)) continue;
+    seenIpo.add(symbol);
+    ipos.push({
+      symbol,
+      name: String(row.companyName ?? symbol),
+      startDate: String(row.issueStartDate ?? '-'),
+      endDate: String(row.issueEndDate ?? '-'),
+      price: String(row.issuePrice ?? '-'),
+      issueSize: row.issueSize ? String(row.issueSize) : null,
+      issueType: String(row.issueType ?? ''),
+      segment: String(row.segment ?? ''),
+      series: String(row.series ?? ''),
+      status: String(row.status ?? ''),
+    });
+  }
+  const actions = rawActions
+    .filter((row) => row && (row.symbol || row.comp))
+    .map((row) => ({
+      symbol: String(row.symbol ?? '').trim().toUpperCase(),
+      company: String(row.comp ?? ''),
+      series: String(row.series ?? '').trim().toUpperCase(),
+      purpose: String(row.subject ?? ''),
+      faceValue: row.faceVal && row.faceVal !== '-' ? String(row.faceVal) : null,
+      exDate: String(row.exDate ?? '-'),
+      recordDate: String(row.recDate ?? '-'),
+    }))
+    .sort((a, b) => (Date.parse(a.exDate) || 0) - (Date.parse(b.exDate) || 0) || a.symbol.localeCompare(b.symbol));
+  const gsec = actions.filter(
+    (row) =>
+      row.series === 'GS' ||
+      /GOVERNMENT OF INDIA/i.test(row.company) ||
+      /^\d{2}[A-Z]{2}\d+/.test(row.symbol),
+  );
+  const gsecSet = new Set(gsec);
+  const corporateActions = actions.filter((row) => !gsecSet.has(row));
+  kiteBidsCacheBody = JSON.stringify({
+    fetchedAt: new Date().toISOString(),
+    source: 'NSE public pages',
+    ipos,
+    corporateActions,
+    gsec,
+    auctions: [],
+    errors,
+    links: [
+      { label: 'NSE current IPOs', url: 'https://www.nseindia.in/ipo/current-issues' },
+      { label: 'NSE corporate actions', url: 'https://www.nseindia.in/companies-listing/corporate-filings-actions' },
+      { label: 'NSE G-Sec & auctions', url: 'https://www.nseindia.in/market-data/debt-market' },
+    ],
+  });
+  kiteBidsCacheAt = Date.now();
+  return new Response(kiteBidsCacheBody, { status: 200, headers: jsonHeaders() });
+}
+
+async function kiteMfRelay(url: URL): Promise<Response> {
+  const search = (url.searchParams.get('search') ?? url.searchParams.get('q') ?? '').trim();
+  const code = (url.searchParams.get('code') ?? url.searchParams.get('scheme') ?? '').trim();
+  const mfHeaders = {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    Accept: 'application/json',
+  };
+  const mfJson = async <T,>(target: string): Promise<T> => {
+    const res = await fetch(target, { headers: mfHeaders, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`mfapi returned ${res.status}`);
+    return (await res.json()) as T;
+  };
+  if (search) {
+    if (search.length < 2 || search.length > 60) return kiteJsonError('search needs 2 to 60 characters', 400);
+    const key = search.toLowerCase();
+    const hit = kiteMfSearchCache.get(key);
+    if (hit && Date.now() - hit.at < 10 * 60_000) {
+      return new Response(hit.body, { status: 200, headers: jsonHeaders() });
+    }
+    try {
+      const raw = await mfJson<Array<{ schemeCode?: number; schemeName?: string }>>(
+        `https://api.mfapi.in/mf/search?q=${encodeURIComponent(search)}`,
+      );
+      const hits = (Array.isArray(raw) ? raw : [])
+        .filter((row) => typeof row.schemeCode === 'number' && typeof row.schemeName === 'string')
+        .slice(0, 20)
+        .map((row) => ({ schemeCode: row.schemeCode, schemeName: row.schemeName }));
+      const body = JSON.stringify({ query: search, hits, source: 'AMFI / mfapi.in' });
+      kiteMfSearchCache.set(key, { at: Date.now(), body });
+      return new Response(body, { status: 200, headers: jsonHeaders() });
+    } catch (error) {
+      return kiteJsonError(`Fund search unavailable: ${error instanceof Error ? error.message : 'request failed'}`, 502);
+    }
+  }
+  if (code) {
+    if (!/^\d{3,8}$/.test(code)) return kiteJsonError('invalid scheme code', 400);
+    const hit = kiteMfNavCache.get(code);
+    if (hit && Date.now() - hit.at < 60 * 60_000) {
+      return new Response(hit.body, { status: 200, headers: jsonHeaders() });
+    }
+    try {
+      const raw = await mfJson<{
+        meta?: { fund_house?: string; scheme_type?: string; scheme_category?: string; scheme_code?: number; scheme_name?: string };
+        data?: Array<{ date?: string; nav?: string }>;
+      }>(`https://api.mfapi.in/mf/${code}`);
+      const meta = raw.meta ?? {};
+      const series = Array.isArray(raw.data) ? raw.data : [];
+      const latest = series[0];
+      const previous = series[1];
+      const nav = latest?.nav ? Number(latest.nav) : null;
+      const prevNav = previous?.nav ? Number(previous.nav) : null;
+      const body = JSON.stringify({
+        schemeCode: Number(meta.scheme_code ?? code),
+        schemeName: String(meta.scheme_name ?? `Scheme ${code}`),
+        fundHouse: String(meta.fund_house ?? ''),
+        category: String(meta.scheme_category ?? ''),
+        type: String(meta.scheme_type ?? ''),
+        nav: nav != null && Number.isFinite(nav) ? nav : null,
+        navDate: String(latest?.date ?? ''),
+        changePct: nav != null && prevNav != null && prevNav > 0 ? ((nav - prevNav) / prevNav) * 100 : null,
+        source: 'AMFI via mfapi.in',
+      });
+      kiteMfNavCache.set(code, { at: Date.now(), body });
+      return new Response(body, { status: 200, headers: jsonHeaders() });
+    } catch (error) {
+      return kiteJsonError(`Fund NAV unavailable: ${error instanceof Error ? error.message : 'request failed'}`, 502);
+    }
+  }
+  return kiteJsonError('pass ?search=query or ?code=schemeCode', 400);
+}
+
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  const resource = url.searchParams.get('resource');
+  if (resource === 'options') return kiteOptionsRelay(url);
+  if (resource === 'bids') return kiteBidsRelay();
+  if (resource === 'mf') return kiteMfRelay(url);
   if (url.searchParams.has('fundamental')) return fundamentalChart(url);
   const global = url.searchParams.get('global') === '1';
   const rawSymbol = (url.searchParams.get('symbol') ?? url.searchParams.get('Symbol') ?? '').trim();

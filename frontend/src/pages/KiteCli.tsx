@@ -76,20 +76,20 @@ async function getJson<T>(path: string, timeoutMs = 12_000): Promise<T> {
 }
 
 function fetchOptionsApi(symbol: string, expiry?: string): Promise<KiteOptionsResponse> {
-  const qs = new URLSearchParams({ symbol });
+  const qs = new URLSearchParams({ resource: 'options', symbol });
   if (expiry) qs.set('expiry', expiry);
-  return getJson<KiteOptionsResponse>(`/api/options?${qs.toString()}`, 20_000);
+  return getJson<KiteOptionsResponse>(`/api/chart?${qs.toString()}`, 20_000);
 }
 
 function fetchBidsApi(): Promise<KiteBidsResponse> {
-  return getJson<KiteBidsResponse>('/api/bids', 20_000);
+  return getJson<KiteBidsResponse>('/api/chart?resource=bids', 20_000);
 }
 
 function fetchMfApi(query: { search?: string; code?: string }): Promise<KiteMfSearchResponse | KiteMfNavResponse> {
-  const qs = new URLSearchParams();
+  const qs = new URLSearchParams({ resource: 'mf' });
   if (query.search) qs.set('search', query.search);
   if (query.code) qs.set('code', query.code);
-  return getJson<KiteMfSearchResponse | KiteMfNavResponse>(`/api/mf?${qs.toString()}`, 15_000);
+  return getJson<KiteMfSearchResponse | KiteMfNavResponse>(`/api/chart?${qs.toString()}`, 15_000);
 }
 
 function searchRemoteSymbols(query: string): Promise<KiteRemoteHit[]> {

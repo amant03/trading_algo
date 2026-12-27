@@ -13,9 +13,6 @@ import { GET as attractiveGet } from './api/attractive';
 import { GET as techscreenGet } from './api/techscreen';
 import { GET as vibeGet } from './api/vibe';
 import { GET as macroGet, POST as macroPost } from './api/macro';
-import { GET as optionsGet } from './api/options';
-import { GET as bidsGet } from './api/bids';
-import { GET as mfGet } from './api/mf';
 
 /** Bake the production origin into social tags when Vercel (or VITE_SITE_URL) knows it. */
 function seoOrigin(): Plugin {
@@ -73,7 +70,7 @@ function nseRelay(): Plugin {
       next();
       return;
     }
-    if (path !== '/api/live' && path !== '/api/chart' && path !== '/api/funda' && path !== '/api/search' && path !== '/api/news' && path !== '/api/us' && path !== '/api/attractive' && path !== '/api/techscreen' && path !== '/api/vibe' && path !== '/api/macro' && path !== '/api/options' && path !== '/api/bids' && path !== '/api/mf') {
+    if (path !== '/api/live' && path !== '/api/chart' && path !== '/api/funda' && path !== '/api/search' && path !== '/api/news' && path !== '/api/us' && path !== '/api/attractive' && path !== '/api/techscreen' && path !== '/api/vibe' && path !== '/api/macro') {
       next();
       return;
     }
@@ -101,9 +98,6 @@ function nseRelay(): Plugin {
         : path === '/api/techscreen' ? await techscreenGet(request)
         : path === '/api/vibe' ? await vibeGet(request)
         : path === '/api/macro' ? await (aiPost ? macroPost(request) : macroGet(request))
-        : path === '/api/options' ? await optionsGet(request)
-        : path === '/api/bids' ? await bidsGet()
-        : path === '/api/mf' ? await mfGet(request)
         : await liveGet(request);
       res.statusCode = out.status;
       out.headers.forEach((v, k) => res.setHeader(k, v));
@@ -148,7 +142,7 @@ export default defineConfig({
         changeOrigin: true,
         bypass: (req) => {
           const url = req.url ?? '';
-          if (url.startsWith('/api/live') || url.startsWith('/api/chart') || url.startsWith('/api/funda') || url.startsWith('/api/search') || url.startsWith('/api/news') || url.startsWith('/api/us') || url.startsWith('/api/attractive') || url.startsWith('/api/techscreen') || url.startsWith('/api/vibe') || url.startsWith('/api/macro') || url.startsWith('/api/options') || url.startsWith('/api/bids') || url.startsWith('/api/mf')) return false as unknown as string;
+          if (url.startsWith('/api/live') || url.startsWith('/api/chart') || url.startsWith('/api/funda') || url.startsWith('/api/search') || url.startsWith('/api/news') || url.startsWith('/api/us') || url.startsWith('/api/attractive') || url.startsWith('/api/techscreen') || url.startsWith('/api/vibe') || url.startsWith('/api/macro')) return false as unknown as string;
           return undefined;
         },
       },
