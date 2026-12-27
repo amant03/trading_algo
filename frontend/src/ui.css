@@ -3913,21 +3913,6 @@ body .cc-status {
   text-align: right;
 }
 
-.brief-facts-source {
-  margin: 10px 0 0;
-  font-size: 10.5px;
-  color: var(--dim);
-}
-
-.brief-facts-source a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.brief-facts-source a:hover {
-  text-decoration: underline;
-}
-
 /* Today's trades before today's session is published: the section shows the
    latest published session (labelled in AgentLeague) instead of nothing. */
 body .pt-today-fallback {
