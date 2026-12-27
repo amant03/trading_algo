@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useLive } from '../ws';
-import { cls, fmt, fmtPct } from '../format';
+import { cls, fmt, fmtMarketCap, fmtPct } from '../format';
 import { loadTech } from '../lib/screenData';
 import type { TechRow } from '../lib/lenses';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { buildOverallRanking, type OverallRankRow } from '../lib/overallRanking';
 import { overallScoreLabel } from '../lib/insightScore';
+import {
+  defaultSortDir,
+  scoreOf,
+  sortInsightRows,
+  type InsightSortKey,
+  type ScoreField,
+  type SortDir,
+} from '../lib/insightTable';
 import { openStock } from '../lib/stockNav';
 import CapFilter from './CapFilter';
 import {
@@ -20,24 +28,26 @@ import {
 
 type Horizon = 'overall' | 'long' | 'short';
 
-const HORIZONS: { id: Horizon; label: string; field: 'overall' | 'fundamental' | 'technical' }[] = [
+const HORIZONS: { id: Horizon; label: string; field: ScoreField }[] = [
   { id: 'overall', label: 'Overall', field: 'overall' },
   { id: 'long', label: 'Long term', field: 'fundamental' },
   { id: 'short', label: 'Short term', field: 'technical' },
 ];
 
+const SCORE_COLUMNS: { label: string; field: ScoreField }[] = [
+  { label: 'Overall', field: 'overall' },
+  { label: 'Long term', field: 'fundamental' },
+  { label: 'Short term', field: 'technical' },
+];
+
 const PAGE = 40;
+
+type Align = 'text' | 'num';
 
 function toneOf(score: number): 'up' | 'down' | 'amber' {
   if (score >= 58) return 'up';
   if (score >= 45) return 'amber';
   return 'down';
-}
-
-function scoreOf(row: OverallRankRow, field: 'overall' | 'fundamental' | 'technical'): number | null {
-  if (field === 'overall') return row.overall;
-  if (field === 'fundamental') return row.fundamental;
-  return row.technical;
 }
 
 function scoreText(score: number | null): string {
@@ -56,11 +66,15 @@ export default function InsightBoard() {
   const horizon: Horizon = HORIZONS.some((item) => item.id === horizonParam)
     ? (horizonParam as Horizon)
     : 'overall';
+  const [sortKey, setSortKey] = useState<InsightSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
   const setHorizon = (next: Horizon) => {
     if (next === horizon) return;
     const params = new URLSearchParams(searchParams);
     if (next === 'overall') params.delete('horizon');
     else params.set('horizon', next);
+    setSortKey(null);
+    setSortDir('desc');
     setSearchParams(params);
   };
   const [q, setQ] = useState('');
@@ -94,9 +108,19 @@ export default function InsightBoard() {
     };
   }, []);
 
+  const marketCapBySymbol = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const stock of universeList) {
+      const symbol = String(stock?.symbol ?? '').trim().toUpperCase();
+      const mktCap = Number(stock?.mktCap);
+      if (symbol && Number.isFinite(mktCap) && mktCap > 0) map[symbol] = mktCap * 1e7;
+    }
+    return map;
+  }, [universeList]);
+
   const allRows = useMemo(
-    () => buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol }),
-    [fundamentals, techRows, sectorAnalysis, newsBySymbol],
+    () => buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol, marketCapBySymbol }),
+    [fundamentals, techRows, sectorAnalysis, newsBySymbol, marketCapBySymbol],
   );
   const capBySymbol = useMemo(() => buildCapMap(universeList), [universeList]);
 
@@ -107,6 +131,8 @@ export default function InsightBoard() {
   }, [allRows]);
 
   const active = HORIZONS.find((item) => item.id === horizon)!;
+  const effectiveSortKey: InsightSortKey = sortKey ?? active.field;
+  const effectiveSortDir: SortDir = sortKey ? sortDir : 'desc';
   const minimum = Math.max(0, Math.min(100, Number(minScore) || 0));
   const needle = q.trim().toLowerCase();
 
@@ -119,20 +145,51 @@ export default function InsightBoard() {
       if (needle && !`${row.symbol} ${row.name} ${row.sector}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-    filtered.sort((a, b) =>
-      (scoreOf(b, active.field) ?? -1) - (scoreOf(a, active.field) ?? -1)
-      || b.overall - a.overall
-      || a.symbol.localeCompare(b.symbol));
-    return filtered;
-  }, [allRows, active.field, minimum, sector, needle, capFilter, capBySymbol]);
+    return sortInsightRows(filtered, effectiveSortKey, effectiveSortDir, active.field);
+  }, [allRows, active.field, minimum, sector, needle, capFilter, capBySymbol, effectiveSortKey, effectiveSortDir]);
 
   useEffect(() => {
     setLimit(PAGE);
-  }, [horizon, minimum, sector, needle, capFilter]);
+  }, [horizon, minimum, sector, needle, capFilter, effectiveSortKey, effectiveSortDir]);
 
   const visible = rows.slice(0, limit);
-  const scoreHeaders = HORIZONS.filter((item) => item.id !== horizon).map((item) => item.label);
-  const scoreFields = HORIZONS.filter((item) => item.id !== horizon).map((item) => item.field);
+
+  const handleSort = (key: InsightSortKey) => {
+    if (effectiveSortKey === key) {
+      setSortKey(key);
+      setSortDir(effectiveSortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortKey(key);
+      setSortDir(defaultSortDir(key));
+    }
+  };
+
+  const sortHeader = (key: InsightSortKey, label: string, align: Align = 'num', title?: string) => {
+    const isActive = effectiveSortKey === key;
+    const ariaSort = isActive ? (effectiveSortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+    return (
+      <th
+        key={key}
+        className={align === 'text' ? 'ib-col-text' : 'ib-col-num'}
+        aria-sort={ariaSort}
+        title={title}
+      >
+        <button
+          type="button"
+          className={cls('ib-sort', isActive && 'is-active')}
+          onClick={() => handleSort(key)}
+          title={title ?? `Sort by ${label}`}
+        >
+          {label}
+          {isActive && (
+            <span className="ib-sort-arrow" aria-hidden="true">
+              {effectiveSortDir === 'asc' ? '↑' : '↓'}
+            </span>
+          )}
+        </button>
+      </th>
+    );
+  };
 
   return (
     <section className="panel" style={{ marginBottom: 16 }}>
@@ -141,7 +198,7 @@ export default function InsightBoard() {
           <h3>Insights</h3>
           <div className="hint" style={{ marginTop: 4, textTransform: 'none', letterSpacing: 0, lineHeight: 1.55 }}>
             Rank stocks by the Insights scores — Overall blends technical, fundamental, credit, news, guidance and sector;
-            Long term is the fundamental model; Short term is the daily technical read. Filter by the minimum score.
+            Long term is the fundamental model; Short term is the daily technical read. Click any column heading to sort.
           </div>
         </div>
         <span className="hint">{rows.length} of {allRows.length} stocks</span>
@@ -193,15 +250,34 @@ export default function InsightBoard() {
 
       {visible.length ? (
         <div className="table-wrap ts-wrap">
-          <table>
+          <table className="ib-table">
+            <colgroup>
+              <col className="ib-w-sym" />
+              <col className="ib-w-name" />
+              <col className="ib-w-cap" />
+              <col className="ib-w-price" />
+              <col className="ib-w-day" />
+              <col className="ib-w-score" />
+              <col className="ib-w-score ib-w-score-wide" />
+              <col className="ib-w-score ib-w-score-wide" />
+              <col className="ib-w-rating" />
+            </colgroup>
             <thead>
               <tr>
-                <th>Symbol</th>
-                <th>Last</th>
-                <th>Day</th>
-                <th>{active.label}</th>
-                <th>Rating</th>
-                {scoreHeaders.map((header) => <th key={header}>{header}</th>)}
+                {sortHeader('symbol', 'Symbol', 'text')}
+                {sortHeader('name', 'Name', 'text')}
+                {sortHeader('marketCap', 'Market cap')}
+                {sortHeader('price', 'Price')}
+                {sortHeader('changePct', 'Day')}
+                {SCORE_COLUMNS.map((column) =>
+                  sortHeader(
+                    column.field,
+                    column.label,
+                    'num',
+                    column.field === active.field ? `${column.label} (selected horizon)` : undefined,
+                  ),
+                )}
+                {sortHeader('rating', 'Rating', 'text', `Rating for the selected ${active.label} horizon`)}
               </tr>
             </thead>
             <tbody>
@@ -223,34 +299,34 @@ export default function InsightBoard() {
                       }
                     }}
                   >
-                    <td>
-                      <div className="sym-cell">{r.symbol}</div>
-                      <div className="name-cell">{r.name}{r.sector ? ` · ${r.sector}` : ''}</div>
-                      <button
-                        type="button"
-                        className="lens-open"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openStock(r.symbol, 'tab=insights');
-                        }}
-                      >
-                        Open insights
-                      </button>
+                    <td className="ib-col-text">
+                      <span className="sym-cell ib-symbol">{r.symbol}</span>
                     </td>
-                    <td className="mono">{r.price == null ? '—' : fmt(r.price)}</td>
-                    <td className={cls('mono', (r.changePct ?? 0) >= 0 ? 'up' : 'down')}>
+                    <td className="ib-col-text ib-name" title={r.sector ? `${r.name} · ${r.sector}` : r.name}>
+                      {r.name}
+                    </td>
+                    <td className="ib-col-num mono">{fmtMarketCap(r.marketCap)}</td>
+                    <td className="ib-col-num mono">{r.price == null ? '—' : fmt(r.price)}</td>
+                    <td className={cls('ib-col-num mono', r.changePct == null ? 'dim' : r.changePct >= 0 ? 'up' : 'down')}>
                       {r.changePct == null ? '—' : fmtPct(r.changePct)}
                     </td>
-                    <td className={cls('mono', toneOf(score))}><b>{Math.round(score)}</b></td>
-                    <td className={toneOf(score)}>{rating}</td>
-                    {scoreFields.map((field) => {
-                      const other = scoreOf(r, field);
+                    {SCORE_COLUMNS.map((column) => {
+                      const value = scoreOf(r, column.field);
+                      const isSelected = column.field === active.field;
                       return (
-                        <td key={field} className={cls('mono', other == null ? 'dim' : toneOf(other))}>
-                          {scoreText(other)}
+                        <td
+                          key={column.field}
+                          className={cls(
+                            'ib-col-num mono',
+                            value == null ? 'dim' : toneOf(value),
+                            isSelected && 'ib-score-active',
+                          )}
+                        >
+                          {isSelected ? <b>{scoreText(value)}</b> : scoreText(value)}
                         </td>
                       );
                     })}
+                    <td className={cls('ib-col-text', toneOf(score))}>{rating}</td>
                   </tr>
                 );
               })}

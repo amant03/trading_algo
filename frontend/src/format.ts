@@ -4,6 +4,38 @@ export const fmt = (n: number | null | undefined, digits = 2): string =>
 export const fmtPct = (n: number | null | undefined): string =>
   n == null || Number.isNaN(n) ? '-' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+};
+
+/** Turn entity-encoded names/sectors from the scraper feeds back into text. */
+export const decodeEntities = (value: string): string =>
+  value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
+    const key = code.toLowerCase();
+    if (key in NAMED_ENTITIES) return NAMED_ENTITIES[key];
+    const point = key.startsWith('#x')
+      ? Number.parseInt(key.slice(2), 16)
+      : key.startsWith('#')
+        ? Number.parseInt(key.slice(1), 10)
+        : Number.NaN;
+    return Number.isFinite(point) ? String.fromCodePoint(point) : match;
+  });
+
+/** Market cap arrives in rupees; rank and display it in Indian crore/lakh-crore. */
+export const fmtMarketCap = (n: number | null | undefined): string => {
+  if (n == null || !Number.isFinite(n)) return '—';
+  const cr = n / 1e7;
+  const abs = Math.abs(cr);
+  if (abs >= 1e5) return `₹${(cr / 1e5).toFixed(1)}L cr`;
+  if (abs >= 1e3) return `₹${Math.round(cr).toLocaleString('en-IN')} cr`;
+  return `₹${cr.toLocaleString('en-IN', { maximumFractionDigits: 1 })} cr`;
+};
+
 export const fmtCompact = (n: number | null | undefined): string => {
   if (n == null || Number.isNaN(n)) return '-';
   const abs = Math.abs(n);

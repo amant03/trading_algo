@@ -11,6 +11,7 @@
 // never changes value when opened.
 
 import type { NewsArticle, StockAnalysis } from '../types';
+import { decodeEntities } from '../format';
 import type { TechRow } from './lenses';
 import type { SectorAnalysis } from './sectorAnalysis';
 import {
@@ -28,6 +29,7 @@ export interface OverallRankRow {
   sector: string;
   price: number | null;
   changePct: number | null;
+  marketCap: number | null;
   overall: number;
   label: string;
   technical: number | null;
@@ -43,6 +45,8 @@ export interface OverallRankingInput {
   techRows: TechRow[];
   sectorAnalysis: SectorAnalysis | null;
   newsBySymbol: Record<string, NewsArticle[]>;
+  /** Optional rupee market-cap fallback keyed by symbol (e.g. from universe). */
+  marketCapBySymbol?: Record<string, number>;
 }
 
 export interface OverallBreakdownInput {
@@ -135,6 +139,7 @@ export function buildOverallRanking({
   techRows,
   sectorAnalysis,
   newsBySymbol,
+  marketCapBySymbol,
 }: OverallRankingInput): OverallRankRow[] {
   const techBySymbol = new Map<string, TechRow>();
   for (const row of techRows) techBySymbol.set(row.symbol.toUpperCase(), row);
@@ -159,10 +164,14 @@ export function buildOverallRanking({
 
     out.push({
       symbol,
-      name: analysis.name ?? tech?.name ?? symbol,
-      sector: analysis.sector ?? tech?.sector ?? '',
+      name: decodeEntities(analysis.name ?? tech?.name ?? symbol),
+      sector: decodeEntities(analysis.sector ?? tech?.sector ?? ''),
       price: finite(tech?.price) ?? finite(analysis.price),
       changePct: finite(tech?.changePct),
+      marketCap:
+        finite(analysis.marketCap) ??
+        finite(tech?.marketCap) ??
+        finite(marketCapBySymbol?.[symbol]),
       overall: breakdown.overall,
       label: breakdown.label ?? overallScoreLabel(breakdown.overall),
       technical: breakdown.technical,

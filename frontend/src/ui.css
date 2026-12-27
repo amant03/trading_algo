@@ -7640,3 +7640,78 @@ body .mf-holdings-table td.on { color: var(--accent); font-weight: 650; }
   gap: 8px 14px;
   flex-wrap: wrap;
 }
+
+/* ---------- Insights screener table: one line per row, sortable headings ---------- */
+body .ib-table {
+  width: 100%;
+  min-width: 700px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+body .ib-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 9px 5px;
+  font-size: 10.5px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+body .ib-table tbody td {
+  padding: 9px 5px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+}
+body .ib-table tbody td.mono { font-size: 11px; }
+body .ib-table tbody tr:last-child td { border-bottom: 0; }
+body .ib-table .ib-col-text { text-align: left; }
+body .ib-table .ib-col-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+body .ib-table .ib-symbol {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+body .ib-table .ib-name { color: var(--text); }
+body .ib-table .ib-score-active { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+body .ib-table .ib-w-sym { width: 78px; }
+body .ib-table .ib-w-name { width: auto; }
+body .ib-table .ib-w-cap { width: 80px; }
+body .ib-table .ib-w-price { width: 84px; }
+body .ib-table .ib-w-day { width: 56px; }
+body .ib-table .ib-w-score { width: 54px; }
+body .ib-table .ib-w-score-wide { width: 72px; }
+body .ib-table .ib-w-rating { width: 72px; }
+body .ib-table .ib-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+body .ib-table .ib-sort:hover,
+body .ib-table .ib-sort.is-active { color: var(--text); }
+body .ib-table .ib-sort:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+body .ib-table .ib-sort-arrow {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
