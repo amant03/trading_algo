@@ -1098,7 +1098,7 @@ export default function Stock() {
             </div>
             {!indexPage && (
               <div className="overview-story-main">
-                <NotablePriceMovement symbol={upper} rows={dayRows} />
+                <NotablePriceMovement symbol={upper} />
                 <CompanyBrief symbol={upper} />
                 <CompanyNewsCard articles={stockNewsArt} symbol={upper} openLabel="Sector news" onOpenAll={() => setTab('news')} />
               </div>
