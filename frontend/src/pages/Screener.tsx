@@ -31,8 +31,8 @@ export default function Screener() {
     <div>
       <h1 style={{ marginBottom: 4 }}>Stock screener</h1>
       <p className="muted" style={{ marginBottom: 16, fontSize: 13 }}>
-        Rank NSE names by technical, fundamental, a blend of both, or the Insights scores. Click any row for the
-        score breakdown — click <b>Open</b> for the full stock analysis.
+        Rank NSE names by technical, fundamental, a blend of both, or the Insights scores. Sort by any column and
+        click any row to open its full stock analysis.
       </p>
 
       <div className="seg" role="tablist" aria-label="Screener view" style={{ marginBottom: 16 }}>

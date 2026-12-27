@@ -58,6 +58,25 @@ assert.equal(buildOverallRanking({
   newsBySymbol: {},
 }).length, 0);
 
+const enriched = buildOverallRanking({
+  fundamentals: {
+    AMP: analysis('AMP', 60, {
+      name: 'A &amp; B Ltd',
+      sector: 'Metals &amp; Mining',
+      marketCap: 123000000000,
+    }),
+    FALLBACK: analysis('FALLBACK', 50, { marketCap: null }),
+  },
+  techRows: [],
+  sectorAnalysis: null,
+  newsBySymbol: {},
+  marketCapBySymbol: { FALLBACK: 45600000000 },
+});
+assert.equal(enriched.find((r) => r.symbol === 'AMP')?.name, 'A & B Ltd', 'company names decode HTML entities');
+assert.equal(enriched.find((r) => r.symbol === 'AMP')?.sector, 'Metals & Mining', 'sectors decode HTML entities');
+assert.equal(enriched.find((r) => r.symbol === 'AMP')?.marketCap, 123000000000, 'market cap comes from the analysis');
+assert.equal(enriched.find((r) => r.symbol === 'FALLBACK')?.marketCap, 45600000000, 'universe market cap fills a missing analysis value');
+
 // The stock Insights page uses the same breakdown as the ranking row, so the
 // number cannot change when the user opens a stock from the table.
 const HIGH_ANALYSIS = analysis('HIGH', 90, {
