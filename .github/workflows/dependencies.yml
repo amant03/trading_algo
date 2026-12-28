@@ -5,14 +5,14 @@ name: Supply-chain dependencies
 #     Doc URLs are hashed and diffed against stored hashes; a NEW quarterly
 #     result or NEW annual report is detected the day it appears and read
 #     the same run (bounded upgrades). Nothing else is downloaded.
-#   * SUNDAY DEEP (07:30 IST) — 16 parallel matrix shards, each deep-reading
-#     its deterministic slice of the unread/shallow/stale queue (last 8
-#     quarterly results + 3 annual reports per name, largest first), then a
-#     merge job folds the shards back into one dependencies.json and
+#   * WEDNESDAY + SUNDAY DEEP (07:30 IST) — 16 parallel matrix shards, each
+#     deep-reading its deterministic slice of the unread/shallow/stale queue
+#     (last 8 quarterly results + 4 annual reports per name, largest first),
+#     then a merge job folds the shards back into one dependencies.json and
 #     rebuilds the reverse graph. One engine pass over the full doc set
 #     takes ~1 min/symbol, so sharding is what makes the ~4.8k-equity
 #     universe finish in weeks instead of a year.
-#   * Manual dispatch: mode=watch | deep | full (full = rebuild the 8Q+3AR
+#   * Manual dispatch: mode=watch | deep | full (full = rebuild the 8Q+4AR
 #     doc set from scratch), optional symbol list. per_run is PER SHARD.
 # Commits only dependencies.json onto the automation-data branch.
 
@@ -20,12 +20,13 @@ on:
   schedule:
     # Weekday watch: Mon-Fri 08:00 IST (02:30 UTC)
     - cron: '30 2 * * 1-5'
-    # Sunday deep batch: Sun 07:30 IST (02:00 UTC)
+    # Sunday + Wednesday deep batches: 07:30 IST (02:00 UTC)
     - cron: '0 2 * * 0'
+    - cron: '0 2 * * 3'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'auto = sharded deep (incl. watch slices) · watch = page checks + new-doc reads · deep = unread/shallow batch · full = rebuild 8Q+3AR from scratch'
+        description: 'auto = sharded deep (incl. watch slices) · watch = page checks + new-doc reads · deep = unread/shallow batch · full = rebuild 8Q+4AR from scratch'
         type: choice
         options: [auto, watch, deep, full]
         default: auto
@@ -34,7 +35,7 @@ on:
         type: string
         default: ''
       per_run:
-        description: 'Deep-read batch size PER SHARD (empty = deep 60, full 40)'
+        description: 'Deep-read batch size PER SHARD (empty = deep 120, full 80)'
         type: string
         default: ''
       q_read:
@@ -42,7 +43,7 @@ on:
         type: string
         default: ''
       ar_read:
-        description: 'Annual reports per symbol (empty = 3)'
+        description: 'Annual reports per symbol (empty = 4)'
         type: string
         default: ''
 
@@ -113,7 +114,7 @@ jobs:
 
   deep:
     if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '0 2 * * 0') ||
+      (github.event_name == 'schedule' && (github.event.schedule == '0 2 * * 0' || github.event.schedule == '0 2 * * 3')) ||
       (github.event_name == 'workflow_dispatch' && inputs.mode != 'watch')
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -140,7 +141,7 @@ jobs:
       - name: Deep-read shard ${{ matrix.shard }} of 16
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
         env:
-          DEPS_PER_RUN: ${{ inputs.per_run || (inputs.mode == 'full' && '80' || '100') }}
+          DEPS_PER_RUN: ${{ inputs.per_run || (inputs.mode == 'full' && '80' || '120') }}
           DEPS_WATCH_PER_RUN: '400'
           DEPS_WATCH_MAX_UPGRADES: '10'
           DEPS_FULL: ${{ inputs.mode == 'full' && '1' || '0' }}

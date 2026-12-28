@@ -486,6 +486,15 @@ export type Sparkline = SparklinePoint[];
 
 export type DepBasis = 'disclosed-report' | 'disclosed-rpt' | 'disclosed-fact' | 'inferred-reverse';
 
+export type DepTxnSide = 'cost' | 'revenue' | 'financing' | 'other';
+
+export interface DepTxn {
+  kind: string;
+  side: DepTxnSide;
+  amount: number | null;
+  priorAmount: number | null;
+}
+
 export interface DepRow {
   name: string;
   symbol: string | null;
@@ -500,6 +509,70 @@ export interface DepRow {
   mentions?: number;
   firstSeenAt?: string | null;
   lastSeenAt?: string | null;
+  /** RPT relationship label (Subsidiary, Associate, Joint venture, KMP, ...). */
+  relation?: string | null;
+  relationCategory?: string | null;
+  role?: string | null;
+  transactions?: DepTxn[] | null;
+  unit?: string | null;
+}
+
+export type DepSignalKind = 'risk' | 'challenge' | 'opportunity' | 'mitigation';
+
+export interface DepSignal {
+  kind: DepSignalKind;
+  theme: string;
+  label: string;
+  detail: string;
+  evidence: string;
+  source: string;
+  docKind: 'annual-report' | 'quarterly' | 'rating';
+  year?: number | null;
+  period?: string | null;
+  severity?: 'high' | 'medium' | 'low';
+  mentions?: number;
+  sources?: string[];
+}
+
+export type DepRelationCategory =
+  | 'holding'
+  | 'subsidiary'
+  | 'fellow-subsidiary'
+  | 'associate'
+  | 'joint-venture'
+  | 'promoter'
+  | 'kmp'
+  | 'director'
+  | 'relative'
+  | 'trust'
+  | 'other';
+
+export interface DepRelatedParty {
+  name: string;
+  symbol: string | null;
+  relation: string;
+  category: DepRelationCategory;
+  transactions: DepTxn[];
+  amount: number | null;
+  priorAmount: number | null;
+  unit?: string | null;
+  source?: string | null;
+}
+
+export interface DepRelatedGroup {
+  label: string;
+  relation: string;
+  transactions: DepTxn[];
+  amount: number | null;
+  priorAmount: number | null;
+  source?: string | null;
+}
+
+export interface DepRelatedRosterGroup {
+  category: DepRelationCategory;
+  relation: string;
+  count: number;
+  names: string[];
 }
 
 /** What the engine actually read for this name: available vs read docs. */
@@ -530,6 +603,10 @@ export interface DepEntry {
   costSplit?: { label: string; pct: number }[] | null;
   revenueGeo?: { label: string; pct: number }[] | null;
   factors?: { label: string; evidence: string; source: string }[] | null;
+  signals?: DepSignal[] | null;
+  relatedParties?: DepRelatedParty[] | null;
+  relatedGroups?: DepRelatedGroup[] | null;
+  relatedPartyGroups?: DepRelatedRosterGroup[] | null;
   coverage?: DepCoverage | null;
   watchCheckedAt?: string | null;
   /** Engine doc-URL hashes already mined (seeds the on-demand deep read). */

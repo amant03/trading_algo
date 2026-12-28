@@ -10,7 +10,7 @@
 //   * up to DEPS_Q_READ quarterly results docs (default 8): the earnings-call
 //     transcript for each of the last 8 concall rows on Screener, plus the
 //     investor-presentation companion for the most recent rows
-//   * up to DEPS_AR_READ annual reports (default 3): Related Party notes
+//   * up to DEPS_AR_READ annual reports (default 4): Related Party notes
 //     (Ind AS 24) + MD&A + revenue disaggregation
 //   * up to 2 credit-rating rationales (CRISIL/ICRA/CARE/India Ratings)
 // A name whose Screener page lists fewer docs is "complete" at fewer —
@@ -69,6 +69,15 @@ import { join, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { parseConcallDocs, type ConcallDoc } from './concall-mine.ts';
+import {
+  extractRpt,
+  extractSupplySignals,
+  mergeSupplySignals,
+  type RptExtraction,
+  type RptRelationCategory,
+  type RptTxn,
+  type SupplySignal,
+} from './supply-chain.ts';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
@@ -87,7 +96,7 @@ const ONLY = (process.env.DEPS_ONLY ?? '').split(',').map((s) => s.trim().toUppe
 /** 0 = every merged universe name (largest first). Set to cap the ranked set. */
 const TOP_N_LIMIT = Math.max(0, envNum('DEPS_TOP_N', 0));
 const Q_READ = Math.max(0, envNum('DEPS_Q_READ', 8));
-const AR_READ = Math.max(0, envNum('DEPS_AR_READ', 3));
+const AR_READ = Math.max(0, envNum('DEPS_AR_READ', 4));
 const PPT_COMPANIONS = Math.max(0, envNum('DEPS_PPT_COMPANIONS', 2));
 const WATCH_PER_RUN = Math.max(0, envNum('DEPS_WATCH_PER_RUN', 0));
 const WATCH_MAX_UPGRADES = Math.max(0, envNum('DEPS_WATCH_MAX_UPGRADES', 20));
@@ -109,7 +118,7 @@ const SHARD_TOTAL = Math.max(1, Math.floor(envNum('DEPS_SHARD_TOTAL', 1)));
 const SHARD_INDEX = Math.min(SHARD_TOTAL - 1, Math.max(0, Math.floor(envNum('DEPS_SHARD_INDEX', 0))));
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 const UNIVERSE_FILE = join(process.cwd(), 'frontend', 'public', 'universe.json');
-const ENGINE_VERSION = 8;
+const ENGINE_VERSION = 12;
 
 /** Rank position that gets the frequent watch slots (result-season names). */
 const WATCH_TOP_TIER = 500;
@@ -130,6 +139,40 @@ export interface DepRow {
   mentions?: number;
   firstSeenAt?: string | null;
   lastSeenAt?: string | null;
+  /** RPT relationship label (Subsidiary, Associate, Joint venture, KMP, ...). */
+  relation?: string | null;
+  relationCategory?: string | null;
+  role?: string | null;
+  transactions?: RptTxn[] | null;
+  unit?: string | null;
+}
+
+export interface DepRelatedParty {
+  name: string;
+  symbol: string | null;
+  relation: string;
+  category: RptRelationCategory;
+  transactions: RptTxn[];
+  amount: number | null;
+  priorAmount: number | null;
+  unit?: string | null;
+  source?: string | null;
+}
+
+export interface DepRelatedGroup {
+  label: string;
+  relation: string;
+  transactions: RptTxn[];
+  amount: number | null;
+  priorAmount: number | null;
+  source?: string | null;
+}
+
+export interface DepRelatedRosterGroup {
+  category: RptRelationCategory;
+  relation: string;
+  count: number;
+  names: string[];
 }
 
 /**
@@ -169,6 +212,14 @@ export interface DepEntry {
   costSplit?: { label: string; pct: number }[] | null;
   revenueGeo?: { label: string; pct: number }[] | null;
   factors?: { label: string; evidence: string; source: string }[] | null;
+  /** Supply-chain risks, challenges, opportunities and management actions. */
+  signals?: SupplySignal[] | null;
+  /** Named related parties with transaction-level amounts (₹ crore). */
+  relatedParties?: DepRelatedParty[] | null;
+  /** Aggregate related-party rows (Others / Subsidiaries / Associates ...). */
+  relatedGroups?: DepRelatedGroup[] | null;
+  /** Every name in the Ind AS 24 related-party roster, grouped by relationship. */
+  relatedPartyGroups?: DepRelatedRosterGroup[] | null;
   coverage?: DepCoverage | null;
   /** Short hashes of every doc URL already mined — the watch diff key. */
   readDocHashes?: string[];
@@ -349,22 +400,110 @@ async function fetchCompanyPage(
   return { ok: false, pageFound: !transient };
 }
 
-async function fetchPdfText(url: string): Promise<{ text: string; pages: number }> {
+function normalizePdfArtifacts(text: string): string {
+  return text
+    .replace(/ﬁ/g, 'fi')
+    .replace(/ﬂ/g, 'fl')
+    .replace(/ﬀ/g, 'ff')
+    .replace(/¤/g, 'fi')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/ +/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * One PDF pass yields BOTH views we need:
+ *   * `text` — pdf.js content-stream order (good for prose sentences), and
+ *   * `layoutText` — coordinate-grouped rows with ` | ` column separators
+ *     (good for Ind AS 24 related-party tables whose numbers otherwise glue
+ *     together: "11,22710,868").
+ */
+async function fetchPdfText(url: string): Promise<{ text: string; layoutText: string; pages: number }> {
   const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(60000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > PDF_MAX_BYTES) throw new Error('PDF too large');
   if (buf.length < 10 || buf.subarray(0, 4).toString() !== '%PDF') throw new Error('not a PDF');
-  const d = await pdfParse(buf);
-  // normalize ligature/control artifacts from embedded subset fonts
-  // ("beneﬁts", "Pro¤it") so keyword matchers see real words
-  const raw = d.text
-    .replace(/ﬁ/g, 'fi')
-    .replace(/ﬂ/g, 'fl')
-    .replace(/ﬀ/g, 'ff')
-    .replace(/¤/g, 'fi')
-    .replace(/[̀-ͯ]/g, '');
-  return { text: raw.replace(/ +/g, ' ').replace(/\n{3,}/g, '\n\n').trim(), pages: d.numpages };
+  const plainPages: string[] = [];
+  const layoutPager = async (pageData: {
+    view?: number[];
+    pageInfo?: { view?: number[] };
+    getTextContent: (opts: { normalizeWhitespace: boolean; disableCombineTextItems: boolean }) => Promise<{ items: { str?: string; transform?: number[]; width?: number }[] }>;
+  }): Promise<string> => {
+    const tc = await pageData.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false });
+    // Plain content-stream order for prose signal mining.
+    let plain = '';
+    let lastY: number | null = null;
+    for (const it of tc.items) {
+      if (!it.str) continue;
+      const y = it.transform?.[5] ?? 0;
+      if (lastY == null || lastY === y) plain += it.str;
+      else plain += `\n${it.str}`;
+      lastY = y;
+    }
+    plainPages.push(plain);
+
+    const rawItems = tc.items.filter((it) => it.str && it.str.trim());
+    if (!rawItems.length) return '';
+    const items = rawItems.map((it) => ({
+      x: Number(it.transform?.[4]) || 0,
+      y: Number(it.transform?.[5]) || 0,
+      w: Number(it.width) || Math.max(1, String(it.str).length * 4),
+      str: String(it.str),
+    }));
+    const view = pageData.view ?? pageData.pageInfo?.view;
+    const vx0 = Array.isArray(view) ? Number(view[0]) : 0;
+    const vx1 = Array.isArray(view) ? Number(view[2]) : Math.max(...items.map((it) => it.x + it.w));
+    const minX = Array.isArray(view) ? vx0 : Math.min(...items.map((it) => it.x));
+    const maxX = Array.isArray(view) ? vx1 : Math.max(...items.map((it) => it.x + it.w));
+    const width = Math.max(1, maxX - minX);
+    const mid = minX + width / 2;
+    const center = items.filter((it) => it.x + it.w * 0.5 > mid - width * 0.035 && it.x + it.w * 0.5 < mid + width * 0.035).length;
+    const leftItems = items.filter((it) => it.x + it.w < mid - width * 0.02);
+    const rightItems = items.filter((it) => it.x > mid + width * 0.02);
+    const alphaCount = (arr: typeof items) => arr.filter((it) => /[A-Za-z]{3,}/.test(it.str)).length;
+    const totalAlpha = alphaCount(items);
+    const twoCol = center <= Math.max(2, items.length * 0.025)
+      && leftItems.length > items.length * 0.12 && rightItems.length > items.length * 0.12
+      && alphaCount(leftItems) >= 12 && alphaCount(rightItems) >= 12
+      && alphaCount(rightItems) >= totalAlpha * 0.25;
+    const groups = twoCol ? [leftItems, rightItems] : [items];
+    const out: string[] = [];
+    for (const group of groups) {
+      const rows: typeof items[] = [];
+      const sorted = [...group].sort((a, b) => b.y - a.y || a.x - b.x);
+      for (const it of sorted) {
+        let row = rows.find((r) => Math.abs(r[0].y - it.y) <= 2.2);
+        if (!row) { row = []; rows.push(row); }
+        row.push(it);
+      }
+      for (const row of rows) {
+        row.sort((a, b) => a.x - b.x);
+        let line = '';
+        let prevEnd: number | null = null;
+        for (const it of row) {
+          if (prevEnd != null) {
+            const gap = it.x - prevEnd;
+            if (gap > 6) line += ' | ';
+            else if (gap > 1.2) line += ' ';
+          }
+          line += it.str;
+          prevEnd = it.x + it.w;
+        }
+        const clean = line.replace(/\s+/g, ' ').replace(/\s+\|\s+/g, ' | ').trim();
+        if (clean) out.push(clean);
+      }
+    }
+    return out.join('\n');
+  };
+  const d = await pdfParse(buf, { pagerender: layoutPager } as never);
+  const plainRaw = plainPages.join('\n\n');
+  return {
+    text: normalizePdfArtifacts(plainRaw),
+    layoutText: normalizePdfArtifacts(d.text),
+    pages: d.numpages,
+  };
 }
 
 async function tryOnce<T>(fn: () => Promise<T>): Promise<T | null> {
@@ -1177,6 +1316,10 @@ function mineRPT(text: string, source: string, selfSym: string, selfName: string
   return rows;
 }
 
+// Legacy table miner retained for backwards-compatible exports/tests; v12
+// uses the layout-aware extractRpt path in supply-chain.ts.
+void mineRPT;
+
 // ---- v2 miners: about, cost split, revenue geo split, price factors -------
 // All disclosed-only: every emitted item carries verbatim evidence or comes
 // from a self-validating table (parts sum to a stated total). Anything that
@@ -1602,7 +1745,7 @@ export function rankDedupe(rows: DepRow[], note: string | null): { suppliers: De
     const named = rows.filter((r) => r.side === side && r.basis !== 'disclosed-fact');
     named.sort((a, b) => rowScore(b) - rowScore(a));
     // Merge duplicate sightings of the same counterparty (now across up to
-    // 8 quarters + 3 annual reports): keep the strongest evidence, count
+    // 8 quarters + 4 annual reports): keep the strongest evidence, count
     // distinct filings as `mentions`, preserve the seen-window.
     const groups = new Map<string, DepRow[]>();
     for (const r of named) {
@@ -1617,8 +1760,20 @@ export function rankDedupe(rows: DepRow[], note: string | null): { suppliers: De
       const sources = new Set(g.map((r) => r.source));
       const seenAts = g.map((r) => r.firstSeenAt).filter((x): x is string => Boolean(x)).sort();
       const seenLast = g.map((r) => r.lastSeenAt).filter((x): x is string => Boolean(x)).sort();
+      const rpt = g.find((r) => r.relation || r.relationCategory || (r.transactions && r.transactions.length));
+      const txns: RptTxn[] = [];
+      for (const r of g) {
+        for (const t of r.transactions ?? []) {
+          if (!txns.some((x) => x.kind === t.kind && x.side === t.side && x.amount === t.amount && x.priorAmount === t.priorAmount)) txns.push(t);
+        }
+      }
       out.push({
         ...best,
+        relation: rpt?.relation ?? best.relation ?? null,
+        relationCategory: rpt?.relationCategory ?? best.relationCategory ?? null,
+        role: rpt?.role ?? best.role ?? null,
+        transactions: txns.length ? txns.slice(0, 24) : (best.transactions ?? null),
+        unit: rpt?.unit ?? best.unit ?? null,
         mentions: Math.max(best.mentions ?? 0, sources.size),
         firstSeenAt: seenAts[0] ?? best.firstSeenAt ?? null,
         lastSeenAt: seenLast[seenLast.length - 1] ?? best.lastSeenAt ?? null,
@@ -1675,29 +1830,35 @@ function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | nul
       share,
     };
   }
-  if (r.basis === 'disclosed-report' && r.evidence) {
+  const rptDirect = r.basis === 'disclosed-rpt'
+    && Boolean(r.relation || r.relationCategory || (r.transactions && r.transactions.length));
+  if (!rptDirect && r.basis === 'disclosed-report' && r.evidence) {
     const inferred = sideFromSentence(r.evidence.toLowerCase(), selfSym);
     if (inferred) r = { ...r, side: inferred };
   }
   const evidence = r.evidence ?? '';
-  const commodity = r.side === 'supplier' && /raw material/i.test(evidence);
-  const name = cleanDisplayName(r.name) ?? (commodity ? titleCase(r.name.replace(/\s+/g, ' ').trim()) : null);
-  if (!name || name.length < 3 || name.length > 90) return null;
+  const commodity = !rptDirect && r.side === 'supplier' && /raw material/i.test(evidence);
+  const rawDisplay = r.name.replace(/\s+/g, ' ').trim();
+  const name = rptDirect
+    ? (rawDisplay.length >= 2 && rawDisplay.length <= 120 ? rawDisplay : null)
+    : cleanDisplayName(r.name) ?? (commodity ? titleCase(r.name.replace(/\s+/g, ' ').trim()) : null);
+  if (!name || name.length < 3 || name.length > 120) return null;
   let listed = commodity
     ? null
     : (r.basis === 'disclosed-rpt' ? resolveByName(name, selfSym, true) : resolveByName(name, selfSym))
     ?? (r.symbol && r.basis !== 'disclosed-report' ? BY_SYM.get(r.symbol) ?? null : null);
   if (listed && listed.symbol === selfSym) return null;
-  if (listed && !evidenceSupports(listed, evidence)) {
+  if (listed && !rptDirect && !evidenceSupports(listed, evidence)) {
     if (r.basis === 'disclosed-report') return null;
     listed = null;
   }
-  if (isIntraGroupUnlisted(name, selfName, listed, selfSym)) return null;
-  if (!listed && !commodity && isGarbageName(name)) return null;
+  if (!rptDirect && isIntraGroupUnlisted(name, selfName, listed, selfSym)) return null;
+  if (!rptDirect && !listed && !commodity && isGarbageName(name)) return null;
   // Real counterparties only: prose fragments and governance/policy phrases
   // ("Supplier Code of Conduct", "Environment (HSE) requirements") are not
-  // companies, and unlisted group/promoter rows are not market links.
-  if (!listed && !commodity) {
+  // companies. RPT rows are kept even for group companies / trusts because the
+  // related-party map is deliberately meant to include them.
+  if (!rptDirect && !listed && !commodity) {
     if (r.basis === 'disclosed-report' && GOV_SENTENCE_RE.test(evidence)) return null;
     if (r.basis === 'disclosed-rpt' && GROUP_ROW_LABEL.test(evidence)) return null;
     if (r.basis === 'disclosed-rpt' && /Nil\b\s*\*?\s*(?:Customer|Vendor|Supplier)\b/i.test(evidence)) return null;
@@ -1711,20 +1872,22 @@ function sanitizeRow(r: DepRow, selfSym: string, selfName: string): DepRow | nul
     if (!isPlausibleCounterpartyName(name, true)) return null;
     if (/\b(?:rates? or prices|laws? and regulations|acts of god|terrorism|pandemics?|pricing environment|changes in)\b/i.test(evidence)) return null;
   }
-  if (!commodity && r.basis === 'disclosed-report' && GOV_SENTENCE_RE.test(evidence)) return null;
-  if (/independent reasonable assurance|statutory audit|assurance provider/i.test(evidence)) return null;
+  if (!rptDirect && !commodity && r.basis === 'disclosed-report' && GOV_SENTENCE_RE.test(evidence)) return null;
+  if (!rptDirect && /independent reasonable assurance|statutory audit|assurance provider/i.test(evidence)) return null;
   // Only related-party rows carry a rupee amount. Sentence rows otherwise
   // picked up contract years / shareholding % as if they were money.
-  const rawAmount = commodity ? null
-    : r.basis === 'disclosed-rpt'
-      ? (r.amount ?? parseAmount(evidence))
-      : null;
+  const rawAmount = rptDirect
+    ? r.amount ?? null
+    : commodity ? null
+      : r.basis === 'disclosed-rpt'
+        ? (r.amount ?? parseAmount(evidence))
+        : null;
   // Stored rows from older engines can carry glued digit-run amounts
   // (1.9e15) — outside the plausible cap they count as no amount at all.
   const amount = rawAmount != null && rawAmount > 0 && rawAmount <= AMOUNT_CAP ? rawAmount : null;
   // Unlisted RPT row whose only evidence is digit soup is table exhaust.
-  if (!listed && !commodity && r.basis === 'disclosed-rpt' && amount == null && isSoupEvidence(evidence)) return null;
-  const share = commodity ? null : explicitShare(evidence);
+  if (!rptDirect && !listed && !commodity && r.basis === 'disclosed-rpt' && amount == null && isSoupEvidence(evidence)) return null;
+  const share = rptDirect || commodity ? null : explicitShare(evidence);
   return {
     ...r,
     name: listed ? listed.name : name,
@@ -1805,6 +1968,192 @@ function applyReverseGraph(data: Record<string, DepEntry>, names: Map<string, st
   }
 }
 
+// ---- RPT intelligence assembly ---------------------------------------------------------
+
+interface RptSourceExtraction {
+  rpt: RptExtraction;
+  source: string;
+}
+
+interface RptIntelligence {
+  rows: DepRow[];
+  relatedParties: DepRelatedParty[];
+  relatedGroups: DepRelatedGroup[];
+  relatedPartyGroups: DepRelatedRosterGroup[];
+}
+
+function txnSummary(txns: RptTxn[], max = 3): string {
+  return txns
+    .slice()
+    .sort((a, b) => Math.abs(b.amount ?? 0) - Math.abs(a.amount ?? 0))
+    .slice(0, max)
+    .map((t) => {
+      const amt = t.amount != null ? `₹${t.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })} cr` : 'amount n/d';
+      return `${t.kind} (${amt})`;
+    })
+    .join('; ');
+}
+
+function mergeTxnLists(a: RptTxn[] | null | undefined, b: RptTxn[] | null | undefined): RptTxn[] {
+  const out: RptTxn[] = [];
+  for (const t of [...(a ?? []), ...(b ?? [])]) {
+    if (!out.some((x) => x.kind === t.kind && x.side === t.side && x.amount === t.amount && x.priorAmount === t.priorAmount)) out.push(t);
+  }
+  return out.sort((x, y) => Math.abs(y.amount ?? 0) - Math.abs(x.amount ?? 0)).slice(0, 24);
+}
+
+function buildRptIntelligence(symbol: string, selfName: string, extractions: RptSourceExtraction[]): RptIntelligence {
+  const selfKey = normName(selfName);
+  const parties = new Map<string, DepRelatedParty>();
+  const groups = new Map<string, DepRelatedGroup>();
+  const roster = new Map<string, { category: RptRelationCategory; relation: string; names: Set<string> }>();
+
+  for (const { rpt, source } of extractions) {
+    for (const r of rpt.roster) {
+      if (normName(r.name) === selfKey) continue;
+      const key = `${r.category}|${r.relation}`;
+      const g = roster.get(key) ?? { category: r.category, relation: r.relation, names: new Set<string>() };
+      if (g.names.size < 300) g.names.add(r.name);
+      roster.set(key, g);
+    }
+    for (const p of rpt.parties) {
+      if (!p.name || normName(p.name) === selfKey) continue;
+      if (!p.transactions.length) continue;
+      const listed = resolveByName(p.name, symbol, true);
+      if (listed && listed.symbol === symbol) continue;
+      const name = listed?.name ?? p.name;
+      const key = normName(name);
+      if (!key) continue;
+      const txns = mergeTxnLists(p.transactions, null).slice(0, 16);
+      const amount = p.amount ?? (txns.reduce((m, t) => Math.max(m, Math.abs(t.amount ?? 0)), 0) || null);
+      const cur = parties.get(key);
+      if (!cur) {
+        parties.set(key, {
+          name,
+          symbol: listed?.symbol ?? null,
+          relation: p.relation || 'Related party',
+          category: p.category,
+          transactions: txns,
+          amount,
+          priorAmount: p.priorAmount,
+          unit: rpt.unit,
+          source,
+        });
+      } else {
+        cur.transactions = mergeTxnLists(cur.transactions, p.transactions);
+        cur.amount = Math.max(cur.amount ?? 0, amount ?? 0) || null;
+        cur.priorAmount = Math.max(cur.priorAmount ?? 0, p.priorAmount ?? 0) || null;
+        cur.unit = cur.unit ?? rpt.unit;
+        if ((!cur.source || cur.source < source)) cur.source = source;
+      }
+    }
+    for (const g of rpt.groups) {
+      const key = `${g.label}|${g.relation}`;
+      const cur = groups.get(key);
+      if (!cur) {
+        groups.set(key, { label: g.label, relation: g.relation, transactions: mergeTxnLists(g.transactions, null).slice(0, 16), amount: g.amount, priorAmount: g.priorAmount, source });
+      } else {
+        cur.transactions = mergeTxnLists(cur.transactions, g.transactions);
+        cur.amount = Math.max(cur.amount ?? 0, g.amount ?? 0) || null;
+        cur.priorAmount = Math.max(cur.priorAmount ?? 0, g.priorAmount ?? 0) || null;
+        if (!cur.source || cur.source < source) cur.source = source;
+      }
+    }
+  }
+
+  const relatedParties = [...parties.values()]
+    .map((p) => ({ ...p, transactions: p.transactions.filter((t) => t.amount != null || t.priorAmount != null).slice(0, 16) }))
+    .filter((p) => p.transactions.length > 0)
+    .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0))
+    .slice(0, 160);
+
+  const rows: DepRow[] = [];
+  for (const p of relatedParties) {
+    const rev = p.transactions.filter((t) => t.side === 'revenue');
+    const cost = p.transactions.filter((t) => t.side === 'cost');
+    if (!rev.length && !cost.length) continue;
+    const revSum = rev.reduce((s, t) => s + Math.abs(t.amount ?? 0), 0);
+    const costSum = cost.reduce((s, t) => s + Math.abs(t.amount ?? 0), 0);
+    const side: 'supplier' | 'customer' = rev.length && cost.length
+      ? (revSum >= costSum ? 'customer' : 'supplier')
+      : rev.length ? 'customer' : 'supplier';
+    const roles: string[] = [];
+    if (rev.length) roles.push('Customer');
+    if (cost.length) roles.push('Supplier');
+    if (p.category && p.category !== 'other') roles.push(p.relation);
+    else if (p.relation) roles.push(p.relation);
+    rows.push({
+      name: p.name,
+      symbol: p.symbol,
+      side,
+      evidence: `${p.name} (${p.relation}) — ${txnSummary(p.transactions, 3)}.`,
+      source: p.source ?? 'Annual Report',
+      basis: 'disclosed-rpt',
+      amount: p.amount,
+      share: null,
+      relation: p.relation,
+      relationCategory: p.category,
+      role: roles.join(' · '),
+      unit: p.unit ?? '₹ crore',
+    });
+  }
+
+  const relatedGroups = [...groups.values()]
+    .map((g) => ({ ...g, transactions: g.transactions.filter((t) => t.amount != null || t.priorAmount != null) }))
+    .filter((g) => g.transactions.length > 0)
+    .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0))
+    .slice(0, 40);
+
+  const relatedPartyGroups: DepRelatedRosterGroup[] = [...roster.values()]
+    .map((g) => ({ category: g.category, relation: g.relation, count: g.names.size, names: [...g.names].sort((a, b) => a.localeCompare(b)) }))
+    .filter((g) => g.names.length > 0)
+    .sort((a, b) => b.count - a.count);
+
+  return { rows, relatedParties, relatedGroups, relatedPartyGroups };
+}
+
+function mergeRelatedPartyLists(prev: DepRelatedParty[] | null | undefined, next: DepRelatedParty[]): DepRelatedParty[] {
+  const map = new Map<string, DepRelatedParty>();
+  for (const p of [...(prev ?? []), ...next]) {
+    const key = p.symbol ? `sym:${p.symbol}` : normName(p.name);
+    if (!key) continue;
+    const cur = map.get(key);
+    if (!cur) { map.set(key, { ...p, transactions: [...p.transactions] }); continue; }
+    cur.transactions = mergeTxnLists(cur.transactions, p.transactions).slice(0, 16);
+    cur.amount = Math.max(cur.amount ?? 0, p.amount ?? 0) || null;
+    cur.priorAmount = Math.max(cur.priorAmount ?? 0, p.priorAmount ?? 0) || null;
+    if (!cur.relation || cur.relation === 'Related party') cur.relation = p.relation;
+    if (!cur.source || (p.source && p.source > cur.source)) cur.source = p.source;
+  }
+  return [...map.values()].sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)).slice(0, 160);
+}
+
+function mergeRelatedGroups(prev: DepRelatedGroup[] | null | undefined, next: DepRelatedGroup[]): DepRelatedGroup[] {
+  const map = new Map<string, DepRelatedGroup>();
+  for (const g of [...(prev ?? []), ...next]) {
+    const key = `${g.label}|${g.relation}`;
+    const cur = map.get(key);
+    if (!cur) { map.set(key, { ...g, transactions: [...g.transactions] }); continue; }
+    cur.transactions = mergeTxnLists(cur.transactions, g.transactions).slice(0, 16);
+    cur.amount = Math.max(cur.amount ?? 0, g.amount ?? 0) || null;
+    cur.priorAmount = Math.max(cur.priorAmount ?? 0, g.priorAmount ?? 0) || null;
+  }
+  return [...map.values()].filter((g) => g.transactions.length > 0).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)).slice(0, 40);
+}
+
+function mergeRosterGroups(prev: DepRelatedRosterGroup[] | null | undefined, next: DepRelatedRosterGroup[]): DepRelatedRosterGroup[] {
+  const map = new Map<string, { category: RptRelationCategory; relation: string; names: Set<string> }>();
+  for (const g of [...(prev ?? []), ...next]) {
+    const key = `${g.category}|${g.relation}`;
+    const cur = map.get(key) ?? { category: g.category, relation: g.relation, names: new Set<string>() };
+    for (const n of g.names) if (cur.names.size < 300) cur.names.add(n);
+    map.set(key, cur);
+  }
+  return [...map.values()]
+    .map((g) => ({ category: g.category, relation: g.relation, count: g.names.size, names: [...g.names].sort((a, b) => a.localeCompare(b)) }))
+    .sort((a, b) => b.count - a.count);
+}
+
 // ---- per-symbol pipeline ---------------------------------------------------------------
 
 function slimNoPageEntry(now: string): DepEntry {
@@ -1825,7 +2174,7 @@ function rowKey(r: DepRow): string {
 }
 
 /**
- * Deep-read one symbol across its target docs (8 quarters + 3 annual
+ * Deep-read one symbol across its target docs (8 quarters + 4 annual
  * reports + ratings by default). With a previous entry and no engine bump
  * this is INCREMENTAL: only docs whose URL hash is not yet stored are
  * fetched, and their rows merge into the previous entry. `html` lets the
@@ -1863,6 +2212,8 @@ async function processSymbol(symbol: string, selfName: string, prev: DepEntry | 
   const readHashes = new Set(prevHashes);
   let docsFailed = rebuild ? 0 : (prev?.coverage?.docsFailed ?? 0);
   let geoCandidate: { label: string; pct: number }[] | null = null;
+  const signalLists: SupplySignal[][] = [];
+  const rptExtractions: RptSourceExtraction[] = [];
 
   for (const doc of docsToRead) {
     try {
@@ -1873,12 +2224,13 @@ async function processSymbol(symbol: string, selfName: string, prev: DepEntry | 
         push(mineSentences(clean, doc.label, symbol));
         push(mineInputs(clean, doc.label));
         factors.push(...mineFactors(clean, doc.label));
+        signalLists.push(extractSupplySignals(clean, doc.label, { docKind: 'rating' }));
         readHashes.add(docHash(doc.url));
         newSources.push({ label: doc.label, url: doc.url });
       } else {
         let usedUrl = doc.url;
         let label = doc.label;
-        let pdf: { text: string; pages: number } | null = null;
+        let pdf: { text: string; layoutText: string; pages: number } | null = null;
         // Many companies host transcripts behind a site PDF viewer
         // (?pdf=/path/file.pdf) or a flaky CDN, while BSE lists the same
         // quarter's presentation as a clean PDF. Try the unwrapped PDF link
@@ -1893,12 +2245,20 @@ async function processSymbol(symbol: string, selfName: string, prev: DepEntry | 
         }
         if (!pdf) { docsFailed += 1; continue; }
         if (doc.kind === 'annual-report') {
-          push(mineRPT(pdf.text, label, symbol, selfName));
+          // Layout-preserving text is required for RPT tables; plain text is
+          // used for prose signals and narrative mining.
+          const rpt = extractRpt(pdf.layoutText, label);
+          if (rpt.found) rptExtractions.push({ rpt, source: label });
           if (!geoCandidate) geoCandidate = mineRevenueGeo(pdf.text);
         }
         push(mineSentences(pdf.text, label, symbol));
         push(mineInputs(pdf.text, label));
         factors.push(...mineFactors(pdf.text, label));
+        signalLists.push(extractSupplySignals(pdf.text, label, {
+          docKind: doc.kind === 'annual-report' ? 'annual-report' : 'quarterly',
+          year: doc.year ?? null,
+          period: doc.period ?? null,
+        }));
         readHashes.add(docHash(doc.url));
         if (usedUrl !== doc.url) readHashes.add(docHash(usedUrl));
         newSources.push({ label, url: usedUrl });
@@ -1907,6 +2267,14 @@ async function processSymbol(symbol: string, selfName: string, prev: DepEntry | 
       docsFailed += 1;
     }
   }
+
+  const freshRpt = buildRptIntelligence(symbol, selfName, rptExtractions);
+  for (const r of freshRpt.rows) push([r]);
+  const relatedParties = !rebuild && prev ? mergeRelatedPartyLists(prev.relatedParties, freshRpt.relatedParties) : freshRpt.relatedParties;
+  const relatedGroups = !rebuild && prev ? mergeRelatedGroups(prev.relatedGroups, freshRpt.relatedGroups) : freshRpt.relatedGroups;
+  const relatedPartyGroups = !rebuild && prev ? mergeRosterGroups(prev.relatedPartyGroups, freshRpt.relatedPartyGroups) : freshRpt.relatedPartyGroups;
+  const priorSignals: SupplySignal[] = !rebuild && prev ? (prev.signals ?? []) : [];
+  const signals = mergeSupplySignals([priorSignals, ...signalLists], 12);
 
   // Merge with the previous entry (incremental), or preserve first-seen
   // sightings across a rebuild so tenure survives engine bumps.
@@ -1980,6 +2348,10 @@ async function processSymbol(symbol: string, selfName: string, prev: DepEntry | 
     costSplit,
     revenueGeo: geoCandidate ?? (rebuild ? null : (prev?.revenueGeo ?? null)),
     factors: uniqFactors,
+    signals,
+    relatedParties,
+    relatedGroups,
+    relatedPartyGroups,
     coverage,
     readDocHashes: [...readHashes].slice(-80),
     watchCheckedAt: now,
