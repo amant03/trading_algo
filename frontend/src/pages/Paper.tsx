@@ -620,23 +620,18 @@ export default function Paper() {
       <div className="tabs paper-tabs" role="tablist" aria-label="Paper Trades sections" style={{ marginBottom: 20 }}>
         <button type="button" role="tab" aria-selected={tab === 'trades' || tab === 'legacy'} className={tab === 'trades' || tab === 'legacy' ? 'active' : ''} onClick={() => setTab('trades')}>
           <span className="paper-tab-title">Paper Trades</span>
-          <span className="paper-tab-help">Earlier sessions · bots and P&amp;L</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
           <span className="paper-tab-title">Backtesting</span>
-          <span className="paper-tab-help">Last 5 sessions re-run · a historical test, not a live account</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}>
           <span className="paper-tab-title">Today’s trades</span>
-          <span className="paper-tab-help">This session · bots and P&amp;L</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'brain'} className={tab === 'brain' ? 'active' : ''} onClick={() => setTab('brain')}>
           <span className="paper-tab-title">Bot Brain</span>
-          <span className="paper-tab-help">Learning and trust weights</span>
         </button>
         <button type="button" role="tab" aria-selected={tab === 'bots'} className={tab === 'bots' ? 'active' : ''} onClick={() => setTab('bots')}>
           <span className="paper-tab-title">Bots</span>
-          <span className="paper-tab-help">All bots · 7/15-day P&amp;L · lessons · trades</span>
         </button>
       </div>
 

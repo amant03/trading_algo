@@ -1,10 +1,13 @@
 import type { RatioUnit, SectorRatioCard, StockAnalysis } from '../types';
 import { fmtCompact } from '../format';
 import InfoTip from './InfoTip';
+import { deriveKeyRatios, type KeyRatioContext, type RsiSource } from '../lib/keyRatios';
 
 interface Tile {
+  key: string;
   k: string;
   v: string;
+  basis?: string;
   sub?: string;
   info?: string;
 }
@@ -25,15 +28,19 @@ const RATIO_INFO: Record<string, string> = {
   'op mar': 'Operating profit divided by sales. It shows the profitability of the core business before interest and tax.',
   'gross mar': 'Gross profit divided by sales. It shows the direct cost of producing the goods or services sold.',
   'd/e': 'Total debt divided by shareholders’ equity. Higher leverage magnifies both returns and risk.',
+  'debt to equity': 'Total debt divided by shareholders’ equity. Higher leverage magnifies both returns and risk.',
   'cur ratio': 'Current assets divided by current liabilities. It is a short-term liquidity check; a very high number can also mean idle cash or inventory.',
   'qk ratio': 'Current assets excluding inventory, divided by current liabilities. A stricter liquidity check than the current ratio.',
   eps: 'Net profit divided by shares outstanding. It is the profit attributable to each share.',
+  'eps growth': 'The change in earnings per share between the two latest annual filings when statements are available. Otherwise it uses the available earnings-growth feed, labelled accordingly.',
+  'graham number': 'Benjamin Graham’s defensive value estimate: square root of 22.5 × EPS × book value per share. A price below the Graham number is treated as a margin of safety by value screens.',
+  rsi: 'Relative Strength Index over 14 daily bars. Above 70 is overbought, below 30 is oversold, and 30–70 is the neutral zone.',
   'bv/sh': 'Shareholders’ equity divided by shares outstanding. It is the accounting book value of one share.',
   beta: 'How much the stock has moved relative to the market. A beta above 1 means it has tended to move more than the index.',
   'gross npa': 'Gross non-performing assets as a share of gross advances. Lower is better for a bank.',
   'net npa': 'Net non-performing assets after provisions, as a share of net advances. Lower is better for a bank.',
-  'sales growth': 'The compounded change in net sales over the period. Look at the trend, not one year.',
-  'profit growth': 'The compounded change in net profit over the period. Compare it with sales growth to see whether margins are helping.',
+  'sales growth': 'The change in net sales over the period shown. Look at the trend, not one year.',
+  'profit growth': 'The change in net profit over the period shown. Compare it with sales growth to see whether margins are helping.',
   'debt/equity': 'Total debt divided by shareholders’ equity. Higher leverage magnifies both returns and risk.',
   'interest cover ratio': 'Operating profit divided by interest expense. It shows how easily the company can service its debt.',
   'price to cash flow': 'Market capitalisation divided by operating cash flow. It is an alternative valuation check when accounting earnings are noisy.',
@@ -52,6 +59,14 @@ const infoFor = (label: string): string | undefined => {
 
 const cr2 = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(2));
 const cr1 = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(1));
+const pctVal = (v: number | null | undefined, digits = 1): string =>
+  v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(digits)}%`;
+const signedPct = (v: number | null | undefined, digits = 1): string =>
+  v == null || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(digits)}%`;
+const money = (v: number | null | undefined): string =>
+  v == null || !Number.isFinite(v)
+    ? '—'
+    : `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function fmtUnit(v: number | null | undefined, unit: RatioUnit): string {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -77,61 +92,104 @@ function periods(c: SectorRatioCard): string | undefined {
   return bits.length > 1 ? bits.join(' · ') : undefined;
 }
 
-function skipSectorLabel(label: string): boolean {
-  const k = label.toLowerCase().replace(/%/g, '').trim();
-  return k === 'peg' || k === 'peg ratio' || k === 'p/e' || k === 'p/b' || k === 'p/s';
+function tileKey(label: string): string {
+  const key = label
+    .toLowerCase()
+    .replace(/%/g, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (key === 'debt equity' || key === 'd e') return 'debt to equity';
+  return key;
 }
 
-function fallbackTiles(analysis: StockAnalysis): Tile[] {
+function skipSectorLabel(label: string): boolean {
+  const k = tileKey(label);
+  return (
+    k === 'peg' ||
+    k === 'peg ratio' ||
+    k === 'p e' ||
+    k === 'p b' ||
+    k === 'p s' ||
+    k === 'debt to equity' ||
+    k === 'eps growth' ||
+    k === 'graham number' ||
+    k === 'rsi'
+  );
+}
+
+function sectorBasis(label: string): string | undefined {
+  const k = tileKey(label);
+  if (/(sales|profit|income) growth|revenue growth|earnings growth/.test(k)) return '1Y CAGR';
+  if (/^(roe|roce|roa|net margin|operating margin|opm|npm)\b/.test(k)) return 'Latest FY';
+  if (/interest cover|price to cash flow/.test(k)) return 'Latest FY';
+  if (/cfo pat/.test(k)) return '5Y avg';
+  return undefined;
+}
+
+function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext): Tile[] {
   const m = analysis.metrics;
   const d = analysis.financials?.views[analysis.financials.defaultView]?.derived;
   return [
-    { k: 'ROE', v: `${cr1(n(m.roe, d?.roe))}%` },
-    { k: 'ROCE', v: `${cr1(n(m.roce, d?.roce))}%` },
-    { k: 'ROA', v: `${cr1(n(m.roa, d?.roa))}%` },
-    { k: 'Growth', v: `${cr1(n(m.growth, d?.earningsGrowth))}%` },
-    { k: 'Rev Gth', v: `${cr1(n(m.revenueGrowth, d?.revenueGrowth))}%` },
-    { k: 'Net Mar', v: `${cr1(n(m.netMargin, d?.netMargin))}%` },
-    { k: 'Op Mar', v: `${cr1(n(m.operatingMargin, d?.operatingMargin))}%` },
-    { k: 'Gross Mar', v: `${cr1(m.grossMargin)}%` },
-    { k: 'D/E', v: cr2(n(m.debtToEquity, d?.debtToEquity)) },
-    { k: 'Cur Ratio', v: cr2(n(m.currentRatio, d?.currentRatio)) },
-    { k: 'Qk Ratio', v: cr2(n(m.quickRatio, d?.quickRatio)) },
-    { k: 'EPS', v: cr2(n(m.eps, d?.eps)) },
-    { k: 'BV/Sh', v: cr2(m.bookValue) },
-    { k: 'Beta', v: cr2(m.beta) },
+    { key: 'roe', k: 'ROE', v: pctVal(n(m.roe, d?.roe)), basis: ctx.returnBasis },
+    { key: 'roce', k: 'ROCE', v: pctVal(n(m.roce, d?.roce)), basis: ctx.returnBasis },
+    { key: 'roa', k: 'ROA', v: pctVal(n(m.roa, d?.roa)), basis: ctx.statementBasis },
+    { key: 'profit growth', k: 'Profit Growth', v: signedPct(n(m.earningsGrowth, d?.earningsGrowth)), basis: ctx.growthBasis },
+    { key: 'sales growth', k: 'Sales Growth', v: signedPct(n(m.revenueGrowth, d?.revenueGrowth)), basis: ctx.growthBasis },
+    { key: 'net mar', k: 'Net Mar', v: pctVal(n(m.netMargin, d?.netMargin)), basis: ctx.statementBasis },
+    { key: 'op mar', k: 'Op Mar', v: pctVal(n(m.operatingMargin, d?.operatingMargin)), basis: ctx.statementBasis },
+    { key: 'gross mar', k: 'Gross Mar', v: pctVal(m.grossMargin), basis: ctx.statementBasis },
+    { key: 'cur ratio', k: 'Cur Ratio', v: cr2(n(m.currentRatio, d?.currentRatio)), basis: ctx.debtToEquityBasis },
+    { key: 'qk ratio', k: 'Qk Ratio', v: cr2(n(m.quickRatio, d?.quickRatio)), basis: ctx.debtToEquityBasis },
+    { key: 'eps', k: 'EPS', v: cr2(n(m.eps, d?.eps)), basis: ctx.epsBasis },
+    { key: 'bv/sh', k: 'BV/Sh', v: cr2(m.bookValue), basis: ctx.bookValueBasis },
+    { key: 'beta', k: 'Beta', v: cr2(m.beta), basis: '5Y monthly' },
   ];
 }
 
-export default function KeyRatios({ analysis }: { analysis: StockAnalysis }) {
+export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis; tech?: RsiSource | null }) {
   const m = analysis.metrics;
   const d = analysis.financials?.views[analysis.financials.defaultView]?.derived;
   const fino = analysis.financials?.finology;
   const kind = analysis.financials?.sectorKind ?? 'generic';
+  const ctx = deriveKeyRatios(analysis, tech);
 
   const peg = n(m.peg, d?.peg ?? fino?.peg ?? null);
   const core: Tile[] = [
-    { k: 'P/E', v: cr1(m.pe) },
-    { k: 'P/B', v: cr1(m.pb) },
-    { k: 'P/S', v: cr2(m.ps) },
-    { k: 'PEG', v: cr2(peg) },
-    { k: 'Div Yld', v: `${cr2(m.dividendYield)}%` },
-    { k: 'Mkt Cap', v: analysis.marketCap ? fmtCompact(analysis.marketCap) : '—' },
+    { key: 'p/e', k: 'P/E', v: cr1(m.pe), basis: 'TTM' },
+    { key: 'p/b', k: 'P/B', v: cr1(m.pb), basis: ctx.bookValueBasis },
+    { key: 'p/s', k: 'P/S', v: cr2(m.ps), basis: 'TTM' },
+    { key: 'peg', k: 'PEG', v: cr2(peg), basis: 'TTM P/E ÷ growth' },
+    { key: 'div yld', k: 'Div Yld', v: pctVal(m.dividendYield, 2), basis: 'TTM' },
+    { key: 'mkt cap', k: 'Mkt Cap', v: analysis.marketCap ? fmtCompact(analysis.marketCap) : '—', basis: 'Current' },
+    { key: 'eps growth', k: 'EPS Growth', v: signedPct(ctx.epsGrowth), basis: ctx.epsGrowthBasis },
+    { key: 'graham number', k: 'Graham Number', v: money(ctx.grahamNumber), basis: ctx.grahamBasis },
+    { key: 'debt to equity', k: 'Debt to Equity', v: cr2(ctx.debtToEquity), basis: ctx.debtToEquityBasis },
+    { key: 'rsi', k: 'RSI', v: cr1(ctx.rsi14), basis: ctx.rsiBasis },
   ];
 
   const sector: Tile[] = (fino?.ratios?.length
-    ? fino.ratios.filter((r) => !skipSectorLabel(r.label)).map((r) => ({
-        k: r.label.replace(/\s+/g, ' ').trim(),
-        v: fmtUnit(r.value, r.unit),
-        sub: periods(r),
-      }))
-    : fallbackTiles(analysis));
+    ? fino.ratios
+        .filter((r) => !skipSectorLabel(r.label))
+        .map((r) => ({
+          key: tileKey(r.label),
+          k: r.label.replace(/\s+/g, ' ').trim(),
+          v: fmtUnit(r.value, r.unit),
+          basis: sectorBasis(r.label),
+          sub: periods(r),
+        }))
+    : fallbackTiles(analysis, ctx)
+  ).filter((tile) => !core.some((item) => item.key === tile.key));
 
   const extras: Tile[] = [];
   if (kind === 'bank' || kind === 'nbfc') {
     const b = analysis.financials?.bank ?? fino?.bank;
-    if (b?.grossNpa != null && !sector.some((t) => /gross npa/i.test(t.k))) extras.push({ k: 'Gross NPA', v: `${cr2(b.grossNpa)}%` });
-    if (b?.netNpa != null && !sector.some((t) => /net npa/i.test(t.k))) extras.push({ k: 'Net NPA', v: `${cr2(b.netNpa)}%` });
+    if (b?.grossNpa != null && !sector.some((t) => /gross npa/i.test(t.k))) {
+      extras.push({ key: 'gross npa', k: 'Gross NPA', v: `${cr2(b.grossNpa)}%`, basis: 'Latest quarter' });
+    }
+    if (b?.netNpa != null && !sector.some((t) => /net npa/i.test(t.k))) {
+      extras.push({ key: 'net npa', k: 'Net NPA', v: `${cr2(b.netNpa)}%`, basis: 'Latest quarter' });
+    }
   }
 
   const tiles = [...core, ...extras, ...sector];
@@ -139,9 +197,10 @@ export default function KeyRatios({ analysis }: { analysis: StockAnalysis }) {
   return (
     <div className="ratio-grid ratio-grid-key" style={{ marginBottom: 14 }}>
       {tiles.map((t) => (
-        <div className="ratio" key={t.k}>
+        <div className="ratio" key={t.key}>
           <div className="k">
             <span>{t.k}</span>
+            {t.basis && <span className="ratio-basis">({t.basis})</span>}
             {(t.info ?? infoFor(t.k)) && <InfoTip text={(t.info ?? infoFor(t.k))!} />}
           </div>
           <div className="v">{t.v}</div>

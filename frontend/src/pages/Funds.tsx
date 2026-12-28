@@ -8,7 +8,10 @@ import {
   loadFundDetails,
   matchesAmc,
   mutualFundHolders,
+  sortFundHolders,
   type FundSchemeDetails,
+  type FundSortKey,
+  type SortDirection,
 } from '../lib/funds';
 import {
   fmtPp,
@@ -187,6 +190,11 @@ function SchemeRow({
         {holder.deltaPp !== null ? fmtPp(holder.deltaPp) : holder.previous !== null ? 'Exited' : '—'}
       </td>
       <td className="num mono">{fmtEstimate(estimate)}</td>
+      <td className="num">
+        <button type="button" className="btn slim" onClick={onSelect} aria-pressed={selected}>
+          Details
+        </button>
+      </td>
     </tr>
   );
 }
@@ -373,6 +381,9 @@ export default function Funds() {
   const [details, setDetails] = useState<FundSchemeDetails | null>(null);
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<FundSortKey>('latest');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!symbol) {
@@ -416,6 +427,26 @@ export default function Funds() {
 
   const allFunds = useMemo(() => mutualFundHolders(ownership), [ownership]);
   const funds = useMemo(() => allFunds.filter((holder) => matchesAmc(holder.name, amcParam)), [allFunds, amcParam]);
+  const sortedFunds = useMemo(() => sortFundHolders(funds, sortKey, sortDir), [funds, sortKey, sortDir]);
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(sortedFunds.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageFunds = sortedFunds.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [symbol, amcParam, sortKey, sortDir]);
+
+  const toggleSort = (key: FundSortKey) => {
+    if (sortKey === key) setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+  const sortArrow = (key: FundSortKey) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
+  const ariaSort = (key: FundSortKey): 'ascending' | 'descending' | 'none' =>
+    sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none';
 
   useEffect(() => {
     setSelectedName((current) => {
@@ -560,14 +591,27 @@ export default function Funds() {
                   <table className="mf-table">
                     <thead>
                       <tr>
-                        <th>Scheme</th>
-                        <th className="num">{latestLabel}</th>
-                        <th className="num">QoQ</th>
-                        <th className="num">Stake value</th>
+                        <th scope="col" aria-sort={ariaSort('name')}>
+                          <button type="button" className="ow-sort" onClick={() => toggleSort('name')}>
+                            Scheme{sortArrow('name')}
+                          </button>
+                        </th>
+                        <th scope="col" className="num" aria-sort={ariaSort('latest')}>
+                          <button type="button" className="ow-sort" onClick={() => toggleSort('latest')}>
+                            {latestLabel}{sortArrow('latest')}
+                          </button>
+                        </th>
+                        <th scope="col" className="num" aria-sort={ariaSort('delta')}>
+                          <button type="button" className="ow-sort" onClick={() => toggleSort('delta')}>
+                            QoQ{sortArrow('delta')}
+                          </button>
+                        </th>
+                        <th scope="col" className="num">Stake value</th>
+                        <th scope="col" className="num">Details</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {funds.map((holder) => (
+                      {pageFunds.map((holder) => (
                         <SchemeRow
                           key={holder.name}
                           holder={holder}
@@ -579,6 +623,35 @@ export default function Funds() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {sortedFunds.length > pageSize && (
+                <div className="ow-mf-pager">
+                  <span className="ow-mf-count">
+                    Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedFunds.length)} of{' '}
+                    {sortedFunds.length} schemes
+                  </span>
+                  <div className="ow-mf-pager-btns">
+                    <button
+                      type="button"
+                      className="btn slim"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage(Math.max(1, safePage - 1))}
+                    >
+                      Previous
+                    </button>
+                    <span className="ow-mf-page mono">
+                      Page {safePage} of {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn slim"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPage(Math.min(totalPages, safePage + 1))}
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
               )}
               <p className="mf-note">

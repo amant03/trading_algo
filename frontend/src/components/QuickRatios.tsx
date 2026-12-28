@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SectorRatioCard, StockAnalysis } from '../types';
 import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } from '../lib/ratios';
 import { loadShareholding, type ShareholdingRow } from '../lib/shareholding';
+import { deriveKeyRatios, type RsiSource } from '../lib/keyRatios';
 
 function num(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -14,6 +15,16 @@ function num(value: number | null | undefined, digits = 2): string {
 function pct(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—';
   return `${num(value, 2)}%`;
+}
+
+function signedPct(value: number | null | undefined, digits = 1): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `${value > 0 ? '+' : ''}${value.toFixed(digits)}%`;
+}
+
+function money(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** Pattern promoter % wins over the quote-feed proxy (0/missing for Lupin
@@ -37,10 +48,40 @@ function cr(value: number | null | undefined): string {
 const MONEY_LABEL =
   /market cap|enterprise value|\bcash\b|\bdebt\b|advances|operating revenue|net profit|net interest income|no\.? of shares/i;
 const EMPTY_VALUE = /^(?:—|-|--|na|n\/a)$/i;
+const EXPLICIT_BASIS = /\([^)]*(?:ttm|fy\s*\d|yoy|quarter|annual|month|latest|avg)[^)]*\)/i;
 
 interface Row {
   label: string;
   value: string;
+  basis?: string;
+}
+
+function metricKey(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/%/g, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** Period/source basis for Finology Company Essentials labels. */
+function finologyBasis(label: string): string | undefined {
+  const key = metricKey(label);
+  if (/^(sales|profit|income) growth$|^(revenue|earnings) growth$/.test(key)) return '1Y YoY';
+  if (/^eps growth$/.test(key)) return '1Y YoY';
+  if (/^p e$|^pe$|^price to earning/.test(key)) return 'TTM';
+  if (/^p b$|^pb$|^price to book/.test(key)) return 'TTM book value';
+  if (/dividend|div yield/.test(key)) return 'TTM';
+  if (/^eps$|earnings per share/.test(key)) return 'TTM';
+  if (/^(roe|roce|roa)$/.test(key)) return 'TTM';
+  if (/promoter/.test(key)) return 'Latest quarter';
+  if (/debt.*equity|\bd e\b/.test(key)) return 'Latest FY';
+  if (/^(debt|borrowings?)$/.test(key)) return 'Latest FY';
+  if (/market cap|current price/.test(key)) return 'Current';
+  if (/enterprise value|no of shares|face value/.test(key)) return 'Latest';
+  if (/^(cash|advances|operating revenue|net profit|net interest income)$/.test(key)) return 'Latest FY';
+  return undefined;
 }
 
 function storedEssential(card: SectorRatioCard): Row {
@@ -68,7 +109,8 @@ function finologyRows(live?: RatioEssential[], stored?: SectorRatioCard[]): Row[
     const key = cleanLabel.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    rows.push({ label: cleanLabel, value: cleanValue });
+    const basis = EXPLICIT_BASIS.test(cleanLabel) ? undefined : finologyBasis(cleanLabel);
+    rows.push({ label: cleanLabel, value: cleanValue, basis });
   };
 
   if (live?.length) {
@@ -83,11 +125,36 @@ function finologyRows(live?: RatioEssential[], stored?: SectorRatioCard[]): Row[
   return rows.length >= 8 ? rows : null;
 }
 
+function sameMetric(a: string, b: string): boolean {
+  const ak = metricKey(a);
+  const bk = metricKey(b);
+  if (ak === bk) return true;
+  return /debt.*equity/.test(ak) && /debt.*equity/.test(bk);
+}
+
+function mergeExtra(rows: Row[], extra: Row): void {
+  const existing = rows.find((row) => sameMetric(row.label, extra.label));
+  if (!existing) {
+    rows.push(extra);
+    return;
+  }
+  if (!existing.basis && !EXPLICIT_BASIS.test(existing.label)) existing.basis = extra.basis;
+  if (existing.value === '—' && extra.value !== '—') existing.value = extra.value;
+}
+
 /** The compact fields on the right of a company page: market cap, price,
  *  valuation, book value, yield, returns, face value and the 52-week range.
  *  Values come from the live Company Essentials block when available, with
  *  the stored analysis as the fallback. */
-export default function QuickRatios({ symbol, analysis }: { symbol: string; analysis?: StockAnalysis }) {
+export default function QuickRatios({
+  symbol,
+  analysis,
+  tech,
+}: {
+  symbol: string;
+  analysis?: StockAnalysis;
+  tech?: RsiSource | null;
+}) {
   const [ratios, setRatios] = useState<RatiosSnapshot | null>(null);
   const [pattern, setPattern] = useState<ShareholdingRow | null>(null);
 
@@ -106,7 +173,9 @@ export default function QuickRatios({ symbol, analysis }: { symbol: string; anal
       .then((row) => {
         if (live) setPattern(row);
       })
-      .catch(() => { /* metrics-only promoter figure remains */ });
+      .catch(() => {
+        /* metrics-only promoter figure remains */
+      });
     return () => {
       live = false;
     };
@@ -118,40 +187,57 @@ export default function QuickRatios({ symbol, analysis }: { symbol: string; anal
   const m = analysis?.metrics;
   const pick = (a: number | null | undefined, b: number | null | undefined = null): number | null =>
     a ?? b ?? null;
+  const ctx = analysis ? deriveKeyRatios(analysis, tech) : null;
 
-  const fallback: Row[] = [
-    { label: 'Market Cap', value: cr(pick(snap?.marketCap, analysis?.marketCap)) },
-    { label: 'Enterprise Value', value: '—' },
-    { label: 'No. of Shares', value: '—' },
-    { label: 'P/E', value: num(pick(snap?.pe, m?.pe)) },
-    { label: 'P/B', value: num(pick(snap?.pb, m?.pb)) },
-    { label: 'Face Value', value: num(snap?.faceValue) },
-    { label: 'Div. Yield', value: pct(pick(snap?.dividendYield, m?.dividendYield)) },
-    { label: 'Book Value (TTM)', value: num(pick(snap?.bookValue, m?.bookValue)) },
-    { label: 'CASH', value: '—' },
-    { label: 'DEBT', value: '—' },
-    { label: 'Promoter Holding', value: pct(promoterHolding(pattern?.promoter, m?.promoterHolding)) },
-    { label: 'EPS (TTM)', value: num(m?.eps) },
-    { label: 'Sales Growth', value: pct(m?.revenueGrowth) },
-    { label: 'ROE', value: pct(pick(snap?.roe, m?.roe)) },
-    { label: 'ROCE', value: pct(pick(snap?.roce, m?.roce)) },
-    { label: 'Profit Growth', value: pct(m?.earningsGrowth) },
-  ];
+  const fallback: Row[] =
+    ctx && analysis
+      ? [
+          { label: 'Market Cap', basis: 'Current', value: cr(pick(snap?.marketCap, analysis.marketCap)) },
+          { label: 'Enterprise Value', basis: 'Latest FY', value: '—' },
+          { label: 'No. of Shares', basis: 'Latest', value: '—' },
+          { label: 'P/E', basis: 'TTM', value: num(pick(snap?.pe, m?.pe)) },
+          { label: 'P/B', basis: ctx.bookValueBasis, value: num(pick(snap?.pb, m?.pb)) },
+          { label: 'Face Value', basis: 'Latest', value: num(snap?.faceValue) },
+          { label: 'Div. Yield', basis: 'TTM', value: pct(pick(snap?.dividendYield, m?.dividendYield)) },
+          { label: 'Book Value', basis: ctx.bookValueBasis, value: num(pick(snap?.bookValue, m?.bookValue)) },
+          { label: 'CASH', basis: 'Latest FY', value: '—' },
+          { label: 'DEBT', basis: 'Latest FY', value: '—' },
+          { label: 'Promoter Holding', basis: 'Latest quarter', value: pct(promoterHolding(pattern?.promoter, m?.promoterHolding)) },
+          { label: 'EPS', basis: ctx.epsBasis, value: num(m?.eps) },
+          { label: 'Sales Growth', basis: ctx.growthBasis, value: signedPct(m?.revenueGrowth) },
+          { label: 'ROE', basis: ctx.returnBasis, value: pct(pick(snap?.roe, m?.roe)) },
+          { label: 'ROCE', basis: ctx.returnBasis, value: pct(pick(snap?.roce, m?.roce)) },
+          { label: 'Profit Growth', basis: ctx.growthBasis, value: signedPct(m?.earningsGrowth) },
+        ]
+      : [];
 
   const rows =
     finologyRows(ratios?.essentials, analysis?.financials?.finology?.essentials) ??
     fallback.filter((row) => row.value !== '—');
 
+  if (ctx) {
+    const extras: Row[] = [
+      { label: 'EPS Growth', basis: ctx.epsGrowthBasis, value: signedPct(ctx.epsGrowth) },
+      { label: 'Graham Number', basis: ctx.grahamBasis, value: money(ctx.grahamNumber) },
+      { label: 'Debt to Equity', basis: ctx.debtToEquityBasis, value: num(ctx.debtToEquity) },
+      { label: 'RSI', basis: ctx.rsiBasis, value: ctx.rsi14 != null ? ctx.rsi14.toFixed(1) : '—' },
+    ];
+    for (const extra of extras) mergeExtra(rows, extra);
+  }
+
   return (
     <div className="quick-ratios">
       <div className="quick-ratios-head">
         <span className="section-kicker">Key ratios</span>
-        <span className="hint">Latest reported</span>
+        <span className="hint">Latest reported · period in brackets</span>
       </div>
       <dl className="quick-ratios-grid">
-        {rows.map((row) => (
-          <div key={row.label}>
-            <dt>{row.label}</dt>
+        {rows.map((row, index) => (
+          <div key={`${row.label}-${index}`}>
+            <dt>
+              {row.label}
+              {row.basis && <span className="ratio-basis"> ({row.basis})</span>}
+            </dt>
             <dd>{row.value}</dd>
           </div>
         ))}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, ensureSymbolAnalysis, reloadFundamentals, CAP_LABEL } from '../ws';
-import { fmt, fmtPct, fmtMoney, fmtCompact, fmtSessionStamp, cls } from '../format';
+import { fmt, fmtPct, fmtMoney, fmtSessionStamp, cls } from '../format';
 import LivePrice from '../components/LivePrice';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge } from '../components/Badge';
@@ -40,7 +40,6 @@ import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
 import {
   sma,
-  ema,
   rsi,
   macd,
   bollinger,
@@ -990,19 +989,6 @@ export default function Stock() {
         </div>
       </header>
 
-      {snap && (
-        <div className="ohlc-strip" aria-label="Live quote details">
-          <span>Open <b>{fmt(snap.dayOpen)}</b></span>
-          <span>High <b>{fmt(snap.dayHigh)}</b></span>
-          <span>Low <b>{fmt(snap.dayLow)}</b></span>
-          <span>Prev close <b>{fmt(snap.prevClose)}</b></span>
-          <span>
-            Volume <b>{snap.dayVolume > 0 ? fmtCompact(snap.dayVolume) : '—'}</b>
-            {snap.dayVolume > 0 ? <small className="muted"> shares today</small> : null}
-          </span>
-        </div>
-      )}
-
       <div className="tabs">
         {(indexPage
           ? [
@@ -1098,7 +1084,7 @@ export default function Stock() {
                   </div>
                 </div>
               )}
-              {!indexPage && <QuickRatios symbol={upper} analysis={analysis} />}
+              {!indexPage && <QuickRatios symbol={upper} analysis={analysis} tech={tech} />}
             </div>
             {!indexPage && (
               <div className="overview-story-main">
@@ -1298,7 +1284,7 @@ export default function Stock() {
                   </div>
                 </div>
 
-                <KeyRatios analysis={analysis} />
+                <KeyRatios analysis={analysis} tech={tech} />
                 <div className="dim" style={{ fontSize: 11, lineHeight: 1.8, marginBottom: 4 }}>
                   {instrument?.isin && <span>ISIN <span className="mono">{instrument.isin}</span> - </span>}
                   {instrument?.exchange && <span>listed on {instrument.exchange}</span>}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   formatCount,
   formatPct,
@@ -16,7 +16,8 @@ import {
   stockActivity,
   type InstitutionalStock,
 } from '../lib/institutionalActivity';
-import { fundPageHref, isMutualFundName } from '../lib/funds';
+import { fundPageHref, isMutualFundName, mutualFundHolders } from '../lib/funds';
+import MutualFundsTable from './MutualFundsTable';
 
 interface Props {
   symbol: string;
@@ -289,6 +290,7 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
   const pledge = data?.pledge.value ?? null;
   const delta = data ? pledgeDelta(data.pledge.series) : null;
   const change = data ? ownershipChange(data) : null;
+  const mfHolders = useMemo(() => mutualFundHolders(data), [data]);
 
   const total = data?.quarters.length ?? 0;
   const start = showAll ? 0 : Math.max(0, total - PREVIEW_QUARTERS);
@@ -363,6 +365,14 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
             <p className="ow-change ow-change-empty">
               Last quarter FII/DII change is not on file yet. Two consecutive quarterly filings are needed.
             </p>
+          )}
+
+          {mfHolders.length > 0 && (
+            <MutualFundsTable
+              symbol={symbol}
+              holders={mfHolders}
+              latestLabel={latest?.label ?? data.asOf ?? null}
+            />
           )}
 
           <div className="shp-scroll">
