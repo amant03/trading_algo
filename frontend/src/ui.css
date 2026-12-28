@@ -4659,14 +4659,19 @@ body .pt-today-fallback {
   border-top: 1px solid var(--line);
   font-size: 10.5px;
   line-height: 1.35;
-  color: var(--muted);
-  text-decoration: none;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .overview-score-compare:hover,
 .overview-score-compare:focus-visible {
   color: var(--accent);
   text-decoration: underline;
+}
+
+.overview-votes {
+  margin: 0;
 }
 
 .overview-graham {

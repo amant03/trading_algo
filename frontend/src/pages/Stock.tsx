@@ -871,6 +871,7 @@ export default function Stock() {
   const tech = useMemo(() => computeTech(dayRows), [dayRows]);
   const techRating = useMemo(() => technicalRating(tech), [tech]);
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
+  const showOverviewScores = !indexPage && Boolean(analysis?.verdict?.rating);
 
   const toggleWatch = () => {
     const added = useLive.getState().toggleWatch(upper);
@@ -1252,12 +1253,14 @@ export default function Stock() {
                   />
                 )}
               </div>
-              <div className="rating-counts">
-                <span><b className="buy">{techRating.buy}</b> buy</span>
-                <span><b>{techRating.neutral}</b> neutral</span>
-                <span><b className="sell">{techRating.sell}</b> sell</span>
-                {!indexPage && <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>}
-              </div>
+              {!showOverviewScores && (
+                <div className="rating-counts">
+                  <span><b className="buy">{techRating.buy}</b> buy</span>
+                  <span><b>{techRating.neutral}</b> neutral</span>
+                  <span><b className="sell">{techRating.sell}</b> sell</span>
+                  {!indexPage && <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>}
+                </div>
+              )}
               {indexPage ? (
                 tech ? (
                   <div className="dual-verdict">
@@ -1277,6 +1280,8 @@ export default function Stock() {
                   headlines={stockNewsArt}
                   technicalTrend={tech?.verdict.trend ?? null}
                   price={quotePrice}
+                  techVotes={techRating}
+                  analystVotes={anRating}
                 />
               ) : (
                 <div className={`model-retry${modelRetryFailed ? ' failed' : ''}`} role="status" aria-live="polite">
