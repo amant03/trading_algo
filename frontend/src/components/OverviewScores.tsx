@@ -11,6 +11,7 @@ import {
   scoreReadout,
   weightedOverallScore,
 } from '../lib/insightScore';
+import type { AnalystRating, TechnicalRating } from '../lib/ratings';
 
 interface Props {
   symbol: string;
@@ -18,6 +19,8 @@ interface Props {
   headlines: NewsArticle[];
   technicalTrend: string | null;
   price: number | null;
+  techVotes?: TechnicalRating;
+  analystVotes?: AnalystRating;
 }
 
 function toneOf(score: number | null): 'up' | 'down' | 'amber' {
@@ -27,7 +30,7 @@ function toneOf(score: number | null): 'up' | 'down' | 'amber' {
   return 'down';
 }
 
-export default function OverviewScores({ symbol, analysis, headlines, technicalTrend, price }: Props) {
+export default function OverviewScores({ symbol, analysis, headlines, technicalTrend, price, techVotes, analystVotes }: Props) {
   const { ready, techRating, breakdown } = useInsightScores(symbol, analysis, headlines);
   const [why, setWhy] = useState<WhyKind | null>(null);
 
@@ -91,8 +94,13 @@ export default function OverviewScores({ symbol, analysis, headlines, technicalT
               <span className="overview-score-r">{card.rating}</span>
               <span className="overview-score-why">Why this score</span>
             </button>
-            <Link className="overview-score-compare" to={insightComparisonUrl(card.kind)}>
-              See other scores comparison
+            <Link
+              className="overview-score-compare"
+              to={insightComparisonUrl(card.kind)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Compare with others
             </Link>
           </div>
         ))}
@@ -102,6 +110,14 @@ export default function OverviewScores({ symbol, analysis, headlines, technicalT
         <b>{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
         <small>{grahamNote}</small>
       </div>
+      {techVotes && analystVotes && (
+        <div className="rating-counts overview-votes">
+          <span><b className="buy">{techVotes.buy}</b> buy</span>
+          <span><b>{techVotes.neutral}</b> neutral</span>
+          <span><b className="sell">{techVotes.sell}</b> sell</span>
+          <span>{analystVotes.covered ? `Analyst ${analystVotes.rating}` : 'No analyst coverage'}</span>
+        </div>
+      )}
       {why && (
         <ScoreWhyModal
           kind={why}
