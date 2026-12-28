@@ -36,6 +36,15 @@ assert.equal(merged.length, 1, 'same-quarter calls from two sources collapse to 
 assert.equal(merged[0].origin, 'stockanalysis', 'StockAnalysis read wins over Screener extract');
 assert.equal(merged[0].quarter, 'Q2 FY27');
 assert.ok(merged[0].sections?.length === 2);
+assert.equal(merged[0].officialUrl, 'https://www.bseindia.com/transcript.pdf', 'official transcript preserved when summary feed wins');
+
+// Third-party filing links never replace official slides/report links.
+const saWithLinks = { ...saCall, slidesUrl: 'https://stockanalysis.com/filings/NSE:X/1/', reportUrl: 'https://stockanalysis.com/filings/NSE:X/2/' };
+const screenerWithPpt = { ...screenerCall, pptUrl: 'https://www.bseindia.com/ppt.pdf' };
+const cleaned = mergeCalls([screenerWithPpt], [saWithLinks]);
+assert.equal(cleaned[0].slidesUrl, null, 'stockanalysis slides link dropped when no official slide exists');
+assert.equal(cleaned[0].reportUrl, null, 'stockanalysis report link dropped');
+assert.equal(cleaned[0].pptUrl, 'https://www.bseindia.com/ppt.pdf', 'official companion PPT kept');
 
 // Different quarters stay separate and sort newest-first.
 const olderScreener = { ...screenerCall, period: 'Jul 2026', eventDate: '2026-07-18', url: 'https://www.bseindia.com/older.pdf' };

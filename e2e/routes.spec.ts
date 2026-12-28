@@ -24,6 +24,7 @@ const ROUTES: { path: string; name: string; mobile: boolean }[] = [
   { path: '/paper?tab=week', name: 'backtesting', mobile: false },
   { path: '/paper?tab=today', name: 'today paper tab', mobile: false },
   { path: '/paper?tab=bots', name: 'bots tab', mobile: false },
+  { path: '/paper?tab=longterm', name: 'long-term paper tab', mobile: true },
   { path: '/technical-charts', name: 'technical charts', mobile: false },
   { path: '/data-health', name: 'data health', mobile: false },
   { path: '/compare', name: 'compare', mobile: false },

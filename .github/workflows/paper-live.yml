@@ -40,7 +40,7 @@ jobs:
       - name: Pre-stage league state and inputs
         run: |
           mkdir -p frontend/public/paper
-          for f in agents.json agent-brain.json learning.json; do
+          for f in agents.json agent-brain.json learning.json longterm.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/$f" \
               -o "frontend/public/paper/$f" || echo "no previous paper/$f"
           done
@@ -56,16 +56,22 @@ jobs:
           PAPER_AGENT_SESSIONS: '5'
           NODE_OPTIONS: '--dns-result-order=ipv4first'
 
+      - name: Monitor long-term pattern book
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-longterm.ts
+        env:
+          NODE_OPTIONS: '--dns-result-order=ipv4first'
+
       - name: Validate artifacts
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
 
       - name: Publish live league to automation-data
         run: |
-          if [ ! -f frontend/public/paper/agents.json ]; then
-            echo "no agents.json produced"
+          if [ ! -f frontend/public/paper/agents.json ] && [ ! -f frontend/public/paper/longterm.json ]; then
+            echo "no paper/agents.json or paper/longterm.json produced"
             exit 0
           fi
-          cp frontend/public/paper/agents.json /tmp/agents.json
+          [ -f frontend/public/paper/agents.json ] && cp frontend/public/paper/agents.json /tmp/agents.json || true
+          [ -f frontend/public/paper/longterm.json ] && cp frontend/public/paper/longterm.json /tmp/longterm.json || true
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
           # The replay + pre-stage steps leave the tree dirty (regenerated and
@@ -80,14 +86,15 @@ jobs:
             git fetch origin automation-data
             git checkout -B automation-data origin/automation-data
             mkdir -p frontend/public/paper
-            cp /tmp/agents.json frontend/public/paper/agents.json
-            git add frontend/public/paper/agents.json
+            [ -f /tmp/agents.json ] && cp /tmp/agents.json frontend/public/paper/agents.json
+            [ -f /tmp/longterm.json ] && cp /tmp/longterm.json frontend/public/paper/longterm.json
+            git add frontend/public/paper/agents.json frontend/public/paper/longterm.json 2>/dev/null || true
             if git diff --cached --quiet; then
               echo "Nothing new to publish"
               published=1
               break
             fi
-            git commit -m "data(paper): live 13-agent league $(date -u '+%Y-%m-%d %H:%M UTC')" >/dev/null
+            git commit -m "data(paper): live league + long-term book $(date -u '+%Y-%m-%d %H:%M UTC')" >/dev/null
             if git push origin HEAD:automation-data; then
               echo "published (attempt $attempt)"
               published=1

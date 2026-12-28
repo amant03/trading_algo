@@ -5,6 +5,8 @@ import { clip, isUsableSummary } from '../lib/concallMine';
 import { genuinePeers, peerLabel } from '../lib/concallPeers';
 import type { AiBrief, CompareResult, CompareSide } from '../lib/concallAi';
 import { cachedRead, compareCalls, readCall } from '../lib/concallRead';
+import { loadDocuments, type DocumentsSnapshot } from '../lib/documents';
+import { resolveCallLinks, resolveImpactLink, type ResolvedCallLinks } from '../lib/concallLinks';
 import Modal from './Modal';
 
 const cache = new Map<string, ConcallEntry | null>();
@@ -75,12 +77,6 @@ async function loadConcall(symbol: string): Promise<ConcallEntry | null> {
   return task;
 }
 
-
-/** The quarterly deck behind a call: its presentation companion, or the deck itself when no transcript file exists. */
-function quarterlyOf(call: ConcallBrief | null | undefined): string | null {
-  if (!call) return null;
-  return call.pptUrl ?? (call.kind === 'presentation' ? call.url : null);
-}
 
 /** Peer comparison only needs the stored call data; skip the slow live companion refresh. */
 async function loadPeerConcall(symbol: string): Promise<ConcallEntry | null> {
@@ -251,14 +247,14 @@ function isStructuredCall(call: ConcallBrief | null | undefined): call is Concal
   return Boolean(call?.sections?.length);
 }
 
-/** Source label + link for a concall read, when it came from a stored summary or AI. */
+/** Source badge for a concall summary. It never links out to a third-party reader. */
 function sourceBadgeOf(call: ConcallBrief): { label: string; href: string | null; kind: 'stockanalysis' | 'ai' | 'other' } | null {
   const origin = call.origin ?? call.source;
   if (origin === 'stockanalysis') {
-    return { label: 'Summary', href: call.sourceUrl || call.url, kind: 'stockanalysis' };
+    return { label: 'Summary', href: null, kind: 'stockanalysis' };
   }
   if (origin === 'openrouter' || origin === 'ai') {
-    return { label: 'AI summary', href: call.url, kind: 'ai' };
+    return { label: 'AI summary', href: null, kind: 'ai' };
   }
   return null;
 }
@@ -349,17 +345,19 @@ function StructuredSections({ sections, full = false }: { sections: ConcallSecti
 function SummaryModal({
   call,
   symbol,
+  links,
   onClose,
 }: {
   call: ConcallBrief | null;
   symbol: string;
+  links: ResolvedCallLinks | null;
   onClose: () => void;
 }) {
   if (!call) return null;
   const badge = sourceBadgeOf(call);
   const structured = isStructuredCall(call);
   const usable = isUsableSummary(call.summary);
-  const sourceUrl = call.sourceUrl || badge?.href || call.url;
+  const sourceUrl = links?.transcript ?? links?.report ?? links?.slides ?? null;
   return (
     <Modal
       open
@@ -383,7 +381,7 @@ function SummaryModal({
         </div>
         {sourceUrl && (
           <a className="cc-summary-source" href={sourceUrl} target="_blank" rel="noopener noreferrer">
-            Open source
+            {links?.transcript ? 'Open transcript' : 'Open official document'}
           </a>
         )}
       </div>
@@ -411,7 +409,15 @@ function SummaryModal({
   );
 }
 
-function ImpactTable({ rows }: { rows: ConcallImpact[] }) {
+function ImpactTable({
+  rows,
+  docs,
+  calls,
+}: {
+  rows: ConcallImpact[];
+  docs?: DocumentsSnapshot | null;
+  calls?: ConcallBrief[];
+}) {
   if (!rows.length) return <div className="empty">No price window yet — the next daily run fills this once the filing date is known.</div>;
   return (
     <div className="cc-table-wrap">
@@ -426,10 +432,12 @@ function ImpactTable({ rows }: { rows: ConcallImpact[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
+          {rows.map((r) => {
+            const href = resolveImpactLink(r.url, r.date, docs, calls);
+            return (
             <tr key={`${r.kind}-${r.url}`}>
               <td>
-                <a href={r.url} target="_blank" rel="noopener noreferrer">{r.label}</a>
+                {href ? <a href={href} target="_blank" rel="noopener noreferrer">{r.label}</a> : <span>{r.label}</span>}
                 <div className="dim" style={{ fontSize: 10.5, marginTop: 2 }}>{r.kind.replace('-', ' ')}</div>
               </td>
               <td className="mono">{when(r.date)}</td>
@@ -437,7 +445,8 @@ function ImpactTable({ rows }: { rows: ConcallImpact[] }) {
               <td className={r.return5d != null && r.return5d >= 0 ? 'up' : 'down'}>{pct(r.return5d)}</td>
               <td className={r.excess5d != null && r.excess5d >= 0 ? 'up' : 'down'}>{pct(r.excess5d)}</td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -451,6 +460,7 @@ interface CompanyView {
   latest: ConcallBrief | null;
   prior4: ConcallBrief[];
   loading: boolean;
+  links: ResolvedCallLinks | null;
 }
 
 function usableCallsOf(entry: ConcallEntry | null | undefined): ConcallBrief[] {
@@ -504,6 +514,8 @@ function Versus({
   reads,
   industry,
   sector,
+  docs,
+  announcements,
 }: {
   symbol: string;
   name?: string | null;
@@ -512,11 +524,14 @@ function Versus({
   reads: Record<string, AiBrief>;
   industry?: string | null;
   sector?: string | null;
+  docs?: DocumentsSnapshot | null;
+  announcements?: { title: string; url: string; date: string | null }[];
 }) {
   const candidates = genuinePeers(peers, symbol, industry, sector);
   const candidateKey = candidates.map((c) => c.symbol).join(',');
   const [selected, setSelected] = useState<string[]>([]);
   const [entries, setEntries] = useState<Record<string, ConcallEntry | null | undefined>>({});
+  const [docsByPeer, setDocsByPeer] = useState<Record<string, DocumentsSnapshot | null | undefined>>({});
   const [coverage, setCoverage] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CompareResult | null>(null);
@@ -569,6 +584,15 @@ function Versus({
     }
   }, [selected, entries]);
 
+  useEffect(() => {
+    for (const sym of selected) {
+      if (docsByPeer[sym] !== undefined) continue;
+      void loadDocuments(sym).then((row) => {
+        setDocsByPeer((prev) => (prev[sym] === undefined ? { ...prev, [sym]: row } : prev));
+      });
+    }
+  }, [selected, docsByPeer]);
+
   const ready = orderedUsableCalls(calls);
   const ownDetail = industry || sector || '';
   const views: CompanyView[] = [
@@ -579,18 +603,21 @@ function Versus({
       latest: ready[0] ?? null,
       prior4: ready.slice(1, 5),
       loading: false,
+      links: ready[0] ? resolveCallLinks(ready[0], docs, announcements) : null,
     },
     ...selected.map((sym) => {
       const peer = candidates.find((c) => c.symbol === sym);
       const entry = entries[sym];
       const usableCalls = usableCallsOf(entry ?? null);
+      const latest = usableCalls[0] ?? null;
       return {
         symbol: sym,
         label: peer?.name ?? sym,
         detail: peer ? peerLabel(peer) : '',
-        latest: usableCalls[0] ?? null,
+        latest,
         prior4: usableCalls.slice(1, 5),
         loading: entry === undefined,
+        links: latest ? resolveCallLinks(latest, docsByPeer[sym], undefined) : null,
       };
     }),
   ];
@@ -721,11 +748,16 @@ function Versus({
                     </ul>
                   )}
                   <div className="cc-actions" style={{ marginBottom: 0 }}>
-                    <a className="btn slim" href={v.latest.url} target="_blank" rel="noopener noreferrer">
-                      {v.latest.kind === 'presentation' ? 'Quarterly report' : 'Transcript'}
-                    </a>
-                    {quarterlyOf(v.latest) && v.latest.kind !== 'presentation' && (
-                      <a className="btn slim" href={quarterlyOf(v.latest) as string} target="_blank" rel="noopener noreferrer">Quarterly report</a>
+                    {v.links?.transcript && (
+                      <a className="btn slim" href={v.links.transcript} target="_blank" rel="noopener noreferrer">
+                        Full transcript
+                      </a>
+                    )}
+                    {v.links?.report && (
+                      <a className="btn slim" href={v.links.report} target="_blank" rel="noopener noreferrer">Quarterly report</a>
+                    )}
+                    {v.links?.slides && v.links.slides !== v.links.report && (
+                      <a className="btn slim" href={v.links.slides} target="_blank" rel="noopener noreferrer">Slides</a>
                     )}
                   </div>
                 </>
@@ -868,6 +900,7 @@ export default function ConcallPanel({
   onOpen?: () => void;
 }) {
   const [entry, setEntry] = useState<ConcallEntry | null | undefined>(undefined);
+  const [docs, setDocs] = useState<DocumentsSnapshot | null | undefined>(undefined);
   const [pick, setPick] = useState(0);
   const [view, setView] = useState<'call' | 'versus' | 'docs'>('call');
   const [swotOpen, setSwotOpen] = useState(false);
@@ -886,6 +919,10 @@ export default function ConcallPanel({
     setSummaryCall(null);
     setAnnTab('recent');
     setAnnQuery('');
+    setDocs(undefined);
+    loadDocuments(symbol)
+      .then((row) => { if (live) setDocs(row); })
+      .catch(() => { if (live) setDocs(null); });
     loadConcall(symbol).then((row) => {
       if (!live) return;
       setEntry(row);
@@ -904,6 +941,7 @@ export default function ConcallPanel({
   const phaseNow = call?.url ? phase[call.url] : undefined;
   const structured = isStructuredCall(shown);
   const sourceBadge = shown ? sourceBadgeOf(shown) : null;
+  const callLinks = call ? resolveCallLinks(call, docs, entry?.announcements) : null;
   // Where the tone chip's value came from: the stored nightly keyword score,
   // a stored summary, or a free-AI read made this session.
   const toneSource = ai ? 'AI read' : structured ? 'AI summary' : 'keyword heuristic';
@@ -1101,16 +1139,17 @@ export default function ConcallPanel({
                 Summary
               </button>
             )}
-            {shown.slidesUrl && (
-              <a className="btn slim" href={shown.slidesUrl} target="_blank" rel="noopener noreferrer">Slides</a>
+            {callLinks?.slides && (
+              <a className="btn slim" href={callLinks.slides} target="_blank" rel="noopener noreferrer">Slides</a>
             )}
-            {shown.reportUrl && (
-              <a className="btn slim" href={shown.reportUrl} target="_blank" rel="noopener noreferrer">Quarterly report</a>
+            {callLinks?.report && (
+              <a className="btn slim" href={callLinks.report} target="_blank" rel="noopener noreferrer">Quarterly report</a>
             )}
-            {!(structured && sourceBadge?.href === shown.url) && (
-              <a className="btn slim" href={shown.url} target="_blank" rel="noopener noreferrer">
-                {structured ? 'Full transcript' : shown.kind === 'presentation' ? 'Presentation' : 'Transcript'}
-              </a>
+            {callLinks?.transcript && (
+              <a className="btn slim" href={callLinks.transcript} target="_blank" rel="noopener noreferrer">Full transcript</a>
+            )}
+            {callLinks?.rec && (
+              <a className="btn slim" href={callLinks.rec} target="_blank" rel="noopener noreferrer">Recording</a>
             )}
           </div>
           {!structured && swotOpen && shown.swot && <SwotGrid swot={shown.swot} />}
@@ -1127,7 +1166,7 @@ export default function ConcallPanel({
       ))}
 
       {view === 'versus' && (
-        <Versus symbol={symbol} name={entry.name} calls={calls} peers={peers} reads={reads} industry={industry} sector={sector} />
+        <Versus symbol={symbol} name={entry.name} calls={calls} peers={peers} reads={reads} industry={industry} sector={sector} docs={docs} announcements={entry.announcements} />
       )}
 
       {view === 'docs' && (
@@ -1245,40 +1284,39 @@ export default function ConcallPanel({
                       const brief = reads[c.url] ?? cachedRead(c.url) ?? undefined;
                       const done = isUsableSummary(c.summary) || Boolean(brief);
                       const reading = phase[c.url] === 'reading';
-                      const isPpt = c.kind === 'presentation';
                       const structuredCall =
                         isStructuredCall(c) ||
                         ((c.source === 'stockanalysis' || c.origin === 'stockanalysis') && isUsableSummary(c.summary));
+                      const rowLinks = resolveCallLinks(c, docs, entry.announcements);
+                      const files: { href: string; label: string }[] = [];
+                      if (rowLinks.transcript) files.push({ href: rowLinks.transcript, label: 'Transcript' });
+                      if (rowLinks.slides) files.push({ href: rowLinks.slides, label: 'PPT' });
+                      if (rowLinks.report && rowLinks.report !== rowLinks.slides) files.push({ href: rowLinks.report, label: 'Report' });
+                      if (rowLinks.rec) files.push({ href: rowLinks.rec, label: 'REC' });
                       return (
                         <tr key={`${c.url}-${i}`}>
                           <td>{callLabel(c)}</td>
                           <td className="mono">{when(c.eventDate)}</td>
                           <td>
-                            {isPpt ? (
-                              <a href={c.url} target="_blank" rel="noopener noreferrer">PPT</a>
-                            ) : structuredCall ? (
-                              <button
-                                type="button"
-                                className="cc-link-btn"
-                                onClick={() => setSummaryCall(withRead(c, brief))}
-                              >
-                                Summary
-                              </button>
-                            ) : (
-                              <a href={c.url} target="_blank" rel="noopener noreferrer">Transcript</a>
+                            {files.map((f, idx) => (
+                              <span key={`${f.label}-${f.href}`}>
+                                {idx > 0 && ' · '}
+                                <a href={f.href} target="_blank" rel="noopener noreferrer">{f.label}</a>
+                              </span>
+                            ))}
+                            {structuredCall && (
+                              <>
+                                {files.length > 0 && ' · '}
+                                <button
+                                  type="button"
+                                  className="cc-link-btn"
+                                  onClick={() => setSummaryCall(withRead(c, brief))}
+                                >
+                                  Summary
+                                </button>
+                              </>
                             )}
-                            {c.pptUrl && !isPpt && (
-                              <> · <a href={c.pptUrl} target="_blank" rel="noopener noreferrer">PPT</a></>
-                            )}
-                            {c.slidesUrl && (
-                              <> · <a href={c.slidesUrl} target="_blank" rel="noopener noreferrer">Slides</a></>
-                            )}
-                            {c.reportUrl && (
-                              <> · <a href={c.reportUrl} target="_blank" rel="noopener noreferrer">Report</a></>
-                            )}
-                            {c.recUrl && (
-                              <> · <a href={c.recUrl} target="_blank" rel="noopener noreferrer">REC</a></>
-                            )}
+                            {!files.length && !structuredCall && <span className="dim">No official link on file</span>}
                           </td>
                           <td>
                             <button
@@ -1310,7 +1348,7 @@ export default function ConcallPanel({
               <h3>How the filing moved the price</h3>
               <span className="hint">close vs prior close · excess is versus Nifty</span>
             </div>
-            <ImpactTable rows={entry.impacts ?? []} />
+            <ImpactTable rows={entry.impacts ?? []} docs={docs} calls={calls} />
           </div>
           <div className="panel">
             <div className="panel-title">
@@ -1329,7 +1367,12 @@ export default function ConcallPanel({
           </div>
         </>
       )}
-      <SummaryModal call={summaryCall} symbol={symbol} onClose={() => setSummaryCall(null)} />
+      <SummaryModal
+        call={summaryCall}
+        symbol={symbol}
+        links={summaryCall ? resolveCallLinks(summaryCall, docs, entry?.announcements) : null}
+        onClose={() => setSummaryCall(null)}
+      />
     </div>
   );
 }

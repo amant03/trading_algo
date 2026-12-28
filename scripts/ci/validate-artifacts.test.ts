@@ -187,6 +187,19 @@ assert.equal(errors(validateDocument('paper/week.json', paperWeek)).length, 0, '
 const paperLearning = { updatedAt: now, strategies: { ma_cross: {} }, lessons: [] };
 assert.equal(errors(validateDocument('paper/learning.json', paperLearning)).length, 0, 'valid paper learning passes');
 
+const paperLongterm = {
+  ts: now,
+  bots: [{ id: 'longterm-breakout', name: 'Pattern Breakout', allocated: 10000, cash: 9000, equity: 9050, totalPnl: -950 }],
+  open: [],
+  watchlist: [],
+  closed: [],
+  summary: { equity: 9050, totalPnl: -950, openPositions: 0, watching: 0, closedTrades: 0 },
+};
+assert.equal(errors(validateDocument('paper/longterm.json', paperLongterm)).length, 0, 'valid long-term book passes');
+const badLongterm = structuredClone(paperLongterm);
+badLongterm.bots[0].equity = Number.NaN;
+assert(errors(validateDocument('paper/longterm.json', badLongterm)).length > 0, 'NaN long-term equity fails');
+
 const commodityMap = {
   generatedAt: now,
   schemaVersion: 1,

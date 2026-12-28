@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import StockLink from '../components/StockLink';
 import { fmtSessionStamp } from '../format';
 import { loadChartPatterns, type ChartPatternsFile, type PatternDef } from '../lib/chartPatterns';
@@ -89,8 +90,10 @@ export default function TechnicalCharts() {
           <h1>Technical Charts</h1>
           <p>
             Thirty classic chart patterns scanned across Indian stocks. Each match carries the pattern, a confidence
-            score, the trigger, the invalidation and a measured target. Three paper agents trade the bullish matches.
+            score, the trigger, the invalidation and a measured target. The bullish matches are tracked as long-term
+            paper trades — entered in the trigger zone, stopped at the pattern invalidation, held to the measured target.
           </p>
+          <Link className="btn slim" to="/paper?tab=longterm">Open long-term paper trades</Link>
         </div>
         <div className="tc-hero-stats">
           <div><span>Patterns</span><b>{data.patternCount}</b><small>library</small></div>
@@ -231,8 +234,9 @@ export default function TechnicalCharts() {
           </article>
         </div>
         <p className="muted tc-disclaimer">
-          Pattern matching is geometric and heuristic. It is not a prediction. The paper agents apply the 2% stop and
-          the same league risk rules as every other agent; the Technical Charts page is research, not advice.
+          Pattern matching is geometric and heuristic. It is not a prediction. The long-term pattern book uses each
+          pattern&apos;s own trigger, invalidation stop and measured target across daily bars, with paper positions
+          monitored in Paper Trades → Long term. This page is research, not advice.
         </p>
       </section>
     </div>

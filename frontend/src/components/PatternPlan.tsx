@@ -137,8 +137,8 @@ export default function PatternPlan({
       )}
 
       <p className="dim pattern-plan-disclaimer">
-        Pattern levels are geometric and heuristic, not a recommendation. The paper pattern agents use the same
-        trigger zone with a 2% stop.
+        Pattern levels are geometric and heuristic, not a recommendation. The long-term paper book enters inside
+        this trigger zone, uses the pattern stop as invalidation and holds for the measured target.
       </p>
     </section>
   );

@@ -213,6 +213,8 @@ jobs:
             -o frontend/public/paper/agents.json || echo "no agent league yet"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agent-brain.json \
             -o frontend/public/paper/agent-brain.json || echo "no agent brain yet"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/longterm.json \
+            -o frontend/public/paper/longterm.json || echo "no long-term pattern book yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
           for f in universe.json sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json commodity-map.json; do
@@ -270,6 +272,13 @@ jobs:
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-agents.ts
         env:
           PAPER_AGENT_LIVE_ONLY: '1'
+
+      # Long-term pattern book (market hours): monitors Technical Charts
+      # matches, enters inside the trigger buy zone, exits on pattern stop or
+      # measured target, republishes paper/longterm.json for the Long term tab.
+      - name: Long-term pattern paper book (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-longterm.ts
 
       # Backtest (market hours): a separate five-strategy rule book re-run over
       # the last 5 NSE sessions, fresh ₹10,00,000 per day, 1% stop, no
@@ -517,6 +526,8 @@ jobs:
             -o frontend/public/paper/agents.json || echo "no previous agent league — first seed run"
           curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agent-brain.json \
             -o frontend/public/paper/agent-brain.json || echo "no previous agent brain — first seed run"
+          curl -sfL https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/longterm.json \
+            -o frontend/public/paper/longterm.json || echo "no previous long-term book - first seed run"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
           # chart-patterns.json is deliberately NOT pre-staged here: the scan step
@@ -581,6 +592,13 @@ jobs:
           # Replay 15 sessions nightly so the published archive backs the
           # Bots tab 7/15-day views; scoring stays on the last 6 (SCORE_WINDOW).
           PAPER_AGENT_SESSIONS: '15'
+
+      # Long-term pattern paper book: the Technical Charts scan above feeds
+      # three positional bots (Breakout / Reversal / Confluence) with a
+      # trigger, stop, target and confidence; positions are carried overnight.
+      - name: Long-term pattern paper book
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/paper-longterm.ts
 
       # Backtest: a separate five-strategy rule book re-run over the last 5
       # NSE sessions, fresh ₹10,00,000 per day, 1% stop, unlimited upside,

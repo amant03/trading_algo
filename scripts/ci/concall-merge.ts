@@ -23,6 +23,8 @@ export interface ConcallSectionLike {
 export interface ConcallBriefLike {
   period?: string | null;
   url: string;
+  /** Official exchange/company transcript URL (kept when a summary feed wins). */
+  officialUrl?: string | null;
   eventDate?: string | null;
   summary?: string;
   highlights?: string[];
@@ -149,6 +151,29 @@ export function mergeCalls(...lists: (ConcallBriefLike[] | null | undefined)[]):
       if (!merged.period && (existing.period || call.period)) merged.period = existing.period ?? call.period ?? null;
       if (!merged.slidesUrl && (existing.slidesUrl || call.slidesUrl)) merged.slidesUrl = existing.slidesUrl ?? call.slidesUrl ?? null;
       if (!merged.reportUrl && (existing.reportUrl || call.reportUrl)) merged.reportUrl = existing.reportUrl ?? call.reportUrl ?? null;
+      // A summary feed (StockAnalysis) wins on richer text but must not replace
+      // the official exchange/company transcript link with its own reader URL.
+      const official = (u: string | null | undefined): string | null => {
+        if (!u) return null;
+        return /(^|\/\/)(?:www\.)?stockanalysis\.com(?:\/|$)/i.test(u) ? null : u;
+      };
+      const officialWinnerUrl = official(winner.url);
+      const officialLoserUrl = official(loser.url);
+      const officialUrl = official(winner.officialUrl) ?? officialLoserUrl ?? official(loser.officialUrl) ?? officialWinnerUrl;
+      if (officialUrl) merged.officialUrl = officialUrl;
+      // Never keep third-party filing links in slides/report/transcript slots.
+      if (!official(merged.slidesUrl)) {
+        merged.slidesUrl = official(existing.slidesUrl) ?? official(call.slidesUrl);
+      }
+      if (!official(merged.reportUrl)) {
+        merged.reportUrl = official(existing.reportUrl) ?? official(call.reportUrl);
+      }
+      if (!official(merged.pptUrl)) {
+        merged.pptUrl = official(existing.pptUrl) ?? official(call.pptUrl);
+      }
+      if (!official(merged.recUrl)) {
+        merged.recUrl = official(existing.recUrl) ?? official(call.recUrl);
+      }
       // Prefer the stockanalysis / openrouter origin label when it won.
       const winnerOrigin = winner.origin ?? winner.source;
       if (winnerOrigin === 'stockanalysis' || winnerOrigin === 'openrouter' || winnerOrigin === 'ai') {
