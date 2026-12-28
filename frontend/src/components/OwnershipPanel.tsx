@@ -290,7 +290,9 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
   const pledge = data?.pledge.value ?? null;
   const delta = data ? pledgeDelta(data.pledge.series) : null;
   const change = data ? ownershipChange(data) : null;
-  const mfHolders = useMemo(() => mutualFundHolders(data), [data]);
+  // The mutual-fund holder table belongs to the full ownership section (Insights),
+  // not the compact overview summary.
+  const mfHolders = useMemo(() => (compact ? [] : mutualFundHolders(data)), [compact, data]);
 
   const total = data?.quarters.length ?? 0;
   const start = showAll ? 0 : Math.max(0, total - PREVIEW_QUARTERS);
