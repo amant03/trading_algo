@@ -167,11 +167,13 @@ export default function FundamentalCharts({
       {!embedded && (
         <header className="fc-head">
           <div>
-            <h3>{title ?? 'Valuation & operating history'}</h3>
+            <h3>
+              {title ?? 'Valuation & operating history'}
+              <span className="fc-info">
+                <InfoTip text={INFO[activeTab]} label={`What ${SCREENER_CHARTS[activeTab].label} means`} />
+              </span>
+            </h3>
           </div>
-          <span className="fc-info">
-            <InfoTip text={INFO[activeTab]} label={`What ${SCREENER_CHARTS[activeTab].label} means`} />
-          </span>
         </header>
       )}
 

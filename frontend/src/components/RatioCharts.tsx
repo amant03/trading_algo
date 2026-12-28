@@ -107,8 +107,8 @@ function RatioTile({ card }: { card: RatioCard }) {
         <h4>
           {card.label}
           {card.unit === 'cr' && !hasChart ? <span className="ratio-unit"> {ratioUnitLabel(card.unit)}</span> : null}
+          {card.info ? <InfoTip text={card.info} /> : null}
         </h4>
-        {card.info ? <InfoTip text={card.info} /> : null}
       </header>
 
       {hasChart ? (

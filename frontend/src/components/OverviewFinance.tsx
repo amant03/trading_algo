@@ -503,6 +503,29 @@ function Legend({ items }: { items: { name: string; color: string }[] }) {
   );
 }
 
+/** Standalone revenue-to-profit bridge for the stock Overview row. */
+export function RevenueToProfitPanel({ analysis }: { analysis: StockAnalysis | null | undefined }) {
+  const model = overviewModel(analysis);
+  if (!model) return null;
+  const latest = model.years[model.years.length - 1];
+  return (
+    <section className="panel ov-revenue-panel" aria-label="Revenue to profit">
+      <div className="panel-title">
+        <h3>Revenue to profit</h3>
+        <span className="hint">{latest?.label ? `latest reported year · ${latest.label} · Rs. Cr` : 'latest reported year · Rs. Cr'}</span>
+      </div>
+      {model.flow.length > 1 ? (
+        <>
+          <Flow steps={model.flow} />
+          <Legend items={[{ name: 'Total', color: BLUE }, { name: 'Added', color: GREEN }, { name: 'Deducted', color: RED }]} />
+        </>
+      ) : (
+        <div className="empty">Profit bridge is not on this statement.</div>
+      )}
+    </section>
+  );
+}
+
 export default function OverviewFinance({ analysis }: { analysis: StockAnalysis | null | undefined }) {
   const model = overviewModel(analysis);
   if (!model) return null;
