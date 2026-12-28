@@ -73,7 +73,7 @@ jobs:
           SHAREHOLDING_GAP_MS: '300'
           SHAREHOLDING_SCREENER: '1'
           SHAREHOLDING_READER: '1'
-          SHAREHOLDING_READER_GAP_MS: '1200'
+          SHAREHOLDING_READER_GAP_MS: '3500'
           SHAREHOLDING_PLEDGE: '1'
           SHAREHOLDING_BSE: '1'
           SHAREHOLDING_FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || '1' }}

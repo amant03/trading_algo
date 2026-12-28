@@ -1217,6 +1217,7 @@ class BseSession {
   private cookies = '';
   private mintedAt = 0;
   private blockedUntil = 0;
+  private emptyStreak = 0;
 
   constructor(private readonly timeoutMs: number) {}
 
@@ -1242,7 +1243,7 @@ class BseSession {
       return { status: 0, text: '', contentType: '', finalUrl: url, error: 'BSE blocked earlier in this run' };
     }
     let sawEmpty = false;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt > 0) await sleep(500 * attempt);
       await this.mint(attempt > 0);
       const headers: Record<string, string> = {
@@ -1259,12 +1260,22 @@ class BseSession {
       });
       const emptyJson = res.status === 200 && /^\s*\{?\s*\}?\s*$/.test(res.text);
       const looksBlocked = res.status === 403 || (res.status === 200 && /^\s*</.test(res.text));
-      if (!looksBlocked && !emptyJson && res.status === 200 && res.text) return res;
+      if (!looksBlocked && !emptyJson && res.status === 200 && res.text) {
+        this.emptyStreak = 0;
+        return res;
+      }
       if (emptyJson) {
         // BSE returns `{}` (HTTP 200) when the session is not fully warmed or
-        // when the scrip genuinely has no XBRL rows. Retry once with a fresh
-        // cookie jar; if it persists, let the caller treat it as "no rows".
+        // when the scrip genuinely has no XBRL rows. Try once more with a
+        // fresh cookie jar; a run of empties means the datacenter IP is being
+        // throttled — stop paying the retry cost for every remaining symbol.
         sawEmpty = true;
+        this.emptyStreak += 1;
+        if (this.emptyStreak >= 5) {
+          this.blockedUntil = Date.now() + 60 * 60_000;
+          console.log('shareholding: BSE returning empty rows repeatedly; skipping BSE for the rest of this run');
+          break;
+        }
         continue;
       }
       if (!looksBlocked) return res;
@@ -1453,7 +1464,7 @@ class ScreenerClient {
     private readonly timeoutMs: number,
     private readonly enabled: boolean,
     private readonly readerEnabled = true,
-    private readonly readerGapMs = 1200,
+    private readonly readerGapMs = 3500,
   ) {}
 
   get isDisabled(): boolean {
@@ -1466,7 +1477,7 @@ class ScreenerClient {
 
   private async fetchViaReader(url: string): Promise<string | null> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (attempt > 0) await sleep(Math.min(15_000, 2_000 * attempt));
+      if (attempt > 0) await sleep(Math.min(20_000, 5_000 * attempt));
       await paceReader(this.readerGapMs);
       const res = await httpGet(readerProxyUrl(url), {
         headers: { 'X-Return-Format': 'html', Referer: `${SCREENER}/` },
@@ -1741,7 +1752,9 @@ async function main(): Promise<void> {
   const xbrlTimeoutMs = Math.max(10_000, numberEnv('SHAREHOLDING_XBRL_TIMEOUT_MS', 45_000));
   const force = process.env.SHAREHOLDING_FORCE === '1';
   const readerEnabled = process.env.SHAREHOLDING_READER !== '0';
-  const readerGapMs = Math.max(0, numberEnv('SHAREHOLDING_READER_GAP_MS', 1200));
+  // r.jina.ai's unauthenticated reader allows ~20 requests/min; 3.5s spacing
+  // stays under the limit instead of provoking 429 retries per symbol.
+  const readerGapMs = Math.max(0, numberEnv('SHAREHOLDING_READER_GAP_MS', 3500));
   const screener = new ScreenerClient(timeoutMs, process.env.SHAREHOLDING_SCREENER !== '0', readerEnabled, readerGapMs);
   const finology = new FinologyClient(timeoutMs, process.env.SHAREHOLDING_PLEDGE !== '0');
   const bse = process.env.SHAREHOLDING_BSE === '0' ? null : new BseClient(timeoutMs, xbrlTimeoutMs);

@@ -395,13 +395,13 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding-nse.ts
         env:
-          SHAREHOLDING_BATCH: '200'
+          SHAREHOLDING_BATCH: '120'
           SHAREHOLDING_CONCURRENCY: '2'
           SHAREHOLDING_STALE_DAYS: '14'
           SHAREHOLDING_GAP_MS: '300'
           SHAREHOLDING_SCREENER: '1'
           SHAREHOLDING_READER: '1'
-          SHAREHOLDING_READER_GAP_MS: '1200'
+          SHAREHOLDING_READER_GAP_MS: '3500'
           SHAREHOLDING_PLEDGE: '1'
           SHAREHOLDING_BSE: '1'
 
