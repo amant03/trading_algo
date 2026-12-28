@@ -80,16 +80,32 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx): Promise<vo
     // full instrument list instead of [].
     const list = instruments.length
       ? instruments
-      : (await query<Instrument>('SELECT * FROM instruments ORDER BY id')).rows;
+      : (await query<Record<string, unknown>>('SELECT * FROM instruments ORDER BY id')).rows.map((r) => ({
+          id: Number(r.id),
+          symbol: String(r.symbol),
+          name: String(r.name),
+          exchange: String(r.exchange),
+          segment: String(r.segment),
+          sector: r.sector == null ? null : String(r.sector),
+          industry: r.industry == null ? null : String(r.industry),
+          basePrice: Number(r.base_price),
+          lotSize: Number(r.lot_size),
+          tickSize: Number(r.tick_size),
+          marketCap: r.market_cap == null ? null : Number(r.market_cap),
+          volatility: Number(r.volatility),
+        }));
     return list.map((inst) => {
       const snap = store.getSnapshot(inst.id);
+      const live = snap && Number.isFinite(snap.price) && snap.price > 0 ? snap.price : null;
+      const base = Number.isFinite(inst.basePrice) && inst.basePrice > 0 ? inst.basePrice : null;
+      const price = live ?? base ?? 0;
       return {
         ...inst,
-        price: snap?.price ?? inst.basePrice,
+        price,
         changePct: snap?.changePct ?? 0,
         change: snap?.change ?? 0,
-        dayHigh: snap?.dayHigh ?? inst.basePrice,
-        dayLow: snap?.dayLow ?? inst.basePrice,
+        dayHigh: snap?.dayHigh ?? price,
+        dayLow: snap?.dayLow ?? price,
         dayVolume: snap?.dayVolume ?? 0,
       };
     });
