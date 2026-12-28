@@ -233,6 +233,26 @@ export interface MergeAnalysisOptions {
   preserveVerdict?: boolean;
 }
 
+function screensReportMissingData(screens: unknown): boolean {
+  if (!screens || typeof screens !== 'object') return false;
+  return Object.values(screens as Record<string, { flags?: unknown } | undefined>).some(
+    (screen) => Array.isArray(screen?.flags) && screen.flags.some((flag) => /data missing/i.test(String(flag))),
+  );
+}
+
+/** True when an entry is missing the financial inputs its screens were built on. */
+function lacksCoreFundamentals(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  const record = entry as { financials?: unknown; metrics?: Record<string, unknown> };
+  if ('financials' in record && !record.financials) return true;
+  if (record.metrics && typeof record.metrics === 'object') {
+    const roe = record.metrics.roe;
+    const debt = record.metrics.debtToEquity;
+    if ((roe == null || debt == null) && ('roe' in record.metrics || 'debtToEquity' in record.metrics)) return true;
+  }
+  return false;
+}
+
 /** A live fundamentals rebuild must not blank management or nudge the
  *  published model score by a point. Larger moves (a real rerate) still apply
  *  unless the caller marks the fetch as a background fill. */
@@ -249,9 +269,17 @@ export function mergeAnalysisEntry<
     let next = incoming;
     if (prev.management) next = { ...next, management: prev.management };
     if (prev.peers?.length) next = { ...next, peers: prev.peers };
-    if (prev.verdict && incoming.verdict) next = { ...next, verdict: prev.verdict };
-    if (prev.screens) next = { ...next, screens: prev.screens };
-    if (prev.opinion) next = { ...next, opinion: prev.opinion };
+    // If the published entry was built without ROE/debt (or its screens flag
+    // them as missing) and the live relay now has the real data, the stale
+    // screens/verdict/opinion must not be preserved — otherwise the stock
+    // keeps showing "ROE data missing / debt data missing" forever.
+    const missingBefore = screensReportMissingData(prev.screens);
+    const missingAfter = screensReportMissingData(incoming.screens);
+    const resolved =
+      (missingBefore && !missingAfter) || (lacksCoreFundamentals(prev) && !lacksCoreFundamentals(incoming));
+    if (prev.verdict && incoming.verdict && !resolved) next = { ...next, verdict: prev.verdict };
+    if (prev.screens && !resolved) next = { ...next, screens: prev.screens };
+    if (prev.opinion && !resolved) next = { ...next, opinion: prev.opinion };
     return next;
   }
   let next = incoming;

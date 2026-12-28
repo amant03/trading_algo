@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   cleanSchemeQuery,
   fundPageHref,
+  fundPerformance,
   isMutualFundName,
   lookupHoldings,
   matchesAmc,
@@ -115,5 +116,24 @@ const holdings: MutualFundHoldingsArtifact = {
 };
 assert.equal(lookupHoldings(holdings, 'hdfc flexi cap fund')?.monthEnd, '2026-11-30');
 assert.equal(lookupHoldings(holdings, 'Missing Fund'), null);
+
+// NAV performance: 1/3/5-year points around exact anniversary dates.
+const nav = [
+  { date: '2021-12-24', nav: 100 },
+  { date: '2022-12-24', nav: 110 },
+  { date: '2023-12-24', nav: 121 },
+  { date: '2024-12-24', nav: 133.1 },
+  { date: '2025-12-24', nav: 146.41 },
+  { date: '2026-12-24', nav: 161.051 },
+];
+const perf = fundPerformance(nav);
+assert.ok(Math.abs((perf.oneYearPct ?? 0) - 10) < 1e-6);
+assert.ok(Math.abs((perf.threeYearPct ?? 0) - 33.1) < 1e-6);
+assert.ok(Math.abs((perf.fiveYearPct ?? 0) - 61.051) < 1e-6);
+assert.ok(Math.abs((perf.fiveYearCagr ?? 0) - 10) < 0.01);
+const shortNav = nav.slice(-3);
+const shortPerf = fundPerformance(shortNav);
+assert.equal(shortPerf.fiveYearPct, null, 'a short history cannot report a 5-year return');
+assert.ok(shortPerf.oneYearPct != null);
 
 console.log('funds: ok');

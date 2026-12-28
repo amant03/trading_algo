@@ -121,6 +121,35 @@ assert.equal(filled.peers[0]?.symbol, 'CIPLA', 'background fill keeps published 
 assert.equal(filled.screens?.buffett.score, 60, 'background fill keeps published screens');
 assert.equal(filled.opinion?.thesis, 'Published', 'background fill keeps the published opinion');
 
+// A background fill that brings real ROE/debt for an entry that flagged them
+// missing must replace the stale screens, verdict and opinion.
+const incomplete = {
+  ...published,
+  metrics: { roe: null, debtToEquity: null },
+  verdict: { score: 50, grade: 'B', rating: 'Hold' as const },
+  screens: {
+    buffett: { score: 50, grade: 'C', thesis: 'Missing inputs', flags: ['ROE data missing', 'debt data missing'] },
+  } as never,
+  opinion: { horizon: 'lt' as const, stance: 'HOLD' as const, conviction: 40, thesis: 'Stale', risks: [] },
+};
+const healed = mergeAnalysisEntry(
+  incomplete,
+  {
+    ...incomplete,
+    metrics: { roe: 24.5, debtToEquity: 0.04 },
+    verdict: { score: 72, grade: 'A', rating: 'Buy' as const },
+    screens: {
+      buffett: { score: 80, grade: 'A', thesis: 'Quality', flags: ['ROE 24.5% — exceptional', 'D/E 0.04 — low leverage'] },
+    } as never,
+    opinion: { horizon: 'lt' as const, stance: 'BUY' as const, conviction: 70, thesis: 'Fresh', risks: [] },
+  },
+  { preserveVerdict: true },
+);
+assert.equal(healed.screens?.buffett?.score, 80, 'resolved missing-data screens replace stale ones');
+assert.equal(healed.verdict.score, 72, 'resolved verdict replaces the stale missing-data verdict');
+assert.equal(healed.opinion?.thesis, 'Fresh');
+assert.equal(healed.management?.score, 41, 'management scan still survives the fill');
+
 assert.equal(overallScoreLabel(37), 'Sell');
 assert.equal(overallScoreLabel(58), 'Buy');
 assert.equal(overallScoreLabel(20), 'Strong Sell');

@@ -414,6 +414,8 @@ export interface ScreenerRange {
   y5: number | null;
   y3: number | null;
   y1: number | null;
+  /** Screener's trailing-twelve-month row (Compounded Sales/Profit Growth). */
+  ttm: number | null;
 }
 
 export interface ScreenerRow {
@@ -701,7 +703,8 @@ function parseRanges(html: string): ScreenerRange[] {
       y10: val('10 Years:'),
       y5: val('5 Years:'),
       y3: val('3 Years:'),
-      y1: val('Last Year:') ?? val('1 Year:') ?? val('TTM:'),
+      y1: val('Last Year:') ?? val('1 Year:'),
+      ttm: val('TTM:'),
     });
   }
   return out;

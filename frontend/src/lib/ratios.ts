@@ -14,6 +14,8 @@ export interface RatioCard {
   y1: number | null;
   y3: number | null;
   y5: number | null;
+  /** Screener TTM figure for this ratio (growth cards and top-strip ratios). */
+  ttm?: number | null;
   series: RatioPoint[];
   info: string | null;
   /** Finology publishes "NA" for ratios with no meaningful value. */

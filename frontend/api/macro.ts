@@ -1050,6 +1050,7 @@ async function getMacro(request?: Request): Promise<Response> {
     if (q.has('profile')) return finologyResponse(request);
     if (q.has('ownership')) return ownershipResponse(request);
     if (q.has('mf')) return mutualFundHoldingsResponse(request);
+    if (q.has('nav')) return navResponse(request);
     if (q.has('ratios')) return ratiosResponse(request);
     if (q.has('perplexity')) return perplexityResponse(request);
     if (q.has('ogImage')) return ogImageResponse(request);
@@ -4274,6 +4275,8 @@ interface RatioCard {
   y1: number | null;
   y3: number | null;
   y5: number | null;
+  /** Screener TTM figure for this ratio (growth series + top-strip ratios). */
+  ttm?: number | null;
   series: { label: string; value: number }[];
   info: string | null;
   /** Finology publishes "NA" for ratios with no meaningful value. */
@@ -4536,6 +4539,7 @@ export function parseFinologyRatios(
       y1,
       y3,
       y5,
+      ttm: null,
       series,
       info,
       ...(na ? { na: true } : {}),
@@ -4543,6 +4547,91 @@ export function parseFinologyRatios(
   }
 
   return cards.length ? { asOf, cards, essentials: parseFinologyEssentials(html) } : null;
+}
+
+export interface ScreenerTtm {
+  salesGrowth: number | null;
+  profitGrowth: number | null;
+  ratios: Record<string, number>;
+}
+
+/** Screener's TTM growth rows (`ranges-table`) and top-strip TTM ratios. */
+export function parseScreenerTtm(html: string): ScreenerTtm {
+  const out: ScreenerTtm = { salesGrowth: null, profitGrowth: null, ratios: {} };
+  for (const match of html.matchAll(/<table[^>]*class=(?:"[^"]*\branges-table\b[^"]*"|'[^']*\branges-table\b[^']*')[^>]*>([\s\S]*?)<\/table>/gi)) {
+    const block = match[1];
+    const head = block.match(/<th[^>]*>([\s\S]*?)<\/th>/i);
+    const label = head ? ratioText(head[1]).toLowerCase() : '';
+    const ttmCell = block.match(/<td[^>]*>\s*TTM\s*:?\s*<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/i);
+    const value = ttmCell ? ratioNumber(ttmCell[1]) : null;
+    if (label.includes('sales growth')) out.salesGrowth = value;
+    else if (label.includes('profit growth')) out.profitGrowth = value;
+  }
+  const top = html.match(/<ul[^>]*id=(?:"top-ratios"|'top-ratios')[^>]*>([\s\S]*?)<\/ul>/i)?.[1] ?? '';
+  for (const item of top.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = item[1];
+    const name = block.match(/<span[^>]*class=(?:"[^"]*\bname\b[^"]*"|'[^']*\bname\b[^']*')[^>]*>([\s\S]*?)<\/span>/i)?.[1];
+    if (!name) continue;
+    const key = ratioKey(ratioText(name));
+    const nums = [...block.matchAll(/<span[^>]*class=(?:"[^"]*\bnumber\b[^"]*"|'[^']*\bnumber\b[^']*')[^>]*>([\s\S]*?)<\/span>/gi)]
+      .map((cell) => ratioNumber(cell[1]))
+      .filter((value): value is number => value != null);
+    if (!nums.length) continue;
+    if (
+      key === 'roe' ||
+      key === 'roce' ||
+      key === 'stock p e' ||
+      key === 'p e' ||
+      key === 'book value' ||
+      key === 'dividend yield' ||
+      key === 'debt to equity' ||
+      key === 'peg'
+    ) {
+      out.ratios[key] = nums[0];
+    }
+  }
+  return out;
+}
+
+function withScreenerTtm(cards: RatioCard[], ttm: ScreenerTtm): RatioCard[] {
+  const ratios = ttm.ratios;
+  const pick = (...keys: string[]): number | null => {
+    for (const key of keys) {
+      const value = ratios[key];
+      if (value != null) return value;
+    }
+    return null;
+  };
+  return cards.map((card) => {
+    let value: number | null = null;
+    if (card.key === 'sales growth') value = ttm.salesGrowth;
+    else if (card.key === 'profit growth') value = ttm.profitGrowth;
+    else if (card.key === 'roe') value = pick('roe');
+    else if (card.key === 'roce') value = pick('roce');
+    else if (card.key === 'debt equity' || card.key === 'debt to equity') value = pick('debt to equity');
+    else if (card.key === 'stock p e' || card.key === 'p e') value = pick('stock p e', 'p e');
+    else if (card.key === 'book value') value = pick('book value');
+    else if (card.key === 'dividend yield') value = pick('dividend yield');
+    else if (card.key === 'peg') value = pick('peg');
+    return { ...card, ttm: value ?? card.ttm ?? null };
+  });
+}
+
+async function screenerTtmFor(symbol: string): Promise<ScreenerTtm> {
+  try {
+    // Consolidated first: the rest of the fundamentals engine prefers that
+    // view, so growth/ROE numbers on the page agree with the ratio cards.
+    const consolidatedUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`;
+    const consolidated = await requestText(consolidatedUrl, 12000, HTML_HEADERS);
+    if (consolidated.ok && consolidated.text.includes('ranges-table')) {
+      return parseScreenerTtm(consolidated.text);
+    }
+    const page = await fetchScreenerPage(symbol);
+    if (page.ok) return parseScreenerTtm(page.text);
+  } catch {
+    // fall back to no TTM values
+  }
+  return { salesGrowth: null, profitGrowth: null, ratios: {} };
 }
 
 export async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
@@ -4815,10 +4904,11 @@ async function ratiosResponse(request: Request): Promise<Response> {
     Number.isFinite(artifactAge) &&
     artifactAge < RATIOS_ARTIFACT_FRESH
   ) {
+    const ttm = await screenerTtmFor(symbol);
     const body: RatiosBody = {
       symbol,
       asOf: artifact.asOf,
-      cards: artifact.cards,
+      cards: withScreenerTtm(artifact.cards, ttm),
       essentials: artifact.essentials ?? [],
       fetchedAt: artifact.fetchedAt,
       source: 'artifact',
@@ -4829,13 +4919,13 @@ async function ratiosResponse(request: Request): Promise<Response> {
   }
 
   try {
-    const html = await fetchFinologyRatiosHtml(symbol);
+    const [html, ttm] = await Promise.all([fetchFinologyRatiosHtml(symbol), screenerTtmFor(symbol)]);
     const parsed = html ? parseFinologyRatios(html) : null;
     if (!parsed) throw new Error('ratio section unavailable');
     const body: RatiosBody = {
       symbol,
       asOf: parsed.asOf,
-      cards: parsed.cards,
+      cards: withScreenerTtm(parsed.cards, ttm),
       essentials: parsed.essentials,
       fetchedAt: new Date().toISOString(),
       source: 'live',
@@ -4845,10 +4935,11 @@ async function ratiosResponse(request: Request): Promise<Response> {
     return peersJson(body);
   } catch (err) {
     if (artifact && artifact.cards.length) {
+      const ttm = await screenerTtmFor(symbol);
       const body: RatiosBody = {
         symbol,
         asOf: artifact.asOf,
-        cards: artifact.cards,
+        cards: withScreenerTtm(artifact.cards, ttm),
         essentials: artifact.essentials ?? [],
         fetchedAt: artifact.fetchedAt,
         source: 'artifact',
@@ -4858,6 +4949,84 @@ async function ratiosResponse(request: Request): Promise<Response> {
       return peersJson(body);
     }
     return peersJson({ error: err instanceof Error ? err.message : 'ratio charts unavailable' }, 502);
+  }
+}
+
+// GET /api/macro?nav=118955
+// Five-year NAV history for one mutual-fund scheme (AMFI NAV mirror on
+// mfapi.in, unauthenticated and cookie-free). The scheme code is the AMFI
+// code returned by the fund-details lookup; the series is cached for 12h.
+export interface FundNavPoint {
+  date: string;
+  nav: number;
+}
+
+export interface FundNavHistory {
+  schemeCode: number;
+  schemeName: string | null;
+  fundHouse: string | null;
+  schemeCategory: string | null;
+  points: FundNavPoint[];
+  asOf: string | null;
+  fetchedAt: string;
+  source: string;
+}
+
+const NAV_TTL = 12 * 3600 * 1000;
+const navCache = new Map<number, { at: number; body: FundNavHistory }>();
+
+async function navResponse(request: Request): Promise<Response> {
+  const raw = (new URL(request.url).searchParams.get('nav') ?? '').trim();
+  if (!/^\d{1,10}$/.test(raw)) return peersJson({ error: 'missing or invalid scheme code' }, 400);
+  const code = Number(raw);
+  const hit = navCache.get(code);
+  if (hit && Date.now() - hit.at < NAV_TTL) return peersJson(hit.body);
+  try {
+    const res = await fetch(`https://api.mfapi.in/mf/${code}`, {
+      headers: { Accept: 'application/json', 'User-Agent': UA },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return peersJson({ error: 'nav history unavailable' }, 502);
+    const payload = (await res.json()) as {
+      meta?: Record<string, unknown>;
+      data?: { date?: unknown; nav?: unknown }[];
+    };
+    const byDate = new Map<string, number>();
+    for (const row of payload.data ?? []) {
+      if (typeof row?.date !== 'string') continue;
+      const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(row.date.trim());
+      if (!match) continue;
+      const nav = Number(row.nav);
+      if (!Number.isFinite(nav) || nav <= 0) continue;
+      byDate.set(`${match[3]}-${match[2]}-${match[1]}`, nav);
+    }
+    const all = [...byDate.entries()]
+      .map(([date, nav]) => ({ date, nav }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (!all.length) return peersJson({ error: 'nav history unavailable' }, 404);
+    const lastDate = all[all.length - 1].date;
+    const cutoff = new Date(`${lastDate}T00:00:00Z`);
+    cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 5);
+    const cutoffIso = cutoff.toISOString().slice(0, 10);
+    const points = all.filter((point) => point.date >= cutoffIso).slice(-1400);
+    const meta = payload.meta ?? {};
+    const text = (value: unknown): string | null =>
+      typeof value === 'string' && value.trim() ? value.trim() : null;
+    const body: FundNavHistory = {
+      schemeCode: code,
+      schemeName: text(meta.scheme_name),
+      fundHouse: text(meta.fund_house),
+      schemeCategory: text(meta.scheme_category),
+      points,
+      asOf: lastDate,
+      fetchedAt: new Date().toISOString(),
+      source: 'AMFI NAV history (mfapi.in mirror)',
+    };
+    navCache.set(code, { at: Date.now(), body });
+    if (navCache.size > 80) navCache.clear();
+    return peersJson(body);
+  } catch {
+    return peersJson({ error: 'nav history unavailable' }, 502);
   }
 }
 

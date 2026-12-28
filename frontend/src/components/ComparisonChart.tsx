@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { fetchWithTimeout } from '../api';
-import { compareSeries, correlationLabel, type ComparedSeries } from '../lib/chartCompare';
+import { compareManySeries, correlationLabel, type MultiComparedSeries } from '../lib/chartCompare';
 import type { HistoryRow } from '../types';
 
 export type CompareRange = '6mo' | '1y' | '5y';
@@ -13,6 +13,8 @@ export interface ComparisonSubject {
 
 const RANGE_LABEL: Record<CompareRange, string> = { '6mo': '6M', '1y': '1Y', '5y': '5Y' };
 const DEFAULT_RANGES: CompareRange[] = ['6mo', '1y', '5y'];
+/** Stock is cobalt; each linked commodity gets its own token colour. */
+export const SERIES_COLORS = ['var(--accent)', 'var(--amber)', 'var(--accent2)', 'var(--up)', 'var(--muted)'];
 const cache = new Map<string, Promise<HistoryRow[]>>();
 
 function loadRows(subject: ComparisonSubject, range: CompareRange): Promise<HistoryRow[]> {
@@ -78,34 +80,46 @@ function niceTicks(min: number, max: number, count = 4): number[] {
 export default function ComparisonChart({
   primary,
   secondary,
+  secondaries,
   initialRange = '1y',
   ranges = DEFAULT_RANGES,
   compact = false,
 }: {
   primary: ComparisonSubject;
-  secondary: ComparisonSubject;
+  /** Single comparison series (kept for existing two-series callers). */
+  secondary?: ComparisonSubject;
+  /** Multiple comparison series drawn on the same chart with distinct colours. */
+  secondaries?: ComparisonSubject[];
   initialRange?: CompareRange;
   ranges?: CompareRange[];
   compact?: boolean;
 }) {
+  const extras = secondaries ?? (secondary ? [secondary] : []);
+  const subjects = [primary, ...extras];
+  const subjectKey = subjects.map((subject) => `${subject.symbol}:${subject.global ? 'g' : 'i'}`).join('|');
   const [range, setRange] = useState<CompareRange>(initialRange);
-  const [view, setView] = useState<ComparedSeries | null>(null);
+  const [view, setView] = useState<MultiComparedSeries | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {
     setRange(initialRange);
-  }, [primary.symbol, secondary.symbol, initialRange]);
+  }, [subjectKey, initialRange]);
 
   useEffect(() => {
+    if (subjects.length < 2) {
+      setView(null);
+      setStatus('error');
+      return;
+    }
     let live = true;
     setStatus('loading');
     setView(null);
     setHover(null);
-    Promise.all([loadRows(primary, range), loadRows(secondary, range)])
-      .then(([a, b]) => {
+    Promise.all(subjects.map((subject) => loadRows(subject, range)))
+      .then((rows) => {
         if (!live) return;
-        const compared = compareSeries(a, b);
+        const compared = compareManySeries(rows);
         setView(compared);
         setStatus(compared ? 'ready' : 'error');
       })
@@ -117,14 +131,16 @@ export default function ComparisonChart({
     return () => {
       live = false;
     };
-  }, [primary.symbol, primary.global, secondary.symbol, secondary.global, range]);
+    // subjectKey captures every subject's symbol/global flag.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjectKey, range]);
 
   const geometry = useMemo(() => {
-    if (!view || view.points.length < 2) return null;
+    if (!view || view.points.length < 2 || view.points[0].values.length !== subjects.length) return null;
     const w = compact ? 720 : 700;
     const h = compact ? 170 : 250;
     const pad = { l: 42, r: 14, t: 14, b: 24 };
-    const values = view.points.flatMap((point) => [point.primary, point.secondary]);
+    const values = view.points.flatMap((point) => point.values);
     const minValue = Math.min(...values);
     const maxValue = Math.max(...values);
     const padValue = Math.max((maxValue - minValue) * 0.08, 0.5);
@@ -134,13 +150,13 @@ export default function ComparisonChart({
     const x = (index: number) =>
       pad.l + (view.points.length <= 1 ? 0 : (index / (view.points.length - 1)) * (w - pad.l - pad.r));
     const y = (value: number) => pad.t + (1 - (value - min) / (max - min || 1)) * (h - pad.t - pad.b);
-    const path = (key: 'primary' | 'secondary') =>
+    const path = (seriesIndex: number) =>
       view.points
-        .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point[key]).toFixed(1)}`)
+        .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point.values[seriesIndex]).toFixed(1)}`)
         .join(' ');
     const labelIndices = [...new Set([0, Math.floor((view.points.length - 1) / 3), Math.floor(((view.points.length - 1) * 2) / 3), view.points.length - 1])];
     return { w, h, pad, ticks, x, y, path, labelIndices, min, max };
-  }, [view, compact]);
+  }, [view, compact, subjects.length]);
 
   const onMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!geometry || !view) return;
@@ -154,8 +170,12 @@ export default function ComparisonChart({
     <div className={`cmp${compact ? ' cmp-compact' : ''}`}>
       <div className="cmp-head">
         <div className="cmp-legend">
-          <span><i />{primary.name}</span>
-          <span><i style={{ background: 'var(--amber)' }} />{secondary.name}</span>
+          {subjects.map((subject, index) => (
+            <span key={`${subject.symbol}-${index}`}>
+              <i style={{ background: SERIES_COLORS[index % SERIES_COLORS.length] }} />
+              {subject.name}
+            </span>
+          ))}
         </div>
         {ranges.length > 1 && (
           <div className="cmp-ranges" role="group" aria-label="Comparison range">
@@ -187,7 +207,7 @@ export default function ComparisonChart({
               viewBox={`0 0 ${geometry.w} ${geometry.h}`}
               className="cmp-chart"
               role="img"
-              aria-label={`${primary.name} and ${secondary.name} rebased to 100, ${view.startDate ?? ''} to ${view.endDate ?? ''}`}
+              aria-label={`${subjects.map((subject) => subject.name).join(', ')} rebased to 100, ${view.startDate ?? ''} to ${view.endDate ?? ''}`}
               onPointerMove={onMove}
               onPointerLeave={() => setHover(null)}
             >
@@ -199,8 +219,17 @@ export default function ComparisonChart({
               ))}
               <line x1={geometry.pad.l} x2={geometry.pad.l} y1={geometry.pad.t} y2={geometry.h - geometry.pad.b} className="cmp-axis" />
               <line x1={geometry.pad.l} x2={geometry.w - geometry.pad.r} y1={geometry.h - geometry.pad.b} y2={geometry.h - geometry.pad.b} className="cmp-axis" />
-              <path d={geometry.path('secondary')} fill="none" stroke="var(--amber)" strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" />
-              <path d={geometry.path('primary')} fill="none" stroke="var(--accent)" strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round" />
+              {[...subjects.keys()].reverse().map((index) => (
+                <path
+                  key={`${subjects[index].symbol}-${index}`}
+                  d={geometry.path(index)}
+                  fill="none"
+                  stroke={SERIES_COLORS[index % SERIES_COLORS.length]}
+                  strokeWidth={index === 0 ? '2.1' : '1.9'}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              ))}
               {geometry.labelIndices.map((index) => (
                 <text key={index} x={geometry.x(index)} y={geometry.h - 6} textAnchor={index === 0 ? 'start' : index === view.points.length - 1 ? 'end' : 'middle'} className="cmp-tick">
                   {axisDate(view.points[index].date)}
@@ -209,8 +238,17 @@ export default function ComparisonChart({
               {hover !== null && view.points[hover] && (
                 <>
                   <line x1={geometry.x(hover)} x2={geometry.x(hover)} y1={geometry.pad.t} y2={geometry.h - geometry.pad.b} className="cmp-guide" />
-                  <circle cx={geometry.x(hover)} cy={geometry.y(view.points[hover].primary)} r="3.3" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.2" />
-                  <circle cx={geometry.x(hover)} cy={geometry.y(view.points[hover].secondary)} r="3.3" fill="var(--amber)" stroke="var(--panel)" strokeWidth="1.2" />
+                  {subjects.map((subject, index) => (
+                    <circle
+                      key={`${subject.symbol}-${index}`}
+                      cx={geometry.x(hover)}
+                      cy={geometry.y(view.points[hover].values[index])}
+                      r="3.3"
+                      fill={SERIES_COLORS[index % SERIES_COLORS.length]}
+                      stroke="var(--panel)"
+                      strokeWidth="1.2"
+                    />
+                  ))}
                 </>
               )}
             </svg>
@@ -220,30 +258,46 @@ export default function ComparisonChart({
                 style={{ left: `${Math.min(78, Math.max(22, (geometry.x(hover) / geometry.w) * 100))}%` }}
               >
                 <b>{view.points[hover].date}</b>
-                <span><i style={{ background: 'var(--accent)' }} />{primary.name} <strong>{fmtValue(view.points[hover].primaryRaw)}</strong> <small>({view.points[hover].primary.toFixed(1)})</small></span>
-                <span><i style={{ background: 'var(--amber)' }} />{secondary.name} <strong>{fmtValue(view.points[hover].secondaryRaw)}</strong> <small>({view.points[hover].secondary.toFixed(1)})</small></span>
+                {subjects.map((subject, index) => (
+                  <span key={`${subject.symbol}-${index}`}>
+                    <i style={{ background: SERIES_COLORS[index % SERIES_COLORS.length] }} />
+                    {subject.name} <strong>{fmtValue(view.points[hover].raw[index])}</strong>{' '}
+                    <small>({view.points[hover].values[index].toFixed(1)})</small>
+                  </span>
+                ))}
               </div>
             )}
           </div>
           <div className="cmp-stats">
-            <span className="cmp-stat">
-              <small>Correlation {RANGE_LABEL[range]}</small>
-              <b className={(view.correlation ?? 0) >= 0 ? 'up' : 'down'}>
-                {view.correlation != null ? `${view.correlation >= 0 ? '+' : '−'}${Math.abs(view.correlation).toFixed(2)}` : '—'}
-              </b>
-              <small>{correlationLabel(view.correlation)}</small>
-            </span>
-            <span className="cmp-stat">
-              <small>{RANGE_LABEL[range]} return · {primary.name}</small>
-              <b className={(view.primaryReturnPct ?? 0) >= 0 ? 'up' : 'down'}>{fmtSignedPct(view.primaryReturnPct)}</b>
-            </span>
-            <span className="cmp-stat">
-              <small>{RANGE_LABEL[range]} return · {secondary.name}</small>
-              <b className={(view.secondaryReturnPct ?? 0) >= 0 ? 'up' : 'down'}>{fmtSignedPct(view.secondaryReturnPct)}</b>
-            </span>
+            {subjects.slice(1).map((subject, offset) => {
+              const correlation = view.correlations[offset + 1] ?? null;
+              return (
+                <span key={`${subject.symbol}-corr`} className="cmp-stat">
+                  <small>
+                    Correlation {RANGE_LABEL[range]}
+                    {subjects.length > 2 ? ` · ${subject.name}` : ''}
+                  </small>
+                  <b className={(correlation ?? 0) >= 0 ? 'up' : 'down'}>
+                    {correlation != null ? `${correlation >= 0 ? '+' : '−'}${Math.abs(correlation).toFixed(2)}` : '—'}
+                  </b>
+                  <small>{correlationLabel(correlation)}</small>
+                </span>
+              );
+            })}
+            {subjects.map((subject, index) => (
+              <span key={`${subject.symbol}-ret`} className="cmp-stat">
+                <small>
+                  {RANGE_LABEL[range]} return · {subject.name}
+                </small>
+                <b className={(view.returnPct[index] ?? 0) >= 0 ? 'up' : 'down'}>
+                  {fmtSignedPct(view.returnPct[index] ?? null)}
+                </b>
+              </span>
+            ))}
           </div>
           <p className="cmp-note">
-            Both series rebased to 100 at {view.startDate ?? 'the start'}. Correlation uses same-date % returns; it is descriptive, not a forecast.
+            All series rebased to 100 at {view.startDate ?? 'the start'}. Correlation uses same-date % returns; it is
+            descriptive, not a forecast.
           </p>
         </>
       )}

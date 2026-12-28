@@ -6,9 +6,26 @@ import {
   type RatioCard,
   type RatiosSnapshot,
 } from '../lib/ratios';
+import type { StockAnalysis } from '../types';
 
 interface Props {
   symbol: string;
+  analysis?: StockAnalysis | null;
+}
+
+const GROWTH_KEYS = new Set(['sales growth', 'profit growth', 'income growth']);
+
+/** Client-side TTM fallback when the ratios endpoint had no live Screener read. */
+function fallbackTtm(card: RatioCard, analysis: StockAnalysis | null | undefined): number | null {
+  if (!analysis) return null;
+  const m = analysis.metrics;
+  if (card.key === 'roe') return m?.roe ?? null;
+  if (card.key === 'roce') return m?.roce ?? null;
+  const fin = analysis.financials;
+  const ranges = fin?.views[fin.defaultView]?.ranges ?? [];
+  if (card.key === 'sales growth') return ranges.find((range) => /sales growth/i.test(range.label))?.ttm ?? null;
+  if (card.key === 'profit growth') return ranges.find((range) => /profit growth/i.test(range.label))?.ttm ?? null;
+  return null;
 }
 
 function InfoTip({ text }: { text: string }) {
@@ -90,16 +107,24 @@ function Sparkline({ card }: { card: RatioCard }) {
   );
 }
 
-function RatioTile({ card }: { card: RatioCard }) {
+function RatioTile({ card, analysis }: { card: RatioCard; analysis?: StockAnalysis | null }) {
   const hasChart = card.series.length > 1;
+  const ttm = card.ttm ?? fallbackTtm(card, analysis);
+  const showTtm = ttm != null || GROWTH_KEYS.has(card.key);
   const missing =
     card.na ||
-    (card.value == null && card.y1 == null && card.y3 == null && card.y5 == null && !card.series.length);
-  const averages = [
+    (card.value == null &&
+      ttm == null &&
+      card.y1 == null &&
+      card.y3 == null &&
+      card.y5 == null &&
+      !card.series.length);
+  const averages: { label: string; value: number | null; isTtm?: boolean }[] = [
+    ...(showTtm ? [{ label: 'TTM', value: ttm, isTtm: true }] : []),
     { label: '1 Year', value: card.y1 },
     { label: '3 Year', value: card.y3 },
     { label: '5 Year', value: card.y5 },
-  ].filter((entry) => entry.value != null);
+  ].filter((entry) => entry.isTtm || entry.value != null);
 
   return (
     <article className="ratio-card">
@@ -117,7 +142,7 @@ function RatioTile({ card }: { card: RatioCard }) {
           {averages.length ? (
             <div className="ratio-averages">
               {averages.map((entry) => (
-                <div key={entry.label} className="ratio-avg">
+                <div key={entry.label} className={`ratio-avg${entry.isTtm ? ' is-ttm' : ''}`}>
                   <span>{entry.label}</span>
                   <b>{formatRatio(entry.value, card.unit)}</b>
                 </div>
@@ -135,7 +160,7 @@ function RatioTile({ card }: { card: RatioCard }) {
   );
 }
 
-export default function RatioCharts({ symbol }: Props) {
+export default function RatioCharts({ symbol, analysis }: Props) {
   const [data, setData] = useState<RatiosSnapshot | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
 
@@ -182,7 +207,7 @@ export default function RatioCharts({ symbol }: Props) {
       </div>
       <div className="ratio-grid">
         {data.cards.map((card) => (
-          <RatioTile key={card.key} card={card} />
+          <RatioTile key={card.key} card={card} analysis={analysis} />
         ))}
       </div>
     </section>

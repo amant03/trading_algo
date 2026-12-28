@@ -327,6 +327,8 @@ export interface ScreenerRange {
   y5: number | null;
   y3: number | null;
   y1: number | null;
+  /** Screener's trailing-twelve-month row (Compounded Sales/Profit Growth). */
+  ttm: number | null;
 }
 
 export interface ScreenerRow {

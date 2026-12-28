@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Modal from '../components/Modal';
 import MutualFundTrackerPanel from '../components/MutualFundTrackerPanel';
 import {
   cleanSchemeQuery,
   fundPageHref,
+  fundPerformance,
   loadFundDetails,
+  loadFundNav,
   matchesAmc,
   mutualFundHolders,
   sortFundHolders,
+  type FundNavHistory,
+  type FundPerformance,
   type FundSchemeDetails,
   type FundSortKey,
   type SortDirection,
@@ -199,6 +203,150 @@ function SchemeRow({
   );
 }
 
+function fmtPerf(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(1)}%`;
+}
+
+function perfTone(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '';
+  return value >= 0 ? 'up' : 'down';
+}
+
+function navDateLabel(iso: string): string {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  return `${months[Number(match[2]) - 1]} '${match[1].slice(2)}`;
+}
+
+function FundNavChart({ nav }: { nav: FundNavHistory }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const points = nav.points;
+  if (points.length < 2) return null;
+  const w = 600;
+  const h = 200;
+  const pad = { l: 50, r: 14, t: 16, b: 26 };
+  const values = points.map((point) => point.nav);
+  const minValue = Math.min(...values);
+  const maxValue = Math.max(...values);
+  const spread = Math.max(maxValue - minValue, maxValue * 0.01, 0.01);
+  const min = Math.min(...values) - spread * 0.08;
+  const max = maxValue + spread * 0.08;
+  const x = (index: number) => pad.l + (points.length <= 1 ? 0 : (index / (points.length - 1)) * (w - pad.l - pad.r));
+  const y = (value: number) => pad.t + (1 - (value - min) / (max - min || 1)) * (h - pad.t - pad.b);
+  const path = points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point.nav).toFixed(1)}`)
+    .join(' ');
+  const ticks = [max, (max + min) / 2, min];
+  const labelIndices = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+  const onMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const xPx = ((event.clientX - rect.left) / Math.max(rect.width, 1)) * w;
+    const ratio = Math.min(1, Math.max(0, (xPx - pad.l) / (w - pad.l - pad.r)));
+    setHover(Math.round(ratio * (points.length - 1)));
+  };
+  const active = hover != null ? points[hover] : null;
+  return (
+    <div className="mf-nav-chart">
+      <div className="mh-chart-wrap">
+        <svg
+          viewBox={`0 0 ${w} ${h}`}
+          className="mh-chart"
+          role="img"
+          aria-label={`${nav.schemeName ?? 'Scheme'} NAV history, ${points[0].date} to ${points[points.length - 1].date}`}
+          onPointerMove={onMove}
+          onPointerLeave={() => setHover(null)}
+        >
+          {ticks.map((tick) => (
+            <g key={tick}>
+              <line x1={pad.l} x2={w - pad.r} y1={y(tick)} y2={y(tick)} className="mh-grid" />
+              <text x={pad.l - 6} y={y(tick) + 3} textAnchor="end" className="mh-tick">
+                {tick.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+              </text>
+            </g>
+          ))}
+          <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          {labelIndices.map((index) => (
+            <text
+              key={index}
+              x={x(index)}
+              y={h - 6}
+              textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}
+              className="mh-tick"
+            >
+              {navDateLabel(points[index].date)}
+            </text>
+          ))}
+          {hover != null && active && (
+            <>
+              <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={h - pad.b} className="mh-grid" />
+              <circle cx={x(hover)} cy={y(active.nav)} r="3.2" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.2" />
+            </>
+          )}
+        </svg>
+      </div>
+      {active && (
+        <div className="mf-nav-tip" style={{ left: `${Math.min(86, Math.max(14, (x(hover ?? 0) / w) * 100))}%` }}>
+          <b>{active.date}</b>
+          <span>NAV ₹{active.nav.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FundNavSection({
+  nav,
+  state,
+}: {
+  nav: FundNavHistory | null;
+  state: 'idle' | 'loading' | 'ready' | 'missing';
+}) {
+  const performance: FundPerformance | null = useMemo(() => (nav ? fundPerformance(nav.points) : null), [nav]);
+  const tiles: { label: string; value: number | null }[] = performance
+    ? [
+        { label: '1Y return', value: performance.oneYearPct },
+        { label: '3Y CAGR', value: performance.threeYearCagr },
+        { label: '5Y CAGR', value: performance.fiveYearCagr },
+        { label: '5Y total', value: performance.fiveYearPct },
+      ]
+    : [];
+  return (
+    <div className="mf-nav">
+      <div className="mf-portfolio-head">
+        <span className="mf-k">Past 5 years performance</span>
+        {nav && (
+          <small>
+            NAV to {nav.asOf ?? nav.points[nav.points.length - 1]?.date ?? 'latest'} · {nav.source}
+          </small>
+        )}
+      </div>
+      {state === 'loading' && <p className="hint mf-empty">Loading NAV history…</p>}
+      {state === 'missing' && (
+        <p className="hint mf-empty">Five-year NAV history is not available for this scheme right now.</p>
+      )}
+      {state === 'ready' && nav && performance && (
+        <>
+          <dl className="mf-kpis mf-nav-kpis">
+            {tiles.map((tile) => (
+              <div key={tile.label}>
+                <dt>{tile.label}</dt>
+                <dd className={perfTone(tile.value)}>{fmtPerf(tile.value)}</dd>
+              </div>
+            ))}
+          </dl>
+          <FundNavChart nav={nav} />
+          <p className="mf-source">
+            Point-to-point NAV returns from AMFI NAV history (via the mfapi.in mirror). CAGR annualises the move over
+            the matched period. Past performance does not guarantee future returns.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function FundDetail({
   holder,
   details,
@@ -207,6 +355,8 @@ function FundDetail({
   previousLabel,
   marketCapCr,
   companySymbol,
+  nav,
+  navState,
 }: {
   holder: OwnershipInvestor | null;
   details: FundSchemeDetails | null;
@@ -215,6 +365,8 @@ function FundDetail({
   previousLabel: string | null;
   marketCapCr: number | null;
   companySymbol: string;
+  nav: FundNavHistory | null;
+  navState: 'idle' | 'loading' | 'ready' | 'missing';
 }) {
   if (!holder) {
     return <p className="hint mf-empty">Pick a scheme to see its AUM, portfolio holdings and other details.</p>;
@@ -311,6 +463,8 @@ function FundDetail({
             </div>
           ) : null}
 
+          <FundNavSection nav={nav} state={navState} />
+
           <div className="mf-portfolio">
             <div className="mf-portfolio-head">
               <span className="mf-k">Portfolio holdings</span>
@@ -380,6 +534,8 @@ export default function Funds() {
   const [selectedName, setSelectedName] = useState('');
   const [details, setDetails] = useState<FundSchemeDetails | null>(null);
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
+  const [nav, setNav] = useState<FundNavHistory | null>(null);
+  const [navState, setNavState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [sortKey, setSortKey] = useState<FundSortKey>('latest');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
@@ -489,6 +645,32 @@ export default function Funds() {
       live = false;
     };
   }, [selectedName]);
+
+  useEffect(() => {
+    const code = details?.schemeCode;
+    if (!code || detailState !== 'ready') {
+      setNav(null);
+      setNavState('idle');
+      return;
+    }
+    let live = true;
+    setNav(null);
+    setNavState('loading');
+    loadFundNav(code)
+      .then((result) => {
+        if (!live) return;
+        setNav(result);
+        setNavState(result ? 'ready' : 'missing');
+      })
+      .catch(() => {
+        if (!live) return;
+        setNav(null);
+        setNavState('missing');
+      });
+    return () => {
+      live = false;
+    };
+  }, [details?.schemeCode, detailState]);
 
   const activeHolder = funds.find((holder) => holder.name === selectedName) ?? null;
   const latestLabel = ownership?.quarters[ownership.quarters.length - 1]?.label ?? ownership?.asOf ?? 'latest filing';
@@ -678,6 +860,8 @@ export default function Funds() {
                 previousLabel={previousLabel}
                 marketCapCr={marketCapCr}
                 companySymbol={symbol}
+                nav={nav}
+                navState={navState}
               />
             </section>
           </div>

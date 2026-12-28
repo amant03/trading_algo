@@ -899,6 +899,9 @@ function staleAnalysis(s: string): boolean {
   const hasStatements = Boolean(view?.pl?.years?.length);
   if (!hasStatements) return true;
   if (fundaRefreshed.has(s)) return false;
+  // Old carried entries can have statements but still miss the two ratios the
+  // Buffett screen needs; ask the relay once per session to fill them.
+  if (existing.metrics && (existing.metrics.roe == null || existing.metrics.debtToEquity == null)) return true;
   if (!existing.financials.finology) return true;
   return false;
 }
