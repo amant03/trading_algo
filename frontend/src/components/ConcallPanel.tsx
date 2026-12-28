@@ -997,9 +997,15 @@ export default function ConcallPanel({
     loadConcall(symbol).then((row) => {
       if (!live) return;
       setEntry(row);
+      const rowCalls = row ? callsOf(row) : [];
+      // A freshly listed quarter can be an empty presentation/transcript row
+      // ahead of a readable quarter. Open the latest readable call instead of
+      // an empty placeholder, while keeping every chip selectable.
+      const firstReadable = rowCalls.findIndex((item) => usable(item));
+      if (firstReadable > 0) setPick(firstReadable);
       // No call rows means the Concall and Versus tabs have nothing to show;
       // land on Documents, which still carries the filings.
-      if (row && !callsOf(row).length) setView('docs');
+      if (row && !rowCalls.length) setView('docs');
     });
     return () => { live = false; };
   }, [symbol]);
