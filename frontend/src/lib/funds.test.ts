@@ -6,6 +6,7 @@ import {
   lookupHoldings,
   matchesAmc,
   mutualFundHolders,
+  sortFundHolders,
   type MutualFundHoldingsArtifact,
 } from './funds.ts';
 import type { OwnershipInvestor, OwnershipSnapshot } from './shareholding.ts';
@@ -75,6 +76,28 @@ const snapshot: OwnershipSnapshot = {
 assert.deepEqual(
   mutualFundHolders(snapshot).map((holder) => holder.name),
   ['HDFC Flexi Cap Fund', 'Old Mutual Fund Scheme'],
+);
+
+const ranked = [
+  investor('Small Fund', 'dii', 1.1, 1.3),
+  investor('Big Fund', 'dii', 8.2, 7.7),
+  investor('Mid Fund', 'dii', 3.4, 3.1),
+];
+assert.deepEqual(
+  sortFundHolders(ranked, 'latest', 'desc').map((holder) => holder.name),
+  ['Big Fund', 'Mid Fund', 'Small Fund'],
+);
+assert.deepEqual(
+  sortFundHolders(ranked, 'latest', 'asc').map((holder) => holder.name),
+  ['Small Fund', 'Mid Fund', 'Big Fund'],
+);
+assert.deepEqual(
+  sortFundHolders(ranked, 'name', 'asc').map((holder) => holder.name),
+  ['Big Fund', 'Mid Fund', 'Small Fund'],
+);
+assert.deepEqual(
+  sortFundHolders(ranked, 'delta', 'desc').map((holder) => holder.name),
+  ['Big Fund', 'Mid Fund', 'Small Fund'],
 );
 
 const holdings: MutualFundHoldingsArtifact = {

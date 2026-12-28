@@ -55,12 +55,46 @@ export function matchesAmc(name: string, amc: string | null | undefined): boolea
 
 /** Current mutual-fund schemes disclosed as DII holders of the company. */
 export function mutualFundHolders(snapshot: OwnershipSnapshot | null | undefined): OwnershipInvestor[] {
-  return (snapshot?.investors ?? []).filter(
-    (investor) =>
-      investor.kind === 'dii' &&
-      isMutualFundName(investor.name) &&
-      (investor.latest !== null || investor.previous !== null),
+  return sortFundHolders(
+    (snapshot?.investors ?? []).filter(
+      (investor) =>
+        investor.kind === 'dii' &&
+        isMutualFundName(investor.name) &&
+        (investor.latest !== null || investor.previous !== null),
+    ),
+    'latest',
+    'desc',
   );
+}
+
+export type FundSortKey = 'name' | 'latest' | 'previous' | 'delta';
+export type SortDirection = 'asc' | 'desc';
+
+function sortableFundValue(holder: OwnershipInvestor, key: FundSortKey): number {
+  if (key === 'latest') return holder.latest ?? -Infinity;
+  if (key === 'previous') return holder.previous ?? -Infinity;
+  if (key === 'delta') return holder.deltaPp ?? -Infinity;
+  return 0;
+}
+
+/** Stable table sort for mutual-fund holders. Missing numbers sink to the bottom. */
+export function sortFundHolders(
+  holders: OwnershipInvestor[],
+  key: FundSortKey,
+  direction: SortDirection,
+): OwnershipInvestor[] {
+  const dir = direction === 'asc' ? 1 : -1;
+  return [...holders].sort((a, b) => {
+    if (key === 'name') {
+      return dir * a.name.localeCompare(b.name) || (b.latest ?? -Infinity) - (a.latest ?? -Infinity);
+    }
+    const av = sortableFundValue(a, key);
+    const bv = sortableFundValue(b, key);
+    if (av === bv) return a.name.localeCompare(b.name);
+    if (!Number.isFinite(av)) return 1;
+    if (!Number.isFinite(bv)) return -1;
+    return dir * (av - bv);
+  });
 }
 
 /** Convert Screener's "Hdfc Trustee Company Limited-Hdfc Flexi Cap Fund" into a search name. */
