@@ -1530,23 +1530,37 @@ class ScreenerClient {
 }
 
 class FinologyClient {
+  private consecutiveFailures = 0;
+  private skipped = false;
+
   constructor(
     private readonly timeoutMs: number,
     private readonly enabled: boolean,
   ) {}
 
   async fetch(symbol: string): Promise<{ pledge: number | null; asOf: string | null; url: string } | null> {
-    if (!this.enabled) return null;
+    if (!this.enabled || this.skipped) return null;
     const url = `${FINOLOGY}/company/${encodeURIComponent(symbol)}`;
     const res = await httpGet(url, {
       headers: { Referer: `${FINOLOGY}/` },
       accept: ACCEPT_HTML,
-      timeoutMs: this.timeoutMs,
+      // Cloudflare can hang datacenter IPs for the full timeout. Keep this
+      // side-channel short and stop trying after a few consecutive failures:
+      // pledge is optional and must never slow the ownership batch to hours.
+      timeoutMs: Math.min(this.timeoutMs, 8_000),
       retries: 0,
       allowCurl: true,
       preferCurl: true,
     });
-    if (res.status !== 200 || !res.text) return null;
+    if (res.status !== 200 || !res.text) {
+      this.consecutiveFailures += 1;
+      if (this.consecutiveFailures >= 3) {
+        this.skipped = true;
+        console.log('shareholding: Finology pledge unreachable from this network; skipping pledge for remaining symbols');
+      }
+      return null;
+    }
+    this.consecutiveFailures = 0;
     const parsed = parseFinologyPledge(res.text);
     return { pledge: parsed.pledge, asOf: parsed.asOf, url };
   }
