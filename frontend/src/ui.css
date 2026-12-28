@@ -8814,14 +8814,22 @@ body .stock-overview #peer-comparison-detailed {
   scroll-margin-top: calc(var(--topbar-h, 46px) + var(--stock-sticky-h) + 10px);
 }
 
-/* Overview: commodity linkage left, revenue-to-profit bridge right. */
+/* Overview: pair row of commodity linkage + revenue-to-profit lives in the
+   right-hand column so both charts sit beside the price history on every stock. */
+@media (min-width: 1101px) {
+  body .stock-overview-top.grid-2-1 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 body .overview-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: stretch;
   min-width: 0;
 }
+body .overview-pair > :only-child { grid-column: 1 / -1; }
+body .overview-pair .panel { padding: 18px 16px; }
 body .overview-pair .cm-panel { margin-top: 0; }
 body .overview-pair .ov-revenue-panel { min-width: 0; }
 body .overview-pair:empty { display: none; }
