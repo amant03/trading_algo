@@ -673,6 +673,12 @@ jobs:
       - name: Merge concurrent imports (artifacts union)
         run: node scripts/ci/persist-artifacts.mjs
 
+      # Per-symbol supply-chain files: the UI fetches /data/sc/{SYMBOL}.json
+      # instead of the whole multi-megabyte dependencies.json.
+      - name: Build per-symbol supply-chain files
+        if: env.MODE == 'full'
+        run: node scripts/ci/split-deps.mjs frontend/public/dependencies.json frontend/public/sc
+
       # Data-release gate: a malformed or impossible artifact must never reach
       # automation-data. Fails the job before the commit/push below.
       - name: Validate artifacts before publish
@@ -701,6 +707,19 @@ jobs:
           git add frontend/public/signals.json 2>/dev/null || true
           git add frontend/public/chart-patterns.json 2>/dev/null || true
           git add frontend/public/dependencies.json 2>/dev/null || true
+          # Market-hours runs do not regenerate split files; restore the
+          # published folder from automation-data so the force-push below
+          # never deletes it. Full runs keep their freshly generated folder.
+          if [ ! -d frontend/public/sc ]; then
+            rm -rf /tmp/sc-remote && mkdir -p /tmp/sc-remote
+            git fetch origin automation-data 2>/dev/null || true
+            git archive origin/automation-data frontend/public/sc 2>/dev/null | tar -x -C /tmp/sc-remote 2>/dev/null || true
+            if [ -d /tmp/sc-remote/frontend/public/sc ]; then
+              mkdir -p frontend/public/sc
+              cp -r /tmp/sc-remote/frontend/public/sc/. frontend/public/sc/
+            fi
+          fi
+          git add frontend/public/sc 2>/dev/null || true
           git add frontend/public/commodity-map.json 2>/dev/null || true
           git add frontend/public/concalls.json 2>/dev/null || true
           git add frontend/public/cc/ 2>/dev/null || true
