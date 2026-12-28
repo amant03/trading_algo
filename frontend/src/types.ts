@@ -605,6 +605,8 @@ export interface ConcallSection {
 export interface ConcallBrief {
   period: string | null;
   url: string;
+  /** Official transcript / filing URL preserved when a richer third-party summary wins the merge. */
+  officialUrl?: string | null;
   eventDate: string | null;
   summary: string;
   highlights: string[];

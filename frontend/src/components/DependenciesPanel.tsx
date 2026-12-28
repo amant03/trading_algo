@@ -284,6 +284,34 @@ function explainRow(self: string, w: WeightedRow): string {
   return `${self} named ${who} as a customer / offtaker in ${src}, without stating what percentage of total sales this offtake is. The relationship is disclosed; the share of the revenue book is not.`;
 }
 
+function isDirectRow(r: DepRow): boolean {
+  return r.basis === 'disclosed-report' || r.basis === 'disclosed-rpt';
+}
+
+function basisLabel(r: DepRow): string {
+  if (r.basis === 'inferred-reverse') return 'Inferred';
+  if (r.basis === 'disclosed-rpt') return 'Related party';
+  return 'Direct disclosure';
+}
+
+function shortRelation(self: string, w: WeightedRow): string {
+  const r = w.row;
+  const who = r.symbol ? `${r.name} (${r.symbol})` : r.name;
+  if (r.basis === 'inferred-reverse' && r.via) {
+    const via = r.via.symbol ?? r.via.name;
+    if (r.side === 'supplier') return `${via} names ${self} as a customer in its filings - a cost-side link inferred from the other side.`;
+    return `${via} names ${self} as a supplier in its filings - a revenue-side link inferred from the other side.`;
+  }
+  if (w.pct != null) {
+    return r.side === 'supplier'
+      ? `${who} is ${pctLabel(w, r.side).toLowerCase()} in ${r.source}.`
+      : `${who} is ${pctLabel(w, r.side).toLowerCase()} in ${r.source}.`;
+  }
+  return r.side === 'supplier'
+    ? `${who} is named as an input counterparty in ${r.source}; no share of purchases was disclosed.`
+    : `${who} is named as a customer / offtaker in ${r.source}; no share of revenue was disclosed.`;
+}
+
 function DepCard({ self, w }: { self: string; w: WeightedRow }) {
   const r = w.row;
   const clickable = Boolean(r.symbol);
@@ -292,33 +320,46 @@ function DepCard({ self, w }: { self: string; w: WeightedRow }) {
   // 285.00(285.00)…") — a source link is shown instead of a junk quote.
   const ev = (r.evidence ?? '').trim();
   const showQuote = ev.length >= 40 && !isQuoteSoup(ev);
+  const direct = isDirectRow(r);
   return (
-    <article
-      className={`dep-card ${r.side}${clickable ? ' go' : ''}`}
-      onClick={() => r.symbol && openStock(r.symbol)}
-      role={clickable ? 'link' : undefined}
-    >
-      <div className="dep-card-top">
-        <div>
-          <div className="dep-id">{r.symbol ?? r.name}</div>
-          {r.symbol && <div className="dep-name">{r.name}</div>}
+    <article className={`dep2-row ${r.side}`}>
+      <div className="dep2-row-top">
+        <div className="dep2-id-wrap">
+          {clickable ? (
+            <button
+              type="button"
+              className="dep2-id"
+              onClick={() => openStock(r.symbol!)}
+              title={`Open ${r.symbol}`}
+            >
+              {r.symbol}
+            </button>
+          ) : (
+            <span className="dep2-id plain">{r.name}</span>
+          )}
+          {r.symbol && <span className="dep2-name">{r.name}</span>}
         </div>
-        <div className={`dep-pct ${w.kind}`}>
-          <span className="dep-pct-n">{w.pct != null ? `${w.pct >= 10 ? w.pct.toFixed(0) : w.pct.toFixed(1)}%` : '—'}</span>
-          <span className="dep-pct-k">{pctLabel(w, r.side)}</span>
+        <div className={`dep2-share ${w.kind}`}>
+          <b>{w.pct != null ? `${w.pct >= 10 ? w.pct.toFixed(0) : w.pct.toFixed(1)}%` : '—'}</b>
+          <span>{pctLabel(w, r.side)}</span>
         </div>
       </div>
-      <div className="dep-mix">
-        <span style={{ width: `${bar}%` }} />
+      <div className="dep2-bar" aria-hidden="true"><span style={{ width: `${bar}%` }} /></div>
+      <div className="dep2-tags">
+        <span className={`dep2-tag ${direct ? 'direct' : 'inferred'}`}>{basisLabel(r)}</span>
+        <span className="dep2-source">{originLabel(r)}{(r.mentions ?? 0) > 1 ? ` · ${r.mentions} filings` : ''}</span>
       </div>
-      <p className="dep-copy">{explainRow(self, w)}</p>
-      {showQuote && (
-        <blockquote className="dep-quote">“{ev}”</blockquote>
-      )}
-      <div className="dep-origin">{originLabel(r)}{(r.mentions ?? 0) > 1 ? ` · named in ${r.mentions} filings` : ''}{clickable ? ' · click to open this stock' : ''}</div>
+      <p className="dep2-brief">{shortRelation(self, w)}</p>
+      <details className="dep2-more">
+        <summary>Why this matters</summary>
+        <p>{explainRow(self, w)}</p>
+        {showQuote && <blockquote className="dep2-quote">“{ev}”</blockquote>}
+      </details>
     </article>
   );
 }
+
+type RowFilter = 'all' | 'direct' | 'inferred';
 
 function DepColumn({
   title,
@@ -333,39 +374,82 @@ function DepColumn({
   rows: DepRow[];
   empty: string;
 }) {
-  const weighted = useMemo(() => weightRows(rows), [rows]);
-  const known = weighted.filter((w) => w.pct != null);
-  const top = known[0];
+  const weighted = useMemo(() => {
+    const known = rows.filter((r) => disclosedPct(r) != null || (r.amount && r.amount > 0));
+    // Put quantified counterparties first, largest first; keep disclosure order
+    // among the unquantified tail.
+    const map = new Map(rows.map((r) => [r, weightRows(rows).find((w) => w.row === r)?.pct ?? null]));
+    return [...rows].sort((a, b) => {
+      const pa = map.get(a) ?? null;
+      const pb = map.get(b) ?? null;
+      if (pa != null && pb != null) return pb - pa;
+      if (pa != null) return -1;
+      if (pb != null) return 1;
+      if (known.length === 0) {
+        const da = isDirectRow(a) ? 0 : 1;
+        const db = isDirectRow(b) ? 0 : 1;
+        if (da !== db) return da - db;
+      }
+      return 0;
+    }).map((row) => weightRows(rows).find((w) => w.row === row)!);
+  }, [rows]);
+  const [filter, setFilter] = useState<RowFilter>('all');
+  const directN = rows.filter(isDirectRow).length;
+  const inferredN = rows.length - directN;
+  const visible = filter === 'all' ? weighted : weighted.filter((w) => (filter === 'direct' ? isDirectRow(w.row) : !isDirectRow(w.row)));
+  const top = weighted.find((w) => w.pct != null);
   // Progressive disclosure: the headline count and the largest name are always
   // visible; the full counterparty list opens on demand (issues.md A18).
-  const [shown, setShown] = useState(8);
+  const [shown, setShown] = useState(6);
   return (
-    <section className="dep-col">
-      <div className="dep-side-h">
-        <span>{title}</span>
-        <span>{kicker}</span>
+    <section className="dep2-col">
+      <div className="dep2-col-head">
+        <div>
+          <h4>{title}</h4>
+          <span>{kicker}</span>
+        </div>
+        <b>{rows.length}</b>
       </div>
       {top && (
-        <p className="dep-lead">
-          {rows.length} named counterpart{rows.length === 1 ? 'y' : 'ies'}.
-          The largest quantified name is <b>{top.row.symbol ?? top.row.name}</b> at {pctLabel(top, top.row.side)}.
+        <p className="dep2-lead">
+          Largest quantified name: <b>{top.row.symbol ?? top.row.name}</b> at {pctLabel(top, top.row.side)}.
         </p>
       )}
-      {weighted.length ? (
+      {weighted.length > 0 && (
+        <div className="dep2-filters" role="tablist" aria-label={`${title} filter`}>
+          {([
+            ['all', `All ${rows.length}`],
+            ['direct', `Direct ${directN}`],
+            ['inferred', `Inferred ${inferredN}`],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={filter === id}
+              className={filter === id ? 'on' : ''}
+              onClick={() => { setFilter(id); setShown(6); }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {visible.length ? (
         <>
-          <div className="dep-list">
-            {weighted.slice(0, shown).map((w, i) => (
+          <div className="dep2-list">
+            {visible.slice(0, shown).map((w, i) => (
               <DepCard key={`${w.row.side}-${w.row.symbol ?? w.row.name}-${i}`} self={self} w={w} />
             ))}
           </div>
-          {weighted.length > shown && (
-            <button type="button" className="btn" style={{ marginTop: 10 }} onClick={() => setShown((n) => n + 12)}>
-              Show {Math.min(12, weighted.length - shown)} more · {weighted.length - shown} hidden
+          {visible.length > shown && (
+            <button type="button" className="btn slim dep2-more-btn" onClick={() => setShown((n) => n + 10)}>
+              Show {Math.min(10, visible.length - shown)} more · {visible.length - shown} hidden
             </button>
           )}
         </>
       ) : (
-        <div className="dep-empty">{empty}</div>
+        <div className="dep-empty">{filter === 'all' ? empty : filter === 'direct' ? 'No directly disclosed counterparty on this side.' : 'No inferred counterparty on this side.'}</div>
       )}
     </section>
   );
@@ -376,56 +460,65 @@ function DepSummary({ entry }: { entry: DepEntry }) {
     ...entry.suppliers.map((r) => ({ r, side: 'supplier' as const })),
     ...entry.customers.map((r) => ({ r, side: 'customer' as const })),
   ];
-  const mcapAxes = [
-    ...entry.costSplit?.map((c) => `${c.label}: ${c.pct}%`) ?? [],
-    ...entry.revenueGeo?.map((g) => `${g.label}: ${g.pct}%`) ?? [],
+  const direct = rows.filter(({ r }) => isDirectRow(r)).length;
+  const inferred = rows.length - direct;
+  const axes = [
+    ...(entry.costSplit ?? []).map((c) => ({ label: `Cost · ${c.label}`, pct: c.pct, side: 'supplier' })),
+    ...(entry.revenueGeo ?? []).map((g) => ({ label: `Revenue · ${g.label}`, pct: g.pct, side: 'customer' })),
   ];
   return (
-    <div className="dep-block">
+    <div className="dep2-summary">
+      <div className="dep2-stats" aria-label="Supply chain summary">
+        <div><span>Suppliers</span><b>{entry.suppliers.length}</b></div>
+        <div><span>Customers</span><b>{entry.customers.length}</b></div>
+        <div><span>Direct disclosures</span><b>{direct}</b></div>
+        <div><span>Inferred links</span><b>{inferred}</b></div>
+      </div>
+
       {entry.about?.text && (
-        <section className="dep-summary-sec">
-          <div className="dep-sec-h"><span>What the business is</span></div>
-          <p className="dep-about">{entry.about.text}</p>
+        <section className="dep2-sec">
+          <h4>What the business is</h4>
+          <p className="dep2-about">{entry.about.text}</p>
           {entry.about.highlights.length > 0 && (
-            <ul className="dep-hl">
-              {entry.about.highlights.map((h, i) => (
-                <li key={i}>{h}</li>
-              ))}
+            <ul className="dep2-bullets">
+              {entry.about.highlights.map((h, i) => <li key={i}>{h}</li>)}
             </ul>
           )}
         </section>
       )}
-      {(entry.costSplit || entry.revenueGeo) && mcapAxes.length > 0 && (
-        <section className="dep-summary-sec">
-          <div className="dep-sec-h"><span>Where the money goes & comes from</span></div>
-          <ul className="dep-geo">
-            {mcapAxes.map((m, i) => (
-              <li key={i}>{m}</li>
+
+      {axes.length > 0 && (
+        <section className="dep2-sec">
+          <h4>Where the money goes and comes from</h4>
+          <div className="dep2-mix-list">
+            {axes.map((a, i) => (
+              <div className="dep2-mix-row" key={i}>
+                <span>{a.label}</span>
+                <div className="dep2-mix-track"><i className={a.side} style={{ width: `${Math.max(0, Math.min(100, a.pct))}%` }} /></div>
+                <b>{a.pct}%</b>
+              </div>
             ))}
-          </ul>
+          </div>
         </section>
       )}
+
       {entry.factors && entry.factors.length > 0 && (
-        <section className="dep-summary-sec">
-          <div className="dep-sec-h"><span>What can move the stock</span></div>
-          <ul className="dep-factors">
+        <section className="dep2-sec">
+          <h4>What can move the stock</h4>
+          <ul className="dep2-factors">
             {entry.factors.map((f, i) => (
-              <li key={i} className="dep-factor">
-                <span className="dep-factor-label">{f.label}</span>
-                {f.evidence && <span className="dep-factor-ev">“{f.evidence.trim()}”</span>}
-                {f.source && <span className="dep-factor-src">— {f.source}</span>}
+              <li key={i}>
+                <b>{f.label}</b>
+                {f.evidence && (
+                  <details className="dep2-more">
+                    <summary>Evidence</summary>
+                    <blockquote className="dep2-quote">“{f.evidence.trim()}”</blockquote>
+                    {f.source && <span className="dep2-factor-src">{f.source}</span>}
+                  </details>
+                )}
               </li>
             ))}
           </ul>
-        </section>
-      )}
-      {rows.length > 0 && (
-        <section className="dep-summary-sec">
-          <div className="dep-sec-h"><span>Counterparty map</span></div>
-          <p className="dep-about">
-            {rows.length} named counterpart{rows.length === 1 ? 'y' : 'ies'}:{' '}
-            {rows.map(({ r }) => r.symbol ?? r.name).join(', ')}.
-          </p>
         </section>
       )}
     </div>
@@ -600,25 +693,21 @@ export default function DependenciesPanel({
 
   return (
     <div className="panel reveal dep-panel dep-page">
-      <div className="panel-title">
-        <h3>Dependencies — {symbol}</h3>
-        <span className="hint">top {topN} by market cap · every disclosed name</span>
-      </div>
-
-      <p className="dep-intro">
-        This page maps who <b>{self}</b> depends on for <b>inputs (cost / suppliers)</b> and who it depends on
-        for <b>output (revenue / customers)</b>. Names are taken only from what the company (or a listed
-        counterparty) disclosed across up to <b>8 quarterly results</b> (concall transcripts and investor
-        presentations) and <b>3 annual reports</b>, plus credit-rating rationales — nothing is estimated
-        from sector folklore. The line under the heading states how many filings were actually read
-        for this name. Where the filing states a percentage of revenue or
-        purchases, that figure is shown as a share of the whole book. Where only related-party rupee
-        amounts exist, the percentage is that name’s share of the <i>disclosed named counterparties</i> on
-        that side, not of total turnover or total COGS. Every disclosed name is listed — none are trimmed.
-      </p>
+      <header className="dep2-head">
+        <div>
+          <div className="panel-title" style={{ marginBottom: 4 }}>
+            <h3>Supply chain · {symbol}</h3>
+            <span className="hint">top {topN} by market cap · every disclosed name</span>
+          </div>
+          <p className="dep2-sub">
+            Who <b>{self}</b> buys from and sells to, based on the company&apos;s own filings and listed
+            counterparties&apos; disclosures.
+          </p>
+        </div>
+      </header>
 
       {coverageLine(shown) && (
-        <p className="dep-note">{coverageLine(shown)}</p>
+        <p className="dep2-coverage">{coverageLine(shown)}</p>
       )}
 
       {!ready && !shown ? (
@@ -628,31 +717,40 @@ export default function DependenciesPanel({
           {(shown.about || shown.costSplit?.length || shown.revenueGeo?.length || shown.factors?.length) && (
             <DepSummary entry={shown} />
           )}
-          {shown.note && <div className="dep-note">{shown.note}</div>}
-          <div className="dep-split">
+          {shown.note && <div className="dep2-note">{shown.note}</div>}
+          <div className="dep2-split">
             <DepColumn
-              title="Cost — suppliers & inputs"
-              kicker="who it buys from"
+              title="Suppliers & inputs"
+              kicker="Cost side · who it buys from"
               self={self}
               rows={shown.suppliers}
               empty={supplierEmpty}
             />
             <DepColumn
-              title="Revenue — customers & offtake"
-              kicker="who it sells to"
+              title="Customers & offtake"
+              kicker="Revenue side · who it sells to"
               self={self}
               rows={shown.customers}
               empty={customerEmpty}
             />
           </div>
           {(!hasRows || !shown?.coverage?.complete) && loader}
-          <div className="dep-foot">
-            {checked && <>Filings last read on {checked}. </>}
-            {file ? <>Published map covers {file.coverage}/{file.universe} names{file.deepCoverage != null ? `, ${file.deepCoverage} fully read (8 quarters + 3 annual reports where listed)` : ''}. New quarterly results and annual reports are picked up by a daily watch pass. </> : null}
-            Percentages labelled “of disclosed purchases/sales” are the mix among named related-party counterparties in the annual report; they are not claimed as a share of total COGS or total revenue unless the filing itself says so.
+          <details className="dep2-method">
+            <summary>How this map is built</summary>
+            <p>
+              Names come only from what the company or a listed counterparty disclosed across up to 8 quarterly
+              results (transcripts and investor presentations), 3 annual reports and credit-rating rationales.
+              Where a filing states a share of revenue or purchases, it is shown as a share of the whole book.
+              Related-party rupee amounts are labelled as a share of disclosed named counterparties, not total
+              turnover or COGS. Every disclosed name is listed, none are trimmed.
+            </p>
+          </details>
+          <div className="dep2-foot">
+            {checked && <>Filings last read {checked}. </>}
+            {file ? <>{file.coverage}/{file.universe} names covered{file.deepCoverage != null ? ` · ${file.deepCoverage} fully read` : ''}. New filings are picked up by a daily watch pass. </> : null}
             {shown.sources?.length ? (
               <>
-                {' '}Sources:{' '}
+                Sources:{' '}
                 {shown.sources.map((s, i) => (
                   <span key={s.url}>
                     {i > 0 && ' · '}

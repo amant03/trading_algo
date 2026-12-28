@@ -321,15 +321,6 @@ function parseTranscriptPage(html: string, ref: TranscriptRef): ParsedSummary | 
   const period = monthYearOf(eventDate) ?? rawHeading ?? null;
   const quarter = quarterLabel(rawHeading);
 
-  const linkFor = (labelRe: RegExp): string | null => {
-    for (const a of html.matchAll(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
-      const txt = decodeEntities(a[2]);
-      if (labelRe.test(txt) && /^\/filings\//.test(a[1])) return `https://stockanalysis.com${a[1]}`;
-    }
-    return null;
-  };
-  const slidesUrl = linkFor(/^slides$/i);
-  const reportUrl = linkFor(/^quarterly report$/i);
   const updatedMatch = html.match(/Last updated:[\s\S]{0,80}?([A-Z][a-z]{2,8}\s+\d{1,2},\s+\d{4})/i);
   const updatedAt = updatedMatch ? parseDateLoose(updatedMatch[1]) : eventDate;
 
@@ -367,8 +358,6 @@ function parseTranscriptPage(html: string, ref: TranscriptRef): ParsedSummary | 
     },
     tone: toneOf(allPoints),
     kind: 'transcript',
-    ...(slidesUrl ? { slidesUrl } : {}),
-    ...(reportUrl ? { reportUrl } : {}),
     updatedAt: updatedAt ? `${updatedAt}T00:00:00.000Z` : null,
   };
   return { call };

@@ -1194,6 +1194,38 @@ function validatePaperState(data: unknown, file: string, issues: Issue[]): numbe
   return trades?.length ?? null;
 }
 
+function validatePaperLongterm(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'paper longterm book must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.ts, 'ts', issues);
+  const bots = Array.isArray(data.bots) ? data.bots : null;
+  if (!bots || bots.length === 0) {
+    issues.push(error(file, 'bots', 'bots must be a non-empty array'));
+  } else {
+    for (const [i, bot] of bots.entries()) {
+      if (!isRecord(bot) || !isStr(bot.id) || !isStr(bot.name)) {
+        issues.push(error(file, `bots[${i}]`, 'bot needs id and name'));
+        continue;
+      }
+      for (const key of ['allocated', 'cash', 'equity', 'totalPnl']) {
+        if (!isNum(bot[key])) issues.push(error(file, `bots[${i}].${key}`, `${key} must be finite`));
+      }
+    }
+  }
+  for (const key of ['open', 'watchlist', 'closed']) {
+    if (!Array.isArray(data[key])) issues.push(error(file, key, `${key} must be an array`));
+  }
+  const summary = isRecord(data.summary) ? data.summary : null;
+  if (!summary) issues.push(error(file, 'summary', 'summary block missing'));
+  else for (const key of ['equity', 'totalPnl', 'openPositions', 'watching', 'closedTrades']) {
+    if (!isNum(summary[key])) issues.push(error(file, `summary.${key}`, `${key} must be finite`));
+  }
+  walkNumbers(file, data, issues);
+  return bots?.length ?? null;
+}
+
 function validatePaperDaily(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper daily must be an object'));
@@ -1250,6 +1282,7 @@ export const SPECS: Spec[] = [
   { file: 'paper/latest.json', core: false, validate: validatePaperLatest },
   { file: 'paper/state.json', core: false, validate: validatePaperState },
   { file: 'paper/daily.json', core: false, validate: validatePaperDaily },
+  { file: 'paper/longterm.json', core: false, validate: validatePaperLongterm },
   { file: 'paper/week.json', core: false, validate: validatePaperWeek },
   { file: 'paper/learning.json', core: false, validate: validatePaperLearning },
 ];

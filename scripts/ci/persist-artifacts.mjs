@@ -565,7 +565,7 @@ async function main() {
   await unionSectorNews();
   await unionFiiDii();
   // sanity: refresh any gating artifact that was only present upstream
-  for (const rel of ['snapshot.json', 'paper/latest.json', 'paper/state.json', 'paper/daily.json', 'signals.json', 'dependencies.json', 'commodity-map.json', 'concalls.json', 'coverage.json', 'fills.json', 'sector-news.json', 'sectors.json', 'fii-dii.json', 'institutional-activity.json']) {
+  for (const rel of ['snapshot.json', 'paper/latest.json', 'paper/state.json', 'paper/daily.json', 'paper/longterm.json', 'signals.json', 'dependencies.json', 'commodity-map.json', 'concalls.json', 'coverage.json', 'fills.json', 'sector-news.json', 'sectors.json', 'fii-dii.json', 'institutional-activity.json']) {
     if (!existsSync(join(PUBLIC, rel))) {
       const remote = await fetchRemote(rel);
       if (remote) {

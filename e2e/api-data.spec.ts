@@ -51,7 +51,7 @@ for (const f of [
 FRESHNESS['commodity-map.json'] = { warnDays: 7, errorDays: 10 };
 // Artifacts the publish-gate validator does not cover yet: shape-light
 // checks only (exists, parses, fresh).
-const EXTRA_FILES = ['data-health.json', 'paper/agents.json', 'paper/agent-brain.json'];
+const EXTRA_FILES = ['data-health.json', 'paper/agents.json', 'paper/agent-brain.json', 'paper/longterm.json'];
 for (const f of EXTRA_FILES) FRESHNESS[f] = DAILY;
 
 function artifactTimestamp(data: unknown): number | null {

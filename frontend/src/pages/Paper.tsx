@@ -6,6 +6,7 @@ import WeekDuel from '../components/WeekDuel';
 import BotBrain from '../components/BotBrain';
 import AgentLeague from '../components/AgentLeague';
 import BotsOverview from '../components/BotsOverview';
+import LongTermPaper from '../components/LongTermPaper';
 
 interface PosRow {
   strategy: string;
@@ -507,11 +508,11 @@ export default function Paper() {
   // The old links (`?tab=paper`, `?tab=live`) now land on the agent league.
   // `legacy` keeps the single-account daily + swing books reachable, collapsed
   // behind one link, so nothing is lost while the default view stays simple.
-  const tab: 'trades' | 'week' | 'today' | 'brain' | 'bots' | 'legacy' =
-    tabParam === 'week' || tabParam === 'today' || tabParam === 'brain' || tabParam === 'bots' || tabParam === 'legacy'
+  const tab: 'trades' | 'week' | 'today' | 'brain' | 'bots' | 'longterm' | 'legacy' =
+    tabParam === 'week' || tabParam === 'today' || tabParam === 'brain' || tabParam === 'bots' || tabParam === 'longterm' || tabParam === 'legacy'
       ? tabParam
       : 'trades';
-  const setTab = (next: 'trades' | 'week' | 'today' | 'brain' | 'bots' | 'legacy') => {
+  const setTab = (next: 'trades' | 'week' | 'today' | 'brain' | 'bots' | 'longterm' | 'legacy') => {
     const params = new URLSearchParams(searchParams);
     if (next === 'trades') params.delete('tab');
     else params.set('tab', next);
@@ -594,6 +595,7 @@ export default function Paper() {
     today: 'Today’s book — every bot’s P&L, with the fills one click away',
     brain: 'What the agents learned, and which ones earned more trust',
     bots: 'Every bot side by side — 7/15-day P&L, why idle bots are idle, every trade',
+    longterm: 'Chart-pattern setups from Technical Charts — triggered, monitored and settled across sessions',
     legacy: 'Older single-account books (daily intraday + multi-day swing)',
   };
 
@@ -633,6 +635,9 @@ export default function Paper() {
         <button type="button" role="tab" aria-selected={tab === 'bots'} className={tab === 'bots' ? 'active' : ''} onClick={() => setTab('bots')}>
           <span className="paper-tab-title">Bots</span>
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'longterm'} className={tab === 'longterm' ? 'active' : ''} onClick={() => setTab('longterm')}>
+          <span className="paper-tab-title">Long term</span>
+        </button>
       </div>
 
       {tab === 'trades' && (
@@ -655,6 +660,8 @@ export default function Paper() {
       {tab === 'brain' && <BotBrain />}
 
       {tab === 'bots' && <BotsOverview />}
+
+      {tab === 'longterm' && <LongTermPaper />}
 
       {tab === 'legacy' && (
       <>

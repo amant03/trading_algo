@@ -44,6 +44,26 @@ for (const { tab, name, mustMatch } of TABS) {
   });
 }
 
+test('earnings calls never link out to stockanalysis.com', async ({ page }, testInfo) => {
+  const issues = await openPage(page, '/stock/HDFCBANK?tab=concalls');
+  await expectHealthy(page, issues, '/stock/HDFCBANK?tab=concalls', testInfo);
+  await expect.poll(() => bodyText(page), { timeout: 30_000 }).toMatch(/Concall|Earnings/i);
+  const thirdParty = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'))
+      .map((a) => a.href)
+      .filter((href) => /(^|\/\/)(?:www\.)?stockanalysis\.com(\/|$)/i.test(href)),
+  );
+  expect(thirdParty, 'stockanalysis.com redirects must not be rendered').toEqual([]);
+});
+
+test('supply chain page shows the readable summary', async ({ page }, testInfo) => {
+  const issues = await openPage(page, '/stock/HDFCBANK?tab=dependencies');
+  await expectHealthy(page, issues, '/stock/HDFCBANK?tab=dependencies', testInfo);
+  await expect.poll(() => bodyText(page), { timeout: 30_000 }).toMatch(/Supply chain|Suppliers & inputs|Customers & offtake/i);
+  const text = await bodyText(page);
+  expect(text).toMatch(/Direct disclosures|Inferred links/i);
+});
+
 test('index pseudo-symbol /stock/NIFTY renders a chart page', async ({ page }, testInfo) => {
   const issues = await openPage(page, '/stock/NIFTY');
   await expectHealthy(page, issues, '/stock/NIFTY', testInfo);
