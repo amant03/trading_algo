@@ -305,18 +305,14 @@ export function applyYahoo(m: Metrics, y: Record<string, any> | null): { updated
   set('description', sp.longBusinessSummary ?? null);
   if (typeof sp.sector === 'string') set('sector', sp.sector);
   if (typeof sp.industry === 'string') set('industry', sp.industry);
-  // Yahoo heldPercentInsiders / heldPercentInstitutions are FRACTIONS (0.50 =
-  // 50%) — scale ×100 (C2). Semantics note: Yahoo "insiders" ≈ promoter /
-  // promoter-group holdings for Indian filers but is NOT identical to it, and
-  // "institutions" lumps FIIs + DIIs together — labels stay as-is per the
-  // types.ts contract. A 0 is a "missing" sentinel in this feed: drop it so the
-  // UI shows "—" instead of a fabricated 0%.
-  const holdPct = (v: unknown): number | null => {
-    const p = pct(v);
-    return p != null && p > 0 ? p : null;
-  };
-  set('promoterHolding', holdPct(ks.heldPercentInsiders));
-  set('fiiHolding', holdPct(ks.heldPercentInstitutions));
+  // Do NOT map Yahoo heldPercentInsiders / heldPercentInstitutions onto
+  // promoterHolding / fiiHolding. Yahoo's "insiders" is not the Indian
+  // promoter group (it reports ~1% for most listed companies, e.g. 1% for
+  // HINDCOPPER where the NSE filing says 60.14%) and "institutions" lumps
+  // FII + DII together. Authoritative ownership comes only from the
+  // official NSE/BSE shareholding pattern (shareholding.json, reconciled by
+  // scripts/ci/screener-reconcile.ts); when no filing row exists the fields
+  // stay null so the UI shows "—" instead of a fabricated 1%.
 
   // fill gaps with derived values
   if (m.bookValue != null && m.bookValue > 0 && m.price > 0 && m.pb == null) {

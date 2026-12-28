@@ -284,8 +284,10 @@ async function curlJson(path: string, referer: string): Promise<unknown | null> 
           '-sS',
           '-L',
           '--compressed',
+          // The edge often stalls; a short cutoff keeps the nightly batch
+          // inside its job window instead of cancelling at 120 minutes.
           '--max-time',
-          '30',
+          '15',
           '-A',
           UA,
           ...API_HEADERS,

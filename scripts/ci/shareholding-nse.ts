@@ -12,9 +12,14 @@
  *                          shareholder count, machine-readable.
  *   3. BSE fallback     -> SHPQNewFormat index (fresh anonymous cookie jar,
  *                          minted per run from bseindia.com) + XBRL attachment.
+ *   4. Screener.in      -> cross-check / fallback; when a datacenter IP gets a
+ *                          403, the same public page is read through the
+ *                          r.jina.ai HTML reader (no cookies/session).
  *
  * BSE and NSE publish the SAME `in-bse-shp` XBRL taxonomy, so one parser
  * handles both. Values are fractions of the total (0.7177 = 71.77%).
+ * A requested batch where every symbol fails now exits 1 instead of silently
+ * leaving a frozen artifact.
  *
  * Cross-check policy
  * ------------------
@@ -71,6 +76,13 @@ const BSE_API = 'https://api.bseindia.com/BseIndiaAPI/api';
 const BSE_SHP_XBRL_DIR = '/XBRLFILES/SHPXBRLDataXML/';
 const SCREENER = 'https://www.screener.in';
 const FINOLOGY = 'https://ticker.finology.in';
+/** Public text/HTML reader used only when Screener blocks datacenter IPs. */
+const READER = 'https://r.jina.ai/';
+
+/** Wrap a URL for the reader proxy; exported for tests. */
+export function readerProxyUrl(url: string): string {
+  return url.startsWith(READER) ? url : `${READER}${url}`;
+}
 
 /** Fields compared between official and Screener values. */
 export const HOLDING_FIELDS = ['promoter', 'fii', 'dii', 'government', 'public'] as const;
@@ -1036,6 +1048,9 @@ export async function httpGet(url: string, options: HttpOptions = {}): Promise<H
 // ---------------------------------------------------------------------------
 
 class NseClient {
+  private consecutiveFailures = 0;
+  private skipped = false;
+
   constructor(
     private readonly timeoutMs: number,
     private readonly xbrlTimeoutMs: number,
@@ -1043,6 +1058,25 @@ class NseClient {
   ) {}
 
   async fetchOfficial(symbol: string, prev?: ShareholdingRow | null): Promise<OfficialShareholding> {
+    // GitHub Actions runners: after a few consecutive NSE failures stop paying
+    // the timeout for every remaining symbol; Screener-via-reader still covers
+    // the whole batch in the same run.
+    if (this.skipped) throw new Error('NSE skipped after repeated network failures');
+    try {
+      const result = await this.fetchOfficialInner(symbol, prev);
+      this.consecutiveFailures = 0;
+      return result;
+    } catch (error) {
+      this.consecutiveFailures += 1;
+      if (this.consecutiveFailures >= 3) {
+        this.skipped = true;
+        console.log('shareholding: NSE unreachable from this network; skipping NSE for remaining symbols');
+      }
+      throw error;
+    }
+  }
+
+  private async fetchOfficialInner(symbol: string, prev?: ShareholdingRow | null): Promise<OfficialShareholding> {
     const url = `${NSE_MASTER}?index=equities&symbol=${encodeURIComponent(symbol)}`;
     const res = await httpGet(url, {
       headers: { Referer: NSE_SHAREHOLDING_PAGE },
@@ -1378,58 +1412,109 @@ export interface ScreenerPage {
   ratios: ScreenerRatios | null;
 }
 
+let readerChain: Promise<void> = Promise.resolve();
+
+/** Serialise reader-proxy requests so concurrency never triggers 429s. */
+function paceReader(gapMs: number): Promise<void> {
+  const run = readerChain.then(() => sleep(gapMs));
+  readerChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+/** Parse a Screener company page already fetched (direct or via reader). */
+export function parseScreenerPage(url: string, html: string): ScreenerPage | null {
+  const parsed = parseScreenerShareholding(html);
+  if (!parsed) return null;
+  return {
+    shareholding: {
+      source: 'Screener.in',
+      url,
+      asOf: parsed.asOf,
+      asOfDate: parsed.asOfDate,
+      promoter: parsed.promoter,
+      fii: parsed.fii,
+      dii: parsed.dii,
+      government: parsed.government,
+      public: parsed.public,
+      shareholders: parsed.shareholders,
+      fiiSeries: parsed.fiiSeries,
+      diiSeries: parsed.diiSeries,
+    },
+    ratios: parseScreenerRatios(html),
+  };
+}
+
 class ScreenerClient {
   private consecutiveBlocks = 0;
   private disabled = false;
+  private readerMode = false;
 
   constructor(
     private readonly timeoutMs: number,
     private readonly enabled: boolean,
+    private readonly readerEnabled = true,
+    private readonly readerGapMs = 1200,
   ) {}
 
   get isDisabled(): boolean {
     return this.disabled;
   }
 
+  get usesReader(): boolean {
+    return this.readerMode;
+  }
+
+  private async fetchViaReader(url: string): Promise<string | null> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) await sleep(Math.min(15_000, 2_000 * attempt));
+      await paceReader(this.readerGapMs);
+      const res = await httpGet(readerProxyUrl(url), {
+        headers: { 'X-Return-Format': 'html', Referer: `${SCREENER}/` },
+        accept: ACCEPT_HTML,
+        timeoutMs: Math.max(this.timeoutMs, 30_000),
+        retries: 0,
+        allowCurl: false,
+      });
+      if (res.status === 200 && res.text && /quarterly-shp|data-table/i.test(res.text)) return res.text;
+      if (res.status !== 0 && res.status !== 429 && res.status < 500) break;
+    }
+    return null;
+  }
+
   async fetch(symbol: string): Promise<ScreenerPage | null> {
     if (!this.enabled || this.disabled) return null;
     const url = `${SCREENER}/company/${encodeURIComponent(symbol)}/consolidated/`;
-    const res = await httpGet(url, {
-      headers: { Referer: `${SCREENER}/` },
-      accept: ACCEPT_HTML,
-      timeoutMs: this.timeoutMs,
-      retries: 0,
-      allowCurl: true,
-    });
-    if (res.status === 403 || res.status === 429 || res.status === 503) {
-      this.consecutiveBlocks += 1;
-      if (this.consecutiveBlocks >= 3) {
-        this.disabled = true;
-        console.log('shareholding: Screener blocked from this network; disabling cross-check for this run');
+    let html: string | null = null;
+
+    if (!this.readerMode) {
+      const res = await httpGet(url, {
+        headers: { Referer: `${SCREENER}/` },
+        accept: ACCEPT_HTML,
+        timeoutMs: this.timeoutMs,
+        retries: 0,
+        allowCurl: true,
+      });
+      if (res.status === 200 && res.text) {
+        this.consecutiveBlocks = 0;
+        html = res.text;
+      } else if (res.status === 403 || res.status === 429 || res.status === 503) {
+        this.consecutiveBlocks += 1;
+        if (this.readerEnabled) {
+          this.readerMode = true;
+          console.log('shareholding: Screener blocked from this network; switching to HTML reader proxy');
+        } else if (this.consecutiveBlocks >= 3) {
+          this.disabled = true;
+          console.log('shareholding: Screener blocked from this network; disabling cross-check for this run');
+        }
+      } else if (res.status >= 400 && res.status < 500) {
+        // 404 etc. — no row for this symbol; do not spend a reader call.
+        return null;
       }
-      return null;
     }
-    if (res.status !== 200 || !res.text) return null;
-    this.consecutiveBlocks = 0;
-    const parsed = parseScreenerShareholding(res.text);
-    if (!parsed) return null;
-    return {
-      shareholding: {
-        source: 'Screener.in',
-        url,
-        asOf: parsed.asOf,
-        asOfDate: parsed.asOfDate,
-        promoter: parsed.promoter,
-        fii: parsed.fii,
-        dii: parsed.dii,
-        government: parsed.government,
-        public: parsed.public,
-        shareholders: parsed.shareholders,
-        fiiSeries: parsed.fiiSeries,
-        diiSeries: parsed.diiSeries,
-      },
-      ratios: parseScreenerRatios(res.text),
-    };
+
+    if (!html && this.readerEnabled) html = await this.fetchViaReader(url);
+    if (!html) return null;
+    return parseScreenerPage(url, html);
   }
 }
 
@@ -1655,7 +1740,9 @@ async function main(): Promise<void> {
   const timeoutMs = Math.max(5_000, numberEnv('SHAREHOLDING_TIMEOUT_MS', 15_000));
   const xbrlTimeoutMs = Math.max(10_000, numberEnv('SHAREHOLDING_XBRL_TIMEOUT_MS', 45_000));
   const force = process.env.SHAREHOLDING_FORCE === '1';
-  const screener = new ScreenerClient(timeoutMs, process.env.SHAREHOLDING_SCREENER !== '0');
+  const readerEnabled = process.env.SHAREHOLDING_READER !== '0';
+  const readerGapMs = Math.max(0, numberEnv('SHAREHOLDING_READER_GAP_MS', 1200));
+  const screener = new ScreenerClient(timeoutMs, process.env.SHAREHOLDING_SCREENER !== '0', readerEnabled, readerGapMs);
   const finology = new FinologyClient(timeoutMs, process.env.SHAREHOLDING_PLEDGE !== '0');
   const bse = process.env.SHAREHOLDING_BSE === '0' ? null : new BseClient(timeoutMs, xbrlTimeoutMs);
   const ctx: CollectContext = {
@@ -1700,8 +1787,15 @@ async function main(): Promise<void> {
     renameSync(tmp, outPath);
   }
   console.log(
-    `shareholding-nse: updated=${updated} failed=${failed} total=${Object.keys(artifact.data).length}${screener.isDisabled ? ' screener=blocked' : ''}`,
+    `shareholding-nse: updated=${updated} failed=${failed} total=${Object.keys(artifact.data).length}${screener.isDisabled ? ' screener=blocked' : ''}${screener.usesReader ? ' screener=reader' : ''}`,
   );
+  // A requested batch that updated nothing is a silent outage (this is how the
+  // artifact stayed frozen at 2026-12-06 while the workflow showed green).
+  // Fail loudly so the release gate / monitor alert fires instead.
+  if (updated === 0 && symbols.length > 0) {
+    console.error(`shareholding-nse: FAILED — all ${symbols.length} requested symbols failed; artifact left unchanged`);
+    process.exitCode = 1;
+  }
 }
 
 const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];

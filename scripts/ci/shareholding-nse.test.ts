@@ -13,8 +13,10 @@ import {
   parseBseShpIndex,
   parseNseDate,
   parseNseMaster,
+  parseScreenerPage,
   parseShareholdingXbrl,
   quarterLabel,
+  readerProxyUrl,
   toNumber,
   type OfficialShareholding,
   type ScreenerShareholding,
@@ -374,6 +376,24 @@ assert.equal(screener.shareholders, 2579099);
 const pledge = parseFinologyPledge(read('finology-pledge-tcs.html'));
 assert.equal(pledge.pledge, 0);
 assert.equal(pledge.asOf, 'Sep 2026');
+
+// The reader proxy path returns the same raw HTML, so the Screener page
+// parser must produce the identical ownership row (this is the GitHub Actions
+// fallback when Screener returns 403 to datacenter IPs).
+const viaReader = parseScreenerPage(
+  'https://www.screener.in/company/TCS/consolidated/',
+  read('screener-shareholding-tcs.html'),
+);
+if (!viaReader) throw new Error('Screener reader HTML should parse');
+assert.equal(viaReader.shareholding.promoter, 71.77);
+assert.equal(viaReader.shareholding.fii, 9.01);
+assert.equal(viaReader.shareholding.asOf, 'Sep 2026');
+assert.equal(viaReader.ratios, null, 'fixture carries only the shareholding table');
+assert.equal(
+  readerProxyUrl('https://www.screener.in/company/TCS/consolidated/'),
+  'https://r.jina.ai/https://www.screener.in/company/TCS/consolidated/',
+);
+assert.equal(readerProxyUrl('https://r.jina.ai/x'), 'https://r.jina.ai/x', 'already wrapped URL is not double-prefixed');
 
 // ---------------------------------------------------------------------------
 // date/number helpers

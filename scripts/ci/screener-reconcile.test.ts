@@ -135,4 +135,45 @@ assert.equal(mgmtAnalysis.stocks.POWERGRID.management?.checks[1]?.label, 'Promot
 assert.equal(mgmtAnalysis.stocks.POWERGRID.management?.score, 90);
 assert.equal(mgmtAnalysis.stocks.POWERGRID.management?.grade, 'A+');
 
+// A symbol with no shareholding row must never keep a Yahoo-proxy 1% figure:
+// HINDCOPPER was absent from shareholding.json (only 290 rows published) so
+// the old Yahoo insiders proxy shipped as "Promoter holding just 1% — weak
+// insider alignment", contradicting the NSE filing's 60.14%. Clear both the
+// metric and every sentence/check derived from it until a row is collected.
+const missingRowAnalysis = {
+  stocks: {
+    HINDCOPPER: {
+      symbol: 'HINDCOPPER',
+      price: 532,
+      metrics: { pe: 25.4, promoterHolding: 1, fiiHolding: 0 } as Record<string, number | null>,
+      opinion: { risks: ['Promoter holding only 1%', 'Elevated leverage (D/E 2.50)'] },
+      management: {
+        score: 78,
+        grade: 'A',
+        thesis: 'Management appears clean: no material litigation in public news, aligned promoter holdings.',
+        founders: [],
+        checks: [
+          { key: 'no-litigation', label: 'No criminal/civil/regulatory action found in public news (45-day window)', severity: 'good' },
+          { key: 'promoter', label: 'Promoter holding just 1% — weak insider alignment', severity: 'warn' },
+        ],
+        cases: [],
+        updatedAt: '2026-12-05T07:47:18.679Z',
+      } as MgmtAnalysis,
+      screener: undefined as { asOf: string; source: string } | undefined,
+    },
+  },
+};
+const cleared = applyScreenerRatios(missingRowAnalysis, { data: {} });
+assert.equal(cleared.updated, 1, 'clearing a legacy proxy counts as a reconciliation update');
+assert.equal(missingRowAnalysis.stocks.HINDCOPPER.metrics?.promoterHolding, null);
+assert.equal(missingRowAnalysis.stocks.HINDCOPPER.metrics?.fiiHolding, null);
+assert.deepEqual(missingRowAnalysis.stocks.HINDCOPPER.opinion?.risks, ['Elevated leverage (D/E 2.50)']);
+assert.deepEqual(
+  missingRowAnalysis.stocks.HINDCOPPER.management?.checks.map((c) => c.key),
+  ['no-litigation'],
+  'stale weak-alignment check removed until the pattern arrives',
+);
+assert.equal(missingRowAnalysis.stocks.HINDCOPPER.management?.score, 84, 'stale -6 penalty restored');
+assert.equal(applyScreenerRatios(missingRowAnalysis, { data: {} }).updated, 0, 'idempotent on re-run');
+
 console.log('screener-reconcile: ok');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mergeCalls, mergeConcallEntries, type ConcallBriefLike } from './concall-merge.ts';
+import { mergeCalls, mergeConcallEntries, normalizeConcallEntry, type ConcallBriefLike } from './concall-merge.ts';
 
 const saCall: ConcallBriefLike = {
   period: 'Oct 2026',
@@ -98,5 +98,23 @@ const aiCall: ConcallBriefLike = {
 const aiMerged = mergeCalls([screenerCall], [aiCall]);
 assert.equal(aiMerged.length, 1);
 assert.equal(aiMerged[0].origin, 'openrouter', 'OpenRouter summary wins over Screener extract');
+
+// A call with no summary (placeholder from a failed PDF read) must never be
+// `latest` — this blocked every concalls cache publish (JPL.latest.summary).
+const placeholder = { ...screenerCall, url: 'https://www.bseindia.com/placeholder.pdf', summary: '' };
+const normalized = normalizeConcallEntry({
+  symbol: 'JPL',
+  name: 'Jindal Poly Films',
+  latest: placeholder,
+  prior: saCall,
+  calls: [placeholder, saCall],
+});
+assert.equal(normalized.latest?.url, saCall.url, 'latest skips empty summaries');
+assert.equal(normalized.calls?.length, 2, 'placeholder stays in calls for its document link');
+const emptyOnly = normalizeConcallEntry({ symbol: 'JPL', latest: placeholder, prior: null, calls: [placeholder] });
+assert.equal(emptyOnly.latest, null, 'no usable summary → latest null, validator passes');
+assert.equal(emptyOnly.prior, null);
+const mergedEmpty = mergeConcallEntries({ symbol: 'JPL', calls: [placeholder], latest: placeholder }, { symbol: 'JPL' });
+assert.equal(mergedEmpty.latest, null, 'merge never promotes an empty placeholder to latest');
 
 console.log('concall-merge.test: all assertions passed');

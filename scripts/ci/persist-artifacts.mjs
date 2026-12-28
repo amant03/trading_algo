@@ -150,6 +150,16 @@ async function unionSignals() {
     return;
   }
   if (!remote?.data) return;
+  // A market-hours run never regenerates signals.json; its checkout copy from
+  // main can be days older than automation-data. If upstream is newer, start
+  // from upstream wholesale so stale local symbols cannot overwrite fresh ones.
+  const lt = Date.parse(local.generatedAt ?? '') || 0;
+  const rt = Date.parse(remote.generatedAt ?? '') || 0;
+  if (rt > lt) {
+    writeFileSync(join(PUBLIC, 'signals.json'), JSON.stringify(remote));
+    console.log(`merge-artifacts: signals.json <- newer upstream snapshot (${remote.symbols ?? Object.keys(remote.data).length} symbols)`);
+    return;
+  }
   const data = local.data ?? {};
   let addedSyms = 0;
   let addedSigs = 0;
@@ -194,6 +204,9 @@ async function unionDependencies() {
   }
   local.data = data;
   local.coverage = Object.values(data).filter((d) => (d?.suppliers?.length || 0) + (d?.customers?.length || 0) > 0).length;
+  // The merge itself is a fresh published state; leaving main's old
+  // generatedAt made the weekly deep refresh show up as 11 days stale.
+  local.generatedAt = new Date().toISOString();
   if (remote.engineVersion && (!local.engineVersion || remote.engineVersion > local.engineVersion)) {
     local.engineVersion = remote.engineVersion;
   } else if (!local.engineVersion) {
@@ -306,7 +319,9 @@ function mergeConcallEntry(prev, next) {
     : [b.latest, b.prior].filter((c) => c && c.url);
   const calls = mergeConcallCalls(prevCalls, nextCalls);
   const usable = (c) => Boolean(c?.summary && String(c.summary).trim().length >= 40);
-  const latest = calls.find(usable) ?? calls[0] ?? null;
+  // Only a call with a real summary can be the lead brief; placeholder calls
+  // stay in `calls` and never trip the validator with an empty latest.summary.
+  const latest = calls.find(usable) ?? null;
   const prior = latest ? calls.find((c) => c !== latest && usable(c)) ?? calls.find((c) => c !== latest) ?? null : null;
   const pickVal = (x, y) => {
     if (x !== undefined && x !== null && !(Array.isArray(x) && x.length === 0)) return x;

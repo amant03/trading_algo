@@ -338,9 +338,16 @@ Environment variables:
 | `SHAREHOLDING_XBRL_TIMEOUT_MS`       | `45000` | XBRL download                                      |
 | `SHAREHOLDING_CONFLICT_TOLERANCE_PP` | `0.1`   | conflict threshold                                 |
 | `SHAREHOLDING_SCREENER`              | `1`     | set `0` to skip Screener entirely                  |
+| `SHAREHOLDING_READER`                | `1`     | when Screener returns 403 to a datacenter IP, fetch the same page through `r.jina.ai` with `X-Return-Format: html` |
+| `SHAREHOLDING_READER_GAP_MS`         | `1200`  | serialised pacing between reader-proxy requests    |
 | `SHAREHOLDING_PLEDGE`                | `1`     | set `0` to skip Finology                           |
 | `SHAREHOLDING_BSE`                   | `1`     | set `0` to skip BSE fallback                       |
 | `SHAREHOLDING_FORCE`                 | `0`     | `1` bypasses the quarter cache                     |
+
+If every requested symbol fails the collector exits 1 instead of silently
+leaving the artifact unchanged. The nightly `automation.yml` pre-stages the
+latest published `shareholding.json` (rollback guard) so market-hours runs can
+never force-push an older main-branch copy over the refreshed artifact.
 
 ## GitHub Actions integration
 

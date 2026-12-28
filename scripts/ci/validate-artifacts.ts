@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { auditOwnership } from './audit-ownership.ts';
 
 export type Severity = 'error' | 'warning';
 
@@ -1263,6 +1264,7 @@ export function validateDocument(file: string, data: unknown): Issue[] {
 
 export function validateArtifactSet(root: string, options: { allowMissing?: boolean } = {}): Report {
   const files: FileResult[] = [];
+  const parsed = new Map<string, unknown>();
 
   for (const spec of SPECS) {
     const path = join(root, spec.file);
@@ -1290,7 +1292,20 @@ export function validateArtifactSet(root: string, options: { allowMissing?: bool
     }
 
     const records = spec.validate(data, spec.file, issues);
+    parsed.set(spec.file, data);
     files.push({ file: spec.file, present: true, bytes, records, issues });
+  }
+
+  // Cross-artifact gate: promoter/FII holdings and every management/opinion
+  // sentence derived from them must agree with the shareholding pattern, and
+  // a stock with no pattern row must not publish a legacy quote-feed proxy.
+  const analysisFile = files.find((file) => file.file === 'analysis.json');
+  if (analysisFile && parsed.has('analysis.json') && parsed.has('shareholding.json')) {
+    for (const finding of auditOwnership(parsed.get('analysis.json'), parsed.get('shareholding.json'))) {
+      analysisFile.issues.push(
+        error('analysis.json', `ownership-${finding.kind}`, `${finding.symbol}: ${finding.message}`),
+      );
+    }
   }
 
   const errors = files.reduce((total, file) => total + file.issues.filter((issue) => issue.severity === 'error').length, 0);
