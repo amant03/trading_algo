@@ -1295,7 +1295,7 @@ export function validateDocument(file: string, data: unknown): Issue[] {
   return issues;
 }
 
-export function validateArtifactSet(root: string, options: { allowMissing?: boolean } = {}): Report {
+export function validateArtifactSet(root: string, options: { allowMissing?: boolean; skipOwnership?: boolean } = {}): Report {
   const files: FileResult[] = [];
   const parsed = new Map<string, unknown>();
 
@@ -1333,7 +1333,7 @@ export function validateArtifactSet(root: string, options: { allowMissing?: bool
   // sentence derived from them must agree with the shareholding pattern, and
   // a stock with no pattern row must not publish a legacy quote-feed proxy.
   const analysisFile = files.find((file) => file.file === 'analysis.json');
-  if (analysisFile && parsed.has('analysis.json') && parsed.has('shareholding.json')) {
+  if (!options.skipOwnership && analysisFile && parsed.has('analysis.json') && parsed.has('shareholding.json')) {
     for (const finding of auditOwnership(parsed.get('analysis.json'), parsed.get('shareholding.json'))) {
       analysisFile.issues.push(
         error('analysis.json', `ownership-${finding.kind}`, `${finding.symbol}: ${finding.message}`),
@@ -1365,9 +1365,10 @@ function main(): void {
   const root = resolve(readArg('--root') ?? 'frontend/public');
   const reportPath = resolve(readArg('--report') ?? 'reports/artifact-validation.json');
   const allowMissing = process.argv.includes('--allow-missing');
+  const skipOwnership = process.argv.includes('--skip-ownership');
   const json = process.argv.includes('--json');
 
-  const report = validateArtifactSet(root, { allowMissing });
+  const report = validateArtifactSet(root, { allowMissing, skipOwnership });
 
   mkdirSync(dirname(reportPath), { recursive: true });
   writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);

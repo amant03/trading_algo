@@ -43,7 +43,7 @@ jobs:
       - name: Pre-stage published inputs
         run: |
           mkdir -p frontend/public
-          for f in universe.json analysis.json news.json signals.json tv-map.json coverage.json fills.json sectors.json; do
+          for f in universe.json analysis.json shareholding.json news.json signals.json tv-map.json coverage.json fills.json sectors.json; do
             tmp=$(mktemp)
             if curl --retry 3 --retry-all-errors -fsSL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" -o "$tmp"; then
               mv "$tmp" "frontend/public/$f"

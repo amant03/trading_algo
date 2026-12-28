@@ -187,12 +187,26 @@ function runRepoChecks() {
   });
 
   const localReport = join(OUT_DIR, 'artifact-validation-local.json');
+  // Validate the published automation-data artifacts when the workflow
+  // checked them out; main's tracked frontend/public copies are intentionally
+  // stale and do not carry the full shareholding book, so cross-artifact
+  // ownership checks only make sense against published data.
+  const publishedRoot = join(ROOT, 'published', 'frontend', 'public');
+  const hasPublished = existsSync(join(publishedRoot, 'analysis.json'));
   runCommand({
     id: 'artifacts-local',
-    label: 'Local artifact validation (scripts/ci/validate-artifacts.ts)',
+    label: hasPublished
+      ? 'Published artifact validation (scripts/ci/validate-artifacts.ts)'
+      : 'Local artifact validation (scripts/ci/validate-artifacts.ts)',
     category: 'Data',
     command: process.execPath,
-    args: [join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(ROOT, 'scripts', 'ci', 'validate-artifacts.ts'), '--report', localReport],
+    args: [
+      join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+      join(ROOT, 'scripts', 'ci', 'validate-artifacts.ts'),
+      '--report',
+      localReport,
+      ...(hasPublished ? ['--root', publishedRoot] : ['--skip-ownership']),
+    ],
     timeoutMs: 300_000,
     parse: () => {
       if (!existsSync(localReport)) return undefined;
