@@ -16,45 +16,69 @@ import type {
 const DEPENDENCY_URLS = [
   '/dependencies.json',
   '/data/dependencies.json',
-  '/data/dependencies.json',
 ];
 
 const DEP_CACHE_PREFIX = 'tradealgo.dep.live.v2';
 
-let depFile: DepFile | null = null;
-let depPromise: Promise<DepFile | null> | null = null;
+const depFileCache = new Map<string, DepFile | null>();
+const depPromiseCache = new Map<string, Promise<DepFile | null>>();
 
-async function loadDepFile(): Promise<DepFile | null> {
-  if (depFile) return depFile;
-  if (depPromise) return depPromise;
+function depFileKey(symbol: string): string {
+  return symbol.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+}
+
+async function fetchDepFile(url: string): Promise<DepFile | null> {
+  try {
+    const res = await fetchWithTimeout(url, { cache: 'no-store' }, 8000);
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') ?? '';
+    if (ct.includes('text/html')) return null;
+    const json = (await res.json()) as DepFile;
+    if (!json?.data || Object.keys(json.data).length === 0) return null;
+    return json;
+  } catch {
+    return null;
+  }
+}
+
+async function loadDepFile(symbol: string): Promise<DepFile | null> {
+  const cacheKey = symbol.toUpperCase();
+  if (depFileCache.has(cacheKey)) return depFileCache.get(cacheKey) ?? null;
+  const pending = depPromiseCache.get(cacheKey);
+  if (pending) return pending;
   const p = (async () => {
-    // The bundled copy committed on main lags the automation-data branch
-    // (and vice versa right after a data landing). Fetch every source and
-    // keep the freshest by generatedAt — never prefer stale bundled data
-    // over a newer published map just because it is first in line.
-    const results = await Promise.allSettled(DEPENDENCY_URLS.map(async (url) => {
-      const res = await fetchWithTimeout(url, { cache: 'no-store' }, url.startsWith('/') ? 8000 : 12000);
-      if (!res.ok) throw new Error(url);
-      const ct = res.headers.get('content-type') ?? '';
-      if (ct.includes('text/html')) throw new Error(url);
-      const json = (await res.json()) as DepFile;
-      if (!json?.data || Object.keys(json.data).length === 0) throw new Error(url);
-      return json;
-    }));
+    // New publication path: one small per-symbol file (served from the
+    // automation-data branch via /data/sc/{SYMBOL}.json). Fall back to the
+    // monolithic store for local dev or symbols not split yet.
+    const key = depFileKey(symbol);
+    const perSymbol = await Promise.allSettled([
+      fetchDepFile(`/data/sc/${key}.json`),
+      fetchDepFile(`/sc/${key}.json`),
+    ]);
+    const direct = perSymbol
+      .map((r) => (r.status === 'fulfilled' ? r.value : null))
+      .find((f): f is DepFile => Boolean(f && Object.keys(f.data ?? {}).length > 0));
+    if (direct) {
+      depFileCache.set(cacheKey, direct);
+      return direct;
+    }
+    // Legacy/fallback: bundled copy lags automation-data right after a data
+    // landing; fetch every source and keep the freshest by generatedAt.
+    const results = await Promise.allSettled(DEPENDENCY_URLS.map((url) => fetchDepFile(url)));
     let best: DepFile | null = null;
     let bestAt = -1;
     for (const r of results) {
-      if (r.status !== 'fulfilled') continue;
+      if (r.status !== 'fulfilled' || !r.value) continue;
       const t = Date.parse(r.value.generatedAt ?? '');
       const at = Number.isFinite(t) ? t : 0;
       if (!best || at > bestAt) { best = r.value; bestAt = at; }
     }
-    depFile = best;
+    depFileCache.set(cacheKey, best);
     return best;
   })();
-  depPromise = p;
+  depPromiseCache.set(cacheKey, p);
   const result = await p;
-  if (!result && depPromise === p) depPromise = null;
+  if (!result) depPromiseCache.delete(cacheKey);
   return result;
 }
 
@@ -750,8 +774,9 @@ export default function DependenciesPanel({
   name?: string | null;
   marketCap: number | null;
 }) {
-  const [file, setFile] = useState<DepFile | null>(depFile);
-  const [entry, setEntry] = useState<DepEntry | null>(() => pickEntry(depFile, symbol));
+  const initialFile = depFileCache.get(symbol.toUpperCase()) ?? null;
+  const [file, setFile] = useState<DepFile | null>(initialFile);
+  const [entry, setEntry] = useState<DepEntry | null>(() => pickEntry(initialFile, symbol));
   const [live, setLive] = useState<DepEntry | null>(() => {
     try {
       const raw = sessionStorage.getItem(`${DEP_CACHE_PREFIX}:${symbol}`);
@@ -760,7 +785,7 @@ export default function DependenciesPanel({
       return null;
     }
   });
-  const [ready, setReady] = useState(Boolean(depFile));
+  const [ready, setReady] = useState(Boolean(initialFile));
   const [loadState, setLoadState] = useState<'idle' | 'busy'>('idle');
   const [loadRound, setLoadRound] = useState(0);
   const [looked, setLooked] = useState(false);
@@ -780,7 +805,8 @@ export default function DependenciesPanel({
 
   useEffect(() => {
     let alive = true;
-    loadDepFile().then((f) => {
+    setReady(false);
+    loadDepFile(symbol).then((f) => {
       if (!alive) return;
       setFile(f);
       setEntry(pickEntry(f, symbol));

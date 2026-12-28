@@ -2438,6 +2438,21 @@ function saveStore(data: Record<string, DepEntry>, coveredLen: number, floorCr: 
     data,
   };
   writeFileSync(OUT_FILE, JSON.stringify(out));
+  // The UI only needs one symbol. Alongside the monolithic store, publish
+  // per-symbol files so the supply-chain page does not download ~50 MB just
+  // to show one stock. Files live on automation-data and are served through
+  // the existing /data/* rewrite as /data/sc/{SYMBOL}.json.
+  if (OUT_FILE === DEFAULT_OUT_FILE) {
+    const dir = join(process.cwd(), 'frontend', 'public', 'sc');
+    mkdirSync(dir, { recursive: true });
+    for (const [sym, entry] of Object.entries(data)) {
+      const key = sym.replace(/[^A-Za-z0-9]/g, '_');
+      writeFileSync(
+        join(dir, `${key}.json`),
+        JSON.stringify({ ...out, data: { [sym]: entry } }),
+      );
+    }
+  }
 }
 
 async function main(): Promise<void> {
