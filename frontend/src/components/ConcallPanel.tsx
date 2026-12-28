@@ -16,7 +16,6 @@ function urlsFor(symbol: string): string[] {
   const file = `${encodeURIComponent(symbol)}.json`;
   return [
     `/data/cc/${file}`,
-    `/data/cc/${file}`,
     `/cc/${file}`,
   ];
 }
@@ -26,19 +25,63 @@ function hasRead(entry: ConcallEntry | null): boolean {
   return orderedUsableCalls(callsOf(entry)).length > 0;
 }
 
-async function storedConcall(key: string): Promise<ConcallEntry | null> {
-  for (const url of urlsFor(key)) {
-    try {
-      const res = await fetchWithTimeout(url, { cache: 'no-store' }, 12000);
-      if (!res.ok) continue;
-      const ct = res.headers.get('content-type') ?? '';
-      if (ct.includes('text/html')) continue;
-      const json = (await res.json()) as ConcallEntry;
-      if (!json || json.symbol !== key) continue;
-      return json;
-    } catch { /* next source */ }
+/** Richer summary wins for the same quarter: official/Quartr/AI sections with
+ *  more points beat an old extractive PDF read. */
+function callRichness(call: ConcallBrief): number {
+  const origin = call.origin ?? call.source;
+  let score = origin === 'stockanalysis' ? 5000 : origin === 'openrouter' || origin === 'ai' ? 4000 : 0;
+  const sections = call.sections ?? [];
+  score += sections.length * 100;
+  score += sections.reduce((sum, section) => sum + (section.points?.length ?? 0), 0) * 10;
+  score += Math.min(500, (call.summary ?? '').length);
+  return score;
+}
+
+function entryRichness(entry: ConcallEntry): number {
+  const calls = orderedUsableCalls(callsOf(entry));
+  return calls.reduce((sum, call) => sum + callRichness(call), 0) + calls.length * 10;
+}
+
+/** Prefer the freshest quarter; for the same quarter prefer the richer read.
+ *  `/data/cc` (automation-data) and `/cc` (bundled fallback) can differ while
+ *  a data job is still running, and a stale copy must not hide a real summary. */
+function preferEntry(a: ConcallEntry, b: ConcallEntry): ConcallEntry {
+  const la = orderedUsableCalls(callsOf(a))[0];
+  const lb = orderedUsableCalls(callsOf(b))[0];
+  if (!la) return lb ? b : a;
+  if (!lb) return a;
+  const ta = callTime(la);
+  const tb = callTime(lb);
+  const sameQuarter =
+    (la.period && lb.period && la.period.trim().toLowerCase() === lb.period.trim().toLowerCase())
+    || (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) <= 12 * 86_400_000);
+  if (!sameQuarter) return (Number.isFinite(tb) ? tb : 0) > (Number.isFinite(ta) ? ta : 0) ? b : a;
+  const ra = entryRichness(a);
+  const rb = entryRichness(b);
+  if (ra !== rb) return rb > ra ? b : a;
+  return callsOf(b).length > callsOf(a).length ? b : a;
+}
+
+async function fetchStoredConcall(key: string, url: string): Promise<ConcallEntry | null> {
+  try {
+    const res = await fetchWithTimeout(url, { cache: 'no-store' }, 12000);
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') ?? '';
+    if (ct.includes('text/html')) return null;
+    const json = (await res.json()) as ConcallEntry;
+    if (!json || json.symbol !== key) return null;
+    return json;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+async function storedConcall(key: string): Promise<ConcallEntry | null> {
+  const urls = [...new Set(urlsFor(key))];
+  const rows = await Promise.all(urls.map((url) => fetchStoredConcall(key, url)));
+  const valid = rows.filter((row): row is ConcallEntry => Boolean(row));
+  if (!valid.length) return null;
+  return valid.reduce((best, row) => preferEntry(best, row));
 }
 
 async function liveConcall(key: string): Promise<ConcallEntry | null> {
