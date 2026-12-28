@@ -7,6 +7,12 @@
  * values for the refreshed batch. The same rows carry promoter/FII holdings,
  * which overwrite the quote feed's insiders/institutions proxy (0 for Lupin
  * despite a 46.84% pattern promoter stake).
+ *
+ * Stocks with no shareholding row are cleared to null: the only prior source
+ * for those fields was Yahoo's insiders/institutions proxy (HINDCOPPER showed
+ * "Promoter holding just 1%" while its NSE filing reports 60.14%). Leaving the
+ * proxy in place makes the management panel lie; null renders as "—" until a
+ * filing row is collected.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -144,6 +150,30 @@ export function applyScreenerRatios(
       symbols.push(symbol);
     }
   }
+
+  // No shareholding row: clear every legacy Yahoo-proxy holding and remove the
+  // promoter check/risk lines derived from it. This is what made HINDCOPPER,
+  // TCS, RELIANCE etc. claim "Promoter holding just 1%" while the real pattern
+  // was missing from the artifact.
+  const shareRows = shareholding.data ?? {};
+  for (const [symbol, stock] of Object.entries(analysis.stocks ?? {})) {
+    if (Object.prototype.hasOwnProperty.call(shareRows, symbol)) continue;
+    const metrics = (stock.metrics ??= {});
+    let touched = false;
+    for (const key of ['promoterHolding', 'fiiHolding'] as const) {
+      if (metrics[key] != null) {
+        metrics[key] = null;
+        touched = true;
+      }
+    }
+    if (syncPromoterRisk(stock, null)) touched = true;
+    if (syncManagementPromoter(stock.management, null)) touched = true;
+    if (touched) {
+      updated += 1;
+      symbols.push(symbol);
+    }
+  }
+
   analysis.screenerReconciledAt = new Date().toISOString();
   return { updated, symbols };
 }

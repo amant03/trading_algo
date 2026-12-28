@@ -64,8 +64,14 @@ jobs:
           cp frontend/public/coverage.json /tmp/covpub/coverage.json
           cp frontend/public/fills.json /tmp/covpub/fills.json
           cp frontend/public/sectors.json /tmp/covpub/sectors.json
-          git fetch origin automation-data || true
-          git checkout -B automation-data origin/automation-data 2>/dev/null || git checkout -B automation-data
+          # Discard generated artifacts/reports before switching to the data
+          # branch: untracked frontend/public files made `git checkout -B
+          # automation-data` abort every week (publish failed after 3 tries).
+          git reset --hard HEAD >/dev/null 2>&1 || true
+          git clean -fdx >/dev/null 2>&1 || true
+          git fetch origin automation-data
+          git checkout -B automation-data origin/automation-data
+          mkdir -p frontend/public
           cp /tmp/covpub/coverage.json frontend/public/coverage.json
           cp /tmp/covpub/fills.json frontend/public/fills.json
           cp /tmp/covpub/sectors.json frontend/public/sectors.json

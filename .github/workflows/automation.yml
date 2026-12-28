@@ -101,6 +101,28 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # Rollback guard: every artifact `git add`-ed by the force-push commit
+      # step must start from the latest automation-data copy, not main's stale
+      # checkout. Market-hours runs (MODE=news) do not regenerate these files;
+      # without this guard they force-pushed main's old copies over the freshly
+      # built automation-data versions every day (shareholding.json was stuck
+      # at 2026-12-06 / 290 rows, signals.json and snapshot.json at 2026-12-05,
+      # which is why 657 stocks kept "Promoter holding just 1%").
+      - name: Pre-stage published artifacts (rollback guard)
+        run: |
+          mkdir -p frontend/public
+          for f in snapshot.json signals.json shareholding.json tv-rank.json chart-patterns.json data-health.json; do
+            tmp=$(mktemp)
+            if curl --retry 3 --retry-all-errors -fsSL \
+              "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "$tmp"; then
+              mv "$tmp" "frontend/public/$f"
+            else
+              rm -f "$tmp"
+              echo "no previous $f — first run"
+            fi
+          done
+
       # Technical + techno-fundamental lenses. Scrapes in.tradingview.com
       # (India scanner) and falls back to the global scanner. Runs on every
       # automation, market-hours and nightly, and publishes
@@ -357,17 +379,20 @@ jobs:
 
       # Official NSE/BSE shareholding + Screener cross-check + Finology pledge.
       # NSE XBRL is primary; BSE SHPQNewFormat is the fallback for BSE-only
-      # scrips. Screener is a cross-check (403 on datacenter IPs, so it is
-      # skipped after three blocks). Finology supplies promoter pledge only.
+      # scrips. When Screener blocks datacenter IPs (403), the collector falls
+      # back to the public HTML reader proxy so the nightly batch still grows.
+      # Finology supplies promoter pledge only.
       - name: Refresh shareholding + pledge (official)
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding-nse.ts
         env:
-          SHAREHOLDING_BATCH: '60'
+          SHAREHOLDING_BATCH: '200'
           SHAREHOLDING_CONCURRENCY: '2'
           SHAREHOLDING_STALE_DAYS: '14'
           SHAREHOLDING_GAP_MS: '300'
           SHAREHOLDING_SCREENER: '1'
+          SHAREHOLDING_READER: '1'
+          SHAREHOLDING_READER_GAP_MS: '1200'
           SHAREHOLDING_PLEDGE: '1'
           SHAREHOLDING_BSE: '1'
 
@@ -383,6 +408,12 @@ jobs:
       - name: Generate management analysis
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/management.ts
+
+      # Fail fast if any promoter label/risk still contradicts the pattern or
+      # uses a cleared quote-feed proxy (same gate as validate-artifacts).
+      - name: Audit ownership consistency (promoter vs shareholding)
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-ownership.ts --root frontend/public --out reports/ownership-audit.md
 
       # Per-stock news (Google News, X/Twitter, publisher feeds) and sector news
       # are refreshed hourly by the dedicated .github/workflows/news-scrape.yml

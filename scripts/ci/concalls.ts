@@ -39,7 +39,7 @@ import { join } from 'path';
 // those machines, so every company page came back empty. Force IPv4.
 dns.setDefaultResultOrder('ipv4first');
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
-import { mergeConcallEntries } from './concall-merge.ts';
+import { mergeConcallEntries, normalizeConcallEntry } from './concall-merge.ts';
 import {
   isFilingError,
   loosenSlides,
@@ -369,6 +369,12 @@ function loadStore(): Store | null {
   try {
     const raw = JSON.parse(readFileSync(OUT_FILE, 'utf8')) as Store;
     if (!raw?.data) return null;
+    // Heal legacy/bad entries: a placeholder call with an empty summary must
+    // never stay as `latest` (validate-artifacts rejects it and blocks every
+    // publish until the symbol happens to be re-read).
+    for (const [sym, entry] of Object.entries(raw.data)) {
+      raw.data[sym] = normalizeConcallEntry(entry) as ConcallEntry;
+    }
     return raw;
   } catch {
     return null;
@@ -428,6 +434,9 @@ function ignoreTokens(name: string, symbol: string): string[] {
 
 function writeOutputs(store: Store): void {
   mkdirSync(CC_DIR, { recursive: true });
+  for (const [sym, entry] of Object.entries(store.data)) {
+    store.data[sym] = normalizeConcallEntry(entry) as ConcallEntry;
+  }
   writeFileSync(OUT_FILE, JSON.stringify(store));
   for (const [sym, entry] of Object.entries(store.data)) {
     const body = JSON.stringify({ generatedAt: store.generatedAt, ...entry });

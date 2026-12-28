@@ -7,21 +7,20 @@ import { openPage, expectHealthy, bodyText } from './helpers';
  * Screener tabs, login form behaviour, protected-route handling, 404.
  */
 
-test('search box finds RELIANCE and opens its stock page in a new tab', async ({ page }, testInfo) => {
+test('search box finds RELIANCE and opens its stock page', async ({ page }, testInfo) => {
   const issues = await openPage(page, '/');
   const input = page.getByPlaceholder(/Search a company|Search stocks/i).first();
   await input.waitFor({ timeout: 20_000 });
   await input.fill('reliance');
   const option = page.getByRole('option').filter({ hasText: 'RELIANCE' }).first();
   await expect(option, 'RELIANCE search suggestion should appear').toBeVisible({ timeout: 15_000 });
-  const [stockTab] = await Promise.all([
-    page.waitForEvent('popup', { timeout: 15_000 }),
-    option.click(),
-  ]);
-  await stockTab.waitForURL(/\/stock\/RELIANCE/, { timeout: 15_000 });
-  await stockTab.waitForLoadState('domcontentloaded');
-  expect(page.url(), 'the page that opened the stock must stay put').not.toContain('/stock/');
-  await stockTab.close();
+  // StockSearch deliberately navigates in the same tab (popup tabs get hidden
+  // behind the current one on mobile). The old test waited for a popup and
+  // failed every daily run even though search worked.
+  await option.click();
+  await page.waitForURL(/\/stock\/RELIANCE/, { timeout: 15_000 });
+  await page.waitForLoadState('domcontentloaded');
+  expect(page.url()).toContain('/stock/RELIANCE');
   await page.waitForTimeout(1_000);
   await expectHealthy(page, issues, 'search flow', testInfo);
 });

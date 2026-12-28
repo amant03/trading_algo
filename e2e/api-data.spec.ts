@@ -97,9 +97,12 @@ test('artifacts: every published JSON validates and is fresh', async ({ request 
   const files = [...SPECS.map((s) => s.file), ...EXTRA_FILES];
 
   for (const file of files) {
-    const { status, body, text } = await fetchJson(request, `/${file}`, { retry5xx: false });
+    // The live UI reads artifacts through /data/* (Vercel rewrite -> raw
+    // automation-data). Root static copies change only on deploy and can be
+    // days behind, which previously failed this check with false staleness.
+    const { status, body, text } = await fetchJson(request, `/data/${file}`, { retry5xx: false });
     if (status >= 400) {
-      failures.push(`${file}: HTTP ${status} on the deployed site`);
+      failures.push(`${file}: HTTP ${status} on the deployed site (/data/${file})`);
       continue;
     }
     if (body === null) {
@@ -134,8 +137,8 @@ test('artifacts: every published JSON validates and is fresh', async ({ request 
 
 test('logic: snapshot and analysis prices agree for the same symbols', async ({ request }, testInfo) => {
   const [snap, ana] = await Promise.all([
-    fetchJson(request, '/snapshot.json', { retry5xx: false }),
-    fetchJson(request, '/analysis.json', { retry5xx: false }),
+    fetchJson(request, '/data/snapshot.json', { retry5xx: false }),
+    fetchJson(request, '/data/analysis.json', { retry5xx: false }),
   ]);
   expect(snap.status).toBe(200);
   expect(ana.status).toBe(200);
@@ -167,8 +170,8 @@ test('logic: snapshot and analysis prices agree for the same symbols', async ({ 
 
 test('logic: analysis coverage is contained in the universe', async ({ request }, testInfo) => {
   const [ana, uni] = await Promise.all([
-    fetchJson(request, '/analysis.json', { retry5xx: false }),
-    fetchJson(request, '/universe.json', { retry5xx: false }),
+    fetchJson(request, '/data/analysis.json', { retry5xx: false }),
+    fetchJson(request, '/data/universe.json', { retry5xx: false }),
   ]);
   expect(ana.status).toBe(200);
   expect(uni.status).toBe(200);
@@ -183,7 +186,7 @@ test('logic: analysis coverage is contained in the universe', async ({ request }
 });
 
 test('logic: snapshot movers are sorted and changes add up', async ({ request }) => {
-  const { status, body } = await fetchJson(request, '/snapshot.json', { retry5xx: false });
+  const { status, body } = await fetchJson(request, '/data/snapshot.json', { retry5xx: false });
   expect(status).toBe(200);
   const overview = (body as { overview?: Record<string, unknown> })?.overview ?? {};
   interface Row { symbol?: string; price?: number; prevClose?: number; change?: number; changePct?: number }

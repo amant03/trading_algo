@@ -172,6 +172,26 @@ function usableSummary(call: ConcallBriefLike | null | undefined): boolean {
 }
 
 /**
+ * Keep `latest`/`prior` aligned with `calls`: only a call with a real summary
+ * can be the lead brief (validate-artifacts requires latest.summary). Empty
+ * placeholder calls stay in `calls` for document links, never as latest.
+ */
+export function normalizeConcallEntry<T extends ConcallEntryLike>(entry: T): T {
+  const calls = entry.calls?.length
+    ? entry.calls
+    : [entry.latest, entry.prior].filter((c): c is ConcallBriefLike => Boolean(c?.url));
+  const latest = calls.find((c) => usableSummary(c)) ?? null;
+  const prior = latest
+    ? calls.find((c) => c !== latest && usableSummary(c)) ?? calls.find((c) => c !== latest) ?? null
+    : null;
+  const normalized = { ...entry, calls, latest, prior };
+  if (latest && !usableSummary(entry.latest)) {
+    normalized.readAt = entry.readAt ?? new Date().toISOString();
+  }
+  return normalized;
+}
+
+/**
  * Merge a previous entry and a fresh read into one ConcallEntry.
  * Calls are unioned by quarter with the richer source winning; metadata
  * (annual report, rating, announcements, quarterly deck) prefers whichever
@@ -186,7 +206,7 @@ export function mergeConcallEntries(
   const prevCalls = a.calls?.length ? a.calls : [a.latest, a.prior].filter((c): c is ConcallBriefLike => Boolean(c?.url));
   const nextCalls = b.calls?.length ? b.calls : [b.latest, b.prior].filter((c): c is ConcallBriefLike => Boolean(c?.url));
   const calls = mergeCalls(prevCalls, nextCalls);
-  const latest = calls.find((c) => usableSummary(c)) ?? calls[0] ?? null;
+  const latest = calls.find((c) => usableSummary(c)) ?? null;
   const prior = latest ? calls.find((c) => c !== latest && usableSummary(c)) ?? calls.find((c) => c !== latest) ?? null : null;
   const pick = <T,>(x: T | null | undefined, y: T | null | undefined): T | null => {
     if (x != null && !(Array.isArray(x) && x.length === 0)) return x as T;
