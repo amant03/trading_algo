@@ -2,16 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { fmt, fmtPct } from '../format';
 import { classifySentiment } from '../lib/sentiment';
-import { analystRating, technicalRatingFromRow, type TechnicalRating, type AnalystRating } from '../lib/ratings';
+import { analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
 import GlobalLens from './GlobalLens';
 import { PatternStrip } from './PatternPlan';
 import { pickBestMatch, useSymbolPatterns } from '../lib/chartPatterns';
 import CreditRatingGauge from './CreditRatingGauge';
 import OverallScore from './OverallScore';
-import { peekTechRows, loadTech } from '../lib/screenData';
-import type { TechRow } from '../lib/lenses';
-import { loadSectorAnalysis, peekSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
-import { buildOverallBreakdown } from '../lib/overallRanking';
+import { useInsightScores } from '../lib/useInsightScores';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -103,42 +100,10 @@ export default function StockInsights({
   headlines,
   onOpenTab,
 }: Props) {
-  const [techRows, setTechRows] = useState<TechRow[]>(() => peekTechRows() ?? []);
-  const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(() => peekSectorAnalysis());
-  const [inputsReady, setInputsReady] = useState(
-    () => peekTechRows() !== null && peekSectorAnalysis() !== null,
-  );
-  useEffect(() => {
-    let live = true;
-    Promise.allSettled([
-      loadTech().then((data) => {
-        if (live) setTechRows(data.rows ?? []);
-      }),
-      loadSectorAnalysis().then((data) => {
-        if (live) setSectorAnalysis(data);
-      }),
-    ]).then(() => {
-      // Render only once both published inputs have settled (or cached rows
-      // exist), so the gauge cannot show a partial score and then change.
-      if (live) setInputsReady(true);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  const marketTech = useMemo(() => {
-    const key = symbol.trim().toUpperCase();
-    return techRows.find((row) => row.symbol.trim().toUpperCase() === key) ?? null;
-  }, [techRows, symbol]);
-  const techRating = useMemo(() => technicalRatingFromRow(marketTech), [marketTech]);
+  const { ready: inputsReady, techRating, breakdown } = useInsightScores(symbol, analysis, headlines);
   const techTrend = tech?.verdict.trend ?? null;
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
   const action = useMemo(() => actionOf(techRating, anRating, analysis), [techRating, anRating, analysis]);
-  const breakdown = useMemo(
-    () => buildOverallBreakdown({ symbol, analysis, techRow: marketTech, sectorAnalysis, newsArticles: headlines }),
-    [symbol, analysis, marketTech, sectorAnalysis, headlines],
-  );
   const { matches: patternMatches } = useSymbolPatterns(symbol);
   const bestPattern = pickBestMatch(patternMatches);
 

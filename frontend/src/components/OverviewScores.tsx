@@ -1,0 +1,123 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { fmt } from '../format';
+import type { NewsArticle, StockAnalysis } from '../types';
+import { buildScoreParts, ScoreWhyModal, type WhyKind } from './OverallScore';
+import { useInsightScores } from '../lib/useInsightScores';
+import {
+  grahamNumberFrom,
+  insightComparisonUrl,
+  overallScoreLabel,
+  scoreReadout,
+  weightedOverallScore,
+} from '../lib/insightScore';
+
+interface Props {
+  symbol: string;
+  analysis: StockAnalysis;
+  headlines: NewsArticle[];
+  technicalTrend: string | null;
+  price: number | null;
+}
+
+function toneOf(score: number | null): 'up' | 'down' | 'amber' {
+  if (score == null) return 'amber';
+  if (score >= 58) return 'up';
+  if (score >= 45) return 'amber';
+  return 'down';
+}
+
+export default function OverviewScores({ symbol, analysis, headlines, technicalTrend, price }: Props) {
+  const { ready, techRating, breakdown } = useInsightScores(symbol, analysis, headlines);
+  const [why, setWhy] = useState<WhyKind | null>(null);
+
+  const fundamentalNote = `${analysis.verdict.rating} · ${analysis.verdict.grade}`;
+  const parts = useMemo(
+    () => buildScoreParts({
+      technicalScore: breakdown.technical,
+      technicalNote: techRating.label,
+      fundamentalScore: breakdown.fundamental,
+      fundamentalNote,
+      newsScore: breakdown.news,
+      guidanceScore: breakdown.guidance,
+      guidanceNote: breakdown.guidanceNote,
+      creditScore: breakdown.credit,
+      creditNote: breakdown.creditNote,
+      sectorScore: breakdown.sectorScore,
+      sectorNote: breakdown.sectorNote,
+    }),
+    [breakdown, techRating.label, fundamentalNote],
+  );
+
+  if (!ready) {
+    return <div className="empty" style={{ padding: '14px 0', fontSize: 12 }}>Loading scores…</div>;
+  }
+
+  const overall = weightedOverallScore(parts).score ?? breakdown.overall ?? 0;
+  const overallLabel = overallScoreLabel(overall);
+  const shortTerm = scoreReadout(breakdown.technical);
+  const longTerm = scoreReadout(breakdown.fundamental);
+  const graham = grahamNumberFrom(analysis.metrics);
+  const currentPrice = price != null && price > 0 ? price : analysis.price;
+  const grahamNote =
+    graham == null
+      ? 'EPS or book value missing'
+      : currentPrice > 0
+        ? `${Math.abs((currentPrice / graham - 1) * 100).toFixed(1)}% ${currentPrice > graham ? 'above' : 'below'} it`
+        : 'Price not on file';
+
+  const cards: { kind: WhyKind; label: string; score: number | null; value: string; rating: string }[] = [
+    { kind: 'overall', label: 'Overall score', score: overall, value: String(overall), rating: overallLabel },
+    { kind: 'short', label: 'Short term', score: breakdown.technical, value: shortTerm.value, rating: shortTerm.label },
+    { kind: 'long', label: 'Long term', score: breakdown.fundamental, value: longTerm.value, rating: longTerm.label },
+  ];
+
+  return (
+    <div className="overview-scores">
+      <div className="overview-score-grid">
+        {cards.map((card) => (
+          <div key={card.kind} className={`overview-score-card ${toneOf(card.score)}`}>
+            <button
+              type="button"
+              className="overview-score-main"
+              onClick={() => setWhy(card.kind)}
+              aria-label={`Why this ${card.label.toLowerCase()} score`}
+            >
+              <span className="overview-score-k">{card.label}</span>
+              <span className="overview-score-v">
+                {card.value}
+                {card.value !== '—' && <small>/100</small>}
+              </span>
+              <span className="overview-score-r">{card.rating}</span>
+              <span className="overview-score-why">Why this score</span>
+            </button>
+            <Link className="overview-score-compare" to={insightComparisonUrl(card.kind)}>
+              See other scores comparison
+            </Link>
+          </div>
+        ))}
+      </div>
+      <div className="overview-graham">
+        <span className="overview-graham-k">Graham number</span>
+        <b>{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
+        <small>{grahamNote}</small>
+      </div>
+      {why && (
+        <ScoreWhyModal
+          kind={why}
+          overall={overall}
+          overallLabel={overallLabel}
+          shortTerm={shortTerm}
+          longTerm={longTerm}
+          parts={parts}
+          technicalNote={techRating.label}
+          fundamentalNote={fundamentalNote}
+          technicalBreakdown={techRating}
+          technicalTrend={technicalTrend}
+          analysis={analysis}
+          onClose={() => setWhy(null)}
+        />
+      )}
+    </div>
+  );
+}
