@@ -1,10 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { askSite, parseInline, safeAskPath, type AskMessage, type AskSegment, type AskSource } from '../lib/askChat';
 import { isStockPath } from '../lib/stockNav';
 
 const STORAGE_KEY = 'ask-chat:v1';
 const MAX_SAVED = 30;
+
+const FAB_ICON = (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 11.5a8 8 0 0 1-8 8H6l-3 2 1-5.2A8 8 0 1 1 20 11.5Z" />
+    <path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" strokeWidth="2.4" />
+  </svg>
+);
+
+const MARK_ICON = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 11.5a8 8 0 0 1-8 8H6l-3 2 1-5.2A8 8 0 1 1 20 11.5Z" />
+    <path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" strokeWidth="2.4" />
+  </svg>
+);
+
+const SEND_ICON = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 19V5" />
+    <path d="m5 12 7-7 7 7" />
+  </svg>
+);
+
+const CLOSE_ICON = (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);
 
 function loadStored(): AskMessage[] {
   try {
@@ -69,23 +97,53 @@ function Segments({ segments, onNavigate }: { segments: AskSegment[]; onNavigate
   );
 }
 
+function parseTableRow(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
 function AnswerBody({ content, onNavigate }: { content: string; onNavigate: () => void }) {
-  const lines = content.split('\n');
-  const blocks: React.ReactNode[] = [];
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const blocks: ReactNode[] = [];
   let bullets: string[] = [];
   let numbered: string[] = [];
+  let tableLines: string[] = [];
 
-  const flush = () => {
+  const inline = (text: string) => <Segments segments={parseInline(text)} onNavigate={onNavigate} />;
+
+  const flushTable = () => {
+    if (!tableLines.length) return;
+    const rows = tableLines.map(parseTableRow);
+    const filtered = rows.filter((row, index) => !(index === 1 && row.every((cell) => /^:?-{2,}:?$/.test(cell))));
+    tableLines = [];
+    if (!filtered.length) return;
+    const [head, ...body] = filtered;
+    blocks.push(
+      <div key={`table-${blocks.length}`} className="ask-table-wrap">
+        <table className="ask-table">
+          <thead>
+            <tr>{head.map((cell, i) => <th key={i}>{inline(cell)}</th>)}</tr>
+          </thead>
+          {body.length > 0 && (
+            <tbody>
+              {body.map((row, rowIndex) => (
+                <tr key={rowIndex}>
+                  {row.map((cell, i) => <td key={i}>{inline(cell)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          )}
+        </table>
+      </div>,
+    );
+  };
+
+  const flushLists = () => {
     if (bullets.length) {
       const items = bullets;
       bullets = [];
       blocks.push(
         <ul key={`ul-${blocks.length}`} className="ask-list">
-          {items.map((line, index) => (
-            <li key={index}>
-              <Segments segments={parseInline(line)} onNavigate={onNavigate} />
-            </li>
-          ))}
+          {items.map((line, index) => <li key={index}>{inline(line)}</li>)}
         </ul>,
       );
     }
@@ -94,33 +152,65 @@ function AnswerBody({ content, onNavigate }: { content: string; onNavigate: () =
       numbered = [];
       blocks.push(
         <ol key={`ol-${blocks.length}`} className="ask-list">
-          {items.map((line, index) => (
-            <li key={index}>
-              <Segments segments={parseInline(line)} onNavigate={onNavigate} />
-            </li>
-          ))}
+          {items.map((line, index) => <li key={index}>{inline(line)}</li>)}
         </ol>,
       );
     }
   };
 
+  const flush = () => {
+    flushTable();
+    flushLists();
+  };
+
   for (const raw of lines) {
     const line = raw.trim();
+    if (line.startsWith('|') && line.includes('|')) {
+      flushLists();
+      tableLines.push(line);
+      continue;
+    }
+    if (tableLines.length) {
+      flushTable();
+    }
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      flush();
+      blocks.push(<h4 key={`h-${blocks.length}`} className="ask-h">{inline(heading[1])}</h4>);
+      continue;
+    }
+    const soloBold = line.match(/^\*\*([^*]+)\*\*:?$/);
+    if (soloBold) {
+      flush();
+      blocks.push(<h4 key={`h-${blocks.length}`} className="ask-h">{soloBold[1]}</h4>);
+      continue;
+    }
+    if (/^-{3,}$/.test(line)) {
+      flush();
+      continue;
+    }
     const bullet = line.match(/^[-*•]\s+(.*)$/);
     if (bullet) {
+      numbered = [];
       bullets.push(bullet[1]);
       continue;
     }
     const numberedMatch = line.match(/^\d+[.)]\s+(.*)$/);
     if (numberedMatch) {
+      bullets = [];
       numbered.push(numberedMatch[1]);
       continue;
     }
     flush();
     if (!line) continue;
+    if (/^Disclaimer:/i.test(line)) {
+      blocks.push(<p key={`d-${blocks.length}`} className="ask-disclaimer">{inline(line)}</p>);
+      continue;
+    }
+    const sourceLine = /^(?:Source|Chapter|Related|Sections?):/i.test(line);
     blocks.push(
-      <p key={`p-${blocks.length}`} className="ask-para">
-        <Segments segments={parseInline(line.replace(/^#{1,6}\s+/, ''))} onNavigate={onNavigate} />
+      <p key={`p-${blocks.length}`} className={sourceLine ? 'ask-para ask-source-line' : 'ask-para'}>
+        {inline(line)}
       </p>,
     );
   }
@@ -128,9 +218,22 @@ function AnswerBody({ content, onNavigate }: { content: string; onNavigate: () =
   return <div className="ask-body">{blocks}</div>;
 }
 
+function Suggestions({ suggestions, busy, onPick }: { suggestions: string[]; busy: boolean; onPick: (text: string) => void }) {
+  return (
+    <div className="ask-suggest">
+      {suggestions.map((suggestion) => (
+        <button key={suggestion} type="button" className="ask-suggestion" onClick={() => onPick(suggestion)} disabled={busy}>
+          {suggestion}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function AskChat() {
   const location = useLocation();
   const symbol = symbolFromPath(location.pathname);
+  const titleId = useId();
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<AskMessage[]>(loadStored);
   const [input, setInput] = useState('');
@@ -159,6 +262,15 @@ export default function AskChat() {
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
   }, [open]);
 
   useEffect(() => {
@@ -235,119 +347,148 @@ export default function AskChat() {
         aria-haspopup="dialog"
         aria-expanded={false}
         aria-label="Open Ask TradeAlgo"
+        title="Ask TradeAlgo"
         onClick={() => setOpen(true)}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-        </svg>
-        Ask
+        {FAB_ICON}
       </button>
     );
   }
 
-  return (
-    <div className="ask-panel" role="dialog" aria-labelledby="ask-title">
-      <div className="ask-head">
-        <div>
-          <b id="ask-title">Ask TradeAlgo</b>
-          <div className="hint">Grounded in this site's data, concalls and Learn chapters</div>
-        </div>
-        <div className="ask-head-actions">
-          {msgs.length > 0 && (
-            <button type="button" className="btn slim" onClick={clearConversation} aria-label="Clear conversation">
-              Clear
-            </button>
-          )}
-          <button type="button" className="btn slim" onClick={() => close(true)} aria-label="Close assistant">
-            Close
-          </button>
-        </div>
-      </div>
-
-      <div className="ask-msgs" ref={scrollRef} role="log" aria-live="polite" aria-busy={busy}>
-        {msgs.length === 0 && (
-          <div>
-            <p className="ask-para">
-              Ask about any stock, ratio, concall, market read or concept. Every answer uses this site's own data and links to the section it came from.
-            </p>
-            <div className="ask-suggest">
-              {suggestions.map((suggestion) => (
-                <button key={suggestion} type="button" className="cc-chip" onClick={() => send(suggestion)} disabled={busy}>
-                  {suggestion}
-                </button>
-              ))}
+  return createPortal(
+    <>
+      <div
+        className="ask-backdrop"
+        aria-hidden="true"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) close();
+        }}
+      />
+      <div className="ask-panel" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <header className="ask-head">
+          <div className="ask-head-id">
+            <span className="ask-mark" aria-hidden="true">{MARK_ICON}</span>
+            <div className="ask-head-copy">
+              <b id={titleId} className="ask-title">Ask TradeAlgo</b>
+              <div className="ask-sub">Grounded in this site's data, concalls and Learn chapters</div>
             </div>
           </div>
-        )}
-        {msgs.map((message, index) => (
-          <div key={index} className={message.role === 'user' ? 'ask-msg ask-user-msg' : 'ask-msg'}>
-            <div className="ask-role">{message.role === 'user' ? 'You' : 'Ask'}</div>
-            {message.role === 'user'
-              ? <p className="ask-para ask-user-text">{message.content}</p>
-              : <AnswerBody content={message.content} onNavigate={() => close()} />}
-            {message.sources && message.sources.length > 0 && (
-              <div className="ask-sources" aria-label="Sources">
-                <span className="ask-sources-label">Sources</span>
-                {message.sources.map((source) => (
-                  <Link
-                    key={source.path}
-                    to={source.path}
-                    className="ask-src"
-                    onClick={() => close()}
-                    {...(isStockPath(source.path) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                  >
-                    {source.label}
-                  </Link>
-                ))}
-              </div>
+          <div className="ask-head-actions">
+            {msgs.length > 0 && (
+              <button type="button" className="ask-clear" onClick={clearConversation}>
+                Clear chat
+              </button>
             )}
+            <button type="button" className="ask-icon-btn" onClick={() => close(true)} aria-label="Close assistant">
+              {CLOSE_ICON}
+            </button>
           </div>
-        ))}
-        {busy && (
-          <div className="ask-msg" role="status">
-            <div className="ask-role">Ask</div>
-            <p className="ask-para">Reading the site...</p>
+        </header>
+
+        <div className="ask-msgs" ref={scrollRef} role="log" aria-live="polite" aria-busy={busy}>
+          {msgs.length === 0 && (
+            <div className="ask-empty">
+              <span className="ask-empty-mark" aria-hidden="true">{FAB_ICON}</span>
+              <h3>Ask about any stock, market read or concept</h3>
+              <p>Answers stay in this chat and use this site's own data, concalls and Learn chapters.</p>
+              <Suggestions suggestions={suggestions} busy={busy} onPick={send} />
+            </div>
+          )}
+
+          {msgs.map((message, index) => {
+            if (message.role === 'user') {
+              return (
+                <div key={index} className="ask-row ask-row-user">
+                  <div className="ask-bubble-user">{message.content}</div>
+                </div>
+              );
+            }
+            return (
+              <div key={index} className="ask-row ask-row-assistant">
+                <span className="ask-avatar" aria-hidden="true">A</span>
+                <div className="ask-msg-card">
+                  <div className="ask-role">Ask</div>
+                  <AnswerBody content={message.content} onNavigate={() => close()} />
+                  {message.sources && message.sources.length > 0 && (
+                    <div className="ask-sources" aria-label="Sources">
+                      <span className="ask-sources-label">Sources</span>
+                      {message.sources.map((source) => (
+                        <Link
+                          key={source.path}
+                          to={source.path}
+                          className="ask-src"
+                          onClick={() => close()}
+                          {...(isStockPath(source.path) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                        >
+                          {source.label}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {busy && (
+            <div className="ask-row ask-row-assistant" role="status" aria-live="polite">
+              <span className="ask-avatar" aria-hidden="true">A</span>
+              <div className="ask-msg-card">
+                <div className="ask-role">Ask</div>
+                <div className="ask-thinking">
+                  <span className="ask-dots" aria-hidden="true"><i /><i /><i /></span>
+                  <span>Thinking...</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="ask-error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="btn slim" onClick={() => { void ask(msgs); }} disabled={busy}>
+              Try again
+            </button>
           </div>
         )}
-      </div>
 
-      {error && (
-        <div className="ask-error" role="alert">
-          <span>{error}</span>
-          <button type="button" className="btn slim" onClick={() => { void ask(msgs); }} disabled={busy}>
-            Try again
-          </button>
-        </div>
-      )}
-
-      <form
-        className="ask-inputrow"
-        onSubmit={(event) => {
-          event.preventDefault();
-          send(input);
-        }}
-      >
-        <textarea
-          ref={inputRef}
-          className="ask-input"
-          rows={1}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+        <div className="ask-composer">
+          <form
+            className="ask-inputrow"
+            onSubmit={(event) => {
               event.preventDefault();
               send(input);
-            }
-          }}
-          placeholder={symbol ? `Ask about ${symbol} or anything else...` : 'Ask about a stock, market read or concept...'}
-          aria-label="Your question"
-          maxLength={2000}
-          enterKeyHint="send"
-        />
-        <button type="submit" className="btn slim primary" disabled={busy || !input.trim()}>
-          Ask
-        </button>
-      </form>
-    </div>
+            }}
+          >
+            <textarea
+              ref={inputRef}
+              className="ask-input"
+              rows={1}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  send(input);
+                }
+              }}
+              placeholder={symbol ? `Ask about ${symbol} or anything else...` : 'Ask about a stock, market read or concept...'}
+              aria-label="Your question"
+              maxLength={2000}
+              enterKeyHint="send"
+            />
+            <button type="submit" className="ask-send" disabled={busy || !input.trim()} aria-label="Send question" title="Send">
+              {SEND_ICON}
+            </button>
+          </form>
+          <div className="ask-composer-hint">
+            <span>Enter to send · Shift + Enter for a new line</span>
+            <span>Educational research, not investment advice</span>
+          </div>
+        </div>
+      </div>
+    </>,
+    document.body,
   );
 }

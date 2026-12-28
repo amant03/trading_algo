@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chapterText, flatChapters } from '../../frontend/src/learn/curriculum.ts';
+import { marketMood } from '../../frontend/src/lib/marketMood.ts';
 import {
   CHAT_LEARN_TOPICS,
   POST,
   buildChatUserPrompt,
+  buildStockFallbackAnswer,
   chatLearnLinks,
   chatLearnMatches,
   chatStockLinks,
   chatSymbolsIn,
+  computeChatMarketMood,
   digestMarketMoodForChat,
   digestSectorFlowsForChat,
   digestStockForChat,
@@ -16,6 +19,8 @@ import {
   resolveChatSymbols,
   sanitizeChatAnswer,
   searchLearnForChat,
+  snapshotFromLiveMarket,
+  withChatDisclaimer,
 } from '../../frontend/api/macro.ts';
 
 // Stock section links are the site's own deep links, verbatim.
@@ -156,6 +161,51 @@ assert.ok(rich.includes('Supplier One (SUP1)'), 'supply-chain counterparty inclu
 assert.ok(rich.includes('Lupin gets US FDA approval'), 'recent headlines included');
 assert.ok(!rich.includes('undefined'), 'rich digest must not leak undefined fields');
 
+// Fallback answers lead with the direct answer, then a summarised explanation.
+const fallbackTcs = {
+  symbol: 'TCS',
+  analysis: {
+    symbol: 'TCS',
+    name: 'Tata Consultancy Services Ltd',
+    price: 2546,
+    verdict: { rating: 'Strong Buy', score: 79, grade: 'A', fairValueMid: 1861, marginOfSafety: -27 },
+    opinion: { stance: 'HOLD', conviction: 43 },
+    metrics: { pe: 16.9, pb: 7.7, roe: 51.8, netMargin: 18.2, debtToEquity: 0.07, revenueGrowth: 11.2, earningsGrowth: 15 },
+    screens: { buffett: { score: 100, grade: 'A+' }, lynch: { score: 64, grade: 'A-' }, graham: { score: 58, grade: 'B+' } },
+    management: { score: 90, grade: 'A+', thesis: 'Management appears clean.', checks: [], cases: [] },
+    peers: [{ symbol: 'INFY' }, { symbol: 'HCLTECH' }],
+  },
+  concall: { latest: { period: 'Oct 2026', tone: 'mixed', summary: 'TCS reported steady deal wins and stable margins.', highlights: [] } },
+};
+const fallbackInfy = {
+  symbol: 'INFY',
+  analysis: {
+    symbol: 'INFY',
+    name: 'Infosys Ltd',
+    price: 1171,
+    verdict: { rating: 'Buy', score: 66, grade: 'A-', fairValueMid: 737, marginOfSafety: -59 },
+    opinion: { stance: 'HOLD', conviction: 20 },
+    metrics: { pe: 15, roe: 31.9, netMargin: 16.2, debtToEquity: 0.06 },
+  },
+  concall: null,
+};
+const comparison = buildStockFallbackAnswer('which is better stock TCS / INFY and why?', [fallbackTcs, fallbackInfy], true);
+assert.ok(comparison.startsWith('**TCS ranks best'), 'comparison leads with the winner');
+assert.ok(comparison.includes('**Why:**') && comparison.includes('**Company snapshots**'), 'comparison adds a summarised explanation below');
+assert.ok(!comparison.includes('Here is what this site has on file'), 'fallback never dumps the raw data sheet');
+assert.ok(comparison.includes('[Tata Consultancy Services Ltd (TCS)](/stock/TCS?tab=insights)'), 'comparison links each company');
+const single = buildStockFallbackAnswer('What is the site view on TCS?', [fallbackTcs], false);
+assert.ok(single.startsWith('**Tata Consultancy Services Ltd (TCS) is rated Strong Buy'), 'single answer leads with the verdict');
+assert.ok(single.includes('\n\n**Details**\n- Quality: ROE 51.8%'), 'single answer follows with compact detail bullets');
+assert.ok(!single.includes('Company DATA'), 'single answer hides internal labels');
+const concallAnswer = buildStockFallbackAnswer(
+  'What is the latest concall for LUPIN?',
+  [{ symbol: 'LUPIN', analysis: { symbol: 'LUPIN', name: 'Lupin Limited', verdict: { rating: 'Strong Buy', score: 86, grade: 'A+' } }, concall: { latest: { period: 'Nov 2026', tone: 'mixed', summary: 'Management kept FY27 margin guidance at 24-25%.' } } }],
+  false,
+);
+assert.ok(concallAnswer.startsWith('**Latest concall Nov 2026**'), 'concall question leads with the latest call');
+assert.ok(concallAnswer.includes('24-25%'), 'concall answer keeps the key guidance');
+
 // Market read uses the same explainable formula as the Insights page.
 const mood = digestMarketMoodForChat({
   overview: { index: { price: 25000, changePct: 0 }, market: { advancers: 30, decliners: 20 }, updatedAt: '2026-12-10' },
@@ -185,6 +235,41 @@ const sectors = digestSectorFlowsForChat(
 );
 assert.ok(sectors?.includes('PSU Banks'), 'leading sector included');
 assert.ok(sectors?.includes('FII net Rs -10,230 Cr'), 'FII flow included');
+
+// Chat mood uses the exact Insights formula (weights, thresholds, rounding).
+for (const sample of [
+  { indexChangePct: -0.7, advancers: 20, decliners: 80, newsPositive: 2, newsNegative: 8, newsNeutral: 10 },
+  { indexChangePct: 0.13, advancers: 24, decliners: 27, newsPositive: 35, newsNegative: 4, newsNeutral: 21 },
+  { indexChangePct: 1.2, advancers: 80, decliners: 20, newsPositive: 5, newsNegative: 1, newsNeutral: 2 },
+]) {
+  const chatMood = computeChatMarketMood(sample);
+  const insightsMood = marketMood(sample);
+  assert.equal(chatMood.roundedScore, Math.round(insightsMood.score as number), 'chat and Insights round the mood score the same way');
+  assert.equal(chatMood.label, insightsMood.label, 'chat and Insights use the same mood thresholds');
+}
+const liveSnapshot = snapshotFromLiveMarket(
+  {
+    ts: Date.parse('2026-12-28T10:00:00.000Z'),
+    quotes: [
+      ...Array.from({ length: 48 }, () => ({ symbol: 'UP', changePct: 0.5 })),
+      ...Array.from({ length: 52 }, () => ({ symbol: 'DN', changePct: -0.5 })),
+    ],
+    index: { symbol: 'NIFTY 50', price: 25000, changePct: -0.05 },
+  },
+  {
+    hits: [
+      ...Array.from({ length: 10 }, () => ({ title: 'Profit jumps' })),
+      ...Array.from({ length: 10 }, () => ({ title: 'Stock falls' })),
+      ...Array.from({ length: 28 }, () => ({ title: 'Announces board meeting' })),
+    ],
+  },
+);
+assert.ok(digestMarketMoodForChat(liveSnapshot)?.includes('Mixed (48/100)'), 'live tape digest matches Insights mood');
+assert.ok(digestMarketMoodForChat(liveSnapshot)?.includes('48 up / 52 down'), 'live breadth uses the same counts');
+
+// Every chat answer carries the educational disclaimer, exactly once.
+assert.ok(withChatDisclaimer('**TCS ranks best**').endsWith('Do not trade with this data; it is not investment advice.'));
+assert.equal(withChatDisclaimer(withChatDisclaimer('Answer')), withChatDisclaimer('Answer'));
 
 // Citations: only mapped internal paths survive as links; external or unknown paths become plain text.
 const allowed = new Set(['/stock/LUPIN?tab=explore&section=concalls', '/learn/charts/rsi', '/insights#flows']);

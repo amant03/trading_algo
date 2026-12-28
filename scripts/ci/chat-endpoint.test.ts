@@ -36,6 +36,17 @@ const analysis = {
       peers: [{ symbol: 'INFY' }],
       verdict: { score: 78, grade: 'A', rating: 'Buy', fairValueMid: 4500 },
     },
+    INFY: {
+      symbol: 'INFY',
+      name: 'Infosys Limited',
+      sector: 'Technology',
+      industry: 'IT Services',
+      price: 1600,
+      marketCap: 6600000000000,
+      metrics: { pe: 24, roe: 31.9 },
+      peers: [{ symbol: 'TCS' }],
+      verdict: { score: 66, grade: 'A-', rating: 'Buy', fairValueMid: 1400, marginOfSafety: -12 },
+    },
   },
 };
 
@@ -92,6 +103,16 @@ const shareholding = { data: { LUPIN: { asOf: 'Sep 2026', promoter: 46.84, fii: 
 const dependencies = { data: { LUPIN: { suppliers: [{ name: 'Supplier One', symbol: 'SUP1', source: 'Annual Report 2026' }], customers: [] } } };
 const news = { items: { LUPIN: [{ title: 'Lupin gets US FDA approval', source: 'Wire', publishedAt: '2026-11-23T00:00:00.000Z' }] } };
 
+const liveQuotes = [
+  ...Array.from({ length: 48 }, (_, i) => ({ symbol: `UP${i}`, changePct: 0.5 })),
+  ...Array.from({ length: 52 }, (_, i) => ({ symbol: `DN${i}`, changePct: -0.5 })),
+];
+const liveNewsHits = [
+  ...Array.from({ length: 10 }, (_, i) => ({ title: `Company ${i} profit jumps`, url: `https://example.com/u${i}` })),
+  ...Array.from({ length: 10 }, (_, i) => ({ title: `Company ${i} stock falls`, url: `https://example.com/d${i}` })),
+  ...Array.from({ length: 28 }, (_, i) => ({ title: `Company ${i} announces board meeting`, url: `https://example.com/n${i}` })),
+];
+
 const realFetch = globalThis.fetch;
 const urls: string[] = [];
 const aiPrompts: string[] = [];
@@ -129,6 +150,14 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promis
     });
   }
   const path = new URL(url).pathname;
+  if (path === '/api/live') {
+    return jsonResponse({
+      ts: Date.parse('2026-12-28T10:00:00.000Z'),
+      quotes: liveQuotes,
+      index: { symbol: 'NIFTY 50', price: 25000, changePct: -0.05, timestamp: Date.parse('2026-12-28T10:00:00.000Z') },
+    });
+  }
+  if (path === '/api/news') return jsonResponse({ hits: liveNewsHits });
   if (path === '/analysis.json') return jsonResponse(analysis);
   if (path === '/cc/LUPIN.json') return jsonResponse(ccLupin);
   if (path === '/cc/TCS.json') return jsonResponse(ccTcs);
@@ -159,6 +188,7 @@ assert.ok(first.json.answer.includes('[Earnings calls](/stock/LUPIN?tab=explore&
 assert.ok(!/https?:\/\//.test(first.json.answer), 'external link target is stripped from the answer');
 assert.ok(!first.json.answer.includes('/stock/NOPE'), 'unmapped internal link is stripped from the answer');
 assert.ok(first.json.answer.includes('fake') && first.json.answer.includes('spam'), 'stripped link labels remain as text');
+assert.ok(first.json.answer.includes('educational purposes') && first.json.answer.includes('Do not trade'), 'AI answers end with the educational disclaimer');
 assert.equal(first.json.via, 'Free reader');
 assert.ok(Array.isArray(first.json.sources) && first.json.sources.length >= 1 && first.json.sources.length <= 4, 'sources are 1-4 entries');
 const firstPaths = first.json.sources.map((s: { path: string }) => s.path);
@@ -210,14 +240,18 @@ assert.ok(concept.json.answer.includes('[RSI without the superstition](/learn/ch
 assert.ok(!urls.some((u) => u.endsWith('/analysis.json')), 'concept question skips the company artifact');
 assert.ok(aiPrompts[0]?.includes('LEARN EXCERPTS') && aiPrompts[0]?.includes('RSI compares recent up closes'), 'Learn excerpts are sent to the model');
 
-// 5. Market questions use the site snapshot and cite the Insights page.
+// 5. Market questions use the live tape and cite the Insights page. The score
+// must match the Insights mood formula, not a stale snapshot or model guess.
 aiMode = 'fail';
 const market = await ask({ messages: [{ role: 'user', content: "What is today's market mood?" }] });
 assert.equal(market.status, 200);
 assert.equal(market.json.via, 'site data');
 assert.ok(market.json.answer.includes('Market read'), 'fallback carries the market read');
-assert.ok(market.json.answer.includes('Leaning positive') || market.json.answer.includes('Mixed'), 'mood label is computed');
+assert.ok(market.json.answer.includes('Mixed (48/100)'), 'live tape mood matches the Insights formula');
+assert.ok(!market.json.answer.includes('(57/100)'), 'stale snapshot score is ignored when live data answers');
 assert.ok(market.json.answer.includes('Nifty 50'), 'index level is included');
+assert.ok(market.json.answer.includes('48 up / 52 down'), 'live breadth is included');
+assert.ok(market.json.answer.includes('educational purposes'), 'market answer carries the disclaimer');
 assert.ok(market.json.sources.some((s: { path: string }) => s.path === '/insights' || s.path === '/insights#movers'), 'Insights page is cited');
 
 // 6. Company extras are pulled only when asked for.
@@ -231,6 +265,30 @@ assert.ok(
   extrasPaths.includes('/stock/LUPIN?tab=explore&section=dependencies') || extrasPaths.includes('/stock/LUPIN?tab=insights'),
   'the relevant stock section is cited',
 );
+
+// 7. Comparison fallbacks lead with the winner, then explain; sources name each stock.
+aiMode = 'fail';
+const comparison = await ask({ messages: [{ role: 'user', content: 'which is better stock tcs / infy and why?' }] });
+assert.equal(comparison.status, 200);
+assert.equal(comparison.json.via, 'site data');
+assert.ok(comparison.json.answer.startsWith('**TCS ranks best'), 'comparison leads with the highest-scoring company');
+assert.ok(comparison.json.answer.includes('**Why:**'), 'comparison adds a summarised explanation below the answer');
+assert.ok(comparison.json.answer.includes('INFY'), 'comparison includes the other company');
+assert.ok(!comparison.json.answer.includes('Here is what this site has on file'), 'comparison does not dump the raw data sheet');
+const comparisonLabels = comparison.json.sources.map((s: { label: string }) => s.label);
+assert.ok(comparisonLabels.includes('TCS Stock Insights'), 'TCS source is labelled by ticker');
+assert.ok(comparisonLabels.includes('INFY Stock Insights'), 'INFY source is labelled by ticker');
+assert.ok(comparison.json.answer.includes('educational purposes') && comparison.json.answer.includes('Do not trade'), 'fallback answers end with the educational disclaimer');
+
+// 8. Company details are answered in chat with concrete numbers, not a redirect.
+aiMode = 'fail';
+const details = await ask({ messages: [{ role: 'user', content: 'Tell me details about LUPIN' }] });
+assert.equal(details.status, 200);
+assert.ok(details.json.answer.includes('Lupin Limited (LUPIN) is rated Strong Buy'), 'detail answer leads with the company verdict');
+assert.ok(details.json.answer.includes('ROE 28.7%') && details.json.answer.includes('PE 17'), 'detail answer includes key ratios');
+assert.ok(details.json.answer.includes('24-25%'), 'detail answer includes the latest concall');
+assert.ok(!details.json.answer.includes('for the full read'), 'detail answer does not redirect to another page');
+assert.ok(!/\bopen\s+\[/i.test(details.json.answer), 'detail answer does not ask the user to open a section');
 
 globalThis.fetch = realFetch;
 console.log('chat-endpoint: ok');
