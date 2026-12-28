@@ -254,6 +254,14 @@ assert.ok(market.json.answer.includes('48 up / 52 down'), 'live breadth is inclu
 assert.ok(market.json.answer.includes('educational purposes'), 'market answer carries the disclaimer');
 assert.ok(market.json.sources.some((s: { path: string }) => s.path === '/insights' || s.path === '/insights#movers'), 'Insights page is cited');
 
+// 5b. Pure mood questions never trust the model to recompute the score.
+aiMode = 'ok';
+const marketModel = await ask({ messages: [{ role: 'user', content: "What is today's market mood?" }] });
+assert.equal(marketModel.status, 200);
+assert.equal(marketModel.json.via, 'site data');
+assert.ok(marketModel.json.answer.includes('Mixed (48/100)'), 'model cannot override the live mood score');
+assert.ok(!marketModel.json.answer.includes('Strong Buy'), 'pure mood question bypasses the model');
+
 // 6. Company extras are pulled only when asked for.
 aiMode = 'fail';
 const extras = await ask({ messages: [{ role: 'user', content: 'What are the shareholding and supply chain dependencies of LUPIN?' }] });

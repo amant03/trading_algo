@@ -6731,7 +6731,15 @@ async function chatAsk(request: Request): Promise<Response> {
   // tape and headline tone, exactly like the Market Insights hero. This keeps
   // the chat score and label identical instead of trusting the model to redo
   // the arithmetic.
-  const onlyMarketMood = marketNeeds.mood && symbols.length === 0 && learnHits.length === 0 && marketParts.length > 0;
+  const onlyMarketMood = marketNeeds.mood
+    && symbols.length === 0
+    && learnTopicHits.length === 0
+    && !marketNeeds.sectors
+    && !marketNeeds.flows
+    && !marketNeeds.global
+    && !marketNeeds.news
+    && !marketNeeds.ideas
+    && marketParts.length > 0;
   if (onlyMarketMood) {
     const marketLinks = links.filter((link) => link.path.startsWith('/insights') || link.path === '/sectors' || link.path === '/screener');
     const sources = pickChatSources(null, marketLinks.length ? marketLinks : links, question, symbols, Math.min(3, links.length));
