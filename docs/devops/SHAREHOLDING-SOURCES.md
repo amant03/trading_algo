@@ -339,7 +339,7 @@ Environment variables:
 | `SHAREHOLDING_CONFLICT_TOLERANCE_PP` | `0.1`   | conflict threshold                                 |
 | `SHAREHOLDING_SCREENER`              | `1`     | set `0` to skip Screener entirely                  |
 | `SHAREHOLDING_READER`                | `1`     | when Screener returns 403 to a datacenter IP, fetch the same page through `r.jina.ai` with `X-Return-Format: html` |
-| `SHAREHOLDING_READER_GAP_MS`         | `1200`  | serialised pacing between reader-proxy requests    |
+| `SHAREHOLDING_READER_GAP_MS`         | `3500`  | serialised pacing between reader-proxy requests (stays under r.jina.ai ~20 req/min) |
 | `SHAREHOLDING_PLEDGE`                | `1`     | set `0` to skip Finology                           |
 | `SHAREHOLDING_BSE`                   | `1`     | set `0` to skip BSE fallback                       |
 | `SHAREHOLDING_FORCE`                 | `0`     | `1` bypasses the quarter cache                     |
