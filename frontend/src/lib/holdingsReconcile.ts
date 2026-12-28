@@ -55,7 +55,7 @@ export function syncManagementPromoter(
   mgmt: MgmtAnalysis | null | undefined,
   promoterHolding: number | null | undefined,
 ): MgmtAnalysis | null {
-  if (!mgmt) return mgmt ?? null;
+  if (!mgmt) return null;
   const holding = promoterHolding != null && Number.isFinite(promoterHolding) ? promoterHolding : null;
   const nextCheck = holding == null ? null : promoterCheck(holding);
   const checks = [...mgmt.checks];

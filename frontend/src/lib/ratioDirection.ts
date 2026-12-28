@@ -50,7 +50,7 @@ export function ratioDirectionSentence(label: string): string {
   if (/dividend yield|div yield|div yld/.test(k)) {
     return 'Direction: higher is better for income, though a very high yield can signal payout risk.';
   }
-  if (/promoter holding|promoter$/.test(k)) {
+  if (/promoter holding/.test(k) || /(?:^| )promoter$/.test(k)) {
     return 'Direction: higher is generally better here — more promoter skin in the game aligns insiders with shareholders.';
   }
   if (/^graham number$/.test(k)) {
