@@ -16,6 +16,7 @@ import AIAnalyst from '../components/AIAnalyst';
 import DependenciesPanel from '../components/DependenciesPanel';
 import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
+import OverviewScores from '../components/OverviewScores';
 import PatternPlan from '../components/PatternPlan';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
@@ -917,7 +918,6 @@ export default function Stock() {
   const verdict = analysis?.verdict;
   const mgmt = analysis?.management ?? null;
   const quotePrice = snap && snap.price > 0 ? snap.price : null;
-  const ltStance = analysis?.opinion?.stance ?? (verdict ? (verdict.rating.includes('Buy') ? 'BUY' : verdict.rating.includes('Sell') ? 'SELL' : 'HOLD') : null);
   const peerList: PeerInfo[] = analysis?.peers?.length
     ? analysis.peers
     : storeInstruments
@@ -1158,42 +1158,13 @@ export default function Stock() {
                   </div>
                 ) : null
               ) : analysis && analysis.verdict?.rating ? (
-                <div>
-                  <div className="rating-model-line">
-                    <span>Our model</span>
-                    <b>{verdict?.rating}</b>
-                    <GradeBadge grade={verdict?.grade ?? 'C'} />
-                    <span>{verdict?.score}/100</span>
-                    {verdict?.targetMean != null && <span>Street target {fmt(verdict.targetMean)}</span>}
-                  </div>
-                  {verdict && <VerdictBar mid={verdict.fairValueMid} low={verdict.fairValueLow} high={verdict.fairValueHigh} price={analysis.price} />}
-                  <div className="dual-verdict">
-                    <div className="dv-card">
-                      <div className="dv-k" title="Read from the chart: trend, momentum and volume over the last few days to weeks">Technical read - days to weeks</div>
-                      <div className="dv-v" style={{ color: tech?.verdict.stance === 'BUY' ? 'var(--up)' : tech?.verdict.stance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
-                        {tech ? `${tech.verdict.stance} - ${tech.verdict.trend}` : 'loading...'}
-                      </div>
-                      <div className="dv-why">{plain(tech?.verdict.why[0]) || 'Waiting on daily candles for the breakout / trend read.'}</div>
-                    </div>
-                    <div className="dv-card">
-                      <div className="dv-k" title="Read from the business: the scorecards, valuation and growth over the next 3-5 years">Fundamental read - 3-5 years</div>
-                      <div className="dv-v" title="Strength is a model heuristic, not a probability" style={{ color: ltStance === 'BUY' ? 'var(--up)' : ltStance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
-                        {ltStance ?? 'pending'}{analysis?.opinion ? ` - strength ${analysis.opinion.conviction}%` : verdict ? ` - ${verdict.score}/100` : ''}
-                      </div>
-                      <div className="dv-why">{plain(analysis?.opinion?.thesis ?? verdict?.summary) || 'Long-term screen pending.'}</div>
-                    </div>
-                  </div>
-                  <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 12 }}>
-                    <div className="rating-why">
-                      <div className="rating-why-title">Why this rating? Quality (Buffett) - growth at a fair price (Lynch) - margin of safety (Graham)</div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
-                        <WhyScreen name="Buffett" result={analysis.screens.buffett} />
-                        <WhyScreen name="Lynch" result={analysis.screens.lynch} />
-                        <WhyScreen name="Graham" result={analysis.screens.graham} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <OverviewScores
+                  symbol={upper}
+                  analysis={analysis}
+                  headlines={stockNewsArt}
+                  technicalTrend={tech?.verdict.trend ?? null}
+                  price={quotePrice}
+                />
               ) : (
                 <div className={`model-retry${modelRetryFailed ? ' failed' : ''}`} role="status" aria-live="polite">
                   <div className="model-retry-copy">
@@ -1411,19 +1382,3 @@ export default function Stock() {
   );
 }
 
-function WhyScreen({ name, result }: { name: string; result: ScreenResult }) {
-  return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-        <span className="dim" style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase' }}>{name}</span>
-        <GradeBadge grade={result.grade} />
-      </div>
-      <div className="muted" style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 6 }}>{result.thesis}</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-        {result.flags.map((f, i) => (
-          <span key={i} className="rel-chip" style={{ fontSize: 10.5 }}>{f}</span>
-        ))}
-      </div>
-    </div>
-  );
-}

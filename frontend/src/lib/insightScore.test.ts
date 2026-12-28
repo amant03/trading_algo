@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import {
   agencyCreditNote,
   balanceSheetCredit,
+  grahamNumberFrom,
   guidanceFromAnalysis,
+  insightComparisonUrl,
   mergeAnalysisEntry,
   overallScoreLabel,
+  scoreReadout,
   OVERALL_WEIGHTS,
   weightedOverallScore,
   newsTonePercent,
@@ -141,5 +144,14 @@ const partialOverall = weightedOverallScore([
 assert.equal(partialOverall.weight, 45);
 assert.equal(partialOverall.score, 69);
 assert.deepEqual(weightedOverallScore([{ score: null, weight: 20 }]), { score: null, weight: 0 });
+
+assert.deepEqual(scoreReadout(64.4), { value: '64', label: 'Buy' });
+assert.deepEqual(scoreReadout(null), { value: '—', label: 'No read' });
+assert.equal(grahamNumberFrom({ eps: 10, bookValue: 40 }), Math.sqrt(22.5 * 10 * 40));
+assert.equal(grahamNumberFrom({ eps: -1, bookValue: 40 }), null);
+assert.equal(grahamNumberFrom({ eps: 10, bookValue: null }), null);
+assert.equal(insightComparisonUrl('overall'), '/screener?view=insights');
+assert.equal(insightComparisonUrl('long'), '/screener?view=insights&horizon=long');
+assert.equal(insightComparisonUrl('short'), '/screener?view=insights&horizon=short');
 
 console.log('insightScore: ok');

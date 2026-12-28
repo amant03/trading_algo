@@ -166,6 +166,29 @@ export function overallScoreLabel(score: number): string {
   return 'Strong Sell';
 }
 
+export function scoreReadout(score: number | null): { value: string; label: string } {
+  if (score == null || !Number.isFinite(score)) return { value: '—', label: 'No read' };
+  const rounded = Math.round(score);
+  return { value: String(rounded), label: overallScoreLabel(rounded) };
+}
+
+/** Graham's defensive value: sqrt(22.5 × EPS × book value per share). */
+export function grahamNumberFrom(
+  metrics: { eps?: number | null; bookValue?: number | null } | null | undefined,
+): number | null {
+  const eps = metrics?.eps;
+  const bookValue = metrics?.bookValue;
+  if (typeof eps !== 'number' || !Number.isFinite(eps) || eps <= 0) return null;
+  if (typeof bookValue !== 'number' || !Number.isFinite(bookValue) || bookValue <= 0) return null;
+  return Math.sqrt(22.5 * eps * bookValue);
+}
+
+/** Screener Insights view, opened on the matching comparison horizon. */
+export function insightComparisonUrl(horizon: 'overall' | 'short' | 'long'): string {
+  const base = '/screener?view=insights';
+  return horizon === 'overall' ? base : `${base}&horizon=${horizon}`;
+}
+
 /** The six inputs behind the Insights overall score and their fixed weights. */
 export const OVERALL_WEIGHTS = {
   technical: 20,

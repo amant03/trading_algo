@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmt } from '../format';
 import type { TechnicalRating } from '../lib/ratings';
 import type { StockAnalysis } from '../types';
-import { OVERALL_WEIGHTS, overallScoreLabel, weightedOverallScore } from '../lib/insightScore';
+import {
+  OVERALL_WEIGHTS,
+  grahamNumberFrom,
+  overallScoreLabel,
+  scoreReadout,
+  weightedOverallScore,
+} from '../lib/insightScore';
 import './OverallScore.css';
 
-interface Part {
+export interface ScorePart {
   key: string;
   label: string;
   score: number | null;
@@ -13,7 +19,44 @@ interface Part {
   note: string;
 }
 
-type WhyKind = 'short' | 'long';
+export type WhyKind = 'overall' | 'short' | 'long';
+
+export interface ScorePartsInput {
+  technicalScore: number | null;
+  technicalNote: string;
+  fundamentalScore: number | null;
+  fundamentalNote: string;
+  newsScore: number | null;
+  guidanceScore: number | null;
+  guidanceNote: string;
+  creditScore: number | null;
+  creditNote: string;
+  sectorScore: number | null;
+  sectorNote: string;
+}
+
+export function buildScoreParts({
+  technicalScore,
+  technicalNote,
+  fundamentalScore,
+  fundamentalNote,
+  newsScore,
+  guidanceScore,
+  guidanceNote,
+  creditScore,
+  creditNote,
+  sectorScore,
+  sectorNote,
+}: ScorePartsInput): ScorePart[] {
+  return [
+    { key: 'technical', label: 'Technical', score: technicalScore, weight: OVERALL_WEIGHTS.technical, note: technicalNote },
+    { key: 'fundamental', label: 'Fundamental', score: fundamentalScore, weight: OVERALL_WEIGHTS.fundamental, note: fundamentalNote },
+    { key: 'credit', label: 'Credit ratings', score: creditScore, weight: OVERALL_WEIGHTS.credit, note: creditNote },
+    { key: 'news', label: 'News tone', score: newsScore, weight: OVERALL_WEIGHTS.news, note: 'Company and sector headline tone' },
+    { key: 'guidance', label: 'Management guidance', score: guidanceScore, weight: OVERALL_WEIGHTS.guidance, note: guidanceNote },
+    { key: 'sector', label: 'Sector trend', score: sectorScore, weight: OVERALL_WEIGHTS.sector, note: sectorNote },
+  ];
+}
 
 function signalLabel(signal: 'buy' | 'neutral' | 'sell'): string {
   return signal === 'buy' ? 'Buy' : signal === 'sell' ? 'Sell' : 'Neutral';
@@ -86,6 +129,8 @@ function LongTermWhy({
   const { verdict, screens, management, price } = analysis;
   const target = verdict.targetMean ?? verdict.fairValueMid;
   const upside = target != null && price > 0 ? (target / price - 1) * 100 : null;
+  const graham = grahamNumberFrom(analysis.metrics);
+  const grahamGap = graham != null && price > 0 ? (price / graham - 1) * 100 : null;
   const rows = [
     { label: 'Business quality', screen: screens?.buffett },
     { label: 'Growth', screen: screens?.lynch },
@@ -122,6 +167,17 @@ function LongTermWhy({
               : 'No target on file'}
           </small>
         </div>
+        <div>
+          <span>Graham number</span>
+          <b>{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
+          <small>
+            {graham == null
+              ? 'EPS or book value missing'
+              : grahamGap != null
+                ? `${Math.abs(grahamGap).toFixed(1)}% ${grahamGap > 0 ? 'above' : 'below'} the Graham number`
+                : 'No price on file'}
+          </small>
+        </div>
       </div>
       {verdict.summary && <p className="score-why-lead">{verdict.summary}</p>}
       <div className="score-why-screens">
@@ -134,7 +190,7 @@ function LongTermWhy({
             {screen.thesis && <p>{screen.thesis}</p>}
             {screen.flags?.length > 0 && (
               <ul>
-                {screen.flags.slice(0, 3).map((flag) => <li key={flag}>{flag}</li>)}
+                {screen.flags.map((flag) => <li key={flag}>{flag}</li>)}
               </ul>
             )}
           </div>
@@ -153,6 +209,119 @@ function LongTermWhy({
   );
 }
 
+function OverallWhy({ parts }: { parts: ScorePart[] }) {
+  return (
+    <>
+      <p className="score-why-lead">
+        The overall score blends six inputs with fixed weights. Inputs with no data are left out and the remaining
+        weights are redistributed.
+      </p>
+      <div className="overall-parts score-why-parts">
+        {parts.map((part) => (
+          <div className={`overall-part ${part.score == null ? 'missing' : ''}`} key={part.key}>
+            <div className="overall-part-top">
+              <span>{part.label}</span>
+              <b>{part.score == null ? '—' : `${Math.round(part.score)}/100`}</b>
+            </div>
+            <div className="overall-bar" aria-hidden="true">
+              <span style={{ width: `${part.score == null ? 0 : Math.max(0, Math.min(100, part.score))}%` }} />
+            </div>
+            <small>{part.score == null ? 'No data — weight redistributed' : part.note}</small>
+            <em>{part.weight}% weight</em>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function ScoreWhyModal({
+  kind,
+  overall,
+  overallLabel,
+  shortTerm,
+  longTerm,
+  parts,
+  technicalNote,
+  fundamentalNote,
+  technicalBreakdown,
+  technicalTrend,
+  analysis,
+  onClose,
+}: {
+  kind: WhyKind;
+  overall: number;
+  overallLabel: string;
+  shortTerm: { value: string; label: string };
+  longTerm: { value: string; label: string };
+  parts: ScorePart[];
+  technicalNote: string;
+  fundamentalNote: string;
+  technicalBreakdown?: TechnicalRating | null;
+  technicalTrend?: string | null;
+  analysis?: StockAnalysis | null;
+  onClose: () => void;
+}) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  const title =
+    kind === 'overall'
+      ? 'Why the overall score'
+      : kind === 'short'
+        ? 'Why the short-term score'
+        : 'Why the long-term score';
+  const sub =
+    kind === 'overall'
+      ? `${overall}/100 · ${overallLabel}`
+      : kind === 'short'
+        ? `${shortTerm.value}/100 · ${shortTerm.label} · ${technicalNote}`
+        : `${longTerm.value}/100 · ${fundamentalNote}`;
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="modal-panel score-why-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="score-why-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="modal-head">
+          <div>
+            <h2 id="score-why-title">{title}</h2>
+            <p className="score-why-sub">{sub}</p>
+          </div>
+          <button type="button" className="modal-close" aria-label="Close score explanation" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        <div className="modal-body">
+          {kind === 'overall' ? (
+            <OverallWhy parts={parts} />
+          ) : kind === 'short' ? (
+            <ShortTermWhy rating={technicalBreakdown} trend={technicalTrend} />
+          ) : (
+            <LongTermWhy analysis={analysis} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function angleFor(score: number): number {
   return 180 - (Math.max(0, Math.min(100, score)) / 100) * 180;
 }
@@ -166,12 +335,6 @@ function arc(cx: number, cy: number, radius: number, from: number, to: number): 
   const [x1, y1] = polar(cx, cy, radius, from);
   const [x2, y2] = polar(cx, cy, radius, to);
   return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
-}
-
-function readout(score: number | null): { value: string; label: string } {
-  if (score == null || !Number.isFinite(score)) return { value: '—', label: 'No read' };
-  const rounded = Math.round(score);
-  return { value: String(rounded), label: overallScoreLabel(rounded) };
 }
 
 export default function OverallScore({
@@ -208,29 +371,20 @@ export default function OverallScore({
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useState<WhyKind | null>(null);
 
-  useEffect(() => {
-    if (!why) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setWhy(null);
-    };
-    document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [why]);
-
-  const parts: Part[] = useMemo(
-    () => [
-      { key: 'technical', label: 'Technical', score: technicalScore, weight: OVERALL_WEIGHTS.technical, note: technicalNote },
-      { key: 'fundamental', label: 'Fundamental', score: fundamentalScore, weight: OVERALL_WEIGHTS.fundamental, note: fundamentalNote },
-      { key: 'credit', label: 'Credit ratings', score: creditScore, weight: OVERALL_WEIGHTS.credit, note: creditNote },
-      { key: 'news', label: 'News tone', score: newsScore, weight: OVERALL_WEIGHTS.news, note: 'Company and sector headline tone' },
-      { key: 'guidance', label: 'Management guidance', score: guidanceScore, weight: OVERALL_WEIGHTS.guidance, note: guidanceNote },
-      { key: 'sector', label: 'Sector trend', score: sectorScore, weight: OVERALL_WEIGHTS.sector, note: sectorNote },
-    ],
+  const parts: ScorePart[] = useMemo(
+    () => buildScoreParts({
+      technicalScore,
+      technicalNote,
+      fundamentalScore,
+      fundamentalNote,
+      newsScore,
+      guidanceScore,
+      guidanceNote,
+      creditScore,
+      creditNote,
+      sectorScore,
+      sectorNote,
+    }),
     [
       technicalScore, technicalNote, fundamentalScore, fundamentalNote,
       creditScore, creditNote, newsScore, guidanceScore, guidanceNote, sectorScore, sectorNote,
@@ -240,8 +394,8 @@ export default function OverallScore({
   const available = parts.filter((part) => part.score != null);
   const overall = weightedOverallScore(parts).score ?? 0;
   const label = overallScoreLabel(overall);
-  const shortTerm = readout(technicalScore);
-  const longTerm = readout(fundamentalScore);
+  const shortTerm = scoreReadout(technicalScore);
+  const longTerm = scoreReadout(fundamentalScore);
   const tone = overall >= 58 ? 'positive' : overall >= 45 ? 'neutral' : 'negative';
   const needle = angleFor(overall);
   const [nx, ny] = polar(100, 98, 68, needle);
@@ -323,34 +477,20 @@ export default function OverallScore({
       ) : null}
 
       {why && (
-        <div className="modal-backdrop" role="presentation" onClick={() => setWhy(null)}>
-          <div
-            className="modal-panel score-why-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="score-why-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-head">
-              <div>
-                <h2 id="score-why-title">{why === 'short' ? 'Why the short-term score' : 'Why the long-term score'}</h2>
-                <p className="score-why-sub">
-                  {why === 'short'
-                    ? `${shortTerm.value}/100 · ${shortTerm.label} · ${technicalNote}`
-                    : `${longTerm.value}/100 · ${fundamentalNote}`}
-                </p>
-              </div>
-              <button type="button" className="modal-close" aria-label="Close score explanation" onClick={() => setWhy(null)}>×</button>
-            </div>
-            <div className="modal-body">
-              {why === 'short' ? (
-                <ShortTermWhy rating={technicalBreakdown} trend={technicalTrend} />
-              ) : (
-                <LongTermWhy analysis={analysis} />
-              )}
-            </div>
-          </div>
-        </div>
+        <ScoreWhyModal
+          kind={why}
+          overall={overall}
+          overallLabel={label}
+          shortTerm={shortTerm}
+          longTerm={longTerm}
+          parts={parts}
+          technicalNote={technicalNote}
+          fundamentalNote={fundamentalNote}
+          technicalBreakdown={technicalBreakdown}
+          technicalTrend={technicalTrend}
+          analysis={analysis}
+          onClose={() => setWhy(null)}
+        />
       )}
     </section>
   );
