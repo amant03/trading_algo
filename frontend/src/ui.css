@@ -8845,6 +8845,8 @@ body .overview-pair:empty { display: none; }
   }
   body .stock-sticky-nav button { padding: 4px 7px; }
   body .overview-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ---------- Supply chain (dependency map) ---------- */
 body .dep-panel.dep-page { padding: 0; }
 body .dep2-head { margin-bottom: 10px; }
