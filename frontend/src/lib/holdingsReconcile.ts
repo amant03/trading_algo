@@ -123,5 +123,6 @@ export function reconcileAnalysisHoldings(
     metrics: nextMetrics,
     management: nextManagement,
     opinion: nextOpinion,
+    screener: analysis.screener ?? { asOf: ownership.asOf ?? '', source: 'https://www.screener.in' },
   };
 }
