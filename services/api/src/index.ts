@@ -24,8 +24,10 @@ import { hub } from './hub.js';
 import { registerRoutes } from './routes.js';
 import { authHook, registerAuthRoutes } from './auth.js';
 
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function loadInstruments(): Promise<{ instruments: Instrument[]; bySymbol: Map<string, Instrument> }> {
-  const res = await query<{
+  type Row = {
     id: number;
     symbol: string;
     name: string;
@@ -38,24 +40,35 @@ async function loadInstruments(): Promise<{ instruments: Instrument[]; bySymbol:
     tick_size: number;
     market_cap: number | null;
     volatility: number;
-  }>(
-    `SELECT id, symbol, name, exchange, segment, sector, industry, base_price, lot_size, tick_size, market_cap, volatility
-     FROM instruments WHERE status = 'ACTIVE' ORDER BY id`,
-  );
-  const instruments = res.rows.map((r) => ({
-    id: r.id,
-    symbol: r.symbol,
-    name: r.name,
-    exchange: r.exchange,
-    segment: r.segment,
-    sector: r.sector,
-    industry: r.industry,
-    basePrice: Number(r.base_price),
-    lotSize: Number(r.lot_size),
-    tickSize: Number(r.tick_size),
-    marketCap: r.market_cap == null ? null : Number(r.market_cap),
-    volatility: Number(r.volatility),
-  }));
+  };
+  const mapRows = (rows: Row[]): Instrument[] =>
+    rows.map((r) => ({
+      id: r.id,
+      symbol: r.symbol,
+      name: r.name,
+      exchange: r.exchange,
+      segment: r.segment,
+      sector: r.sector,
+      industry: r.industry,
+      basePrice: Number(r.base_price),
+      lotSize: Number(r.lot_size),
+      tickSize: Number(r.tick_size),
+      marketCap: r.market_cap == null ? null : Number(r.market_cap),
+      volatility: Number(r.volatility),
+    }));
+  // market-data seeds the instruments table in parallel with the API start.
+  // Querying once too early left `instruments=[]` and `bySymbol` empty for the
+  // whole run (all symbol lookups 404, snapshot fell back to raw DB rows).
+  let instruments: Instrument[] = [];
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const res = await query<Row>(
+      `SELECT id, symbol, name, exchange, segment, sector, industry, base_price, lot_size, tick_size, market_cap, volatility
+       FROM instruments WHERE status = 'ACTIVE' ORDER BY id`,
+    );
+    instruments = mapRows(res.rows);
+    if (instruments.length) break;
+    await sleep(500);
+  }
   const bySymbol = new Map(instruments.map((i) => [i.symbol, i]));
   return { instruments, bySymbol };
 }

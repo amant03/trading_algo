@@ -191,19 +191,26 @@ async function main() {
       : null;
 
   const idBySymbol = new Map<string, number>();
-  if (Array.isArray(instrumentQuotes)) {
-    for (const row of instrumentQuotes as Array<Record<string, unknown>>) {
-      const sym = String(row?.symbol ?? '');
-      const id = Number(row?.id ?? 0);
-      if (sym && id) idBySymbol.set(sym, id);
-    }
-  }
+  const safeInstruments = Array.isArray(instrumentQuotes)
+    ? (instrumentQuotes as Array<Record<string, unknown>>).filter((row) => {
+        const sym = String(row?.symbol ?? '');
+        const id = Number(row?.id ?? 0);
+        const price = Number(row?.price);
+        if (!(sym && id)) return false;
+        if (!(Number.isFinite(price) && price > 0)) {
+          console.warn(`report: dropping instrument ${sym} with invalid price ${String(row?.price)}`);
+          return false;
+        }
+        idBySymbol.set(sym, id);
+        return true;
+      })
+    : [];
 
   const uiSnapshot = {
     generatedAt: report.timestamp,
     report,
     overview,
-    instruments: instrumentQuotes,
+    instruments: safeInstruments,
     signals: loadSnapshotSignals(60, idBySymbol, apiSignals),
   };
   mkdirSync(join(process.cwd(), 'frontend', 'public'), { recursive: true });
