@@ -265,15 +265,6 @@ export default function AskChat() {
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [open]);
-
-  useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
@@ -338,157 +329,147 @@ export default function AskChat() {
     setInput('');
   }
 
-  if (!open) {
-    return (
+  return (
+    <>
       <button
         ref={fabRef}
         type="button"
         className="ask-fab"
         aria-haspopup="dialog"
-        aria-expanded={false}
-        aria-label="Open Ask TradeAlgo"
-        title="Ask TradeAlgo"
-        onClick={() => setOpen(true)}
+        aria-expanded={open}
+        aria-label={open ? 'Close Ask TradeAlgo' : 'Open Ask TradeAlgo'}
+        title={open ? 'Close Ask TradeAlgo' : 'Ask TradeAlgo'}
+        onClick={() => setOpen((value) => !value)}
       >
-        {FAB_ICON}
+        {open ? CLOSE_ICON : FAB_ICON}
       </button>
-    );
-  }
-
-  return createPortal(
-    <>
-      <div
-        className="ask-backdrop"
-        aria-hidden="true"
-        onMouseDown={(event) => {
-          if (event.target === event.currentTarget) close();
-        }}
-      />
-      <div className="ask-panel" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <header className="ask-head">
-          <div className="ask-head-id">
-            <span className="ask-mark" aria-hidden="true">{MARK_ICON}</span>
-            <div className="ask-head-copy">
-              <b id={titleId} className="ask-title">Ask TradeAlgo</b>
-              <div className="ask-sub">Grounded in this site's data, concalls and Learn chapters</div>
-            </div>
-          </div>
-          <div className="ask-head-actions">
-            {msgs.length > 0 && (
-              <button type="button" className="ask-clear" onClick={clearConversation}>
-                Clear chat
-              </button>
-            )}
-            <button type="button" className="ask-icon-btn" onClick={() => close(true)} aria-label="Close assistant">
-              {CLOSE_ICON}
-            </button>
-          </div>
-        </header>
-
-        <div className="ask-msgs" ref={scrollRef} role="log" aria-live="polite" aria-busy={busy}>
-          {msgs.length === 0 && (
-            <div className="ask-empty">
-              <span className="ask-empty-mark" aria-hidden="true">{FAB_ICON}</span>
-              <h3>Ask about any stock, market read or concept</h3>
-              <p>Answers stay in this chat and use this site's own data, concalls and Learn chapters.</p>
-              <Suggestions suggestions={suggestions} busy={busy} onPick={send} />
-            </div>
-          )}
-
-          {msgs.map((message, index) => {
-            if (message.role === 'user') {
-              return (
-                <div key={index} className="ask-row ask-row-user">
-                  <div className="ask-bubble-user">{message.content}</div>
+      {open &&
+        createPortal(
+          <div className="ask-panel" role="dialog" aria-labelledby={titleId}>
+            <header className="ask-head">
+              <div className="ask-head-id">
+                <span className="ask-mark" aria-hidden="true">{MARK_ICON}</span>
+                <div className="ask-head-copy">
+                  <b id={titleId} className="ask-title">Ask TradeAlgo</b>
+                  <div className="ask-sub">Site data, concalls and Learn chapters</div>
                 </div>
-              );
-            }
-            return (
-              <div key={index} className="ask-row ask-row-assistant">
-                <span className="ask-avatar" aria-hidden="true">A</span>
-                <div className="ask-msg-card">
-                  <div className="ask-role">Ask</div>
-                  <AnswerBody content={message.content} onNavigate={() => close()} />
-                  {message.sources && message.sources.length > 0 && (
-                    <div className="ask-sources" aria-label="Sources">
-                      <span className="ask-sources-label">Sources</span>
-                      {message.sources.map((source) => (
-                        <Link
-                          key={source.path}
-                          to={source.path}
-                          className="ask-src"
-                          onClick={() => close()}
-                          {...(isStockPath(source.path) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                        >
-                          {source.label}
-                        </Link>
-                      ))}
+              </div>
+              <div className="ask-head-actions">
+                {msgs.length > 0 && (
+                  <button type="button" className="ask-clear" onClick={clearConversation}>
+                    Clear chat
+                  </button>
+                )}
+                <button type="button" className="ask-icon-btn" onClick={() => close(true)} aria-label="Close assistant">
+                  {CLOSE_ICON}
+                </button>
+              </div>
+            </header>
+
+            <div className="ask-msgs" ref={scrollRef} role="log" aria-live="polite" aria-busy={busy}>
+              {msgs.length === 0 && (
+                <div className="ask-empty">
+                  <h3>Ask about any stock, market read or concept</h3>
+                  <p>Answers stay in this chat and use this site's own data, concalls and Learn chapters.</p>
+                  <Suggestions suggestions={suggestions} busy={busy} onPick={send} />
+                </div>
+              )}
+
+              {msgs.map((message, index) => {
+                if (message.role === 'user') {
+                  return (
+                    <div key={index} className="ask-row ask-row-user">
+                      <div className="ask-bubble-user">{message.content}</div>
                     </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                  );
+                }
+                return (
+                  <div key={index} className="ask-row ask-row-assistant">
+                    <span className="ask-avatar" aria-hidden="true">A</span>
+                    <div className="ask-msg-card">
+                      <div className="ask-role">Ask</div>
+                      <AnswerBody content={message.content} onNavigate={() => close()} />
+                      {message.sources && message.sources.length > 0 && (
+                        <div className="ask-sources" aria-label="Sources">
+                          <span className="ask-sources-label">Sources</span>
+                          {message.sources.map((source) => (
+                            <Link
+                              key={source.path}
+                              to={source.path}
+                              className="ask-src"
+                              onClick={() => close()}
+                              {...(isStockPath(source.path) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                            >
+                              {source.label}
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
 
-          {busy && (
-            <div className="ask-row ask-row-assistant" role="status" aria-live="polite">
-              <span className="ask-avatar" aria-hidden="true">A</span>
-              <div className="ask-msg-card">
-                <div className="ask-role">Ask</div>
-                <div className="ask-thinking">
-                  <span className="ask-dots" aria-hidden="true"><i /><i /><i /></span>
-                  <span>Thinking...</span>
+              {busy && (
+                <div className="ask-row ask-row-assistant" role="status" aria-live="polite">
+                  <span className="ask-avatar" aria-hidden="true">A</span>
+                  <div className="ask-msg-card">
+                    <div className="ask-role">Ask</div>
+                    <div className="ask-thinking">
+                      <span className="ask-dots" aria-hidden="true"><i /><i /><i /></span>
+                      <span>Thinking...</span>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
-          )}
-        </div>
 
-        {error && (
-          <div className="ask-error" role="alert">
-            <span>{error}</span>
-            <button type="button" className="btn slim" onClick={() => { void ask(msgs); }} disabled={busy}>
-              Try again
-            </button>
-          </div>
-        )}
+            {error && (
+              <div className="ask-error" role="alert">
+                <span>{error}</span>
+                <button type="button" className="btn slim" onClick={() => { void ask(msgs); }} disabled={busy}>
+                  Try again
+                </button>
+              </div>
+            )}
 
-        <div className="ask-composer">
-          <form
-            className="ask-inputrow"
-            onSubmit={(event) => {
-              event.preventDefault();
-              send(input);
-            }}
-          >
-            <textarea
-              ref={inputRef}
-              className="ask-input"
-              rows={1}
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            <div className="ask-composer">
+              <form
+                className="ask-inputrow"
+                onSubmit={(event) => {
                   event.preventDefault();
                   send(input);
-                }
-              }}
-              placeholder={symbol ? `Ask about ${symbol} or anything else...` : 'Ask about a stock, market read or concept...'}
-              aria-label="Your question"
-              maxLength={2000}
-              enterKeyHint="send"
-            />
-            <button type="submit" className="ask-send" disabled={busy || !input.trim()} aria-label="Send question" title="Send">
-              {SEND_ICON}
-            </button>
-          </form>
-          <div className="ask-composer-hint">
-            <span>Enter to send · Shift + Enter for a new line</span>
-            <span>Educational research, not investment advice</span>
-          </div>
-        </div>
-      </div>
-    </>,
-    document.body,
+                }}
+              >
+                <textarea
+                  ref={inputRef}
+                  className="ask-input"
+                  rows={1}
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      send(input);
+                    }
+                  }}
+                  placeholder={symbol ? `Ask about ${symbol} or anything else...` : 'Ask about a stock, market read or concept...'}
+                  aria-label="Your question"
+                  maxLength={2000}
+                  enterKeyHint="send"
+                />
+                <button type="submit" className="ask-send" disabled={busy || !input.trim()} aria-label="Send question" title="Send">
+                  {SEND_ICON}
+                </button>
+              </form>
+              <div className="ask-composer-hint">
+                <span>Enter to send · Shift + Enter for a new line</span>
+                <span>Educational research, not investment advice</span>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
