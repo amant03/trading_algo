@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import LivePrice from './LivePrice';
 import { cls, fmt, fmtPct } from '../format';
+import { topbarCssHeight } from '../lib/stickyTopbar';
 
 export interface StockStickyNavItem {
   id: string;
@@ -37,8 +38,10 @@ export default function StockStickyBar({
     const bar = document.querySelector<HTMLElement>('.topbar');
     const apply = () => {
       if (!bar) return;
-      const height = Math.ceil(bar.getBoundingClientRect().height);
-      if (height > 0) document.documentElement.style.setProperty('--topbar-h', `${height}px`);
+      const root = document.documentElement;
+      const zoom = Number.parseFloat(getComputedStyle(root).zoom) || 1;
+      const height = topbarCssHeight(bar.getBoundingClientRect().height, zoom);
+      if (height > 0) root.style.setProperty('--topbar-h', `${height}px`);
     };
     apply();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null;
