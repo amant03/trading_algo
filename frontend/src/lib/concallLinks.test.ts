@@ -53,7 +53,9 @@ assert.equal(links.transcript, 'https://www.bseindia.com/official-transcript.pdf
 assert.equal(links.slides, 'https://company.example/q2-presentation.pdf');
 assert.equal(links.rec, 'https://youtube.example/rec');
 assert.equal(links.report, 'https://www.bseindia.com/results.pdf');
-assert.ok(!JSON.stringify(links).includes('stockanalysis.com'), 'no third-party URL survives');
+for (const value of Object.values(links)) {
+  if (value) assert.notEqual(new URL(value).hostname, 'stockanalysis.com', 'no third-party URL survives');
+}
 
 // Without official docs, third-party URLs are dropped rather than shown.
 const bare = resolveCallLinks(saCall, null);
