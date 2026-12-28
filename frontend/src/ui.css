@@ -8319,3 +8319,180 @@ body .mh-empty { padding: 12px 0; }
   body .mh-modal .modal-body { padding: 12px 14px 16px; }
   body .mh-modal .modal-head { padding: 16px 14px 12px; }
 }
+
+/* ---------- Stock search: brand alias under the parent company name ---------- */
+body .search-item .name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.3;
+  white-space: normal;
+}
+body .search-item .search-name-main,
+body .search-item .search-name-brand {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body .search-item .search-name-brand {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* ---------- Info tips sit inline with the heading, not at the far edge ---------- */
+body .ratio-card header { align-items: center; gap: 4px; }
+body .ratio-card h4 .ratio-info { margin-left: 6px; vertical-align: middle; }
+body .ratio-card .ratio-info-pop { left: 0; right: auto; }
+body .fc-head h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body .fc-head .fc-info { margin-left: 0; }
+body .fc-head .ratio-info-pop,
+body .fc-tabs .ratio-info-pop { left: 0; right: auto; }
+
+/* ---------- Sticky stock identity + Overview section navigation ---------- */
+:root { --stock-sticky-h: 50px; }
+body .stock-sticky-bar {
+  position: fixed;
+  top: var(--topbar-h, 46px);
+  left: 0;
+  right: 0;
+  z-index: 45;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  transform: translateY(-105%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.16s ease, visibility 0.16s ease;
+}
+body .stock-sticky-bar.show {
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+}
+body .stock-sticky-inner {
+  max-width: 1420px;
+  height: var(--stock-sticky-h);
+  margin: 0 auto;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+body .stock-sticky-id {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+body .stock-sticky-sym {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  flex: none;
+}
+body .stock-sticky-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+body .stock-sticky-price {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+}
+body .stock-sticky-px {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+body .stock-sticky-chg {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+body .stock-sticky-nav {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+body .stock-sticky-nav::-webkit-scrollbar { display: none; }
+body .stock-sticky-nav button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 8px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+body .stock-sticky-nav button:hover { color: var(--text); }
+body .stock-sticky-nav button.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+body .stock-overview [id^="overview-"],
+body .stock-overview #peer-comparison-section,
+body .stock-overview #peer-comparison-detailed {
+  scroll-margin-top: calc(var(--topbar-h, 46px) + var(--stock-sticky-h) + 10px);
+}
+
+/* Overview: commodity linkage left, revenue-to-profit bridge right. */
+body .overview-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  min-width: 0;
+}
+body .overview-pair .cm-panel { margin-top: 0; }
+body .overview-pair .ov-revenue-panel { min-width: 0; }
+body .overview-pair:empty { display: none; }
+
+@media (max-width: 760px) {
+  :root { --stock-sticky-h: 84px; }
+  body .stock-sticky-inner {
+    flex-wrap: wrap;
+    height: var(--stock-sticky-h);
+    padding: 6px 12px;
+    gap: 2px 10px;
+    align-content: center;
+  }
+  body .stock-sticky-id { flex: 1 1 auto; }
+  body .stock-sticky-nav {
+    order: 3;
+    flex: 1 1 100%;
+    height: 30px;
+    border-left: 0;
+    padding-left: 0;
+  }
+  body .stock-sticky-nav button { padding: 4px 7px; }
+  body .overview-pair { grid-template-columns: minmax(0, 1fr); }
+}

@@ -29,13 +29,14 @@ import QuickRatios from '../components/QuickRatios';
 import RatioCharts from '../components/RatioCharts';
 import FundamentalCharts from '../components/FundamentalCharts';
 import CommodityLinkagePanel from '../components/CommodityLinkagePanel';
+import StockStickyBar, { type StockStickyNavItem } from '../components/StockStickyBar';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import InfoTip from '../components/InfoTip';
 import { techInfoFor } from '../lib/techInfo';
 import { technicalRating, analystRating } from '../lib/ratings';
 import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
-import OverviewFinance from '../components/OverviewFinance';
+import OverviewFinance, { RevenueToProfitPanel } from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
 import {
@@ -102,6 +103,19 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'insights', label: 'Insights' },
   { id: 'explore', label: 'Explore research' },
+];
+
+/** In-page navigation inside the Overview tab (also shown in the sticky bar). */
+const OVERVIEW_SECTIONS: StockStickyNavItem[] = [
+  { id: 'overview-price-history', label: 'Price history' },
+  { id: 'overview-key-ratios', label: 'Key ratios' },
+  { id: 'overview-notable-movement', label: 'Notable movement' },
+  { id: 'overview-about', label: 'About' },
+  { id: 'overview-company-news', label: 'Company news' },
+  { id: 'overview-financial-ratios', label: 'Financial ratios' },
+  { id: 'overview-valuation', label: 'Valuation' },
+  { id: 'overview-peers', label: 'Peers' },
+  { id: 'overview-ownership', label: 'Ownership' },
 ];
 
 /** Home-page indices open the stock chart route. They have a price history
@@ -644,6 +658,11 @@ export default function Stock() {
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
   const [peerDetailed, setPeerDetailed] = useState(false);
   const peerScrollPending = useRef(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const pendingSection = useRef<string | null>(null);
+  const skipNextTopScroll = useRef(false);
+  const [showSticky, setShowSticky] = useState(false);
+  const [activeSection, setActiveSection] = useState(OVERVIEW_SECTIONS[0].id);
   const [modelAttempted, setModelAttempted] = useState(false);
   const [modelBusy, setModelBusy] = useState(false);
   const [modelRetryFailed, setModelRetryFailed] = useState(false);
@@ -739,6 +758,8 @@ export default function Stock() {
     setSignals([]);
     setStockNewsArt([]);
     setPeerDetailed(false);
+    setShowSticky(false);
+    setActiveSection(OVERVIEW_SECTIONS[0].id);
     if (symbolChanged) setTab('overview', true);
     setOvRange('1y');
     setDayRows([]);
@@ -846,6 +867,59 @@ export default function Stock() {
     });
   };
 
+  // Sticky identity/price bar appears once the main header scrolls out, and
+  // tracks which Overview section is on screen for the horizontal nav.
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const header = headerRef.current;
+      if (!header) return;
+      const topOffset = document.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect().bottom ?? 46;
+      setShowSticky(header.getBoundingClientRect().bottom <= topOffset + 2);
+      if (tab !== 'overview' || indexPage) return;
+      const probe = topOffset + 130;
+      let current = OVERVIEW_SECTIONS[0].id;
+      for (const item of OVERVIEW_SECTIONS) {
+        const el = document.getElementById(item.id);
+        if (el && el.getBoundingClientRect().top <= probe) current = item.id;
+      }
+      setActiveSection((prev) => (prev === current ? prev : current));
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [upper, tab, indexPage]);
+
+  const openOverviewSection = (id: string) => {
+    if (indexPage) return;
+    if (tab !== 'overview') {
+      pendingSection.current = id;
+      skipNextTopScroll.current = true;
+      setSearchParams({});
+      return;
+    }
+    setActiveSection(id);
+    scrollToSection(id);
+  };
+
+  useEffect(() => {
+    if (tab !== 'overview' || indexPage) return;
+    const id = pendingSection.current;
+    if (!id) return;
+    pendingSection.current = null;
+    setActiveSection(id);
+    scrollToSection(id);
+  }, [tab, indexPage]);
+
   const openDetailedComparison = () => {
     setPeerDetailed(true);
     scrollToSection('peer-comparison-detailed');
@@ -873,6 +947,10 @@ export default function Stock() {
     if (prevView.current === view) return;
     prevView.current = view;
     if (peerScrollPending.current) return;
+    if (skipNextTopScroll.current) {
+      skipNextTopScroll.current = false;
+      return;
+    }
     // Back/Forward restores the tab's own scroll position via RouteScroll;
     // only a fresh tab choice should jump to the top.
     if (navigationType === 'POP') return;
@@ -948,7 +1026,7 @@ export default function Stock() {
         <span aria-hidden="true">/</span>
         <span>{seoName === upper ? upper : `${seoName} (${upper})`}</span>
       </nav>
-      <header className="stock-header">
+      <header className="stock-header" ref={headerRef}>
         <div className="stock-title">
           <div className="stock-identity">
             <span className="stock-sym mono">{upper}</span>
@@ -988,6 +1066,19 @@ export default function Stock() {
           </div>
         </div>
       </header>
+
+      <StockStickyBar
+        symbol={upper}
+        name={name}
+        price={snap?.price ?? analysis?.price ?? instrument?.basePrice}
+        live={snap != null && snap.price > 0}
+        changePct={changePct}
+        change={snap?.change ?? null}
+        navItems={indexPage ? [] : OVERVIEW_SECTIONS}
+        activeId={activeSection}
+        onNav={openOverviewSection}
+        visible={showSticky}
+      />
 
       <div className="tabs">
         {(indexPage
@@ -1047,7 +1138,7 @@ export default function Stock() {
         <div className="stock-overview">
           <div className="grid-2-1 stock-overview-top">
             <div className="overview-col">
-            <div className="chart-box reveal">
+            <div className="chart-box reveal" id="overview-price-history">
               <div className="panel-title">
                 <h3>Price history</h3>
                 <span className="hint">
@@ -1084,14 +1175,23 @@ export default function Stock() {
                   </div>
                 </div>
               )}
-              {!indexPage && <QuickRatios symbol={upper} analysis={analysis} tech={tech} />}
+              {!indexPage && (
+                <div id="overview-key-ratios">
+                  <QuickRatios symbol={upper} analysis={analysis} tech={tech} />
+                </div>
+              )}
             </div>
             {!indexPage && (
               <div className="overview-story-main">
-                <NotablePriceMovement symbol={upper} />
-                <CompanyBrief symbol={upper} />
-                <CompanyNewsCard articles={stockNewsArt} symbol={upper} openLabel="Sector news" onOpenAll={() => setTab('news')} />
-                <CommodityLinkagePanel symbol={upper} />
+                <div id="overview-notable-movement">
+                  <NotablePriceMovement symbol={upper} />
+                </div>
+                <div id="overview-about">
+                  <CompanyBrief symbol={upper} />
+                </div>
+                <div id="overview-company-news">
+                  <CompanyNewsCard articles={stockNewsArt} symbol={upper} openLabel="Sector news" onOpenAll={() => setTab('news')} />
+                </div>
               </div>
             )}
             </div>
@@ -1176,34 +1276,46 @@ export default function Stock() {
           </div>
           {!indexPage && (
             <>
+          <div className="overview-pair">
+            <CommodityLinkagePanel symbol={upper} />
+            <RevenueToProfitPanel analysis={analysis ?? null} />
+          </div>
           <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
-          <RatioCharts symbol={upper} />
-          <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
-          {peerDetailed ? (
-            <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
-              <div className="panel peer-detailed-head">
-                <button type="button" className="btn slim" onClick={closeDetailedComparison}>
-                   Peer comparison
-                </button>
-                <h2 id="peer-detailed-title">Detailed comparison</h2>
-                <span className="hint">Every public ratio, plus your own columns</span>
+          <div id="overview-financial-ratios">
+            <RatioCharts symbol={upper} />
+          </div>
+          <div id="overview-valuation">
+            <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
+          </div>
+          <div id="overview-peers">
+            {peerDetailed ? (
+              <section id="peer-comparison-detailed" className="peer-detailed" aria-labelledby="peer-detailed-title">
+                <div className="panel peer-detailed-head">
+                  <button type="button" className="btn slim" onClick={closeDetailedComparison}>
+                     Peer comparison
+                  </button>
+                  <h2 id="peer-detailed-title">Detailed comparison</h2>
+                  <span className="hint">Every public ratio, plus your own columns</span>
+                </div>
+                <CompetitionPanel
+                  symbol={upper}
+                  peers={peerList}
+                  onContext={(q) => { setAiPrompt(q); setTab('ai'); }}
+                />
+              </section>
+            ) : (
+              <div id="peer-comparison-section">
+                <PeerSnapshot
+                  symbol={upper}
+                  onDetailedComparison={openDetailedComparison}
+                  onOpenResearch={openPeerComparison}
+                />
               </div>
-              <CompetitionPanel
-                symbol={upper}
-                peers={peerList}
-                onContext={(q) => { setAiPrompt(q); setTab('ai'); }}
-              />
-            </section>
-          ) : (
-            <div id="peer-comparison-section">
-              <PeerSnapshot
-                symbol={upper}
-                onDetailedComparison={openDetailedComparison}
-                onOpenResearch={openPeerComparison}
-              />
-            </div>
-          )}
-          <OwnershipPanel symbol={upper} compact />
+            )}
+          </div>
+          <div id="overview-ownership">
+            <OwnershipPanel symbol={upper} compact />
+          </div>
           <DocumentsPanel symbol={upper} onOpenConcalls={() => setTab('concalls')} />
             </>
           )}

@@ -4,6 +4,7 @@ import { useLive } from '../ws';
 import { stockPath } from '../lib/stockNav';
 import { fmtPct, cls } from '../format';
 import { rankSearch } from '../lib/searchRank';
+import { brandAliasesFor } from '../lib/brandAliases';
 import { GLOBAL_ASSETS, GLOBAL_CLASS_LABEL, assetPath } from '../lib/globalAssets';
 
 interface Row {
@@ -51,6 +52,11 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
       const s = snapshots[symbol];
       const key = `${market}:${symbol}`;
       const prev = map.get(key);
+      const mergedAliases = [...new Set([
+        ...(aliases ?? []),
+        ...brandAliasesFor(symbol),
+        ...(prev?.aliases ?? []),
+      ])];
       map.set(key, {
         symbol,
         name: name || prev?.name || symbol,
@@ -61,7 +67,7 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
         mktCap: mktCap || prev?.mktCap || 0,
         market,
         raw: raw || prev?.raw,
-        aliases: aliases ?? prev?.aliases,
+        aliases: mergedAliases.length ? mergedAliases : undefined,
         priority: priority ?? prev?.priority,
       });
     };
@@ -203,7 +209,7 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
       <input
         ref={box}
         className="search-input"
-        placeholder={variant === 'hero' ? 'Search a company…' : 'Search stocks, crypto, gold, USD/INR…'}
+        placeholder={variant === 'hero' ? 'Search a company or brand…' : 'Search stocks, brands, crypto, gold, USD/INR…'}
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
@@ -218,17 +224,23 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
       {open && q.trim() ? (
         <div className="search-results" ref={listRef} role="listbox">
           {results.length === 0 && <div className="search-empty">No match in the listed universe — press Enter to open {q.trim().toUpperCase()}</div>}
-          {results.map((r, i) => (
-            <div key={`${r.market ?? 'IN'}:${r.symbol}`} role="option" aria-selected={i === hi} className={cls('search-item', i === hi && 'hi')} onMouseDown={(e) => { e.preventDefault(); go(r); }} onMouseEnter={() => setHi(i)}>
-              <span className="sym">{r.symbol}</span>
-              <span className="name">
-                {r.name || r.sector || '—'}
-                {r.market === 'GLOBAL' && r.sector ? ` · ${r.sector}` : ''}
-              </span>
-              <span className="px mono">{r.price ? r.price.toLocaleString('en-IN') : '—'}</span>
-              <span className={cls('mono', r.changePct >= 0 ? 'up' : 'down')}>{r.changePct ? fmtPct(r.changePct) : '—'}</span>
-            </div>
-          ))}
+          {results.map((r, i) => {
+            const brand = r.match?.kind === 'alias' ? r.match.alias : null;
+            return (
+              <div key={`${r.market ?? 'IN'}:${r.symbol}`} role="option" aria-selected={i === hi} className={cls('search-item', i === hi && 'hi')} onMouseDown={(e) => { e.preventDefault(); go(r); }} onMouseEnter={() => setHi(i)}>
+                <span className="sym">{r.symbol}</span>
+                <span className="name">
+                  <span className="search-name-main">
+                    {r.name || r.sector || '—'}
+                    {r.market === 'GLOBAL' && r.sector ? ` · ${r.sector}` : ''}
+                  </span>
+                  {brand && <span className="search-name-brand">Brand · {brand}</span>}
+                </span>
+                <span className="px mono">{r.price ? r.price.toLocaleString('en-IN') : '—'}</span>
+                <span className={cls('mono', r.changePct >= 0 ? 'up' : 'down')}>{r.changePct ? fmtPct(r.changePct) : '—'}</span>
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </div>

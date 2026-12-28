@@ -59,6 +59,24 @@ assert(symbols('sbi')[0] === 'SBIN', 'sbi should open State Bank of India ahead 
 assert(symbols('a').length === 0, 'a single letter is not a search');
 assert(symbols('   ').length === 0, 'blank search returns nothing');
 
+const brandRows: SearchCandidate[] = [
+  { symbol: 'JUBLFOOD', name: 'Jubilant Foodworks Limited', series: 'EQ', mktCap: 35_000, aliases: ["Domino's Pizza", "Dunkin'", 'Popeyes'] },
+  { symbol: 'HINDUNILVR', name: 'Hindustan Unilever Limited', series: 'EQ', mktCap: 550_000, aliases: ['Surf Excel', 'Lux', 'Lifebuoy', 'Horlicks'] },
+  { symbol: 'TATACONSUM', name: 'Tata Consumer Products Limited', series: 'EQ', mktCap: 110_000, aliases: ['Tata Salt', 'Tata Tea', 'Tetley'] },
+  { symbol: 'BRITANNIA', name: 'Britannia Industries Limited', series: 'EQ', mktCap: 120_000, aliases: ['Good Day', 'Marie Gold', 'Bourbon'] },
+  { symbol: 'TATAMOTORS', name: 'Tata Motors Limited', series: 'EQ', mktCap: 10 },
+];
+const brandRank = (query: string) => rankSearch(brandRows, query);
+const domino = brandRank("domino's pizza");
+assert(domino[0]?.symbol === 'JUBLFOOD', `brand query should open the parent company, got ${domino.map((r) => r.symbol).join(',')}`);
+assert(domino[0]?.match?.kind === 'alias' && domino[0].match.alias === "Domino's Pizza", 'brand result should expose the matched brand alias');
+const dominoTypo = brandRank("domnio's pizza");
+assert(dominoTypo[0]?.symbol === 'JUBLFOOD', `typo brand query should still find the parent, got ${dominoTypo.map((r) => r.symbol).join(',')}`);
+assert(brandRank('surf excel')[0]?.symbol === 'HINDUNILVR', 'product name should open Hindustan Unilever');
+assert(brandRank('tata salt')[0]?.symbol === 'TATACONSUM', 'Tata Salt should open Tata Consumer');
+assert(brandRank('good day')[0]?.symbol === 'BRITANNIA', 'Good Day should open Britannia');
+assert(brandRank('tata steel').every((r) => r.symbol !== 'TATAMOTORS'), 'brand matching must not replace normal company-name search');
+
 const globalRows: SearchCandidate[] = [
   { symbol: 'GOLD', name: 'Gold.com, Inc.', series: 'EQ', mktCap: 100 },
   { symbol: 'GC=F', name: 'Gold Futures', aliases: ['gold', 'xau'], priority: 1 },
