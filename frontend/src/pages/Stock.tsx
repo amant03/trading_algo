@@ -1220,6 +1220,10 @@ export default function Stock() {
             </div>
 
             <div className="overview-col">
+            <div className="overview-pair">
+              <CommodityLinkagePanel symbol={upper} />
+              <RevenueToProfitPanel analysis={analysis ?? null} />
+            </div>
             <div className="panel reveal reveal-1">
               <div className="panel-title">
                 <h3>{indexPage ? 'Technicals' : 'Ratings & verdict'}</h3>
@@ -1299,10 +1303,6 @@ export default function Stock() {
           </div>
           {!indexPage && (
             <>
-          <div className="overview-pair">
-            <CommodityLinkagePanel symbol={upper} />
-            <RevenueToProfitPanel analysis={analysis ?? null} />
-          </div>
           <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
           <div id="overview-financial-ratios">
             <RatioCharts symbol={upper} analysis={analysis ?? null} />
