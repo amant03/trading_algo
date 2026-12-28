@@ -7,6 +7,7 @@ import {
   type RatiosSnapshot,
 } from '../lib/ratios';
 import type { StockAnalysis } from '../types';
+import { withRatioDirection } from '../lib/ratioDirection';
 
 interface Props {
   symbol: string;
@@ -132,7 +133,7 @@ function RatioTile({ card, analysis }: { card: RatioCard; analysis?: StockAnalys
         <h4>
           {card.label}
           {card.unit === 'cr' && !hasChart ? <span className="ratio-unit"> {ratioUnitLabel(card.unit)}</span> : null}
-          {card.info ? <InfoTip text={card.info} /> : null}
+          {card.info ? <InfoTip text={withRatioDirection(card.info, card.label)} /> : null}
         </h4>
       </header>
 

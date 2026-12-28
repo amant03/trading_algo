@@ -17,7 +17,7 @@ on:
         type: string
         default: ''
       per_run:
-        description: 'Max symbols this run (empty = 8)'
+        description: 'Max symbols this run (empty = 12)'
         type: string
         default: ''
 
@@ -68,7 +68,7 @@ jobs:
             exit 0
           fi
           if [ -z "$VERCEL_TOKEN" ]; then
-            echo "OpenRouter key: not configured — skipping batch summarisation (set OPENROUTER_API_KEY as a repo secret or Vercel production env)"
+            echo "OpenRouter key: not configured — using the no-key free reader fallback"
             exit 0
           fi
           curl -s "https://api.vercel.com/v9/projects/prj_ADQhdcMbS0rOdLTsznQcbW6Ht7dd/env?teamId=team_oOhpBKL5kXIqTy5qsX1TR1k1&decrypt=true" \
@@ -81,14 +81,16 @@ jobs:
             echo "has_key=1" >> "$GITHUB_OUTPUT"
             echo "OpenRouter key: Vercel production env"
           else
-            echo "OpenRouter key: not configured — skipping batch summarisation (set OPENROUTER_API_KEY as a repo secret or Vercel production env)"
+            echo "OpenRouter key: not configured — using the no-key free reader fallback"
           fi
-      - name: Summarise Screener transcripts with OpenRouter
-        if: steps.key.outputs.has_key == '1'
+      - name: Summarise Screener transcripts (OpenRouter or free fallback)
+        # Always run: without a key scripts/ci/concalls-ai.ts uses the free
+        # Pollinations reader. Skipping the step left every non-StockAnalysis
+        # stock (BHARTIARTL, ITC, ...) on the old unstructured PDF extract.
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls-ai.ts
         env:
           OR_ONLY: ${{ inputs.symbols }}
-          OR_PER_RUN: ${{ inputs.per_run || '8' }}
+          OR_PER_RUN: ${{ inputs.per_run || '12' }}
           OR_QUARTERS: '2'
           OR_STALE_DAYS: '14'
           OR_CONCURRENCY: '1'

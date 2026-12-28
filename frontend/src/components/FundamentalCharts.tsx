@@ -11,6 +11,7 @@ import {
 } from '../lib/screenerChart';
 import type { GlobalFinancials } from '../lib/globalAsset';
 import InfoTip from './InfoTip';
+import { withRatioDirection } from '../lib/ratioDirection';
 import ScreenerChartPlot from './ScreenerChartPlot';
 import CostBreakup from './CostBreakup';
 
@@ -170,7 +171,7 @@ export default function FundamentalCharts({
             <h3>
               {title ?? 'Valuation & operating history'}
               <span className="fc-info">
-                <InfoTip text={INFO[activeTab]} label={`What ${SCREENER_CHARTS[activeTab].label} means`} />
+                <InfoTip text={withRatioDirection(INFO[activeTab], SCREENER_CHARTS[activeTab].label)} label={`What ${SCREENER_CHARTS[activeTab].label} means`} />
               </span>
             </h3>
           </div>
@@ -205,7 +206,7 @@ export default function FundamentalCharts({
           ))}
           {embedded && (
             <span className="fc-info">
-              <InfoTip text={INFO[activeTab]} label={`What ${SCREENER_CHARTS[activeTab].label} means`} />
+              <InfoTip text={withRatioDirection(INFO[activeTab], SCREENER_CHARTS[activeTab].label)} label={`What ${SCREENER_CHARTS[activeTab].label} means`} />
             </span>
           )}
         </div>

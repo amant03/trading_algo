@@ -23,7 +23,7 @@ dns.setDefaultResultOrder('ipv4first');
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
-import { eventDateFromText, parseConcallDocs, type ConcallDoc } from './concall-mine.ts';
+import { eventDateFromText, selectConcallDocs, transcriptSlice, type ConcallDoc } from './concall-mine.ts';
 import {
   blankEntry,
   mergeCalls,
@@ -54,9 +54,11 @@ const PER_RUN = Math.max(1, Math.floor(envNum('OR_PER_RUN', 10)));
 const STALE_DAYS = Math.max(1, envNum('OR_STALE_DAYS', 14));
 const QUARTERS = Math.max(1, Math.min(8, Math.floor(envNum('OR_QUARTERS', 2))));
 const CONCURRENCY = Math.max(1, Math.min(4, Math.floor(envNum('OR_CONCURRENCY', 1))));
-const MAX_CHARS = Math.max(4000, Math.floor(envNum('OR_MAX_CHARS', 15000)));
+const MAX_CHARS = Math.max(4000, Math.floor(envNum('OR_MAX_CHARS', 12000)));
 const NO_FALLBACK = process.env.OR_NO_FALLBACK === '1';
 const USE_READER = process.env.CONCALL_READER === '1';
+const FREE_CALL_GAP_MS = 46_000;
+let lastFreeCallAt = 0;
 
 interface Store {
   generatedAt: string;
@@ -115,6 +117,12 @@ function providers(): Provider[] {
 
 async function chat(provider: Provider, system: string, user: string): Promise<{ text: string; via: string } | { retrySec: number } | { fatalKey: true } | null> {
   try {
+    // The free Pollinations endpoint allows one reply every 45 seconds per
+    // network; space calls proactively instead of burning retries on 402.
+    if (provider.kind === 'pollinations' && lastFreeCallAt) {
+      const wait = FREE_CALL_GAP_MS - (Date.now() - lastFreeCallAt);
+      if (wait > 0) await sleep(wait);
+    }
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (provider.key) headers.Authorization = `Bearer ${provider.key}`;
     if (provider.kind === 'openrouter') {
@@ -128,7 +136,7 @@ async function chat(provider: Provider, system: string, user: string): Promise<{
         { role: 'user', content: user.slice(0, MAX_CHARS) },
       ],
       temperature: 0.15,
-      max_tokens: 1800,
+      max_tokens: provider.kind === 'pollinations' ? 3200 : 2400,
       stream: false,
     };
     const res = await fetch(provider.url, {
@@ -137,6 +145,7 @@ async function chat(provider: Provider, system: string, user: string): Promise<{
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(provider.kind === 'openrouter' ? 60000 : 75000),
     });
+    if (provider.kind === 'pollinations') lastFreeCallAt = Date.now();
     if (res.status === 401 || res.status === 403) return provider.kind === 'openrouter' ? { fatalKey: true } : null;
     if (res.status === 402 || res.status === 429) {
       const retryAfter = Number(res.headers.get('retry-after'));
@@ -241,22 +250,54 @@ Rules:
 - Outlook and guidance: management guidance, capex, targets, commissioning timelines (only if stated).
 - Key financial ratios and metrics: margins, ARPU, volumes, order book, subscriber counts etc.
 - Risk factors and uncertainties: risks, headwinds, declines, delays, litigation, regulatory issues mentioned.
-- Each bullet: one clear sentence, under 35 words, no markdown formatting.
-- tone: overall management tone on the call.`;
+- Keep every section to at most 3 bullets; merge related points.
+- Each bullet: one clear sentence, under 22 words, no markdown formatting.
+- tone: overall management tone on the call.
+- Output must be complete valid JSON under 2500 tokens (close every array and object).`;
+
+/** Complete sections survive a reply cut off mid-JSON by a free-model token
+ *  cap: pull out every fully closed {heading, points} object and rebuild the
+ *  object. Never invents content — only keeps complete sections. */
+function salvageSections(cleaned: string): Record<string, unknown> | null {
+  const tone = /"tone"\s*:\s*"(confident|cautious|mixed)"/i.exec(cleaned)?.[1]?.toLowerCase() ?? 'mixed';
+  const sections: { heading: string; points: string[] }[] = [];
+  const sectionRe = /\{\s*"heading"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"points"\s*:\s*\[([\s\S]*?)\]\s*\}/g;
+  for (const match of cleaned.matchAll(sectionRe)) {
+    let heading = '';
+    try {
+      heading = JSON.parse(`"${match[1]}"`) as string;
+    } catch {
+      heading = match[1];
+    }
+    const points: string[] = [];
+    for (const pm of match[2].matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+      try {
+        const point = JSON.parse(`"${pm[1]}"`) as string;
+        if (point.trim().length >= 8) points.push(point);
+      } catch { /* skip malformed string */ }
+    }
+    if (heading && points.length) sections.push({ heading, points });
+  }
+  if (!sections.length) return null;
+  return { tone, sections };
+}
 
 function extractJsonObject(text: string): Record<string, unknown> | null {
   const cleaned = text.replace(/```json/gi, '').replace(/```/g, '').trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  const candidates = [cleaned.slice(start, end + 1), cleaned.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1')];
-  for (const c of candidates) {
-    try {
-      const parsed = JSON.parse(c) as unknown;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-    } catch { /* try next */ }
+  if (start < 0) return null;
+  if (end > start) {
+    const candidates = [cleaned.slice(start, end + 1), cleaned.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1')];
+    for (const c of candidates) {
+      try {
+        const parsed = JSON.parse(c) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+      } catch { /* try next */ }
+    }
   }
-  return null;
+  const salvaged = salvageSections(cleaned.slice(start));
+  return salvaged;
 }
 
 function cleanPoint(value: unknown): string {
@@ -312,13 +353,16 @@ function quarterFromCallDate(iso: string | null, period: string | null): string 
     }
   }
   if (!year || !month) return null;
-  // A call held in month M reports the quarter that ended the month before
-  // (e.g. an Oct/Nov call reports the Sep quarter = Q2 of the Indian FY).
-  let qm = month - 1;
-  let qy = year;
-  if (qm === 0) { qm = 12; qy = year - 1; }
-  const q = qm >= 4 && qm <= 6 ? 1 : qm >= 7 && qm <= 9 ? 2 : qm >= 10 && qm <= 12 ? 3 : 4;
-  const fyFull = qm >= 4 ? qy + 1 : qy;
+  // Indian result calendar: Jul-Aug calls report the Jun quarter (Q1),
+  // Oct-Nov report Sep (Q2), Jan-Feb report Dec (Q3), Apr-May report Mar (Q4).
+  let q: number;
+  let fyFull: number;
+  if (month >= 4 && month <= 5) { q = 4; fyFull = year; }
+  else if (month >= 6 && month <= 8) { q = 1; fyFull = year + 1; }
+  else if (month >= 9 && month <= 11) { q = 2; fyFull = year + 1; }
+  else if (month === 12) { q = 3; fyFull = year + 1; }
+  else if (month <= 2) { q = 3; fyFull = year; }
+  else { q = 4; fyFull = year - 1; }
   return `Q${q} FY${String(fyFull % 100).padStart(2, '0')}`;
 }
 
@@ -391,7 +435,12 @@ async function aiSummarise(
   transcript: string,
   state: { orDisabled: boolean; failures: Record<string, number> },
 ): Promise<{ parsed: Record<string, unknown>; label: string; isOpenRouter: boolean } | null> {
-  const user = `Company NSE symbol: ${symbol}\nCall period: ${period ?? 'unknown'}\n\nTranscript (excerpt):\n${transcript.slice(0, MAX_CHARS)}`;
+  // The free Pollinations endpoint rejects prompts over 16,000 characters
+  // including system messages; keep the transcript excerpt inside that budget
+  // and use the miner's opening + high-signal slice instead of the PDF cover.
+  const maxChars = Math.max(3500, Math.min(MAX_CHARS, 15_400 - SYSTEM_PROMPT.length));
+  const excerpt = transcriptSlice(transcript, maxChars);
+  const user = `Company NSE symbol: ${symbol}\nCall period: ${period ?? 'unknown'}\n\nTranscript (excerpt):\n${excerpt}`;
   for (const provider of providers()) {
     if (provider.kind === 'openrouter' && state.orDisabled) continue;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -400,7 +449,7 @@ async function aiSummarise(
         const parsed = extractJsonObject(out.text);
         if (parsed) return { parsed, label: out.via, isOpenRouter: provider.kind === 'openrouter' };
         state.failures['bad-json'] = (state.failures['bad-json'] ?? 0) + 1;
-        break;
+        continue;
       }
       if (out && 'fatalKey' in out) {
         state.orDisabled = true;
@@ -409,7 +458,7 @@ async function aiSummarise(
       }
       if (out && 'retrySec' in out) {
         state.failures[provider.kind] = (state.failures[provider.kind] ?? 0) + 1;
-        await sleep(Math.min(60, out.retrySec) * 1000);
+        await sleep(Math.min(75, out.retrySec + 2) * 1000);
         continue;
       }
       state.failures[provider.kind] = (state.failures[provider.kind] ?? 0) + 1;
@@ -517,6 +566,13 @@ async function main(): Promise<void> {
   console.log(`concalls-ai: providers [${providerList.map((p) => p.label).join(', ')}]${hasOr ? '' : ' (no OPENROUTER_API_KEY — using free fallback only)'}`);
 
   const sorted = [...stocks].sort((a, b) => (b.marketCap !== a.marketCap ? b.marketCap - a.marketCap : a.symbol.localeCompare(b.symbol)));
+  const hasLegacyUnstructured = (entry?: ConcallEntryLike): boolean =>
+    (entry?.calls ?? []).some((c) =>
+      Boolean(c.summary)
+      && !(c.sections?.length)
+      && !isAiCall(c)
+      && c.origin !== 'stockanalysis'
+      && c.source !== 'stockanalysis');
   const queue: StockMeta[] = [];
   for (const s of sorted) {
     if (ONLY.length && !ONLY.includes(s.symbol)) continue;
@@ -527,6 +583,15 @@ async function main(): Promise<void> {
     if (!ONLY.length && !stale) continue;
     queue.push(s);
   }
+  // Upgrade stocks that already have old unstructured Screener extracts first
+  // (BHARTIARTL, ITC, ...), then the remaining largest names.
+  queue.sort((a, b) => {
+    const la = hasLegacyUnstructured(store.data[a.symbol]) ? 0 : 1;
+    const lb = hasLegacyUnstructured(store.data[b.symbol]) ? 0 : 1;
+    if (la !== lb) return la - lb;
+    if (b.marketCap !== a.marketCap) return b.marketCap - a.marketCap;
+    return a.symbol.localeCompare(b.symbol);
+  });
   const selected = ONLY.length ? queue : queue.slice(0, PER_RUN);
   console.log(`concalls-ai: ${stocks.length} stocks · ${queue.length} without StockAnalysis/stale · processing ${selected.length} (quarters ${QUARTERS}, concurrency ${CONCURRENCY})`);
 
@@ -548,7 +613,9 @@ async function main(): Promise<void> {
       const nowIso = new Date().toISOString();
       try {
         const html = await screenerPage(stock.symbol);
-        const docs = html ? parseConcallDocs(html).filter((d) => d.kind === 'transcript').slice(0, QUARTERS) : [];
+        const allDocs = html ? selectConcallDocs(html) : [];
+        const transcriptDocs = allDocs.filter((d) => d.kind === 'transcript');
+        const docs = (transcriptDocs.length ? transcriptDocs : allDocs.filter((d) => d.kind === 'ppt')).slice(0, QUARTERS);
         const created: ConcallBriefLike[] = [];
         const hadUnsummarized = docs.some((doc) => !prev?.calls?.some((c) => isAiCall(c) && (c.url === doc.url || (doc.period && c.period === doc.period))));
         if (docs.length) {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  deckSlice,
   isFilingError,
   isUsableSummary,
   loosenSlides,
@@ -8,6 +9,8 @@ import {
   mineRating,
   parseAnnouncements,
   parseConcallLinks,
+  quarterlyResultDoc,
+  sectionsFromMined,
   selectConcallDocs,
   priceReaction,
   transcriptSlice,
@@ -264,5 +267,36 @@ assert.ok(/guidance|softer|pipeline/.test(hits[0].overlap));
 const slice = transcriptSlice(transcript);
 assert.ok(/guidance/i.test(slice), 'transcript slice dropped the guidance');
 assert.ok(!slice.includes('?'), 'a question leaked into the transcript slice');
+
+// Structured section cards for Screener-mined calls (same shape as StockAnalysis).
+const sections = sectionsFromMined(mined);
+assert.ok(sections.some((section) => section.heading === 'Executive summary'));
+assert.ok(sections.some((section) => /Financial highlights|Outlook and guidance/.test(section.heading)));
+assert.ok(sections.every((section) => section.points.every((p) => p.length >= 8 && !p.includes('?'))));
+
+// Slide decks: glued label/value runs get spaces back, number-bearing clauses survive.
+const slides = deckSlice('Revenue16,199 croreGrowth 12%YoY Margin25%PAT2,043 crore PAT growth 21%YoY', 400);
+assert.match(slides, /16,199/);
+assert.match(slides, /Margin 25%/);
+
+// A quarterly-results filing replaces a missing Transcript row; transcripts never do.
+assert.equal(
+  quarterlyResultDoc([
+    { title: 'Board Meeting Outcome', url: 'https://www.bseindia.com/outcome.pdf', date: '2026-11-03' },
+    { title: 'Financial Results For The Quarter And Half Year Ended 30 September 2026', url: 'https://www.bseindia.com/results.pdf', date: '2026-11-03' },
+  ])?.url,
+  'https://www.bseindia.com/results.pdf',
+);
+assert.equal(
+  quarterlyResultDoc([{ title: 'Earnings Call Transcript', url: 'https://www.bseindia.com/t.pdf', date: '2026-11-03' }]),
+  null,
+);
+
+// Announcement rows keep Screener's one-line note after the timestamp.
+const annNote = parseAnnouncements(
+  '<h3>Announcements</h3><ul><li><a href="https://www.bseindia.com/ann.pdf">Press Release\n<div class="ink-600 smaller"><time datetime="2026-11-27">27 Nov</time> - Lupin gets U.S. FDA approval.</div></a></li></ul><div class="documents annual-reports">',
+);
+assert.equal(annNote[0]?.summary, 'Lupin gets U.S. FDA approval.');
+assert.equal(annNote[0]?.date, '2026-11-27');
 
 console.log('concall-mine: ok');

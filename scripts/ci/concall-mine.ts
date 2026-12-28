@@ -2,6 +2,7 @@
 // on demand. This file stays so the batch job and its test keep their import.
 export {
   clip,
+  deckSlice,
   emptySwot,
   eventDateFromText,
   isFilingError,
@@ -18,16 +19,20 @@ export {
   parseLooseDate,
   parseRatingLink,
   priceReaction,
+  quarterlyResultDoc,
   reflow,
+  sectionsFromMined,
   selectConcallDocs,
   transcriptSlice,
 } from '../../frontend/src/lib/concallMine.ts';
 
 export type {
   ConcallDoc,
+  ConcallSection,
   DocLink,
   MinedProse,
   NewsHit,
+  ParsedAnnouncement,
   PriceMove,
   PxBar,
   Swot,

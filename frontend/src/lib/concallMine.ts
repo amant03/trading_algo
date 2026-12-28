@@ -132,6 +132,35 @@ export function loosenSlides(raw: string): string {
     .replace(/(\d)(?=[A-Z])/g, '$1 ');
 }
 
+/**
+ * Slide decks are compact label/value runs ("Margin25%PAT2,043"). Loosen the
+ * glue more aggressively than loosenSlides for the AI reader: split letters
+ * from digits and percentages from the next label, so "Margin 25%" and
+ * "PAT 2,043" survive the slice. Keep number-bearing clauses first when the
+ * deck exceeds the budget.
+ */
+export function deckSlice(raw: string, max = 11000): string {
+  const text = loosenSlides(reflow(raw))
+    .replace(/([A-Za-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([A-Za-z])/g, '$1 $2')
+    .replace(/%\s*(?=[A-Z])/g, '% ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length <= max) return text;
+  const clauses = text
+    .split(/(?<=[.!?])\s+|\s*[•▪]\s*/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 8);
+  const numeric = clauses.filter((s) => /\d/.test(s));
+  const chosen = numeric.length >= 3 ? numeric : clauses;
+  let out = '';
+  for (const clause of chosen) {
+    if (out.length + clause.length + 1 > max) break;
+    out += `${out ? ' ' : ''}${clause}`;
+  }
+  return (out || text.slice(0, max)).trim();
+}
+
 export function reflow(raw: string): string {
   const cleaned = raw
     .replace(/YoY\.(?=[a-z])/g, 'YoY. ')
@@ -204,14 +233,14 @@ function sentencesOf(text: string): string[] {
 
 function bucketOf(s: string): keyof Swot | null {
   const l = s.toLowerCase();
-  const pressure = /headwind|wage|compensation|pricing intensity|cost inflation|raw material|input cost/.test(l);
+  const pressure = /headwind|wage|compensation|pricing intensity|cost inflation|raw material|input cost|competition|loss of exclusivity|impacted|pressure/.test(l);
   const response = /offset|mitigat|absorb|manage|working on|we will|continue|project /.test(l);
   if (pressure && response) return 'willEndure';
   // Warned-about outcomes must be read before commitment phrasing: "We expect
   // revenue to decline this quarter" matches "we expect" but is a weakness,
   // not a plan the company is committing to.
-  if (/uncertain|slowdown|geopolitic|tariff|macro|weak demand|pricing intensity|headwind|intensifying competition/.test(l)) return 'threats';
-  if (/softer|declin|muted|downward|lower than|narrowed|delay|missed|weaker/.test(l)) return 'weaknesses';
+  if (/uncertain|slowdown|geopolitic|tariff|macro|weak demand|pricing intensity|headwind|intensifying competition|increased competition|loss of exclusivity/.test(l)) return 'threats';
+  if (/softer|declin|muted|downward|lower than|narrowed|delay|missed|weaker|impacted|pressure/.test(l)) return 'weaknesses';
   if (/guidance (is|remains|of|for|at)\b|\bwe (will|plan|aim|expect|intend)\b|\bcapex\b|commissioning|order book|we are expanding/.test(l)) return 'willDo';
   if (/opportunit|pipeline|mega deal|new market|expansion|ai revenue|export order/.test(l)) return 'opportunities';
   if (/record|strong|healthy|stable at|robust|standout|improved|highest|free cash/.test(l)) return 'strengths';
@@ -286,11 +315,14 @@ export function mineProse(raw: string): MinedProse {
     const b = bucketOf(s);
     if (b) pushUnique(swot[b], s, 3);
   }
-  // Headwinds often show up in answers, after the opening boasts. Pull those
-  // in even when they are not the highest-scoring lines.
+  // Headwinds and opportunities often show up later in the call, after the
+  // opening guidance fills the highlight slots. Pull them in from the full
+  // ranked pool so a late pipeline line is not dropped.
   for (const row of rankedAll) {
     const b = bucketOf(row.s);
-    if (b === 'willEndure' || b === 'threats' || b === 'weaknesses') pushUnique(swot[b], row.s, 3);
+    if (b === 'willEndure' || b === 'threats' || b === 'weaknesses' || b === 'opportunities') {
+      pushUnique(swot[b], row.s, 3);
+    }
   }
   // A guidance line can also be the thing they will do; if willDo is empty,
   // lift the first guidance-like highlight into it.
@@ -380,6 +412,51 @@ export function mineProse(raw: string): MinedProse {
   };
 }
 
+/**
+ * Map an extractive read onto the same section cards the StockAnalysis/Quartr
+ * summary uses. Every point is a filing sentence; empty sections are omitted.
+ */
+export function sectionsFromMined(mined: MinedProse): ConcallSection[] {
+  const sections: ConcallSection[] = [];
+  const usedAcross = new Set<string>();
+  const push = (heading: string, points: string[], max = 8, crossDedupe = false): void => {
+    const clean: string[] = [];
+    const local = new Set<string>();
+    for (const raw of points) {
+      const point = raw.replace(/\s+/g, ' ').trim();
+      if (point.length < 12 || point.includes('?')) continue;
+      if (isBoilerplate(point) || SUMMARY_NOISE_RE.test(point)) continue;
+      const key = point.toLowerCase().slice(0, 90);
+      if (local.has(key)) continue;
+      if (crossDedupe && usedAcross.has(key)) continue;
+      local.add(key);
+      usedAcross.add(key);
+      clean.push(clip(point, 260));
+      if (clean.length >= max) break;
+    }
+    if (clean.length) sections.push({ heading, points: clean });
+  };
+
+  const summaryLines = mined.summary
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12);
+  push('Executive summary', summaryLines.length ? summaryLines : mined.highlights.slice(0, 3), 4);
+  push('Financial highlights', mined.financials.length
+    ? mined.financials
+    : mined.highlights.filter((s) => /\d/.test(s)), 6);
+  push('Outlook and guidance', mined.outlook.length ? mined.outlook : mined.swot.willDo, 6);
+  push(
+    'Risk factors and uncertainties',
+    [...mined.risks, ...mined.swot.threats, ...mined.swot.weaknesses],
+    6,
+  );
+  push('Segment performance and other highlights', mined.highlights, 6, true);
+  push('Opportunities and strengths', [...mined.swot.opportunities, ...mined.swot.strengths], 5, true);
+  push('What else management said', [...mined.swot.willDo, ...mined.swot.willEndure], 5, true);
+  return sections;
+}
+
 /** Management prose, short enough for a free reader. Questions and cover-page lines are left out. */
 export function transcriptSlice(raw: string, max = 11000): string {
   const text = reflow(raw);
@@ -412,7 +489,7 @@ export function transcriptSlice(raw: string, max = 11000): string {
 }
 
 export function mineRating(raw: string): { action: string; summary: string } {
-  const text = raw
+  let text = raw
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
@@ -420,6 +497,14 @@ export function mineRating(raw: string): { action: string; summary: string } {
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();
+  // Raw rationale pages carry site navigation chrome before the actual
+  // rationale ("Leadership ICRA Limited ... Careers Life ... ICRA has
+  // reaffirmed ..."). Start at the issuer/action phrase when it sits deep
+  // inside a long run-on string.
+  if (text.length > 120) {
+    const action = /\b([A-Z][A-Za-z&.]+(?:\s+[A-Z][A-Za-z&.]+){0,4})\s+(?:has\s+|have\s+)?(?:re-?affirm|affirm|upgrad|downgrad|assigned)\w*/i.exec(text.slice(100));
+    if (action) text = text.slice(100 + action.index);
+  }
   const bits = text
     .split(/(?<=[.])\s+(?=[A-Z])/)
     .map((s) => s.trim())
@@ -450,6 +535,19 @@ export interface ConcallDoc {
   /** companion links shown on the same concall row, when the page has them */
   pptUrl?: string | null;
   recUrl?: string | null;
+}
+
+/** One structured block of an earnings-call summary (same shape StockAnalysis uses). */
+export interface ConcallSection {
+  heading: string;
+  points: string[];
+}
+
+export interface ParsedAnnouncement {
+  title: string;
+  url: string;
+  date: string | null;
+  summary: string;
 }
 
 export function isFilingError(text: string): boolean {
@@ -600,23 +698,45 @@ export function parseConcallLinks(html: string): { period: string | null; url: s
   return selectConcallDocs(html).map(({ period, url }) => ({ period, url }));
 }
 
-function announcementFromMarkdown(label: string, url: string): { title: string; url: string; date: string | null } | null {
+/**
+ * No Screener concall row (holding companies and similar): read the quarterly
+ * financial-results filing instead. Transcript-titled announcements are not a
+ * quarterly-results fallback.
+ */
+export function quarterlyResultDoc(
+  announcements: { title: string; url: string; date: string | null }[],
+): ConcallDoc | null {
+  for (const row of announcements) {
+    if (!row?.url) continue;
+    if (/transcript|earnings call|concall|conference call/i.test(row.title)) continue;
+    if (!/\b(financial results|quarterly results|results for the (quarter|period)|audited.*results|unaudited.*results)\b/i.test(row.title)) continue;
+    return {
+      period: periodFromIso(row.date),
+      url: row.url,
+      kind: 'ppt',
+    };
+  }
+  return null;
+}
+
+function announcementFromMarkdown(label: string, url: string): ParsedAnnouncement | null {
   const head = label.split(' - ')[0].replace(/\s+\d+\s*h$/i, '').trim();
   const dated = head.match(/^(.*?)(?:\s+)(\d{1,2}\s+[A-Za-z]{3,9}(?:\s+20\d{2})?)$/);
   const title = (dated ? dated[1] : head).trim();
   if (title.length < 8 || /^annual report/i.test(title)) return null;
   const date = dated ? parseLooseDate(dated[2]) : null;
-  return { title: clip(title, 180), url, date };
+  const summary = label.includes(' - ') ? clip(label.slice(label.indexOf(' - ') + 3), 240) : '';
+  return { title: clip(title, 180), url, date, summary };
 }
 
-export function parseAnnouncements(html: string): { title: string; url: string; date: string | null }[] {
+export function parseAnnouncements(html: string): ParsedAnnouncement[] {
   const start = html.indexOf('>Announcements<');
   if (start < 0) {
     const mark = html.search(/#{2,3}\s+Announcements/i);
     if (mark < 0) return [];
     const end = html.slice(mark + 10).search(/\n#{2,3}\s+/);
     const sec = html.slice(mark, end > 0 ? mark + 10 + end : mark + 8000);
-    const out: { title: string; url: string; date: string | null }[] = [];
+    const out: ParsedAnnouncement[] = [];
     for (const m of sec.matchAll(/\*\s+\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) {
       const row = announcementFromMarkdown(m[1], m[2]);
       if (!row) continue;
@@ -627,7 +747,7 @@ export function parseAnnouncements(html: string): { title: string; url: string; 
   }
   const end = html.indexOf('annual-reports', start);
   const sec = html.slice(start, end > start ? end : start + 22000);
-  const out: { title: string; url: string; date: string | null }[] = [];
+  const out: ParsedAnnouncement[] = [];
   for (const m of sec.matchAll(/<a href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
     const url = m[1].replace(/&amp;/g, '&');
     const inner = m[2];
@@ -635,7 +755,11 @@ export function parseAnnouncements(html: string): { title: string; url: string; 
     if (title.length < 8) continue;
     const stamp = (inner.match(/datetime="([^"]+)"/) ?? [])[1] ?? '';
     const date = stamp ? stamp.slice(0, 10) : null;
-    out.push({ title: clip(title, 180), url, date });
+    // Screener prints its one-line note after the timestamp ("27 Nov - Lupin
+    // gets US FDA approval..."). Keep it; it is the row's own summary.
+    const afterTime = inner.match(/<\/time>\s*[-–—:]?\s*([\s\S]*?)(?:<\/div>|$)/i)?.[1] ?? '';
+    const summary = afterTime.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    out.push({ title: clip(title, 180), url, date, summary: clip(summary, 240) });
     if (out.length >= 6) break;
   }
   return out;

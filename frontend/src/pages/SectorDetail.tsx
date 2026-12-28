@@ -334,7 +334,7 @@ export default function SectorDetail() {
     const params = new URLSearchParams(searchParams);
     if (next === 'rotation') params.delete('chart');
     else params.set('chart', next);
-    setSearchParams(params);
+    setSearchParams(params, { replace: true });
   };
 
   useEffect(() => {

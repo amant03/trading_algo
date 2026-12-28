@@ -2,6 +2,7 @@ import type { RatioUnit, SectorRatioCard, StockAnalysis } from '../types';
 import { fmtCompact } from '../format';
 import InfoTip from './InfoTip';
 import { deriveKeyRatios, type KeyRatioContext, type RsiSource } from '../lib/keyRatios';
+import { withRatioDirection } from '../lib/ratioDirection';
 
 interface Tile {
   key: string;
@@ -54,7 +55,9 @@ const infoFor = (label: string): string | undefined => {
     .replace(/\([^)]*\)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return RATIO_INFO[key] ?? RATIO_INFO[key.replace(/\s+/g, '')];
+  const base = RATIO_INFO[key] ?? RATIO_INFO[key.replace(/\s+/g, '')]
+    ?? `${label.replace(/\s+/g, ' ').trim()} as reported by the company. Compare it with the company's own history and same-industry peers.`;
+  return withRatioDirection(base, label);
 };
 
 const cr2 = (v: number | null | undefined): string => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(2));
