@@ -240,11 +240,12 @@ interface AgentsFile {
   };
 }
 
-// Raw GitHub first: the live workflow publishes every 15 minutes during the
-// session, and jsDelivr's branch cache can lag well behind that.
+// Read the Vercel proxy plus direct mirrors. The live workflow publishes
+// every 15 minutes during the session; the freshest session/ts wins below.
 const AGENT_URLS = [
   '/data/paper/agents.json',
-  '/data/paper/agents.json',
+  'https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/paper/agents.json',
+  'https://cdn.jsdelivr.net/gh/amant03/trading_algo@automation-data/frontend/public/paper/agents.json',
   '/paper/agents.json',
 ];
 
@@ -1058,19 +1059,16 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   }, [scope]);
 
   const calendarToday = istToday();
-  const todayResolved = useMemo(() => {
+  const todayDay = useMemo(() => {
     if (!data) return null;
     // data.today normally duplicates days[0]; include it so a file whose
-    // days[] lags its today card still resolves to that session. When no
-    // session for today is published yet, resolveTodayDay falls back to the
-    // newest published session so the section shows trades, not nothing.
+    // days[] lags its today card still resolves to that session. Only today's
+    // own session is accepted — never substitute an earlier trading day.
     const candidates = data.today && !data.days.some((d) => d.date === data.today?.date)
       ? [data.today, ...data.days]
       : data.days;
     return resolveTodayDay(candidates, calendarToday);
   }, [data, calendarToday]);
-  const todayDay = todayResolved?.day ?? null;
-  const todayIsFallback = todayResolved?.isFallback ?? false;
   const sessionDays = useMemo(() => {
     if (!data) return [];
     return data.days.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -1150,7 +1148,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     return (
       <div className="empty">
         {scope === 'today'
-          ? `No session published for ${prettyDate(calendarToday)} yet. The league file was last written ${new Date(data.ts).toLocaleString('en-IN')}.`
+          ? `Today’s session (${prettyDate(calendarToday)}) has not been published yet. This page refreshes every minute — the earlier sessions are on the Paper Trades tab. Last league update: ${new Date(data.ts).toLocaleString('en-IN')}.`
           : `No earlier sessions are stored yet. Today’s fills are on the Today’s trades tab.`}
       </div>
     );
@@ -1190,12 +1188,6 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
 
   return (
     <div className="pt-page">
-      {scope === 'today' && todayIsFallback && (
-        <div className="pt-today-fallback" role="status">
-          {istMarketOpen() ? 'Market is open — no session for ' : 'No session for '}
-          {prettyDate(calendarToday)} has been published yet. Showing the latest published session ({prettyDate(day.date)}) instead; this page refreshes every minute.
-        </div>
-      )}
       {scope === 'history' && (
         <div className="pt-sessions">
           <div className="pt-sessions-tools">
@@ -1279,7 +1271,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
       <div className="pt-summary panel">
         <div className="pt-summary-main">
           <span className="section-kicker">
-            {scope === 'today' ? (todayIsFallback ? 'Latest published session' : 'Today') : 'Selected session'} · {day.status === 'open' ? 'live' : 'closed'}
+            {scope === 'today' ? 'Today' : 'Selected session'} · {day.status === 'open' ? 'live' : 'closed'}
           </span>
           <div className="pt-summary-date">{prettyDate(day.date)}</div>
           <div className={`pt-summary-pnl ${cls(totalPnl)}`}>
@@ -1289,14 +1281,10 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
           <div className="pt-summary-sub muted">
             {inr(totalEquity)} equity across {day.agents.length} bots · {tradedBots} traded ·{' '}
             {totalTrips} round trip{totalTrips === 1 ? '' : 's'} · {wins}W / {losses}L
-            {(scope === 'history' || todayIsFallback) && (
-              <>
-                {' · '}
-                <span className={`agent-feed-age${staleFeed ? ' stale' : ''}`}>
-                  {ageMin <= 0 ? 'published just now' : `published ${ageMin}m ago`}
-                </span>
-              </>
-            )}
+            {' · '}
+            <span className={`agent-feed-age${staleFeed ? ' stale' : ''}`}>
+              {ageMin <= 0 ? 'published just now' : `published ${ageMin}m ago`}
+            </span>
           </div>
         </div>
 
@@ -1342,7 +1330,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         <div className="pt-bots-head">
           <div>
             <span className="section-kicker">Bots</span>
-            <h3>{scope === 'today' && !todayIsFallback ? 'Today’s bots' : `Bots · ${shortDate(day.date)}`}</h3>
+            <h3>{scope === 'today' ? 'Today’s bots' : `Bots · ${shortDate(day.date)}`}</h3>
             <span className="hint">Sorted by this session’s P&amp;L. Open a bot to see every trade it made.</span>
           </div>
           <button

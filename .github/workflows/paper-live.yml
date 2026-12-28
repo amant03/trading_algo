@@ -12,9 +12,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Same group as the main automation: both publish automation-data, and the
-  # main job force-pushes it. They must never overlap.
-  group: backend-automation
+  # Own group: a long-running nightly automation job must not queue/cancel the
+  # 15-minute live refreshes, or Today's trades stays on the previous session
+  # all day. Publish retries against the latest automation-data tip, and the
+  # automation job keeps newer published paper files before its snapshot push.
+  group: paper-live
   cancel-in-progress: false
 
 permissions:

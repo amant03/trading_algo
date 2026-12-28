@@ -1105,6 +1105,7 @@ export default function Stock() {
                 <NotablePriceMovement symbol={upper} />
                 <CompanyBrief symbol={upper} />
                 <CompanyNewsCard articles={stockNewsArt} symbol={upper} openLabel="Sector news" onOpenAll={() => setTab('news')} />
+                <CommodityLinkagePanel symbol={upper} />
               </div>
             )}
             </div>
@@ -1212,13 +1213,12 @@ export default function Stock() {
                 </div>
               )}
             </div>
-            {!indexPage && <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />}
             {!indexPage && <ManagementLegalRiskPanel mgmt={mgmt} />}
+            {!indexPage && <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />}
             </div>
           </div>
           {!indexPage && (
             <>
-          <CommodityLinkagePanel symbol={upper} />
           <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
           <RatioCharts symbol={upper} />
           <FundamentalCharts symbol={upper} analysis={analysis ?? null} />

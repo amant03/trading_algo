@@ -121,9 +121,9 @@ export default function ComparisonChart({
 
   const geometry = useMemo(() => {
     if (!view || view.points.length < 2) return null;
-    const w = 620;
-    const h = compact ? 190 : 250;
-    const pad = { l: 40, r: 14, t: 14, b: 24 };
+    const w = compact ? 720 : 700;
+    const h = compact ? 170 : 250;
+    const pad = { l: 42, r: 14, t: 14, b: 24 };
     const values = view.points.flatMap((point) => [point.primary, point.secondary]);
     const minValue = Math.min(...values);
     const maxValue = Math.max(...values);
@@ -154,7 +154,7 @@ export default function ComparisonChart({
     <div className={`cmp${compact ? ' cmp-compact' : ''}`}>
       <div className="cmp-head">
         <div className="cmp-legend">
-          <span><i style={{ background: 'var(--accent)' }} />{primary.name}</span>
+          <span><i />{primary.name}</span>
           <span><i style={{ background: 'var(--amber)' }} />{secondary.name}</span>
         </div>
         {ranges.length > 1 && (
@@ -175,7 +175,11 @@ export default function ComparisonChart({
       </div>
 
       {status === 'loading' && <div className="cmp-empty">Loading comparison chart…</div>}
-      {status === 'error' && <div className="cmp-empty">Price history is not available for this comparison right now.</div>}
+      {status === 'error' && (
+        <div className="cmp-empty">
+          Price history is not available for this comparison right now.
+        </div>
+      )}
       {status === 'ready' && view && geometry && (
         <>
           <div className="cmp-chart-wrap">
@@ -211,7 +215,10 @@ export default function ComparisonChart({
               )}
             </svg>
             {hover !== null && view.points[hover] && (
-              <div className="cmp-tip" style={{ left: `${Math.min(88, Math.max(12, (geometry.x(hover) / geometry.w) * 100))}%` }}>
+              <div
+                className="cmp-tip"
+                style={{ left: `${Math.min(78, Math.max(22, (geometry.x(hover) / geometry.w) * 100))}%` }}
+              >
                 <b>{view.points[hover].date}</b>
                 <span><i style={{ background: 'var(--accent)' }} />{primary.name} <strong>{fmtValue(view.points[hover].primaryRaw)}</strong> <small>({view.points[hover].primary.toFixed(1)})</small></span>
                 <span><i style={{ background: 'var(--amber)' }} />{secondary.name} <strong>{fmtValue(view.points[hover].secondaryRaw)}</strong> <small>({view.points[hover].secondary.toFixed(1)})</small></span>
@@ -219,15 +226,20 @@ export default function ComparisonChart({
             )}
           </div>
           <div className="cmp-stats">
-            <span>
-              Correlation {RANGE_LABEL[range]}:{' '}
+            <span className="cmp-stat">
+              <small>Correlation {RANGE_LABEL[range]}</small>
               <b className={(view.correlation ?? 0) >= 0 ? 'up' : 'down'}>
                 {view.correlation != null ? `${view.correlation >= 0 ? '+' : '−'}${Math.abs(view.correlation).toFixed(2)}` : '—'}
-              </b>{' '}
+              </b>
               <small>{correlationLabel(view.correlation)}</small>
             </span>
-            <span>
-              {RANGE_LABEL[range]} move: <b>{primary.name} {fmtSignedPct(view.primaryReturnPct)}</b> · <b>{secondary.name} {fmtSignedPct(view.secondaryReturnPct)}</b>
+            <span className="cmp-stat">
+              <small>{RANGE_LABEL[range]} return · {primary.name}</small>
+              <b className={(view.primaryReturnPct ?? 0) >= 0 ? 'up' : 'down'}>{fmtSignedPct(view.primaryReturnPct)}</b>
+            </span>
+            <span className="cmp-stat">
+              <small>{RANGE_LABEL[range]} return · {secondary.name}</small>
+              <b className={(view.secondaryReturnPct ?? 0) >= 0 ? 'up' : 'down'}>{fmtSignedPct(view.secondaryReturnPct)}</b>
             </span>
           </div>
           <p className="cmp-note">
