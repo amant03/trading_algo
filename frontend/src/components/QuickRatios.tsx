@@ -266,6 +266,14 @@ export default function QuickRatios({
   offer('ROE', pct(pick(snap?.roe, m?.roe)), 'TTM');
   offer('ROCE', pct(pick(snap?.roce, m?.roce)), 'TTM');
 
+  // Finology Company Essentials can trail the latest filed quarter (CGCL
+  // showed 59.92% there while the Dec shareholding pattern reported 51.42%).
+  // Once the authoritative shareholding pattern is available, keep the row on
+  // the same figure as the ownership panel; a nil bucket hides the row.
+  const effectivePromoter = promoterHolding(ownership, m?.promoterHolding, Boolean(analysis?.screener));
+  const authoritativePromoter = Boolean((ownership && ownership.rows.length) || analysis?.screener);
+  if (authoritativePromoter && effectivePromoter != null) offer('Promoter Holding', pct(effectivePromoter), 'Latest quarter');
+
   const rows = baseRows.map((row) => {
     const override = overrides[metricKey(row.label)];
     if (!override) return row;
@@ -276,6 +284,15 @@ export default function QuickRatios({
   }
   if (profitGrowthTtm != null && !rows.some((row) => metricKey(row.label) === 'profit growth')) {
     rows.push({ label: 'Profit Growth', basis: 'TTM', value: signedPct(profitGrowthTtm) });
+  }
+  if (authoritativePromoter) {
+    if (effectivePromoter == null) {
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        if (/promoter/i.test(rows[i].label)) rows.splice(i, 1);
+      }
+    } else if (!rows.some((row) => /promoter/i.test(row.label))) {
+      rows.push({ label: 'Promoter Holding', basis: 'Latest quarter', value: pct(effectivePromoter) });
+    }
   }
 
   if (ctx) {
