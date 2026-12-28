@@ -1,3 +1,5 @@
+import { withTechnicalDirection } from './ratioDirection';
+
 /**
  * Plain-language explanations for technical indicators, shown by the small
  * "i" button next to each labelled value (InfoTip). Keys are matched from
@@ -83,7 +85,7 @@ const RULES: [RegExp, string][] = [
 export function techInfoFor(label: string): string | undefined {
   const key = label.toLowerCase().replace(/\s+/g, ' ').trim();
   for (const [pattern, text] of RULES) {
-    if (pattern.test(key)) return text;
+    if (pattern.test(key)) return withTechnicalDirection(text, label);
   }
   return undefined;
 }

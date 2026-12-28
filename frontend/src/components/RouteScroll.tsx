@@ -59,6 +59,7 @@ export default function RouteScroll() {
   const keyRef = useRef(location.key);
   const ignoreScrollRef = useRef(false);
   const lastSignatureRef = useRef<string | null>(null);
+  const lastPathRef = useRef<string>(location.pathname);
   // Switch the active entry before the DOM commits: a shorter page can clamp
   // the old scroll position and fire a scroll event during commit. Ignore that
   // clamp so it cannot overwrite either entry's stored position.
@@ -101,6 +102,8 @@ export default function RouteScroll() {
     const hasHash = location.hash.length > 1;
     const hashId = hasHash ? decodeURIComponent(location.hash.slice(1)) : '';
     const restoreMode = navigationType === 'POP';
+    const samePath = lastPathRef.current === location.pathname;
+    lastPathRef.current = location.pathname;
     const previousY = saved.get(location.key);
     const targetY = restoreMode ? (previousY ?? 0) : 0;
 
@@ -110,6 +113,13 @@ export default function RouteScroll() {
         if (keyRef.current === navKey) ignoreScrollRef.current = false;
       });
     };
+
+    // Query-only changes on the same page (sector chart tabs, lens tabs, stock
+    // tabs) must keep the reader where they were, not jump back to the top.
+    if (!hasHash && !restoreMode && samePath) {
+      releaseScroll();
+      return;
+    }
 
     // A new page starts at the top; only Back/Forward has a position to restore.
     if (!hasHash && !restoreMode) {

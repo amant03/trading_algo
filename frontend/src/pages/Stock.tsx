@@ -36,6 +36,8 @@ import InfoTip from '../components/InfoTip';
 import { techInfoFor } from '../lib/techInfo';
 import { technicalRating, analystRating } from '../lib/ratings';
 import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
+import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
+import { reconcileAnalysisHoldings } from '../lib/holdingsReconcile';
 import OverviewFinance, { RevenueToProfitPanel } from '../components/OverviewFinance';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
@@ -666,6 +668,23 @@ export default function Stock() {
   const [modelAttempted, setModelAttempted] = useState(false);
   const [modelBusy, setModelBusy] = useState(false);
   const [modelRetryFailed, setModelRetryFailed] = useState(false);
+  const [ownership, setOwnership] = useState<OwnershipSnapshot | null>(null);
+
+  // Authoritative shareholding pattern (Screener/NSE): overrides the quote
+  // feed's insiders proxy before any insight/management/promoter surface
+  // reads analysis.metrics.promoterHolding.
+  useEffect(() => {
+    let alive = true;
+    setOwnership(null);
+    loadOwnership(upper)
+      .then((row) => {
+        if (alive) setOwnership(row);
+      })
+      .catch(() => { /* keep published metrics when the pattern is unavailable */ });
+    return () => {
+      alive = false;
+    };
+  }, [upper]);
 
   const retryModel = async () => {
     setModelBusy(true);
@@ -711,7 +730,11 @@ export default function Stock() {
   };
 
   const snap: Snapshot | undefined = snapshots[upper];
-  const analysis: StockAnalysis | undefined = fundamentals[upper];
+  const rawAnalysis: StockAnalysis | undefined = fundamentals[upper];
+  const analysis: StockAnalysis | undefined = useMemo(
+    () => reconcileAnalysisHoldings(rawAnalysis, ownership),
+    [rawAnalysis, ownership],
+  );
   const watch = watchlist.includes(upper);
   const importAvailable = Boolean(import.meta.env.VITE_IMPORT_KEY);
 

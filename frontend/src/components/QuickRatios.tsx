@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SectorRatioCard, StockAnalysis } from '../types';
 import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } from '../lib/ratios';
-import { loadShareholding, type ShareholdingRow } from '../lib/shareholding';
+import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { deriveKeyRatios, type RsiSource } from '../lib/keyRatios';
 
 function num(value: number | null | undefined, digits = 2): string {
@@ -28,11 +28,25 @@ function money(value: number | null | undefined): string {
 }
 
 /** Pattern promoter % wins over the quote-feed proxy (0/missing for Lupin
- *  while the pattern reports 46.84%). A zero from either reads as
- *  unavailable, never a fabricated 0.00%. */
-function promoterHolding(pattern: number | null | undefined, metrics: number | null | undefined): number | null {
-  const v = pattern != null && Number.isFinite(pattern) ? pattern : metrics;
-  return v != null && Number.isFinite(v) && v > 0 ? v : null;
+ *  while the pattern reports 46.84%). When the pattern has loaded, the latest
+ *  promoter cell is authoritative even if it is nil (HDFC Bank has no
+ *  promoter bucket). Before it loads, tiny quote-feed values (<5) are known
+ *  Yahoo insiders noise (CGCL showed 1% against a real 51.42%) and stay blank
+ *  rather than printing a wrong number. */
+function promoterHolding(
+  ownership: OwnershipSnapshot | null | undefined,
+  metrics: number | null | undefined,
+  verified: boolean,
+): number | null {
+  if (ownership && ownership.rows.length) {
+    const row = ownership.rows.find((item) => item.key === 'promoter');
+    const v = row?.values[row.values.length - 1];
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+  }
+  const v = metrics;
+  if (v == null || !Number.isFinite(v) || v <= 0) return null;
+  if (!verified && v < 5) return null;
+  return v;
 }
 
 function cr(value: number | null | undefined): string {
@@ -156,12 +170,12 @@ export default function QuickRatios({
   tech?: RsiSource | null;
 }) {
   const [ratios, setRatios] = useState<RatiosSnapshot | null>(null);
-  const [pattern, setPattern] = useState<ShareholdingRow | null>(null);
+  const [ownership, setOwnership] = useState<OwnershipSnapshot | null>(null);
 
   useEffect(() => {
     let live = true;
     setRatios(null);
-    setPattern(null);
+    setOwnership(null);
     loadRatios(symbol)
       .then((data) => {
         if (live) setRatios(data);
@@ -169,12 +183,12 @@ export default function QuickRatios({
       .catch(() => {
         if (live) setRatios(null);
       });
-    loadShareholding(symbol)
+    loadOwnership(symbol)
       .then((row) => {
-        if (live) setPattern(row);
+        if (live) setOwnership(row);
       })
       .catch(() => {
-        /* metrics-only promoter figure remains */
+        /* verified metrics remain as fallback */
       });
     return () => {
       live = false;
@@ -212,7 +226,7 @@ export default function QuickRatios({
           { label: 'Book Value', basis: ctx.bookValueBasis, value: num(pick(snap?.bookValue, m?.bookValue)) },
           { label: 'CASH', basis: 'Latest FY', value: '—' },
           { label: 'DEBT', basis: 'Latest FY', value: '—' },
-          { label: 'Promoter Holding', basis: 'Latest quarter', value: pct(promoterHolding(pattern?.promoter, m?.promoterHolding)) },
+          { label: 'Promoter Holding', basis: 'Latest quarter', value: pct(promoterHolding(ownership, m?.promoterHolding, Boolean(analysis.screener))) },
           { label: 'EPS', basis: ttmEps != null ? 'TTM' : ctx.epsBasis, value: num(ttmEps ?? m?.eps) },
           {
             label: 'Sales Growth',

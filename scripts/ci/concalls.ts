@@ -48,6 +48,8 @@ import {
   mineRating,
   parseAnnualLink,
   parseAnnouncements,
+  quarterlyResultDoc,
+  sectionsFromMined,
   selectConcallDocs,
   parseRatingLink,
   priceReaction,
@@ -58,7 +60,7 @@ import {
 } from './concall-mine.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
-const ENGINE = 9;
+const ENGINE = 10;
 const PER_RUN = Math.max(0, Number(process.env.CONCALL_PER_RUN ?? 12));
 const CALLS_PER = Math.max(1, Number(process.env.CONCALL_CALLS ?? 4));
 // Coverage promise: every name inside the top TOP_N by market cap keeps at
@@ -100,6 +102,13 @@ interface CallBrief {
   /** companion links on the same Screener concall row (Documents tab) */
   pptUrl?: string | null;
   recUrl?: string | null;
+  origin?: 'stockanalysis' | 'openrouter' | 'ai' | 'screener';
+  source?: 'stockanalysis' | 'openrouter' | 'ai' | 'screener';
+  sourceLabel?: string | null;
+  sourceUrl?: string | null;
+  quarter?: string | null;
+  sections?: { heading: string; points: string[] }[];
+  updatedAt?: string | null;
 }
 
 interface Impact {
@@ -129,9 +138,13 @@ export interface ConcallEntry {
   checkedAt: string;
   readAt: string | null;
   engineVersion: number;
+  origin?: 'stockanalysis' | 'openrouter' | 'ai' | 'screener';
+  saCheckedAt?: string | null;
+  aiCheckedAt?: string | null;
   latest: CallBrief | null;
   prior: CallBrief | null;
   calls: CallBrief[];
+  quarterly?: { label: string; url: string; period: string | null } | null;
   attempts: Record<string, number>;
   pageSeen?: boolean;
   annual: { label: string; url: string; year: string | null; summary: string; highlights: string[] } | null;
@@ -307,7 +320,36 @@ function blankCall(period: string | null, url: string, kind: CallBrief['kind'] =
   return { period, url, eventDate: null, summary: '', highlights: [], swot: emptySwot(), tone: 'mixed', kind, ...files };
 }
 
+function quarterFromCallDate(iso: string | null, period: string | null): string | null {
+  let year = 0;
+  let month = 0;
+  if (iso && /^\d{4}-\d{2}/.test(iso)) {
+    year = Number(iso.slice(0, 4));
+    month = Number(iso.slice(5, 7));
+  } else if (period) {
+    const m = period.match(/([A-Za-z]{3})[a-z]*\s+(\d{4})/);
+    if (m) {
+      const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+      month = months.indexOf(m[1].toLowerCase()) + 1;
+      year = Number(m[2]);
+    }
+  }
+  if (!year || !month) return null;
+  // Indian result calendar: Jul-Aug calls report the Jun quarter (Q1),
+  // Oct-Nov report Sep (Q2), Jan-Feb report Dec (Q3), Apr-May report Mar (Q4).
+  let q: number;
+  let fyFull: number;
+  if (month >= 4 && month <= 5) { q = 4; fyFull = year; }
+  else if (month >= 6 && month <= 8) { q = 1; fyFull = year + 1; }
+  else if (month >= 9 && month <= 11) { q = 2; fyFull = year + 1; }
+  else if (month === 12) { q = 3; fyFull = year + 1; }
+  else if (month <= 2) { q = 3; fyFull = year; }
+  else { q = 4; fyFull = year - 1; }
+  return `Q${q} FY${String(fyFull % 100).padStart(2, '0')}`;
+}
+
 function toBrief(period: string | null, url: string, mined: MinedProse, kind: CallBrief['kind'], files?: Pick<CallBrief, 'pptUrl' | 'recUrl'>): CallBrief {
+  const sections = sectionsFromMined(mined);
   return {
     period,
     url,
@@ -317,6 +359,12 @@ function toBrief(period: string | null, url: string, mined: MinedProse, kind: Ca
     ...(mined.financials?.length ? { financials: mined.financials } : {}),
     ...(mined.outlook?.length ? { outlook: mined.outlook } : {}),
     ...(mined.risks?.length ? { risks: mined.risks } : {}),
+    ...(sections.length ? { sections } : {}),
+    origin: 'screener',
+    source: 'screener',
+    sourceLabel: 'Transcript extract',
+    quarter: quarterFromCallDate(mined.eventDate, period),
+    updatedAt: new Date().toISOString(),
     swot: mined.swot,
     tone: mined.tone,
     kind,
@@ -497,8 +545,14 @@ async function readSymbol(
   const html = await companyPage(ref.symbol);
   if (!html || html.length < 2000) return null;
 
-  const links = selectConcallDocs(html).slice(0, MAX_LISTED);
+  let links = selectConcallDocs(html).slice(0, MAX_LISTED);
   const anns = parseAnnouncements(html);
+  // No Screener concall row at all (holding companies and similar): fall back
+  // to the quarterly financial-results filing so the tab still has a read.
+  if (!links.length) {
+    const fallback = quarterlyResultDoc(anns);
+    if (fallback) links = [fallback];
+  }
   const annual = parseAnnualLink(html);
   const ratingLink = parseRatingLink(html);
   const transcriptUrl = links[0]?.url ?? null;
@@ -513,32 +567,52 @@ async function readSymbol(
   let ratingOut = previous?.rating ?? null;
   const announcements: Announcement[] = anns.map((a) => {
     const old = previous?.announcements.find((p) => p.url === a.url);
-    return { ...a, summary: old?.summary || a.title };
+    // Screener's own one-line note is the summary when it has one; the mined
+    // PDF line is only a fallback (it is often the letterhead address).
+    return { ...a, summary: a.summary || (old?.summary && old.summary !== a.title ? old.summary : a.title) };
   });
 
   const shouldRead = full || transcriptUrl !== (previous?.transcriptUrl ?? null) || !previous?.latest || (previous?.engineVersion ?? 0) < ENGINE;
   let minedNow = 0;
   const calls: CallBrief[] = [];
+  const engineStale = (previous?.engineVersion ?? 0) < ENGINE;
   if (shouldRead) {
     for (const link of links) {
-      const cached = (previous?.engineVersion ?? 0) < ENGINE ? undefined : byUrl.get(link.url);
+      // An engine bump (or a legacy extract without section cards) re-mines
+      // calls that lack structured sections. Calls past the per-run cap keep
+      // whatever readable data they already had instead of being blanked, and
+      // unfinished-call / missing-section checks pull them forward next run.
+      const cached = byUrl.get(link.url);
+      const cachedUsable = Boolean(cached?.summary && !isFilingError(cached.summary));
+      const needsUpgrade =
+        engineStale ||
+        (cachedUsable
+          && !(cached!.sections?.length)
+          && cached!.origin !== 'stockanalysis'
+          && cached!.source !== 'stockanalysis');
       const kind = callKind(link.kind);
       // Companion links ride on the row so the Documents tab can show
       // Transcript / PPT / REC like Screener does.
       const files = { pptUrl: link.pptUrl ?? null, recUrl: link.recUrl ?? null };
-      if (cached?.summary && !isFilingError(cached.summary)) {
-        calls.push({ ...cached, period: link.period ?? cached.period, kind, ...files });
+      if (cachedUsable && !needsUpgrade) {
+        calls.push({ ...cached!, period: link.period ?? cached!.period, kind, ...files });
         continue;
       }
-      if ((attempts[link.url] ?? 0) >= 2 || minedNow >= CALLS_PER) {
-        calls.push(cached ? { ...cached, period: link.period ?? cached.period, kind, ...files } : blankCall(link.period, link.url, kind, files));
+      if ((needsUpgrade ? 0 : (attempts[link.url] ?? 0)) >= 2 || minedNow >= CALLS_PER) {
+        calls.push(cachedUsable
+          ? { ...cached!, period: link.period ?? cached!.period, kind, ...files }
+          : cached
+            ? { ...cached, period: link.period ?? cached.period, kind, ...files }
+            : blankCall(link.period, link.url, kind, files));
         continue;
       }
       minedNow += 1;
       const text = await fetchPdfText(link.url, PDF_MAX);
       if (!text || isFilingError(text)) {
         if (!lastWasLimit) attempts[link.url] = (attempts[link.url] ?? 0) + 1;
-        calls.push(blankCall(link.period, link.url, kind, files));
+        calls.push(cachedUsable
+          ? { ...cached!, period: link.period ?? cached!.period, kind, ...files }
+          : blankCall(link.period, link.url, kind, files));
         if (lastWasLimit) {
           for (const rest of links.slice(links.indexOf(link) + 1)) {
             const kept = byUrl.get(rest.url);
@@ -554,7 +628,9 @@ async function readSymbol(
       const mined = mineProse(link.kind === 'ppt' ? loosenSlides(text) : text);
       calls.push(mined.summary && !isFilingError(mined.summary)
         ? toBrief(link.period, link.url, mined, kind, files)
-        : blankCall(link.period, link.url, kind, files));
+        : (cachedUsable
+            ? { ...cached!, period: link.period ?? cached!.period, kind, ...files }
+            : blankCall(link.period, link.url, kind, files)));
     }
     if (ratingLink) {
       const page = await fetchAny(ratingLink.url);
@@ -564,8 +640,29 @@ async function readSymbol(
         url: ratingLink.url,
         date: ratingLink.date,
         action: mined.summary ? mined.action : (previous?.rating?.action ?? mined.action),
-        summary: mined.summary || previous?.rating?.summary || '',
+        // Do not resurrect a stored summary that is really page navigation.
+        summary: mined.summary
+          || (previous?.rating?.summary && !/skip to main content|leadership icra|the icra group|careers life|know more|helpdesk/i.test(previous.rating.summary)
+            ? previous.rating.summary
+            : ''),
       };
+    } else {
+      // No Screener credit-ratings section: a Reg-30 credit-rating
+      // announcement is the next best source for the same slot.
+      const ratingAnn = announcements.find((a) => /credit rating/i.test(a.title));
+      if (ratingAnn) {
+        const page = await fetchAny(ratingAnn.url);
+        const mined = page ? mineRating(page) : { action: 'update', summary: '' };
+        if (mined.summary) {
+          ratingOut = {
+            label: 'Credit rating',
+            url: ratingAnn.url,
+            date: ratingAnn.date,
+            action: mined.action,
+            summary: mined.summary,
+          };
+        }
+      }
     }
     if (annual) {
       const same = previous?.annual?.url === annual.url ? previous.annual : null;
@@ -595,12 +692,35 @@ async function readSymbol(
         const blob = await fetchPdfText(a.url, ANN_PDF_MAX);
         if (!blob) continue;
         const line = mineProse(blob.slice(0, 8000)).highlights[0];
-        if (line) a.summary = line;
+        // Letterhead lines (addresses, phone numbers) are not summaries.
+        if (line && !/highway|registered office|regd\.?\s+office|tel\.?:|fax|e-?mail|pin code|\d{6}\b.*(?:india|mumbai|delhi)/i.test(line)) a.summary = line;
       }
     }
   } else {
-    calls.push(...previousCalls);
+    // Not re-reading the PDFs this pass, but the companion files on each
+    // Screener row (quarterly deck, recording) are cheap to refresh by URL.
+    const linkByUrl = new Map(links.map((l) => [l.url, l]));
+    calls.push(...previousCalls.map((c) => {
+      const link = linkByUrl.get(c.url);
+      if (!link) return c;
+      return {
+        ...c,
+        period: link.period ?? c.period,
+        kind: callKind(link.kind),
+        pptUrl: link.pptUrl ?? null,
+        recUrl: link.recUrl ?? null,
+      };
+    }));
   }
+
+  const quarterlyCall = calls.find((c) => c.pptUrl) ?? calls.find((c) => c.kind === 'presentation');
+  const quarterly = quarterlyCall
+    ? {
+        label: `Quarterly report${quarterlyCall.period ? ` ${quarterlyCall.period}` : ''}`,
+        url: quarterlyCall.pptUrl ?? quarterlyCall.url,
+        period: quarterlyCall.period,
+      }
+    : (previous?.quarterly ?? null);
 
   const withText = calls.filter((c) => c.summary);
   const latest = withText[0] ?? null;
@@ -623,6 +743,7 @@ async function readSymbol(
     latest,
     prior,
     calls,
+    quarterly,
     attempts,
     pageSeen: true,
     annual: annualOut,
@@ -687,6 +808,16 @@ async function main(): Promise<void> {
     // a Screener pass would only overwrite their richer Quartr summaries.
     if (!ONLY.length && isStockAnalysisOwned(old)) return false;
     if ((old.engineVersion ?? 0) < ENGINE) return true;
+    // Legacy extract rows that predate structured section cards are upgraded
+    // even after the entry-level engine version has moved on.
+    const needsSections = (old.calls ?? []).some((c) => {
+      const meta = c as unknown as { origin?: string; source?: string; sections?: unknown[] };
+      return Boolean(c.summary && !isFilingError(c.summary))
+        && !(meta.sections?.length)
+        && meta.origin !== 'stockanalysis'
+        && meta.source !== 'stockanalysis';
+    });
+    if (needsSections) return true;
     // A top-N name below its quarterly coverage is due now, whatever the
     // staleness window says — otherwise it sits at whatever the first pass
     // happened to read.
