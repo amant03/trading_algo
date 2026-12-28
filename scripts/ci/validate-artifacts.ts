@@ -350,8 +350,8 @@ function validateDependencies(data: unknown, file: string, issues: Issue[]): num
       issues.push(error(file, `data.${symbol}`, 'entry must be an object'));
       continue;
     }
-    for (const key of ['suppliers', 'customers']) {
-      if (entry[key] !== undefined && !Array.isArray(entry[key])) {
+    for (const key of ['suppliers', 'customers', 'signals', 'relatedParties', 'relatedGroups', 'relatedPartyGroups']) {
+      if (entry[key] !== undefined && entry[key] !== null && !Array.isArray(entry[key])) {
         issues.push(error(file, `data.${symbol}.${key}`, `${key} must be an array`));
       }
     }

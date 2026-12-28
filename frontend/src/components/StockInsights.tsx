@@ -156,13 +156,16 @@ export default function StockInsights({
   const negative = newsTones.filter((tone) => tone === 'bearish').length;
   const positivePct = headlines.length ? Math.round((positive / headlines.length) * 100) : null;
   const keyword = analysis?.sector || analysis?.industry || 'Sector';
+  const relatedCount = (deps?.relatedPartyGroups ?? []).reduce((s, g) => s + g.count, 0);
   const supply = depsState === 'ready' && deps
-    ? (deps.suppliers.length + deps.customers.length > 0
+    ? ((deps.suppliers?.length ?? 0) + (deps.customers?.length ?? 0) > 0 || relatedCount > 0
         ? {
-            text: `${deps.suppliers.length} suppliers · ${deps.customers.length} customers mapped`,
-            detail: deps.customers.find((row) => row.share != null)?.share != null
+            text: `${deps.suppliers?.length ?? 0} suppliers · ${deps.customers?.length ?? 0} customers · ${relatedCount} related parties`,
+            detail: deps.customers?.find((row) => row.share != null)?.share != null
               ? `${deps.customers.find((row) => row.share != null)?.name} is ${deps.customers.find((row) => row.share != null)?.share}% of revenue`
-              : 'Read the disclosures for concentration',
+              : deps.signals?.length
+                ? `${deps.signals.length} supply-chain signals with filing evidence`
+                : 'Read the disclosures for concentration',
           }
         : {
             text: 'No supplier/customer links disclosed',

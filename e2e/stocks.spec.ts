@@ -59,9 +59,9 @@ test('earnings calls never link out to stockanalysis.com', async ({ page }, test
 test('supply chain page shows the readable summary', async ({ page }, testInfo) => {
   const issues = await openPage(page, '/stock/HDFCBANK?tab=dependencies');
   await expectHealthy(page, issues, '/stock/HDFCBANK?tab=dependencies', testInfo);
-  await expect.poll(() => bodyText(page), { timeout: 30_000 }).toMatch(/Supply chain|Suppliers & inputs|Customers & offtake/i);
+  await expect.poll(() => bodyText(page), { timeout: 30_000 }).toMatch(/Supply chain|Buyers, suppliers|Related parties|Suppliers & inputs/i);
   const text = await bodyText(page);
-  expect(text).toMatch(/Direct disclosures|Inferred links/i);
+  expect(text).toMatch(/Related parties|Buyers, suppliers and dependants/i);
 });
 
 test('index pseudo-symbol /stock/NIFTY renders a chart page', async ({ page }, testInfo) => {

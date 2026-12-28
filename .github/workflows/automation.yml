@@ -449,9 +449,10 @@ jobs:
           CHART_PATTERN_LIMIT: '600'
           CHART_PATTERN_POOL: '8'
 
-      # Supply-chain dependencies: disclosed supplier/customer extraction
-      # across up to 8 quarterly results + 3 annual reports per name, plus a
-      # reverse graph (if A names B as a customer, B gains A as a supplier).
+      # Supply-chain dependencies: disclosed supplier/customer extraction,
+      # Ind AS 24 related parties and supply-chain signals across up to 8
+      # quarterly results + 4 annual reports per name, plus a reverse graph
+      # (if A names B as a customer, B gains A as a supplier).
       # Unread/shallow names go first (largest first), then stale ones; the
       # watch slots re-check pages for NEW quarterly/annual-report docs and
       # read those the same night. The dedicated weekday-watch + Sunday-deep
@@ -467,10 +468,10 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
         env:
-          # Deep reads mine up to 8 quarters + 3 annual reports (~1 min per
+          # Deep reads mine up to 8 quarters + 4 annual reports (~1 min per
           # symbol) inside the nightly job: a small top-of-market slice plus
-          # hourly-parallel watch upgrades; the sharded Sunday workflow
-          # carries the full-equity-universe bulk.
+          # hourly-parallel watch upgrades; the sharded Wednesday/Sunday
+          # workflow carries the full-equity-universe bulk.
           DEPS_PER_RUN: '30'
           DEPS_WATCH_PER_RUN: '400'
           DEPS_WATCH_MAX_UPGRADES: '30'
