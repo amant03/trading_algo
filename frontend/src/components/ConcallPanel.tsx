@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ConcallBrief, ConcallEntry, ConcallImpact, ConcallSection, ConcallSwot, PeerInfo } from '../types';
 import { fetchWithTimeout } from '../api';
-import { clip, isUsableSummary } from '../lib/concallMine';
+import { clip, isUsableSummary, sectionsFromMined, type MinedProse } from '../lib/concallMine';
 import { genuinePeers, peerLabel } from '../lib/concallPeers';
 import type { AiBrief, CompareResult, CompareSide } from '../lib/concallAi';
 import { cachedRead, compareCalls, readCall } from '../lib/concallRead';
@@ -178,9 +178,33 @@ const SWOT: { key: keyof ConcallSwot; label: string }[] = [
   { key: 'threats', label: 'Threats' },
 ];
 
+/** Older Screener extracts carry the pieces (summary, highlights, SWOT) but
+ *  no section cards. Repackage them with the same miner the nightly batch
+ *  uses so every stock with a readable call gets the structured breakdown. */
+function withDerivedSections(call: ConcallBrief): ConcallBrief {
+  if (call.sections?.length) return call;
+  const swot = call.swot ?? {
+    willDo: [], willEndure: [], strengths: [], weaknesses: [], opportunities: [], threats: [],
+  };
+  const mined: MinedProse = {
+    eventDate: call.eventDate ?? null,
+    summary: isUsableSummary(call.summary) ? call.summary : '',
+    highlights: call.highlights ?? [],
+    financials: call.financials ?? [],
+    outlook: call.outlook ?? [],
+    risks: call.risks ?? [],
+    swot,
+    tone: call.tone,
+  };
+  const sections = sectionsFromMined(mined);
+  return sections.length ? { ...call, sections } : call;
+}
+
 function callsOf(entry: ConcallEntry): ConcallBrief[] {
-  if (entry.calls?.length) return entry.calls.filter((c) => c.url);
-  return [entry.latest, entry.prior].filter((c): c is ConcallBrief => Boolean(c?.url));
+  const calls = entry.calls?.length
+    ? entry.calls.filter((c) => c.url)
+    : [entry.latest, entry.prior].filter((c): c is ConcallBrief => Boolean(c?.url));
+  return calls.map(withDerivedSections);
 }
 
 const COVER_LINE = /nariman point|registered office|\btel\.?\s*\d|\bfax\b|e-mail|website\s+www|^acs\s*\d+|^page\s+\d+\s+of\s+\d+|encl:\s*as above|^transcript\b|moderator:|ladies and gentlemen|\bearnings conference call\s+(?:held on\s+)?(?:\d{1,2},?\s+\d{4}|[A-Z][a-z]+\s+\d{1,2},\s+\d{4})|^should you need assistance|^on behalf of|^welcome\b|^good (morning|evening|afternoon)|^operator\b|^please signal/i;
@@ -400,6 +424,8 @@ function SummaryModal({
   const badge = sourceBadgeOf(call);
   const structured = isStructuredCall(call);
   const usable = isUsableSummary(call.summary);
+  const origin = call.origin ?? call.source;
+  const isAiRead = origin === 'stockanalysis' || origin === 'openrouter' || origin === 'ai';
   const sourceUrl = links?.transcript ?? links?.report ?? links?.slides ?? null;
   return (
     <Modal
@@ -446,7 +472,9 @@ function SummaryModal({
         </>
       )}
       <p className="hint cc-summary-note">
-        AI-generated summary from the earnings call transcript. Verify against the transcript before acting.
+        {isAiRead
+          ? 'AI-generated summary from the earnings call transcript. Verify against the transcript before acting.'
+          : 'Extractive summary from the filed earnings-call transcript. Verify against the transcript before acting.'}
       </p>
     </Modal>
   );
@@ -985,9 +1013,11 @@ export default function ConcallPanel({
   const structured = isStructuredCall(shown);
   const sourceBadge = shown ? sourceBadgeOf(shown) : null;
   const callLinks = call ? resolveCallLinks(call, docs, entry?.announcements) : null;
+  const shownOrigin = shown?.origin ?? shown?.source;
+  const structuredIsAi = shownOrigin === 'stockanalysis' || shownOrigin === 'openrouter' || shownOrigin === 'ai';
   // Where the tone chip's value came from: the stored nightly keyword score,
   // a stored summary, or a free-AI read made this session.
-  const toneSource = ai ? 'AI read' : structured ? 'AI summary' : 'keyword heuristic';
+  const toneSource = ai ? 'AI read' : structured ? (structuredIsAi ? 'AI summary' : 'filing extract') : 'keyword heuristic';
 
   // Reading is opt-in. Firing this on render burned the free provider's quota
   // before anyone had asked for a summary, and left a cooldown notice on
