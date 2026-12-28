@@ -4,19 +4,15 @@ import { istToday, resolveTodayDay } from './agentLeagueDay.ts';
 const d14 = { date: '2026-12-14' };
 const d11 = { date: '2026-12-11' };
 
-// Today's session is published: show it, not marked as a fallback.
-assert.equal(resolveTodayDay([d14, d11], '2026-12-14')?.day, d14);
-assert.equal(resolveTodayDay([d14, d11], '2026-12-14')?.isFallback, false);
+// Today's session is published: show today's own session.
+assert.equal(resolveTodayDay([d14, d11], '2026-12-14'), d14);
 
-// Market hours, but today's session has not been published yet (the file is
-// still on yesterday): fall back to the newest published session so the
-// Today's trades section shows trades instead of an empty state.
-const fallback = resolveTodayDay([d14, d11], '2026-12-15');
-assert.equal(fallback?.day, d14);
-assert.equal(fallback?.isFallback, true);
+// Market hours, but today's session has not been published yet: do not show
+// yesterday's trades on the Today's trades tab.
+assert.equal(resolveTodayDay([d14, d11], '2026-12-15'), null);
 
-// The newest published session wins even when days arrive unsorted.
-assert.equal(resolveTodayDay([d11, d14], '2026-12-15')?.day, d14);
+// Today's session resolves even when days arrive unsorted.
+assert.equal(resolveTodayDay([d11, d14], '2026-12-14'), d14);
 
 // Nothing published at all: no day to show.
 assert.equal(resolveTodayDay([], '2026-12-15'), null);

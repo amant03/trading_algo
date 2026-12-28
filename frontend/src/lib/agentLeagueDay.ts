@@ -1,10 +1,9 @@
 // Day selection for the agent league's "Today's trades" section.
 //
-// The published league file is refreshed by scheduled automation runs, which
-// GitHub can delay for hours. When no session for the calendar today has been
-// published yet, the section must still show trades rather than an empty
-// state: it falls back to the newest published session and the caller labels
-// it as the latest published session (never as today's result).
+// Today's trades must only ever show today's own NSE session. Falling back to
+// the newest published session made the tab display the previous trading day
+// whenever today's automation publish was late or blocked. When today's session
+// has not been published yet the caller shows a waiting state instead.
 
 export interface LeagueDayLike {
   date: string;
@@ -21,20 +20,9 @@ export function istToday(now = new Date()): string {
 }
 
 /**
- * The session to show for today: today's own published session when present,
- * otherwise the newest published session (isFallback) so the section shows
- * trades during market hours instead of nothing. Null only when no session
- * has been published at all.
+ * Today's own published session, or null when today has not been published
+ * yet. Never substitutes an earlier trading session.
  */
-export function resolveTodayDay<T extends LeagueDayLike>(
-  days: T[],
-  today: string,
-): { day: T; isFallback: boolean } | null {
-  const hit = days.find((d) => d.date === today);
-  if (hit) return { day: hit, isFallback: false };
-  let newest: T | null = null;
-  for (const d of days) {
-    if (!newest || d.date > newest.date) newest = d;
-  }
-  return newest ? { day: newest, isFallback: true } : null;
+export function resolveTodayDay<T extends LeagueDayLike>(days: T[], today: string): T | null {
+  return days.find((d) => d.date === today) ?? null;
 }
