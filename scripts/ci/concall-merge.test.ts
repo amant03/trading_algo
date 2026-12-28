@@ -117,4 +117,49 @@ assert.equal(emptyOnly.prior, null);
 const mergedEmpty = mergeConcallEntries({ symbol: 'JPL', calls: [placeholder], latest: placeholder }, { symbol: 'JPL' });
 assert.equal(mergedEmpty.latest, null, 'merge never promotes an empty placeholder to latest');
 
+// A Screener pass that only found unreadable links (blank summaries) must
+// yield latest = null, never a blank-summary call that fails validation.
+const blank = {
+  ...screenerCall,
+  url: 'https://www.bseindia.com/unreadable.pdf',
+  summary: '',
+  highlights: [],
+};
+const blankEntry = mergeConcallEntries(null, {
+  symbol: 'NEWCO',
+  name: 'New Co',
+  checkedAt: '2026-12-28T00:00:00.000Z',
+  readAt: null,
+  engineVersion: 9,
+  calls: [blank],
+  latest: null,
+  prior: null,
+  annual: null,
+  rating: null,
+  announcements: [],
+  impacts: [],
+  newsMatches: [],
+  transcriptUrl: blank.url,
+});
+assert.equal(blankEntry.latest, null, 'blank calls must not become the latest read');
+assert.equal(blankEntry.calls?.length, 1, 'the unreadable link stays in the call list');
+
+// An existing valid read keeps its latest when a later pass finds only blanks.
+const kept = mergeConcallEntries(prev, {
+  ...next,
+  calls: [blank],
+  latest: null,
+});
+assert.equal(kept.latest?.url, saCall.url, 'a valid published latest survives a blank pass');
+
+const { validateDocument } = await import('./validate-artifacts.ts');
+assert.deepEqual(
+  validateDocument('concalls.json', {
+    generatedAt: '2026-12-28T00:00:00.000Z',
+    data: { NEWCO: blankEntry },
+  }).filter((issue) => issue.severity === 'error'),
+  [],
+  'a blank-only entry passes artifact validation',
+);
+
 console.log('concall-merge.test: all assertions passed');

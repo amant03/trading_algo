@@ -188,6 +188,16 @@ export default function QuickRatios({
   const pick = (a: number | null | undefined, b: number | null | undefined = null): number | null =>
     a ?? b ?? null;
   const ctx = analysis ? deriveKeyRatios(analysis, tech) : null;
+  const ranges = view?.ranges ?? [];
+  const rangeTtm = (pattern: RegExp): number | null =>
+    ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
+  const cardTtm = (key: string): number | null => ratios?.cards.find((card) => card.key === key)?.ttm ?? null;
+  // Screener's TTM row is the live trailing-twelve-month growth; older
+  // analysis rows may not carry it yet, so prefer the ratios endpoint card.
+  const salesGrowthTtm = cardTtm('sales growth') ?? rangeTtm(/sales growth/i);
+  const profitGrowthTtm = cardTtm('profit growth') ?? rangeTtm(/profit growth/i);
+  const ttmRow = view?.derived?.byYear?.find((row) => row.year === 'TTM') ?? null;
+  const ttmEps = ttmRow?.eps ?? null;
 
   const fallback: Row[] =
     ctx && analysis
@@ -203,17 +213,56 @@ export default function QuickRatios({
           { label: 'CASH', basis: 'Latest FY', value: '—' },
           { label: 'DEBT', basis: 'Latest FY', value: '—' },
           { label: 'Promoter Holding', basis: 'Latest quarter', value: pct(promoterHolding(pattern?.promoter, m?.promoterHolding)) },
-          { label: 'EPS', basis: ctx.epsBasis, value: num(m?.eps) },
-          { label: 'Sales Growth', basis: ctx.growthBasis, value: signedPct(m?.revenueGrowth) },
+          { label: 'EPS', basis: ttmEps != null ? 'TTM' : ctx.epsBasis, value: num(ttmEps ?? m?.eps) },
+          {
+            label: 'Sales Growth',
+            basis: salesGrowthTtm != null ? 'TTM' : ctx.growthBasis,
+            value: signedPct(salesGrowthTtm ?? m?.revenueGrowth),
+          },
           { label: 'ROE', basis: ctx.returnBasis, value: pct(pick(snap?.roe, m?.roe)) },
           { label: 'ROCE', basis: ctx.returnBasis, value: pct(pick(snap?.roce, m?.roce)) },
-          { label: 'Profit Growth', basis: ctx.growthBasis, value: signedPct(m?.earningsGrowth) },
+          {
+            label: 'Profit Growth',
+            basis: profitGrowthTtm != null ? 'TTM' : ctx.growthBasis,
+            value: signedPct(profitGrowthTtm ?? m?.earningsGrowth),
+          },
         ]
       : [];
 
-  const rows =
+  const baseRows =
     finologyRows(ratios?.essentials, analysis?.financials?.finology?.essentials) ??
     fallback.filter((row) => row.value !== '—');
+
+  // The "Key ratios" panel must show Screener's TTM numbers for the ratios
+  // that publish a TTM value, not Finology's annual/1-year figures.
+  const overrides: Record<string, { value: string; basis?: string }> = {};
+  const offer = (label: string, value: string, basis?: string) => {
+    if (value && value !== '—' && value !== '-') overrides[metricKey(label)] = { value, ...(basis ? { basis } : {}) };
+  };
+  offer('P/E', num(pick(snap?.pe, m?.pe)), 'TTM');
+  offer('P/B', num(pick(snap?.pb, m?.pb)));
+  offer('Face Value', num(snap?.faceValue));
+  offer('Div. Yield', pct(pick(snap?.dividendYield, m?.dividendYield)), 'TTM');
+  offer('Book Value (TTM)', num(pick(snap?.bookValue, m?.bookValue)));
+  offer('Book Value', num(pick(snap?.bookValue, m?.bookValue)));
+  if (ttmEps != null) offer('EPS (TTM)', num(ttmEps), 'TTM');
+  if (ttmEps != null) offer('EPS', num(ttmEps), 'TTM');
+  if (salesGrowthTtm != null) offer('Sales Growth', signedPct(salesGrowthTtm), 'TTM');
+  if (profitGrowthTtm != null) offer('Profit Growth', signedPct(profitGrowthTtm), 'TTM');
+  offer('ROE', pct(pick(snap?.roe, m?.roe)), 'TTM');
+  offer('ROCE', pct(pick(snap?.roce, m?.roce)), 'TTM');
+
+  const rows = baseRows.map((row) => {
+    const override = overrides[metricKey(row.label)];
+    if (!override) return row;
+    return { ...row, value: override.value, ...(override.basis ? { basis: override.basis } : {}) };
+  });
+  if (salesGrowthTtm != null && !rows.some((row) => metricKey(row.label) === 'sales growth')) {
+    rows.push({ label: 'Sales Growth', basis: 'TTM', value: signedPct(salesGrowthTtm) });
+  }
+  if (profitGrowthTtm != null && !rows.some((row) => metricKey(row.label) === 'profit growth')) {
+    rows.push({ label: 'Profit Growth', basis: 'TTM', value: signedPct(profitGrowthTtm) });
+  }
 
   if (ctx) {
     const extras: Row[] = [
@@ -229,7 +278,7 @@ export default function QuickRatios({
     <div className="quick-ratios">
       <div className="quick-ratios-head">
         <span className="section-kicker">Key ratios</span>
-        <span className="hint">Latest reported · period in brackets</span>
+        <span className="hint">TTM / latest reported · period in brackets</span>
       </div>
       <dl className="quick-ratios-grid">
         {rows.map((row, index) => (

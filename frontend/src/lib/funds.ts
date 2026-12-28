@@ -230,6 +230,113 @@ export interface FundSchemeDetails {
   holdingsMonth: string | null;
 }
 
+export interface FundNavPoint {
+  date: string;
+  nav: number;
+}
+
+export interface FundNavHistory {
+  schemeCode: number;
+  schemeName: string | null;
+  fundHouse: string | null;
+  schemeCategory: string | null;
+  points: FundNavPoint[];
+  asOf: string | null;
+  fetchedAt: string;
+  source: string;
+}
+
+export interface FundPerformance {
+  oneYearPct: number | null;
+  threeYearPct: number | null;
+  fiveYearPct: number | null;
+  threeYearCagr: number | null;
+  fiveYearCagr: number | null;
+}
+
+const navHistoryCache = new Map<number, Promise<FundNavHistory | null>>();
+
+/** Five-year NAV history for a scheme (AMFI mirror, proxied via /api/macro). */
+export function loadFundNav(schemeCode: number): Promise<FundNavHistory | null> {
+  if (!Number.isFinite(schemeCode) || schemeCode <= 0) return Promise.resolve(null);
+  const hit = navHistoryCache.get(schemeCode);
+  if (hit) return hit;
+  const task = fetch(`/api/macro?nav=${schemeCode}`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(20_000),
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = (await res.json()) as Partial<FundNavHistory>;
+      if (!Array.isArray(data.points) || data.points.length < 2) return null;
+      return data as FundNavHistory;
+    })
+    .catch(() => {
+      navHistoryCache.delete(schemeCode);
+      return null;
+    });
+  navHistoryCache.set(schemeCode, task);
+  return task;
+}
+
+function shiftYears(isoDate: string, years: number): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCFullYear(date.getUTCFullYear() - years);
+  return date.toISOString().slice(0, 10);
+}
+
+function navNear(points: FundNavPoint[], targetIso: string): FundNavPoint | null {
+  const target = Date.parse(`${targetIso}T00:00:00Z`);
+  let best: FundNavPoint | null = null;
+  let bestGap = Number.POSITIVE_INFINITY;
+  for (const point of points) {
+    const gap = Math.abs(Date.parse(`${point.date}T00:00:00Z`) - target);
+    if (gap < bestGap) {
+      best = point;
+      bestGap = gap;
+    }
+  }
+  // A shorter history must not masquerade as a full 1/3/5-year return.
+  if (!best || bestGap > 45 * 86_400_000) return null;
+  return best;
+}
+
+/** Absolute return over `years` and annualised CAGR from the NAV series. */
+export function fundPerformance(points: FundNavPoint[]): FundPerformance {
+  const clean = points
+    .filter((point) => Number.isFinite(point.nav) && point.nav > 0 && /^\d{4}-\d{2}-\d{2}$/.test(point.date))
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const empty: FundPerformance = {
+    oneYearPct: null,
+    threeYearPct: null,
+    fiveYearPct: null,
+    threeYearCagr: null,
+    fiveYearCagr: null,
+  };
+  if (clean.length < 2) return empty;
+  const end = clean[clean.length - 1];
+  const period = (years: number): { pct: number | null; cagr: number | null } => {
+    const start = navNear(clean, shiftYears(end.date, years));
+    if (!start || !(start.nav > 0)) return { pct: null, cagr: null };
+    const pct = (end.nav / start.nav - 1) * 100;
+    const days = (Date.parse(end.date) - Date.parse(start.date)) / 86_400_000;
+    const yearsActual = days / 365.25;
+    const cagr = yearsActual >= 0.5 ? (Math.pow(end.nav / start.nav, 1 / yearsActual) - 1) * 100 : null;
+    return { pct, cagr };
+  };
+  const one = period(1);
+  const three = period(3);
+  const five = period(5);
+  return {
+    oneYearPct: one.pct,
+    threeYearPct: three.pct,
+    fiveYearPct: five.pct,
+    threeYearCagr: three.cagr,
+    fiveYearCagr: five.cagr,
+  };
+}
+
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }

@@ -453,7 +453,7 @@ function writeCc(store: Store, symbol: string): void {
 function withLatest(entry: ConcallEntryLike): void {
   const calls = entry.calls ?? [];
   const usable = (c: ConcallBriefLike) => Boolean(c.summary && c.summary.trim().length >= 40);
-  const latest = calls.find(usable) ?? calls[0] ?? null;
+  const latest = calls.find(usable) ?? calls.find((c) => Boolean(c.summary && c.summary.trim())) ?? null;
   const prior = latest ? calls.find((c) => c !== latest) ?? null : null;
   entry.calls = calls;
   entry.latest = latest;

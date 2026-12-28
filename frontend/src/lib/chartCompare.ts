@@ -145,6 +145,102 @@ export function compareSeries(primaryRows: HistoryRow[], secondaryRows: HistoryR
   };
 }
 
+export interface MultiComparePoint {
+  t: number;
+  date: string;
+  /** Raw closing values in subject order. */
+  raw: number[];
+  /** Values rebased to 100 at the first shared observation, in subject order. */
+  values: number[];
+}
+
+export interface MultiComparedSeries {
+  points: MultiComparePoint[];
+  /** Same-date return correlation of each subject against the first. */
+  correlations: (number | null)[];
+  /** Total move over the matched window, in subject order. */
+  returnPct: (number | null)[];
+  startDate: string | null;
+  endDate: string | null;
+}
+
+/**
+ * Align three or more price histories on the first subject's calendar,
+ * rebase every series to 100 at the first shared observation and measure
+ * each subject's return correlation against the first (the stock).
+ */
+export function compareManySeries(rowsList: HistoryRow[][]): MultiComparedSeries | null {
+  if (rowsList.length < 2) return null;
+  const cleaned = rowsList.map(cleanRows);
+  if (cleaned.some((rows) => rows.length < 2)) return null;
+  const primary = cleaned[0];
+
+  type Row = { t: number; c: number; date: string };
+  const align = (rows: Row[], exactOnly: boolean): Row[] | null => {
+    const byDate = new Map(rows.map((row) => [row.date, row]));
+    const out: Row[] = [];
+    for (const row of primary) {
+      const exact = byDate.get(row.date);
+      if (exact) {
+        out.push(exact);
+        continue;
+      }
+      if (exactOnly) return null;
+      const near = nearestMatch(row, rows, 4 * DAY_MS);
+      if (!near) return null;
+      out.push(near);
+    }
+    return out;
+  };
+
+  let matched: { primary: Row; others: Row[] }[] | null = null;
+  const exact = cleaned.slice(1).map((rows) => align(rows, true));
+  if (exact.every((rows) => rows && rows.length === primary.length)) {
+    matched = primary.map((p, i) => ({ primary: p, others: exact.map((rows) => rows![i]) }));
+  } else {
+    const near = cleaned.slice(1).map((rows) => align(rows, false));
+    if (near.every((rows) => rows && rows.length === primary.length)) {
+      matched = primary.map((p, i) => ({ primary: p, others: near.map((rows) => rows![i]) }));
+    }
+  }
+  if (!matched || matched.length < 3) return null;
+
+  const bases = matched[0].others.map((row) => row.c);
+  const basePrimary = matched[0].primary.c;
+  if (!(basePrimary > 0) || bases.some((base) => !(base > 0))) return null;
+
+  const points: MultiComparePoint[] = matched.map(({ primary: p, others }) => ({
+    t: p.t,
+    date: p.date,
+    raw: [p.c, ...others.map((row) => row.c)],
+    values: [
+      (p.c / basePrimary) * 100,
+      ...others.map((row, i) => (row.c / bases[i]) * 100),
+    ],
+  }));
+
+  const returnsAt = (index: number): number[] => {
+    const out: number[] = [];
+    for (let i = 1; i < points.length; i += 1) {
+      const prev = points[i - 1].raw[index];
+      const cur = points[i].raw[index];
+      if (prev > 0 && cur > 0) out.push(cur / prev - 1);
+    }
+    return out;
+  };
+  const returnPct = points[0].raw.map((base, i) => (points[points.length - 1].raw[i] / base - 1) * 100);
+  const primaryReturns = returnsAt(0);
+  const correlations = points[0].raw.map((_, i) => (i === 0 ? null : pearson(primaryReturns, returnsAt(i))));
+
+  return {
+    points,
+    correlations,
+    returnPct,
+    startDate: points[0].date,
+    endDate: points[points.length - 1].date,
+  };
+}
+
 export function correlationLabel(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return 'No correlation yet';
   const abs = Math.abs(value);

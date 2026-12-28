@@ -47,39 +47,24 @@ export default function CommodityLinkagePanel({ symbol }: { symbol: string }) {
         <div>
           <h3>Commodity linkage</h3>
           <span className="hint">
-            {links.length === 1 ? links[0].name : `${links.length} raw-material benchmarks`} vs {symbol}
+            {links.map((item) => `${item.name} (${ROLE_LABEL[item.role].toLowerCase()})`).join(' · ')} vs {symbol}
             {sectorName ? ` · ${sectorName}` : ''}
           </span>
         </div>
       </div>
-
-      <div className="cm-list">
-        {links.map((link) => (
-          <article key={link.id} className="cm-card">
-            <div className="cm-card-head">
-              <div className="cm-card-title">
-                <span className="cm-dot" aria-hidden="true" />
-                <b>{link.name}</b>
-                <span className={`cm-role ${link.role}`}>{ROLE_LABEL[link.role]}</span>
-                <span className="cm-ticker mono">{link.ticker}</span>
-              </div>
-              <span className="cm-vs">
-                {symbol} vs {link.name}
-              </span>
-            </div>
-            <p className="cm-note">{link.note}</p>
-            <ComparisonChart
-              primary={{ name: symbol, symbol, global: false }}
-              secondary={{ name: link.name, symbol: link.ticker, global: true }}
-              initialRange="1y"
-              compact
-            />
-          </article>
-        ))}
-      </div>
-
+      <p className="cm-note">
+        {links.map((item) => item.note).join(' ')} The chart compares {symbol} with{' '}
+        {links.length > 1 ? 'its linked commodity benchmarks' : 'the raw-material benchmark'}, each rebased to 100 over
+        the same window.
+      </p>
+      <ComparisonChart
+        primary={{ name: symbol, symbol, global: false }}
+        secondaries={links.map((item) => ({ name: item.name, symbol: item.ticker, global: true }))}
+        initialRange="1y"
+        compact
+      />
       <p className="cm-foot">
-        Each pair is rebased to 100 at the start of the selected window. Correlation uses same-date % returns and is
+        All series are rebased to 100 at the start of the selected window. Correlation uses same-date % returns and is
         descriptive, not a forecast.
       </p>
     </section>

@@ -634,7 +634,10 @@ async function main(): Promise<void> {
 
 function withCounts(entry: ConcallEntryLike): void {
   const calls = entry.calls ?? [];
-  const latest = calls.find((c) => Boolean(c.summary && c.summary.trim().length >= 40)) ?? calls[0] ?? null;
+  const latest =
+    calls.find((c) => Boolean(c.summary && c.summary.trim().length >= 40)) ??
+    calls.find((c) => Boolean(c.summary && c.summary.trim())) ??
+    null;
   const prior = latest ? calls.find((c) => c !== latest) ?? null : null;
   entry.calls = calls;
   entry.latest = latest;

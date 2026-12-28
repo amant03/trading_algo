@@ -1282,7 +1282,7 @@ export default function Stock() {
           </div>
           <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
           <div id="overview-financial-ratios">
-            <RatioCharts symbol={upper} />
+            <RatioCharts symbol={upper} analysis={analysis ?? null} />
           </div>
           <div id="overview-valuation">
             <FundamentalCharts symbol={upper} analysis={analysis ?? null} />

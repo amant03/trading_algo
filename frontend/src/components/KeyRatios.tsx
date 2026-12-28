@@ -84,8 +84,9 @@ function n(a: number | null | undefined, b?: number | null): number | null {
   return null;
 }
 
-function periods(c: SectorRatioCard): string | undefined {
+function periods(c: SectorRatioCard, ttm?: number | null): string | undefined {
   const bits: string[] = [];
+  if (ttm != null) bits.push(`TTM ${fmtUnit(ttm, c.unit)}`);
   if (c.y1 != null) bits.push(`1Y ${fmtUnit(c.y1, c.unit)}`);
   if (c.y3 != null) bits.push(`3Y ${fmtUnit(c.y3, c.unit)}`);
   if (c.y5 != null) bits.push(`5Y ${fmtUnit(c.y5, c.unit)}`);
@@ -129,13 +130,28 @@ function sectorBasis(label: string): string | undefined {
 
 function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext): Tile[] {
   const m = analysis.metrics;
-  const d = analysis.financials?.views[analysis.financials.defaultView]?.derived;
+  const view = analysis.financials?.views[analysis.financials.defaultView];
+  const d = view?.derived;
+  const ranges = view?.ranges ?? [];
+  const ttmOf = (pattern: RegExp): number | null => ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
+  const profitGrowthTtm = ttmOf(/profit growth/i);
+  const salesGrowthTtm = ttmOf(/sales growth/i);
   return [
     { key: 'roe', k: 'ROE', v: pctVal(n(m.roe, d?.roe)), basis: ctx.returnBasis },
     { key: 'roce', k: 'ROCE', v: pctVal(n(m.roce, d?.roce)), basis: ctx.returnBasis },
     { key: 'roa', k: 'ROA', v: pctVal(n(m.roa, d?.roa)), basis: ctx.statementBasis },
-    { key: 'profit growth', k: 'Profit Growth', v: signedPct(n(m.earningsGrowth, d?.earningsGrowth)), basis: ctx.growthBasis },
-    { key: 'sales growth', k: 'Sales Growth', v: signedPct(n(m.revenueGrowth, d?.revenueGrowth)), basis: ctx.growthBasis },
+    {
+      key: 'profit growth',
+      k: 'Profit Growth',
+      v: signedPct(profitGrowthTtm ?? n(m.earningsGrowth, d?.earningsGrowth)),
+      basis: profitGrowthTtm != null ? 'TTM' : ctx.growthBasis,
+    },
+    {
+      key: 'sales growth',
+      k: 'Sales Growth',
+      v: signedPct(salesGrowthTtm ?? n(m.revenueGrowth, d?.revenueGrowth)),
+      basis: salesGrowthTtm != null ? 'TTM' : ctx.growthBasis,
+    },
     { key: 'net mar', k: 'Net Mar', v: pctVal(n(m.netMargin, d?.netMargin)), basis: ctx.statementBasis },
     { key: 'op mar', k: 'Op Mar', v: pctVal(n(m.operatingMargin, d?.operatingMargin)), basis: ctx.statementBasis },
     { key: 'gross mar', k: 'Gross Mar', v: pctVal(m.grossMargin), basis: ctx.statementBasis },
@@ -149,10 +165,21 @@ function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext): Tile[] {
 
 export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis; tech?: RsiSource | null }) {
   const m = analysis.metrics;
-  const d = analysis.financials?.views[analysis.financials.defaultView]?.derived;
+  const view = analysis.financials?.views[analysis.financials.defaultView];
+  const d = view?.derived;
   const fino = analysis.financials?.finology;
   const kind = analysis.financials?.sectorKind ?? 'generic';
   const ctx = deriveKeyRatios(analysis, tech);
+  const ranges = view?.ranges ?? [];
+  const ttmOf = (pattern: RegExp): number | null => ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
+  const ttmForRatio = (label: string): number | null => {
+    const k = tileKey(label);
+    if (/\broe\b/.test(k)) return n(m.roe, d?.roe);
+    if (/\broce\b/.test(k)) return n(m.roce, d?.roce);
+    if (/sales growth/.test(k)) return ttmOf(/sales growth/i) ?? n(m.revenueGrowth, d?.revenueGrowth);
+    if (/profit growth/.test(k)) return ttmOf(/profit growth/i) ?? n(m.growth, d?.earningsGrowth);
+    return null;
+  };
 
   const peg = n(m.peg, d?.peg ?? fino?.peg ?? null);
   const core: Tile[] = [
@@ -171,13 +198,16 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
   const sector: Tile[] = (fino?.ratios?.length
     ? fino.ratios
         .filter((r) => !skipSectorLabel(r.label))
-        .map((r) => ({
-          key: tileKey(r.label),
-          k: r.label.replace(/\s+/g, ' ').trim(),
-          v: fmtUnit(r.value, r.unit),
-          basis: sectorBasis(r.label),
-          sub: periods(r),
-        }))
+        .map((r) => {
+          const ttm = ttmForRatio(r.label);
+          return {
+            key: tileKey(r.label),
+            k: r.label.replace(/\s+/g, ' ').trim(),
+            v: fmtUnit(ttm ?? r.value, r.unit),
+            basis: ttm != null ? 'TTM' : sectorBasis(r.label),
+            sub: periods(r, ttm),
+          };
+        })
     : fallbackTiles(analysis, ctx)
   ).filter((tile) => !core.some((item) => item.key === tile.key));
 
