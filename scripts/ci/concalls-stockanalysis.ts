@@ -380,17 +380,7 @@ function loadStore(): Store {
 }
 
 function cleanStoreEntities(value: unknown): unknown {
-  if (typeof value === 'string') {
-    return value
-      .replace(/&amp;/g, '&')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;|&apos;/g, "'")
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-      .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)));
-  }
+  if (typeof value === 'string') return decodeEntities(value);
   if (Array.isArray(value)) return value.map(cleanStoreEntities);
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};

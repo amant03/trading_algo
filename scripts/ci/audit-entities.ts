@@ -13,7 +13,7 @@
  *
  * Run: npx tsx scripts/ci/audit-entities.ts --root frontend/public
  */
-import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -59,7 +59,6 @@ export function auditEntities(root: string): EntityAudit {
   for (const name of names) {
     const full = join(root, name);
     try {
-      if (!statSync(full).isFile()) continue;
       const data = JSON.parse(readFileSync(full, 'utf8').replace(/^\uFEFF/, ''));
       files += 1;
       const strings: { path: string; value: string }[] = [];

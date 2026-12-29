@@ -8,7 +8,7 @@
  *
  * Run: npx tsx scripts/ci/clean-entities.ts --root frontend/public
  */
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeEntities } from '../../frontend/src/format.ts';
@@ -37,10 +37,9 @@ function main(): void {
   for (const [subdir, relPrefix] of [['', ''], ['cc', 'cc/'], ['paper', 'paper/']] as const) {
     const dir = subdir ? join(root, subdir) : root;
     try {
-      for (const name of readdirSync(dir)) {
-        if (!name.endsWith('.json')) continue;
-        const full = join(dir, name);
-        if (statSync(full).isFile()) targets.push({ rel: `${relPrefix}${name}`, full });
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+        targets.push({ rel: `${relPrefix}${entry.name}`, full: join(dir, entry.name) });
       }
     } catch {
       // Optional directory missing (e.g. no cc folder yet).

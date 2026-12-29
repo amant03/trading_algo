@@ -30,6 +30,7 @@
 //   CONCALL_ONLY        comma-separated symbols (those are read in full)
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
+import { decodeEntities } from '../../frontend/src/format.ts';
 import dns from 'dns';
 import http from 'http';
 import https from 'https';
@@ -480,20 +481,8 @@ function ignoreTokens(name: string, symbol: string): string[] {
     .concat(symbol.toLowerCase());
 }
 
-function cleanEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)));
-}
-
 function cleanDeep(value: unknown): unknown {
-  if (typeof value === 'string') return cleanEntities(value);
+  if (typeof value === 'string') return decodeEntities(value);
   if (Array.isArray(value)) return value.map(cleanDeep);
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
