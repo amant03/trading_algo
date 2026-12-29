@@ -20,7 +20,21 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { emptyMetrics, buildEntry, type Metrics } from '../../frontend/src/lib/funda.js';
+import { decodeEntities } from '../../frontend/src/format.ts';
 import { syncManagementPromoter } from './management.ts';
+
+/** Scraper HTML entities (e.g. `&amp;`) carried into stored labels must not
+ *  reach the UI. Decode every string in a carried entry during the heal pass. */
+function cleanDeep<T>(value: T): T {
+  if (typeof value === 'string') return decodeEntities(value) as T;
+  if (Array.isArray(value)) return value.map((item) => cleanDeep(item)) as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = cleanDeep(item);
+    return out as T;
+  }
+  return value;
+}
 
 const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
 const quarantine: string[] = [];
@@ -116,7 +130,7 @@ async function main(): Promise<void> {
       if (beforePeg == null) healed += 1;
     }
     if ((rebuilt.screens?.lynch?.thesis ?? null) !== beforeLynch) screensChanged += 1;
-    stocks[sym] = rebuilt;
+    stocks[sym] = cleanDeep(rebuilt);
   }
   raw.stocks = stocks;
   raw.generatedAt = new Date().toISOString();

@@ -379,10 +379,22 @@ function loadStore(): Store {
   }
 }
 
+function cleanStoreEntities(value: unknown): unknown {
+  if (typeof value === 'string') return decodeEntities(value);
+  if (Array.isArray(value)) return value.map(cleanStoreEntities);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = cleanStoreEntities(item);
+    return out;
+  }
+  return value;
+}
+
 function saveStore(store: Store): void {
   store.generatedAt = new Date().toISOString();
   store.engineVersion = ENGINE_VERSION;
   store.coverage = Object.values(store.data).filter((d) => Boolean(d?.latest)).length;
+  store.data = cleanStoreEntities(store.data) as Store['data'];
   mkdirSync(PUBLIC, { recursive: true });
   writeFileSync(OUT_FILE, JSON.stringify(store));
 }

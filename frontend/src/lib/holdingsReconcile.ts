@@ -56,9 +56,15 @@ export function syncManagementPromoter(
   promoterHolding: number | null | undefined,
 ): MgmtAnalysis | null {
   if (!mgmt) return null;
+  const safeMgmt: MgmtAnalysis = {
+    ...mgmt,
+    checks: Array.isArray(mgmt.checks) ? mgmt.checks : [],
+    cases: Array.isArray(mgmt.cases) ? mgmt.cases : [],
+    founders: Array.isArray(mgmt.founders) ? mgmt.founders : [],
+  };
   const holding = promoterHolding != null && Number.isFinite(promoterHolding) ? promoterHolding : null;
   const nextCheck = holding == null ? null : promoterCheck(holding);
-  const checks = [...mgmt.checks];
+  const checks = [...safeMgmt.checks];
   const idx = checks.findIndex((c) => c.key === 'promoter');
   const oldCheck = idx >= 0 ? checks[idx] : undefined;
   const oldDelta = oldPromoterScoreDelta(oldCheck);
@@ -68,7 +74,11 @@ export function syncManagementPromoter(
     oldCheck?.severity !== nextCheck?.severity ||
     Boolean(oldCheck) !== Boolean(nextCheck) ||
     oldDelta !== nextDelta;
-  if (!changed) return mgmt;
+  if (!changed) {
+    return Array.isArray(mgmt.checks) && Array.isArray(mgmt.cases) && Array.isArray(mgmt.founders)
+      ? mgmt
+      : safeMgmt;
+  }
 
   if (idx >= 0) {
     if (nextCheck) checks[idx] = nextCheck;
@@ -76,13 +86,13 @@ export function syncManagementPromoter(
   } else if (nextCheck) {
     checks.push(nextCheck);
   }
-  const score = clampScore(mgmt.score - oldDelta + nextDelta);
+  const score = clampScore(safeMgmt.score - oldDelta + nextDelta);
   return {
-    ...mgmt,
+    ...safeMgmt,
     checks,
     score,
-    grade: score !== mgmt.score ? gradeFor(score) : mgmt.grade,
-    thesis: score !== mgmt.score ? thesisFor(score) : mgmt.thesis,
+    grade: score !== safeMgmt.score ? gradeFor(score) : safeMgmt.grade,
+    thesis: score !== safeMgmt.score ? thesisFor(score) : safeMgmt.thesis,
   };
 }
 

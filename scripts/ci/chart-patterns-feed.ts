@@ -9,6 +9,7 @@
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
+import { decodeEntities } from '../../frontend/src/format.ts';
 
 const ROOT = process.cwd();
 const BASE_FILE = join(ROOT, '.scratch', 'chart-pattern-scan.json');
@@ -127,8 +128,8 @@ function fromBase(base: BaseArtifact | null): { patterns: PatternDef[]; matches:
       if (!symbol || !trigger || !stop) continue;
       matches.push({
         symbol,
-        name: String(raw.name ?? symbol),
-        sector: String(raw.cap ?? ''),
+        name: decodeEntities(String(raw.name ?? symbol)),
+        sector: decodeEntities(String(raw.cap ?? '')),
         patternId: p.id,
         pattern: p.name,
         family,

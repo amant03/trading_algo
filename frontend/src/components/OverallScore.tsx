@@ -138,74 +138,80 @@ function LongTermWhy({
   ].filter((row): row is { label: string; screen: NonNullable<StockAnalysis['screens']>['buffett'] } => Boolean(row.screen));
 
   return (
-    <>
-      <p className="score-why-lead">
-        The long-term score is the fundamental model verdict: Buffett 45% (quality) · Lynch 35% (growth at a fair price)
-        · Graham 20% (margin of safety).
-      </p>
-      <div className="score-why-facts">
-        <div>
-          <span>Model verdict</span>
-          <b>{verdict.rating}</b>
-          <small>{verdict.score}/100 · grade {verdict.grade}</small>
+    <div className="lt-why-grid">
+      <div className="lt-why-left">
+        <p className="score-why-lead lt-lead">
+          The long-term score is the fundamental model verdict: Buffett 45% (quality) · Lynch 35% (growth at a fair price)
+          · Graham 20% (margin of safety).
+        </p>
+        <div className="score-why-facts lt-facts">
+          <div>
+            <span>Model verdict</span>
+            <b className="lt-fact-val lt-rating-strong">{verdict.rating}</b>
+            <small><b>{verdict.score}</b>/100 · grade <b>{verdict.grade}</b></small>
+          </div>
+          <div>
+            <span>Fair value</span>
+            <b className="lt-fact-val">{verdict.fairValueMid != null ? `₹${fmt(verdict.fairValueMid)}` : '—'}</b>
+            <small>
+              {verdict.marginOfSafety != null
+                ? `${Math.abs(verdict.marginOfSafety).toFixed(1)}% ${verdict.marginOfSafety >= 0 ? 'below' : 'above'} the model value`
+                : 'No fair value on file'}
+            </small>
+          </div>
+          <div>
+            <span>Street target</span>
+            <b className="lt-fact-val">{verdict.targetMean != null ? `₹${fmt(verdict.targetMean)}` : '—'}</b>
+            <small>
+              {upside != null
+                ? `${upside >= 0 ? `${upside.toFixed(1)}% upside to target` : `${Math.abs(upside).toFixed(1)}% downside to target`}${verdict.analysts ? ` · ${verdict.analysts} analysts` : ''}`
+                : 'No target on file'}
+            </small>
+          </div>
+          <div>
+            <span>Graham number</span>
+            <b className="lt-fact-val">{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
+            <small>
+              {graham == null
+                ? 'EPS or book value missing'
+                : grahamGap != null
+                  ? `${Math.abs(grahamGap).toFixed(1)}% ${grahamGap > 0 ? 'above' : 'below'} the Graham number`
+                  : 'No price on file'}
+            </small>
+          </div>
         </div>
-        <div>
-          <span>Fair value</span>
-          <b>{verdict.fairValueMid != null ? `₹${fmt(verdict.fairValueMid)}` : '—'}</b>
-          <small>
-            {verdict.marginOfSafety != null
-              ? `${Math.abs(verdict.marginOfSafety).toFixed(1)}% ${verdict.marginOfSafety >= 0 ? 'below' : 'above'} the model value`
-              : 'No fair value on file'}
-          </small>
-        </div>
-        <div>
-          <span>Street target</span>
-          <b>{verdict.targetMean != null ? `₹${fmt(verdict.targetMean)}` : '—'}</b>
-          <small>
-            {upside != null
-              ? `${upside >= 0 ? `${upside.toFixed(1)}% upside to target` : `${Math.abs(upside).toFixed(1)}% downside to target`}${verdict.analysts ? ` · ${verdict.analysts} analysts` : ''}`
-              : 'No target on file'}
-          </small>
-        </div>
-        <div>
-          <span>Graham number</span>
-          <b>{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
-          <small>
-            {graham == null
-              ? 'EPS or book value missing'
-              : grahamGap != null
-                ? `${Math.abs(grahamGap).toFixed(1)}% ${grahamGap > 0 ? 'above' : 'below'} the Graham number`
-                : 'No price on file'}
-          </small>
-        </div>
-      </div>
-      {verdict.summary && <p className="score-why-lead">{verdict.summary}</p>}
-      <div className="score-why-screens">
-        {rows.map(({ label, screen }) => (
-          <div key={label} className="score-why-screen">
+        {verdict.summary && <p className="score-why-lead lt-summary">{verdict.summary}</p>}
+        {management && (
+          <div className="score-why-screen lt-mgmt">
             <div className="score-why-screen-head">
-              <b>{label}</b>
-              <span>{screen.score}/100 · grade {screen.grade}</span>
+              <b>Management scan</b>
+              <span><b>{management.score}</b>/100 · grade <b>{management.grade}</b></span>
             </div>
-            {screen.thesis && <p>{screen.thesis}</p>}
-            {screen.flags?.length > 0 && (
-              <ul>
-                {screen.flags.map((flag) => <li key={flag}>{flag}</li>)}
-              </ul>
-            )}
+            {management.thesis && <p>{management.thesis}</p>}
           </div>
-        ))}
+        )}
       </div>
-      {management && (
-        <div className="score-why-screen">
-          <div className="score-why-screen-head">
-            <b>Management scan</b>
-            <span>{management.score}/100 · grade {management.grade}</span>
-          </div>
-          {management.thesis && <p>{management.thesis}</p>}
+      <div className="lt-why-right">
+        <div className="lt-screens-head">Screen ratings</div>
+        <div className="score-why-screens lt-screens">
+          {rows.map(({ label, screen }) => (
+            <div key={label} className="score-why-screen">
+              <div className="score-why-screen-head">
+                <b>{label}</b>
+                <span><b>{screen.score}</b>/100 · grade <b>{screen.grade}</b></span>
+              </div>
+              {screen.thesis && <p>{screen.thesis}</p>}
+              {screen.flags?.length > 0 && (
+                <ul>
+                  {screen.flags.map((flag) => <li key={flag}>{flag}</li>)}
+                </ul>
+              )}
+            </div>
+          ))}
+          {!rows.length && <p className="score-why-note">Screen breakdown is not available for this stock.</p>}
         </div>
-      )}
-    </>
+      </div>
+    </div>
   );
 }
 

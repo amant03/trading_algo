@@ -84,6 +84,12 @@ jobs:
       - name: Refresh sector news wires
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-news.ts
 
+      - name: Decode HTML entities in artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/clean-entities.ts --root frontend/public
+
+      - name: Audit HTML entities in artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-entities.ts --root frontend/public --fail-on-hit
+
       - name: Validate artifacts before publish
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
 

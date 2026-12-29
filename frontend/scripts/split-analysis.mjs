@@ -60,9 +60,58 @@ const SUMMARY_METRIC_KEYS = [
   'promoterHolding', 'fiiHolding', 'targetLow', 'targetMean', 'targetHigh', 'analysts',
 ];
 
+const NAMED_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  rsquo: '\u2019', lsquo: '\u2018', ldquo: '\u201c', rdquo: '\u201d',
+  ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', middot: '\u00b7',
+  bull: '\u2022', copy: '\u00a9', reg: '\u00ae', trade: '\u2122',
+};
+
+/** Scraper feeds occasionally leak HTML entities into company/sector text.
+ *  Decode them at build time so no screen can show "&amp;" literally. */
+function decodeEntities(value) {
+  return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code) => {
+    const key = String(code).toLowerCase();
+    if (key in NAMED_ENTITIES) return NAMED_ENTITIES[key];
+    const point = key.startsWith('#x')
+      ? Number.parseInt(key.slice(2), 16)
+      : key.startsWith('#')
+        ? Number.parseInt(key.slice(1), 10)
+        : Number.NaN;
+    return Number.isFinite(point) ? String.fromCodePoint(point) : match;
+  });
+}
+
+function cleanDeep(value) {
+  if (typeof value === 'string') return decodeEntities(value);
+  if (Array.isArray(value)) return value.map(cleanDeep);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [key, item] of Object.entries(value)) out[key] = cleanDeep(item);
+    return out;
+  }
+  return value;
+}
+
+function normalizeManagement(management) {
+  if (!management || typeof management !== 'object') return null;
+  return {
+    ...management,
+    score: typeof management.score === 'number' ? management.score : null,
+    grade: typeof management.grade === 'string' ? management.grade : null,
+    thesis: typeof management.thesis === 'string' ? management.thesis : '',
+    checks: Array.isArray(management.checks) ? management.checks : [],
+    cases: Array.isArray(management.cases) ? management.cases : [],
+    founders: Array.isArray(management.founders) ? management.founders : [],
+  };
+}
+
 /** Compact row for list screens (Screener/Insights): enough for scores,
  *  filters and tables, but strips financial statements, descriptions, peers,
- *  reports, theses and summaries that only the stock page needs. */
+ *  reports, theses and summaries that only the stock page needs. Management
+ *  keeps its full shape (checks/cases/founders) because the stock page renders
+ *  this summary entry while the per-symbol payload loads; trimming checks here
+ *  used to crash the overview with "checks is not iterable". */
 function summaryEntry(stock) {
   if (!stock || typeof stock !== 'object') return null;
   const srcMetrics = stock.metrics && typeof stock.metrics === 'object' ? stock.metrics : {};
@@ -88,9 +137,7 @@ function summaryEntry(stock) {
           graham: pickScreen(stock.screens.graham),
         }
       : null,
-    management: stock.management
-      ? { score: stock.management.score ?? null, grade: stock.management.grade ?? null }
-      : null,
+    management: normalizeManagement(stock.management),
     verdict: v
       ? {
           score: v.score,
@@ -113,15 +160,17 @@ const summaryStocks = {};
 for (const [symbol, stock] of Object.entries(raw.stocks)) {
   if (!stock || typeof stock !== 'object') continue;
   if (!/^[A-Z0-9][A-Z0-9&_.-]{0,29}$/i.test(symbol)) continue;
+  const cleanStock = cleanDeep(stock);
+  cleanStock.management = normalizeManagement(cleanStock.management);
   const payload = JSON.stringify({
     generatedAt,
-    stock,
+    stock: cleanStock,
     sparkline: raw.sparklines?.[symbol] ?? null,
   });
   // Raw filename: the API URL encodes `&` (M&M -> M%26M.json) and static
   // servers decode the request path back to the real filename.
   writeFileSync(join(outDir, `${symbol}.json`), payload);
-  const summary = summaryEntry(stock);
+  const summary = summaryEntry(cleanStock);
   if (summary) summaryStocks[symbol] = summary;
   n += 1;
   bytes += payload.length;

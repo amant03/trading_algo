@@ -179,7 +179,7 @@ function postFromParts(
   const text = cleanHeadline(rawText);
   const publishedAt = isoTime(publishedAtRaw);
   if (!id || !handle || text.length < 20 || !publishedAt) return null;
-  const expandedUrl = expandedHint || firstExternalUrl(rawText);
+  const expandedUrl = decodeEntities(expandedHint || firstExternalUrl(rawText) || '') || undefined;
   return {
     id,
     handle,

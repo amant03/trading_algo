@@ -19,9 +19,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  COMMODITY_RULES_VERSION,
   deriveCommodityLinks,
   type DerivedCommodityLink,
 } from '../../frontend/src/lib/commodityLinks.ts';
+import { decodeEntities } from '../../frontend/src/format.ts';
 
 const PUB = join(process.cwd(), 'frontend', 'public');
 const IN_DIR = process.env.COMMODITY_MAP_IN || PUB;
@@ -79,6 +81,7 @@ export interface CommodityMapStock {
 export interface CommodityMapArtifact {
   generatedAt: string;
   schemaVersion: number;
+  rulesVersion: number;
   source: string;
   method: string;
   inputs: Record<string, string | null>;
@@ -143,6 +146,8 @@ export function buildCommodityMap(
     const sectorInfo = sectors?.sectors?.[symbol] ?? sectors?.sectors?.[rawSymbol] ?? {};
     const sectorSlug = sectorAnalysis?.symbolSectors?.[symbol] ?? sectorAnalysis?.symbolSectors?.[rawSymbol] ?? null;
     const sectorText = `${sectorInfo.sector ?? ''} ${sectorInfo.industry ?? ''}`.trim();
+    const fallbackSectorText = `${analysisStocks[symbol]?.sector ?? ''} ${analysisStocks[symbol]?.industry ?? ''}`.trim();
+    const deriveSectorText = sectorText || fallbackSectorText;
     const rawInputs = [...new Set(
       (entry.suppliers ?? [])
         .filter((row) => row?.side === 'supplier' && !row.symbol && typeof row.name === 'string' && row.name.trim())
@@ -161,7 +166,7 @@ export function buildCommodityMap(
     const links = deriveCommodityLinks({
       symbol,
       sectorSlug,
-      sectorText: `${sectorText} ${analysisStocks[symbol]?.industry ?? ''} ${analysisStocks[symbol]?.sector ?? ''}`.trim(),
+      sectorText: deriveSectorText,
       rawInputs,
       factorLabels,
       rawMaterialPct,
@@ -181,11 +186,13 @@ export function buildCommodityMap(
         commodities[item.id] = { id: item.id, name: item.name, ticker: item.ticker };
       }
     }
+    const rawSector = sectorInfo.sector ?? analysisStocks[symbol]?.sector ?? null;
+    const rawIndustry = sectorInfo.industry ?? analysisStocks[symbol]?.industry ?? null;
     symbols[symbol] = {
       symbol,
-      name: names.get(symbol) ?? analysisStocks[symbol]?.name ?? symbol,
-      sector: sectorInfo.sector ?? analysisStocks[symbol]?.sector ?? null,
-      industry: sectorInfo.industry ?? analysisStocks[symbol]?.industry ?? null,
+      name: decodeEntities(names.get(symbol) ?? analysisStocks[symbol]?.name ?? symbol),
+      sector: rawSector ? decodeEntities(rawSector) : null,
+      industry: rawIndustry ? decodeEntities(rawIndustry) : null,
       sectorSlug,
       marketCapCr,
       links,
@@ -203,9 +210,10 @@ export function buildCommodityMap(
   return {
     generatedAt,
     schemaVersion: 1,
+    rulesVersion: COMMODITY_RULES_VERSION,
     source: 'Dependencies filings + sector map + analysis/universe artifacts',
     method:
-      'Sector/industry rules with explicit stock overrides; filing raw-material evidence used only for non-financial names with material raw-material cost. Descriptive linkage, not a forecast.',
+      'Curated sector rules with explicit stock overrides; excludes pharma/health, financials, software, telecom and media; sector slugs must agree with the company sector text; supplier lists and macro factor labels never create links. Descriptive linkage, not a forecast.',
     inputs: {
       dependenciesGeneratedAt: dependencies?.generatedAt ?? null,
       sectorsUpdatedAt: sectors?.updatedAt ?? null,

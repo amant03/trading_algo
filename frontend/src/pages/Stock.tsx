@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, ensureSymbolAnalysis, reloadFundamentals, CAP_LABEL } from '../ws';
-import { fmt, fmtPct, fmtMoney, fmtSessionStamp, cls } from '../format';
+import { fmt, fmtPct, fmtMoney, fmtSessionStamp, cls, decodeEntities } from '../format';
 import LivePrice from '../components/LivePrice';
 import { useToast } from '../components/Toasts';
 import { DirectionBadge, GradeBadge } from '../components/Badge';
@@ -39,6 +39,7 @@ import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { reconcileAnalysisHoldings } from '../lib/holdingsReconcile';
 import OverviewFinance, { RevenueToProfitPanel } from '../components/OverviewFinance';
+import CashFlowPanel from '../components/CashFlowPanel';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
 import {
@@ -73,7 +74,7 @@ type Tab = 'insights' | 'overview' | 'explore' | DetailTab;
 
 function plain(value: string | null | undefined): string {
   if (!value) return '';
-  return value
+  return decodeEntities(value)
     .replace(/[—–]/g, '-')
     .replace(/[·•]/g, ' - ')
     .replace(/[“”]/g, '"')
@@ -1005,12 +1006,12 @@ export default function Stock() {
     return <div className="empty">Instrument {upper} is not a listed NSE/BSE ticker.</div>;
   }
 
-  const name = instrument?.name ?? analysis?.name ?? upper;
+  const name = decodeEntities(instrument?.name ?? analysis?.name ?? upper);
   // Screener's wording when we have it (analysis.json), the TradingView map
   // otherwise. `sectorKey` is what the peer fallback matches on: it has to come
   // from the same map as the rows it is compared against, or the filter matches
   // nothing - or, as before, matched on the cap band and returned banks.
-  const sectorLabel = analysis?.sector || instrument?.sector || null;
+  const sectorLabel = decodeEntities(analysis?.sector || instrument?.sector || '') || null;
   const sectorKey = instrument?.sector || analysis?.sector || null;
   const capLabel = (() => {
     const u = universe.find((row) => row.symbol === upper);
@@ -1221,10 +1222,6 @@ export default function Stock() {
             </div>
 
             <div className="overview-col">
-            <div className="overview-pair">
-              <CommodityLinkagePanel symbol={upper} />
-              <RevenueToProfitPanel analysis={analysis ?? null} />
-            </div>
             <div className="panel reveal reveal-1">
               <div className="panel-title">
                 <h3>{indexPage ? 'Technicals' : 'Ratings & verdict'}</h3>
@@ -1303,11 +1300,18 @@ export default function Stock() {
               )}
             </div>
             {!indexPage && <ManagementLegalRiskPanel mgmt={mgmt} />}
+            {!indexPage && (
+              <div className="overview-pair overview-pair-stacked">
+                <CommodityLinkagePanel symbol={upper} />
+                <RevenueToProfitPanel analysis={analysis ?? null} />
+              </div>
+            )}
             {!indexPage && <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />}
             </div>
           </div>
           {!indexPage && (
             <>
+          <CashFlowPanel symbol={upper} analysis={analysis ?? null} />
           <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
           <div id="overview-financial-ratios">
             <RatioCharts symbol={upper} analysis={analysis ?? null} />
@@ -1440,6 +1444,8 @@ export default function Stock() {
               <ManagementLegalRiskPanel mgmt={mgmt} />
 
               <FundamentalsFinancials symbol={upper} financials={analysis.financials ?? null} />
+
+              <CashFlowPanel symbol={upper} analysis={analysis} />
 
               <OverviewFinance analysis={analysis} />
 

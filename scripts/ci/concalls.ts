@@ -30,6 +30,7 @@
 //   CONCALL_ONLY        comma-separated symbols (those are read in full)
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
+import { decodeEntities } from '../../frontend/src/format.ts';
 import dns from 'dns';
 import http from 'http';
 import https from 'https';
@@ -480,10 +481,21 @@ function ignoreTokens(name: string, symbol: string): string[] {
     .concat(symbol.toLowerCase());
 }
 
+function cleanDeep(value: unknown): unknown {
+  if (typeof value === 'string') return decodeEntities(value);
+  if (Array.isArray(value)) return value.map(cleanDeep);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = cleanDeep(item);
+    return out;
+  }
+  return value;
+}
+
 function writeOutputs(store: Store): void {
   mkdirSync(CC_DIR, { recursive: true });
   for (const [sym, entry] of Object.entries(store.data)) {
-    store.data[sym] = normalizeConcallEntry(entry) as ConcallEntry;
+    store.data[sym] = cleanDeep(normalizeConcallEntry(entry)) as ConcallEntry;
   }
   writeFileSync(OUT_FILE, JSON.stringify(store));
   for (const [sym, entry] of Object.entries(store.data)) {

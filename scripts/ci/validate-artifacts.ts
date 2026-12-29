@@ -1180,6 +1180,65 @@ function validatePaperLatest(data: unknown, file: string, issues: Issue[]): numb
   return null;
 }
 
+function validateCashflow(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'cashflow must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = isRecord(data.data) ? data.data : null;
+  if (!rows) {
+    issues.push(error(file, 'data', 'data map is missing'));
+    return null;
+  }
+  for (const [symbol, row] of Object.entries(rows)) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `data.${symbol}`, 'statement must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `data.${symbol}.symbol`, 'symbol required'));
+    if (!isStr(row.fetchedAt)) issues.push(error(file, `data.${symbol}.fetchedAt`, 'fetchedAt required'));
+    if (!Array.isArray(row.years)) issues.push(error(file, `data.${symbol}.years`, 'years must be an array'));
+    if (!Array.isArray(row.rows) || !row.rows.length) {
+      issues.push(error(file, `data.${symbol}.rows`, 'rows must be a non-empty array'));
+      continue;
+    }
+    for (const [index, line] of row.rows.entries()) {
+      if (!isRecord(line) || !isStr(line.label) || !Array.isArray(line.values)) {
+        issues.push(error(file, `data.${symbol}.rows[${index}]`, 'cash-flow row needs label and values[]'));
+      }
+    }
+  }
+  return Object.keys(rows).length;
+}
+
+function validateLongTermShifts(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'long-term-shifts must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const themes = Array.isArray(data.themes) ? data.themes : null;
+  const sectors = Array.isArray(data.sectors) ? data.sectors : null;
+  if (!themes || !themes.length) issues.push(error(file, 'themes', 'themes must be a non-empty array'));
+  if (!sectors || !sectors.length) issues.push(error(file, 'sectors', 'sectors must be a non-empty array'));
+  let stocks = 0;
+  for (const [index, sector] of (sectors ?? []).entries()) {
+    if (!isRecord(sector) || !isStr(sector.slug) || !isStr(sector.name)) {
+      issues.push(error(file, `sectors[${index}]`, 'sector needs slug and name'));
+      continue;
+    }
+    const members = Array.isArray(sector.stocks) ? sector.stocks : [];
+    stocks += members.length;
+    for (const [stockIndex, stock] of members.entries()) {
+      if (!isRecord(stock) || !isStr(stock.symbol) || !isNum(stock.longTermShiftScore)) {
+        issues.push(error(file, `sectors[${index}].stocks[${stockIndex}]`, 'stock needs symbol and longTermShiftScore'));
+      }
+    }
+  }
+  return stocks;
+}
+
 function validatePaperState(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper state must be an object'));
@@ -1260,6 +1319,8 @@ export const SPECS: Spec[] = [
   { file: 'coverage.json', core: false, validate: validateCoverage },
   { file: 'dependencies.json', core: false, validate: validateDependencies },
   { file: 'commodity-map.json', core: false, validate: validateCommodityMap },
+  { file: 'cashflow.json', core: false, validate: validateCashflow },
+  { file: 'long-term-shifts.json', core: false, validate: validateLongTermShifts },
   { file: 'sectors.json', core: false, validate: validateSectors },
   { file: 'sector-analysis.json', core: false, validate: validateSectorAnalysis },
   { file: 'sector-news.json', core: false, validate: validateSectorNews },

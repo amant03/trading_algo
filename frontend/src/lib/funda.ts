@@ -10,6 +10,8 @@
 // exposes to the UI, so on-demand entries are drop-in compatible with the
 // nightly batch entries.
 
+import { decodeEntities } from '../format';
+
 export interface Metrics {
   symbol: string;
   name: string | null;
@@ -536,14 +538,33 @@ export interface ScreenerFundamentals {
   finology: FinologySnapshot | null;
 }
 
-const deEnt = (s: string): string =>
-  s
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+const deEnt = (s: string): string => decodeEntities(s);
+
+const LABEL_ENTITIES: Record<string, string> = {
+  amp: '&',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: "'",
+  lsquo: "'",
+  ndash: '-',
+  mdash: '-',
+};
+
+/** Decode display labels without ever producing raw HTML delimiters. */
+function decodeLabel(s: string): string {
+  return s
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, code: string) => {
+      const key = code.toLowerCase();
+      if (key in LABEL_ENTITIES) return LABEL_ENTITIES[key];
+      if (!key.startsWith('#')) return match;
+      const point = key.startsWith('#x') ? Number.parseInt(key.slice(2), 16) : Number.parseInt(key.slice(1), 10);
+      return Number.isFinite(point) && point !== 60 && point !== 62 ? String.fromCodePoint(point) : ' ';
+    })
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /** Pull the number out of a Screener or Finology cell (Indian commas, %, ₹, blanks, NA). */
 function scrNum(text: string): number | null {
@@ -1005,15 +1026,18 @@ export async function fetchScreenerFundamentals(symbol: string): Promise<Screene
   if (!views.consolidated && !views.standalone) return null;
 
   const src = (views.consolidated ? consH : bareH) ?? consH ?? bareH ?? '';
-  const sector = src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? null;
-  const industry = src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? null;
+  const sector = decodeLabel(src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
+  const industry = decodeLabel(src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
   const broad =
-    src.match(/title="Broad Sector">([^<]+)<\/a>/)?.[1]?.trim() ??
-    src.match(/title="Broad Industry">([^<]+)<\/a>/)?.[1]?.trim() ??
-    null;
+    decodeLabel(
+      src.match(/title="Broad Sector">([^<]+)<\/a>/)?.[1]?.trim() ??
+        src.match(/title="Broad Industry">([^<]+)<\/a>/)?.[1]?.trim() ??
+        '',
+    ) || null;
   const brand =
-    src.match(/<span class="min-width-0 overflow-wrap-anywhere">([\s\S]*?)<\/span>/)?.[1]?.replace(/<[^>]+>/g, '').trim() ??
-    null;
+    decodeLabel(
+      src.match(/<span class="min-width-0 overflow-wrap-anywhere">([\s\S]*?)<\/span>/)?.[1] ?? '',
+    ) || null;
   const defaultView: ConsolidationView = views.consolidated ? 'consolidated' : 'standalone';
   const kind = sectorKindOf([broad, sector, industry, brand].filter(Boolean).join(' '), null);
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import ComparisonChart from './ComparisonChart';
-import { commodityLinksForStock, type CommodityLink } from '../lib/commodityLinks';
+import InfoTip from './InfoTip';
+import { commodityLinksForStock, type CommodityLink, type DerivedCommodityLink } from '../lib/commodityLinks';
 import { commodityStock, loadCommodityMap } from '../lib/commodityMap';
 import { loadInstitutionalActivity, stockActivity } from '../lib/institutionalActivity';
 
@@ -11,25 +12,27 @@ const ROLE_LABEL: Record<CommodityLink['role'], string> = {
 };
 
 export default function CommodityLinkagePanel({ symbol }: { symbol: string }) {
-  const [links, setLinks] = useState<CommodityLink[]>([]);
-  const [sectorName, setSectorName] = useState<string | null>(null);
+  const [links, setLinks] = useState<DerivedCommodityLink[]>([]);
 
   useEffect(() => {
     let live = true;
     setLinks([]);
-    setSectorName(null);
     Promise.all([loadCommodityMap(), loadInstitutionalActivity()])
       .then(([map, artifact]) => {
         if (!live) return;
         const mapped = commodityStock(map, symbol);
         if (mapped) {
           setLinks(mapped.links);
-          setSectorName(mapped.sector ?? stockActivity(artifact, symbol)?.sectorName ?? null);
           return;
         }
         const stock = stockActivity(artifact, symbol);
-        setLinks(commodityLinksForStock(symbol, stock?.sector ?? null, stock?.sectorName ?? null));
-        setSectorName(stock?.sectorName ?? null);
+        setLinks(
+          commodityLinksForStock(symbol, stock?.sector ?? null, stock?.sectorName ?? null).map((item) => ({
+            ...item,
+            basis: 'sector-text',
+            confidence: 'medium',
+          })),
+        );
       })
       .catch(() => {
         if (live) setLinks([]);
@@ -41,32 +44,30 @@ export default function CommodityLinkagePanel({ symbol }: { symbol: string }) {
 
   if (!links.length) return null;
 
+  const reason = links
+    .map(
+      (item) =>
+        `${item.name} (${ROLE_LABEL[item.role].toLowerCase()}): ${item.note}${
+          item.evidence ? ` Evidence: ${item.evidence}` : ''
+        }`,
+    )
+    .join(' ');
+
   return (
     <section className="panel cm-panel" aria-label="Commodity linkage">
       <div className="panel-title cm-head">
-        <div>
+        <div className="cm-title">
           <h3>Commodity linkage</h3>
-          <span className="hint">
-            {links.map((item) => `${item.name} (${ROLE_LABEL[item.role].toLowerCase()})`).join(' · ')} vs {symbol}
-            {sectorName ? ` · ${sectorName}` : ''}
-          </span>
+          <InfoTip above text={reason} label="Why this commodity is linked" />
         </div>
       </div>
-      <p className="cm-note">
-        {links.map((item) => item.note).join(' ')} The chart compares {symbol} with{' '}
-        {links.length > 1 ? 'its linked commodity benchmarks' : 'the raw-material benchmark'}, each rebased to 100 over
-        the same window.
-      </p>
       <ComparisonChart
         primary={{ name: symbol, symbol, global: false }}
         secondaries={links.map((item) => ({ name: item.name, symbol: item.ticker, global: true }))}
         initialRange="1y"
         compact
+        minimal
       />
-      <p className="cm-foot">
-        All series are rebased to 100 at the start of the selected window. Correlation uses same-date % returns and is
-        descriptive, not a forecast.
-      </p>
     </section>
   );
 }
