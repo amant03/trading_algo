@@ -166,7 +166,8 @@ export function buildKeyIssues(
     if (risk?.trim()) addIssue(issues, { text: clampText(risk), source: 'Model risk screen', severity: 'medium' });
   }
 
-  for (const check of analysis?.management?.checks ?? []) {
+  const managementChecks = Array.isArray(analysis?.management?.checks) ? analysis.management.checks : [];
+  for (const check of managementChecks) {
     if (check.severity !== 'warn' && check.severity !== 'bad') continue;
     if (issues.some((issue) => issue.source === 'Management & filing scan')) break;
     addIssue(issues, {

@@ -480,10 +480,33 @@ function ignoreTokens(name: string, symbol: string): string[] {
     .concat(symbol.toLowerCase());
 }
 
+function cleanEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)));
+}
+
+function cleanDeep(value: unknown): unknown {
+  if (typeof value === 'string') return cleanEntities(value);
+  if (Array.isArray(value)) return value.map(cleanDeep);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = cleanDeep(item);
+    return out;
+  }
+  return value;
+}
+
 function writeOutputs(store: Store): void {
   mkdirSync(CC_DIR, { recursive: true });
   for (const [sym, entry] of Object.entries(store.data)) {
-    store.data[sym] = normalizeConcallEntry(entry) as ConcallEntry;
+    store.data[sym] = cleanDeep(normalizeConcallEntry(entry)) as ConcallEntry;
   }
   writeFileSync(OUT_FILE, JSON.stringify(store));
   for (const [sym, entry] of Object.entries(store.data)) {

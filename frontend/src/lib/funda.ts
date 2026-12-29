@@ -10,6 +10,8 @@
 // exposes to the UI, so on-demand entries are drop-in compatible with the
 // nightly batch entries.
 
+import { decodeEntities } from '../format';
+
 export interface Metrics {
   symbol: string;
   name: string | null;
@@ -536,14 +538,7 @@ export interface ScreenerFundamentals {
   finology: FinologySnapshot | null;
 }
 
-const deEnt = (s: string): string =>
-  s
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+const deEnt = (s: string): string => decodeEntities(s);
 
 /** Pull the number out of a Screener or Finology cell (Indian commas, %, ₹, blanks, NA). */
 function scrNum(text: string): number | null {
@@ -1005,15 +1000,18 @@ export async function fetchScreenerFundamentals(symbol: string): Promise<Screene
   if (!views.consolidated && !views.standalone) return null;
 
   const src = (views.consolidated ? consH : bareH) ?? consH ?? bareH ?? '';
-  const sector = src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? null;
-  const industry = src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? null;
+  const sector = deEnt(src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
+  const industry = deEnt(src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
   const broad =
-    src.match(/title="Broad Sector">([^<]+)<\/a>/)?.[1]?.trim() ??
-    src.match(/title="Broad Industry">([^<]+)<\/a>/)?.[1]?.trim() ??
-    null;
+    deEnt(
+      src.match(/title="Broad Sector">([^<]+)<\/a>/)?.[1]?.trim() ??
+        src.match(/title="Broad Industry">([^<]+)<\/a>/)?.[1]?.trim() ??
+        '',
+    ) || null;
   const brand =
-    src.match(/<span class="min-width-0 overflow-wrap-anywhere">([\s\S]*?)<\/span>/)?.[1]?.replace(/<[^>]+>/g, '').trim() ??
-    null;
+    deEnt(
+      src.match(/<span class="min-width-0 overflow-wrap-anywhere">([\s\S]*?)<\/span>/)?.[1]?.replace(/<[^>]+>/g, '').trim() ?? '',
+    ) || null;
   const defaultView: ConsolidationView = views.consolidated ? 'consolidated' : 'standalone';
   const kind = sectorKindOf([broad, sector, industry, brand].filter(Boolean).join(' '), null);
 

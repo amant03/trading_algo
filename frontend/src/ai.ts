@@ -221,7 +221,10 @@ export function patternList(ctx: StockContext): TechSignal[] {
   }
 
   const mgmt = a?.management;
-  if (mgmt) out.push({ label: 'Governance', detail: `Management score ${mgmt.score}/100 (${mgmt.grade})${mgmt.cases.length ? ` — ${mgmt.cases.length} legal/${mgmt.cases.map((c) => c.kind).join(', ')} flag(s) in public news` : ' — no legal flags surfaced'}.`, bias: mgmt.score >= 70 && !mgmt.cases.length ? 'bullish' : mgmt.score < 45 || mgmt.cases.length > 0 ? 'bearish' : 'neutral' });
+  if (mgmt) {
+    const cases = Array.isArray(mgmt.cases) ? mgmt.cases : [];
+    out.push({ label: 'Governance', detail: `Management score ${mgmt.score}/100 (${mgmt.grade})${cases.length ? ` - ${cases.length} legal/${cases.map((c) => c.kind).join(', ')} flag(s) in public news` : ' - no legal flags surfaced'}.`, bias: mgmt.score >= 70 && !cases.length ? 'bullish' : mgmt.score < 45 || cases.length > 0 ? 'bearish' : 'neutral' });
+  }
 
   const snap = ctx.snap;
   if (snap && a) {
@@ -341,15 +344,17 @@ function mgmtAnswer(ctx: StockContext): AiAnswer {
   const a = ctx.analysis;
   const mgmt = a?.management;
   if (!mgmt) return { text: `Management scan for ${ctx.symbol} is pending (officer records + public news litigation scan).`, tone: 'HOLD' };
+  const founders = Array.isArray(mgmt.founders) ? mgmt.founders : [];
+  const cases = Array.isArray(mgmt.cases) ? mgmt.cases : [];
   const lines = [`Management & governance on ${ctx.symbol}: score ${mgmt.score}/100 (${mgmt.grade}).`, mgmt.thesis];
-  if (mgmt.founders.length) lines.push(`Leadership: ${mgmt.founders.map((f) => `${f.name} (${f.role})`).join(', ')}.`);
-  if (mgmt.cases.length) {
+  if (founders.length) lines.push(`Leadership: ${founders.map((f) => `${f.name} (${f.role})`).join(', ')}.`);
+  if (cases.length) {
     lines.push('Legal/regulatory flags in public news:');
-    for (const c of mgmt.cases.slice(0, 5)) lines.push(`• [${c.kind}] ${c.title}`);
+    for (const c of cases.slice(0, 5)) lines.push(`• [${c.kind}] ${c.title}`);
   } else {
     lines.push('No criminal/civil/regulatory cases surfaced in public news.');
   }
-  return { text: lines.join('\n'), tone: mgmt.cases.length ? 'SELL' : mgmt.score >= 70 ? 'BUY' : 'HOLD' };
+  return { text: lines.join('\n'), tone: cases.length ? 'SELL' : mgmt.score >= 70 ? 'BUY' : 'HOLD' };
 }
 
 function newsAnswer(ctx: StockContext): AiAnswer {

@@ -88,10 +88,13 @@ export default function ManagementRisk({ mgmt }: { mgmt: MgmtAnalysis | null }) 
   }
 
   const preview = risks.slice(0, PREVIEW_LIMIT);
-  const checks = sortManagementChecks(mgmt.checks);
-  const cases = sortLegalCases(mgmt.cases);
-  const hasGoodChecks = mgmt.checks.some((check) => check.severity === 'good');
-  const hasMore = risks.length > PREVIEW_LIMIT || mgmt.founders.length > 0 || hasGoodChecks;
+  const safeChecks = Array.isArray(mgmt.checks) ? mgmt.checks : [];
+  const safeCases = Array.isArray(mgmt.cases) ? mgmt.cases : [];
+  const safeFounders = Array.isArray(mgmt.founders) ? mgmt.founders : [];
+  const checks = sortManagementChecks(safeChecks);
+  const cases = sortLegalCases(safeCases);
+  const hasGoodChecks = safeChecks.some((check) => check.severity === 'good');
+  const hasMore = risks.length > PREVIEW_LIMIT || safeFounders.length > 0 || hasGoodChecks;
 
   return (
     <div className="mgmt-panel">
@@ -145,7 +148,7 @@ export default function ManagementRisk({ mgmt }: { mgmt: MgmtAnalysis | null }) 
             Read more
           </button>
           <span className="hint">
-            All {mgmt.cases.length} legal flags, {mgmt.checks.length} management checks and {mgmt.founders.length} officers
+            All {safeCases.length} legal flags, {safeChecks.length} management checks and {safeFounders.length} officers
           </span>
         </div>
       )}
@@ -176,11 +179,11 @@ export default function ManagementRisk({ mgmt }: { mgmt: MgmtAnalysis | null }) 
 
           <p className="mgmt-thesis">{mgmt.thesis}</p>
 
-          {mgmt.founders.length > 0 && (
+          {safeFounders.length > 0 && (
             <section className="mgmt-section">
               <h3>Officers</h3>
               <div className="rel-chips">
-                {mgmt.founders.map((founder, index) => (
+                {safeFounders.map((founder, index) => (
                   <span key={`${founder.name}-${index}`} className="rel-chip">
                     {founder.name} <span className="w">{founder.role}</span>
                   </span>

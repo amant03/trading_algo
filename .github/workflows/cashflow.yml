@@ -1,0 +1,112 @@
+name: Cash-flow refresh (Screener.in)
+
+# Annual cash-flow statements for every covered stock, sourced from
+# Screener.in. The script seeds from the Screener financials already stored on
+# analysis.json, then refreshes entries older than ~2.5 days and fills missing
+# symbols in a paced batch. Runs every 2 days so the whole book is refreshed
+# on a 2-3 day cadence. Resume/backfill: workflow_dispatch with force + batch.
+
+on:
+  schedule:
+    # 00:00 IST every 2 days.
+    - cron: '30 18 */2 * *'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: 'Symbols to fetch this run (default 1600)'
+        type: string
+        default: '1600'
+      force:
+        description: "Set to '1' to refetch even fresh entries"
+        type: string
+        default: '0'
+      symbols:
+        description: 'Optional comma-separated symbols'
+        type: string
+        default: ''
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    name: Fetch cash-flow statements from Screener.in
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage latest analysis, universe and cash-flow artifacts
+        run: |
+          mkdir -p frontend/public
+          for f in analysis.json universe.json cashflow.json; do
+            curl --retry 3 --retry-all-errors -sfL \
+              "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "frontend/public/$f" || echo "no previous $f"
+          done
+
+      - name: Fetch cash-flow statements from Screener.in
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/cashflow.ts
+        env:
+          CASHFLOW_BATCH: ${{ inputs.batch || '1600' }}
+          CASHFLOW_FORCE: ${{ inputs.force || '0' }}
+          CASHFLOW_SYMBOLS: ${{ inputs.symbols }}
+          CASHFLOW_INCLUDE_UNIVERSE: '0'
+          CASHFLOW_REFRESH_DAYS: '1.5'
+          CASHFLOW_CONCURRENCY: '2'
+          CASHFLOW_GAP_MS: '250'
+          CASHFLOW_READER: '1'
+          CASHFLOW_READER_GAP_MS: '3500'
+
+      - name: Decode HTML entities in artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/clean-entities.ts --root frontend/public
+
+      - name: Validate artifacts
+        id: validate
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish cashflow.json to automation-data
+        if: steps.validate.outcome == 'success'
+        run: |
+          set -euo pipefail
+          test -f frontend/public/cashflow.json || { echo "no cashflow.json produced"; exit 0; }
+          mkdir -p /tmp/cashflow
+          cp frontend/public/cashflow.json /tmp/cashflow/cashflow.json
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          for attempt in 1 2 3; do
+            git reset --hard HEAD >/dev/null 2>&1 || true
+            git clean -fdx >/dev/null 2>&1 || true
+            git fetch origin automation-data
+            git checkout -B automation-data origin/automation-data
+            mkdir -p frontend/public
+            cp /tmp/cashflow/cashflow.json frontend/public/cashflow.json
+            git add frontend/public/cashflow.json
+            if git diff --cached --quiet; then
+              echo "Nothing new to commit"
+              exit 0
+            fi
+            git commit -m "chore(cashflow): Screener.in refresh #$GITHUB_RUN_NUMBER"
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt) - retrying"
+            sleep 5
+          done
+          echo "cashflow publish failed after 3 attempts" >&2
+          exit 1

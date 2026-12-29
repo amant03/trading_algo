@@ -84,6 +84,7 @@ export default function ComparisonChart({
   initialRange = '1y',
   ranges = DEFAULT_RANGES,
   compact = false,
+  minimal = false,
 }: {
   primary: ComparisonSubject;
   /** Single comparison series (kept for existing two-series callers). */
@@ -93,6 +94,8 @@ export default function ComparisonChart({
   initialRange?: CompareRange;
   ranges?: CompareRange[];
   compact?: boolean;
+  /** Chart only, no correlation/return stats or explanatory note. */
+  minimal?: boolean;
 }) {
   const extras = secondaries ?? (secondary ? [secondary] : []);
   const subjects = [primary, ...extras];
@@ -268,37 +271,41 @@ export default function ComparisonChart({
               </div>
             )}
           </div>
-          <div className="cmp-stats">
-            {subjects.slice(1).map((subject, offset) => {
-              const correlation = view.correlations[offset + 1] ?? null;
-              return (
-                <span key={`${subject.symbol}-corr`} className="cmp-stat">
-                  <small>
-                    Correlation {RANGE_LABEL[range]}
-                    {subjects.length > 2 ? ` · ${subject.name}` : ''}
-                  </small>
-                  <b className={(correlation ?? 0) >= 0 ? 'up' : 'down'}>
-                    {correlation != null ? `${correlation >= 0 ? '+' : '−'}${Math.abs(correlation).toFixed(2)}` : '—'}
-                  </b>
-                  <small>{correlationLabel(correlation)}</small>
-                </span>
-              );
-            })}
-            {subjects.map((subject, index) => (
-              <span key={`${subject.symbol}-ret`} className="cmp-stat">
-                <small>
-                  {RANGE_LABEL[range]} return · {subject.name}
-                </small>
-                <b className={(view.returnPct[index] ?? 0) >= 0 ? 'up' : 'down'}>
-                  {fmtSignedPct(view.returnPct[index] ?? null)}
-                </b>
-              </span>
-            ))}
-          </div>
-          <p className="cmp-note">
-            All series rebased to 100 at {view.startDate ?? 'the start'}. Correlation uses same-date % returns; it is
-            descriptive, not a forecast.
-          </p>
+          {!minimal && (
+            <>
+              <div className="cmp-stats">
+                {subjects.slice(1).map((subject, offset) => {
+                  const correlation = view.correlations[offset + 1] ?? null;
+                  return (
+                    <span key={`${subject.symbol}-corr`} className="cmp-stat">
+                      <small>
+                        Correlation {RANGE_LABEL[range]}
+                        {subjects.length > 2 ? ` · ${subject.name}` : ''}
+                      </small>
+                      <b className={(correlation ?? 0) >= 0 ? 'up' : 'down'}>
+                        {correlation != null ? `${correlation >= 0 ? '+' : '−'}${Math.abs(correlation).toFixed(2)}` : '—'}
+                      </b>
+                      <small>{correlationLabel(correlation)}</small>
+                    </span>
+                  );
+                })}
+                {subjects.map((subject, index) => (
+                  <span key={`${subject.symbol}-ret`} className="cmp-stat">
+                    <small>
+                      {RANGE_LABEL[range]} return · {subject.name}
+                    </small>
+                    <b className={(view.returnPct[index] ?? 0) >= 0 ? 'up' : 'down'}>
+                      {fmtSignedPct(view.returnPct[index] ?? null)}
+                    </b>
+                  </span>
+                ))}
+              </div>
+              <p className="cmp-note">
+                All series rebased to 100 at {view.startDate ?? 'the start'}. Correlation uses same-date % returns; it is
+                descriptive, not a forecast.
+              </p>
+            </>
+          )}
         </>
       )}
     </div>

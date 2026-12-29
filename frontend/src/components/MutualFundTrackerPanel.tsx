@@ -1,7 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { loadMutualFundTracker, type MutualFundTracker } from '../lib/funds';
+import Modal from './Modal';
+import { FundSchemeDetailsBody } from './FundSchemeDetails';
+import {
+  loadFundDetails,
+  loadFundNav,
+  loadMutualFundTracker,
+  type FundNavHistory,
+  type FundSchemeDetails,
+  type MutualFundTracker,
+  type MutualFundTrackerRow,
+} from '../lib/funds';
 
 const PAGE = 25;
+
+type TrackerSortKey = 'name' | 'shares' | 'previousShares' | 'changeShares' | 'aumCr' | 'pctOfAum';
+type SortDir = 'asc' | 'desc';
 
 function fmtShares(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -23,11 +36,117 @@ function fmtAum(value: number | null): string {
   return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 1 })} cr`;
 }
 
+function compareRows(a: MutualFundTrackerRow, b: MutualFundTrackerRow, key: TrackerSortKey): number {
+  if (key === 'name') return a.name.localeCompare(b.name);
+  const av = a[key];
+  const bv = b[key];
+  if (av == null && bv == null) return a.name.localeCompare(b.name);
+  if (av == null) return 1;
+  if (bv == null) return -1;
+  return av - bv;
+}
+
+function TrackerFundDetailsModal({
+  row,
+  symbol,
+  onClose,
+}: {
+  row: MutualFundTrackerRow | null;
+  symbol: string;
+  onClose: () => void;
+}) {
+  const [details, setDetails] = useState<FundSchemeDetails | null>(null);
+  const [state, setState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
+  const [nav, setNav] = useState<FundNavHistory | null>(null);
+  const [navState, setNavState] = useState<'idle' | 'loading' | 'ready' | 'missing'>('idle');
+
+  useEffect(() => {
+    if (!row) {
+      setDetails(null);
+      setState('idle');
+      return;
+    }
+    let live = true;
+    setDetails(null);
+    setState('loading');
+    loadFundDetails(row.name)
+      .then((result) => {
+        if (!live) return;
+        setDetails(result);
+        setState(result ? 'ready' : 'missing');
+      })
+      .catch(() => {
+        if (!live) return;
+        setDetails(null);
+        setState('missing');
+      });
+    return () => {
+      live = false;
+    };
+  }, [row]);
+
+  useEffect(() => {
+    const code = details?.schemeCode;
+    if (!code || state !== 'ready') {
+      setNav(null);
+      setNavState('idle');
+      return;
+    }
+    let live = true;
+    setNav(null);
+    setNavState('loading');
+    loadFundNav(code)
+      .then((result) => {
+        if (!live) return;
+        setNav(result);
+        setNavState(result ? 'ready' : 'missing');
+      })
+      .catch(() => {
+        if (!live) return;
+        setNav(null);
+        setNavState('missing');
+      });
+    return () => {
+      live = false;
+    };
+  }, [details?.schemeCode, state]);
+
+  if (!row) return null;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={row.name}
+      eyebrow={`Fund details · ${row.fundHouse ?? 'AMFI disclosure'} · holds ${symbol}`}
+      className="mh-modal"
+    >
+      <div className="mf-tracker-detail-summary">
+        <span className="mf-k">Shares held in {symbol}</span>
+        <b className="mf-holding-value">{fmtShares(row.shares)}</b>
+        <span className={row.changeShares != null && row.changeShares > 0 ? 'up' : row.changeShares != null && row.changeShares < 0 ? 'down' : 'muted'}>
+          {fmtShareChange(row.changeShares)} vs prior month
+        </span>
+        <span>{row.fundHouse ?? 'Fund house not disclosed'}{row.manager ? ` · ${row.manager}` : ''}</span>
+      </div>
+      <FundSchemeDetailsBody
+        details={details}
+        state={state}
+        companySymbol={symbol}
+        nav={nav}
+        navState={navState}
+      />
+    </Modal>
+  );
+}
+
 export default function MutualFundTrackerPanel({ symbol }: { symbol: string }) {
   const [tracker, setTracker] = useState<MutualFundTracker | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [sortKey, setSortKey] = useState<TrackerSortKey>('shares');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [selected, setSelected] = useState<MutualFundTrackerRow | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -35,6 +154,7 @@ export default function MutualFundTrackerPanel({ symbol }: { symbol: string }) {
     setState('loading');
     setQuery('');
     setShowAll(false);
+    setSelected(null);
     loadMutualFundTracker(symbol)
       .then((result) => {
         if (!live) return;
@@ -51,7 +171,7 @@ export default function MutualFundTrackerPanel({ symbol }: { symbol: string }) {
 
   useEffect(() => {
     setShowAll(false);
-  }, [query]);
+  }, [query, sortKey, sortDir]);
 
   const filtered = useMemo(() => {
     if (!tracker) return [];
@@ -61,6 +181,26 @@ export default function MutualFundTrackerPanel({ symbol }: { symbol: string }) {
       `${row.name} ${row.fundHouse ?? ''} ${row.manager ?? ''}`.toLowerCase().includes(needle),
     );
   }, [tracker, query]);
+
+  const sorted = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const cmp = compareRows(a, b, sortKey);
+      if (sortKey !== 'name' && (a[sortKey] == null) !== (b[sortKey] == null)) return cmp;
+      return dir * cmp || a.name.localeCompare(b.name);
+    });
+  }, [filtered, sortKey, sortDir]);
+
+  const toggleSort = (key: TrackerSortKey) => {
+    if (sortKey === key) setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+  const sortArrow = (key: TrackerSortKey) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
+  const ariaSort = (key: TrackerSortKey): 'ascending' | 'descending' | 'none' =>
+    sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none';
 
   if (state === 'loading') {
     return (
@@ -73,7 +213,7 @@ export default function MutualFundTrackerPanel({ symbol }: { symbol: string }) {
     );
   }
   if (state === 'missing' || !tracker) return null;
-  const rows = showAll ? filtered : filtered.slice(0, PAGE);
+  const rows = showAll ? sorted : sorted.slice(0, PAGE);
   const latestLabel = tracker.months[0] ?? 'Latest';
   const previousLabel = tracker.months[1] ?? 'Prior';
 
@@ -128,19 +268,57 @@ export default function MutualFundTrackerPanel({ symbol }: { symbol: string }) {
         <table className="mf-table mf-tracker-table">
           <thead>
             <tr>
-              <th>Fund scheme</th>
-              <th className="num">{latestLabel} shares</th>
-              <th className="num">{previousLabel} shares</th>
-              <th className="num">Change</th>
-              <th className="num">Fund AUM</th>
-              <th className="num">% of AUM</th>
+              <th scope="col" aria-sort={ariaSort('name')}>
+                <button type="button" className="ow-sort" onClick={() => toggleSort('name')}>
+                  Fund scheme{sortArrow('name')}
+                </button>
+              </th>
+              <th scope="col" className="num" aria-sort={ariaSort('shares')}>
+                <button type="button" className="ow-sort" onClick={() => toggleSort('shares')}>
+                  {latestLabel} shares{sortArrow('shares')}
+                </button>
+              </th>
+              <th scope="col" className="num" aria-sort={ariaSort('previousShares')}>
+                <button type="button" className="ow-sort" onClick={() => toggleSort('previousShares')}>
+                  {previousLabel} shares{sortArrow('previousShares')}
+                </button>
+              </th>
+              <th scope="col" className="num" aria-sort={ariaSort('changeShares')}>
+                <button type="button" className="ow-sort" onClick={() => toggleSort('changeShares')}>
+                  Change{sortArrow('changeShares')}
+                </button>
+              </th>
+              <th scope="col" className="num" aria-sort={ariaSort('aumCr')}>
+                <button type="button" className="ow-sort" onClick={() => toggleSort('aumCr')}>
+                  Fund AUM{sortArrow('aumCr')}
+                </button>
+              </th>
+              <th scope="col" className="num" aria-sort={ariaSort('pctOfAum')}>
+                <button type="button" className="ow-sort" onClick={() => toggleSort('pctOfAum')}>
+                  % of AUM{sortArrow('pctOfAum')}
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={`${row.name}-${row.fundHouse ?? ''}-${index}`}>
+              <tr
+                key={`${row.name}-${row.fundHouse ?? ''}-${index}`}
+                className="mf-tracker-row"
+                onClick={() => setSelected(row)}
+              >
                 <td>
-                  <b className="mf-fund-name">{row.name}</b>
+                  <button
+                    type="button"
+                    className="mf-fund-name mf-tracker-open"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSelected(row);
+                    }}
+                    title={`Open ${row.name} details`}
+                  >
+                    {row.name}
+                  </button>
                   <small className="mf-fund-meta">
                     {[row.fundHouse, row.manager].filter(Boolean).join(' · ') || 'Fund manager not disclosed'}
                   </small>
@@ -169,9 +347,12 @@ export default function MutualFundTrackerPanel({ symbol }: { symbol: string }) {
       )}
       <p className="mf-note">
         Monthly fund portfolio disclosures compiled from AMFI/AMC filings. Shares are actual fund holdings reported for
-        the month; AUM is fund-level and % of AUM is the scheme’s disclosed weight. Cross-check with the quarterly
-        exchange shareholding table above.
+        the month; AUM is fund-level and % of AUM is the scheme’s disclosed weight. Click a fund to see its scheme
+        details, NAV history and portfolio. Cross-check with the quarterly exchange shareholding table above.
       </p>
+      {selected && (
+        <TrackerFundDetailsModal row={selected} symbol={symbol} onClose={() => setSelected(null)} />
+      )}
     </section>
   );
 }

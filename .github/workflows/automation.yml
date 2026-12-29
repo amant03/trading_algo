@@ -217,7 +217,7 @@ jobs:
             -o frontend/public/paper/longterm.json || echo "no long-term pattern book yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in universe.json sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json commodity-map.json; do
+          for f in universe.json sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -242,6 +242,10 @@ jobs:
       - name: Global context (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/global-context.ts
+
+      - name: Long-term shifts screener feed (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/long-term-shifts.ts
 
       - name: Data health report (market hours)
         if: env.MODE == 'news'
@@ -534,7 +538,7 @@ jobs:
           # chart-patterns.json is deliberately NOT pre-staged here: the scan step
           # above just regenerated it, and re-downloading the published copy
           # would overwrite the fresh feed before the pattern agents read it.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json commodity-map.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -631,6 +635,10 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/global-context.ts
 
+      - name: Long-term shifts screener feed
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/long-term-shifts.ts
+
       - name: Data health report
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/data-health.ts
@@ -679,6 +687,14 @@ jobs:
         if: env.MODE == 'full'
         run: node scripts/ci/split-deps.mjs frontend/public/dependencies.json frontend/public/sc
 
+      # Scraper HTML entities (&amp; etc.) must never reach display text.
+      # Decode any carried artifacts, then fail if an entity survives.
+      - name: Decode HTML entities in artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/clean-entities.ts --root frontend/public
+
+      - name: Audit HTML entities in artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-entities.ts --root frontend/public --fail-on-hit
+
       # Data-release gate: a malformed or impossible artifact must never reach
       # automation-data. Fails the job before the commit/push below.
       - name: Validate artifacts before publish
@@ -721,6 +737,8 @@ jobs:
           fi
           git add frontend/public/sc 2>/dev/null || true
           git add frontend/public/commodity-map.json 2>/dev/null || true
+          git add frontend/public/cashflow.json 2>/dev/null || true
+          git add frontend/public/long-term-shifts.json 2>/dev/null || true
           git add frontend/public/concalls.json 2>/dev/null || true
           git add frontend/public/cc/ 2>/dev/null || true
           git add frontend/public/tv-rank.json 2>/dev/null || true

@@ -18,7 +18,7 @@ function caseTime(legal: LegalCase): number {
 
 /** Legal cases, most serious first (criminal -> regulatory -> civil -> other), newest first. */
 export function sortLegalCases(cases: LegalCase[]): LegalCase[] {
-  return [...cases].sort(
+  return [...(Array.isArray(cases) ? cases : [])].sort(
     (a, b) => CASE_PRIORITY[a.kind] - CASE_PRIORITY[b.kind] || caseTime(b) - caseTime(a),
   );
 }
@@ -27,7 +27,7 @@ export function sortLegalCases(cases: LegalCase[]): LegalCase[] {
 export function sortManagementChecks(checks: ManagementFlag[]): ManagementFlag[] {
   const rank = (severity: ManagementFlag['severity']): number =>
     severity === 'bad' ? 0 : severity === 'warn' ? 1 : 2;
-  return [...checks].sort((a, b) => rank(a.severity) - rank(b.severity));
+  return [...(Array.isArray(checks) ? checks : [])].sort((a, b) => rank(a.severity) - rank(b.severity));
 }
 
 /**

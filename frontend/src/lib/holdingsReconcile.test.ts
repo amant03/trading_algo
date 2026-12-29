@@ -73,4 +73,18 @@ assert.equal(low?.metrics.promoterHolding, 12.4);
 assert.deepEqual(low?.opinion?.risks, ['Promoter holding only 12%']);
 assert.equal(reconcileAnalysisHoldings(stock, null), stock, 'no pattern leaves analysis untouched');
 
+// Regression: list-summary entries once carried only {score, grade} under
+// management, so the stock overview crashed with "checks is not iterable"
+// while the per-symbol payload was still loading.
+const partialManagement = {
+  ...stock,
+  management: { score: 60, grade: 'B', thesis: 'Partial summary entry' },
+} as unknown as StockAnalysis;
+const reconciledPartial = reconcileAnalysisHoldings(partialManagement, ownership);
+assert.ok(reconciledPartial?.management, 'partial management kept');
+assert.ok(Array.isArray(reconciledPartial.management.checks), 'checks normalised to an array');
+assert.ok(Array.isArray(reconciledPartial.management.cases), 'cases normalised to an array');
+assert.ok(Array.isArray(reconciledPartial.management.founders), 'founders normalised to an array');
+assert.equal(reconciledPartial.management.checks.find((c) => c.key === 'promoter')?.severity, 'good');
+
 console.log('holdings reconcile: ok');

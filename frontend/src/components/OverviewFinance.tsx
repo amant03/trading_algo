@@ -280,8 +280,8 @@ function Flow({ steps }: { steps: FlowStep[] }) {
   const min = ticks[0];
   const max = ticks[ticks.length - 1];
   const w = 460;
-  const h = 196;
-  const pad = { l: 10, r: 10, t: 24, b: 40 };
+  const h = 220;
+  const pad = { l: 10, r: 10, t: 24, b: 50 };
   const slot = (w - pad.l - pad.r) / Math.max(bars.length, 1);
   const y = (v: number) => pad.t + (1 - (v - min) / ((max - min) || 1)) * (h - pad.t - pad.b);
   const centers = bars.map((_, i) => pad.l + slot * i + slot / 2);
@@ -325,9 +325,28 @@ function Flow({ steps }: { steps: FlowStep[] }) {
             strokeDasharray="3 3"
           />
         ))}
-        {bars.map((b, i) => (
-          <text key={b.label} x={centers[i]} y={h - 10} textAnchor="middle" className="ov-tick" style={{ fontSize: 9.5 }}>{b.label}</text>
-        ))}
+        {bars.map((b, i) => {
+          const parts = b.label.trim().split(/\s+/);
+          const multi = parts.length > 1;
+          return (
+            <text
+              key={b.label}
+              x={centers[i]}
+              y={multi ? h - 24 : h - 14}
+              textAnchor="middle"
+              className="ov-tick ov-tick-x"
+            >
+              {multi ? (
+                <>
+                  <tspan x={centers[i]} dy="0">{parts[0]}</tspan>
+                  <tspan x={centers[i]} dy="11">{parts.slice(1).join(' ')}</tspan>
+                </>
+              ) : (
+                b.label
+              )}
+            </text>
+          );
+        })}
       </svg>
       {hover != null && (
         <ChartTip

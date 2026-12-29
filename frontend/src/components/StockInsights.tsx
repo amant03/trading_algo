@@ -138,9 +138,11 @@ export default function StockInsights({
 
   const cautions = [
     ...(analysis?.opinion?.risks ?? []),
-    ...(analysis?.management?.checks
-      .filter((check) => check.severity === 'warn' || check.severity === 'bad')
-      .map((check) => check.label) ?? []),
+    ...(Array.isArray(analysis?.management?.checks)
+      ? analysis.management.checks
+          .filter((check) => check.severity === 'warn' || check.severity === 'bad')
+          .map((check) => check.label)
+      : []),
     ...(screens
       ? [screens.buffett, screens.lynch, screens.graham]
           .filter((result) => result.score < 50)

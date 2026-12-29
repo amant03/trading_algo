@@ -18,6 +18,7 @@ export interface CommodityMapStock {
 export interface CommodityMapArtifact {
   generatedAt: string;
   schemaVersion: number;
+  rulesVersion?: number;
   source: string;
   method: string;
   inputs: Record<string, string | null>;
@@ -62,7 +63,15 @@ export function loadCommodityMap(): Promise<CommodityMapArtifact | null> {
       let best: CommodityMapArtifact | null = null;
       for (const file of files) {
         if (!file) continue;
-        if (!best || (file.generatedAt ?? '') > (best.generatedAt ?? '')) best = file;
+        if (!best) {
+          best = file;
+          continue;
+        }
+        const fileRules = file.rulesVersion ?? 1;
+        const bestRules = best.rulesVersion ?? 1;
+        if (fileRules > bestRules || (fileRules === bestRules && (file.generatedAt ?? '') > (best.generatedAt ?? ''))) {
+          best = file;
+        }
       }
       return best;
     });

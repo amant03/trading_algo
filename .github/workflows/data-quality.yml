@@ -48,6 +48,13 @@ jobs:
           node node_modules/tsx/dist/cli.mjs scripts/ci/audit-data-quality.ts \
             --root published/frontend/public
 
+      - name: Audit HTML entities in published artifacts
+        continue-on-error: true
+        run: |
+          node node_modules/tsx/dist/cli.mjs scripts/ci/audit-entities.ts \
+            --root published/frontend/public \
+            --report reports/entity-audit.json
+
       - name: Upload data-quality report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -56,6 +63,7 @@ jobs:
           path: |
             reports/data-quality.md
             reports/data-quality.json
+            reports/entity-audit.json
           if-no-files-found: ignore
 
       - name: Summarise in the workflow run

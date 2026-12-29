@@ -227,6 +227,9 @@ export function syncManagementPromoter(
   promoterHolding: number | null | undefined,
 ): boolean {
   if (!mgmt) return false;
+  if (!Array.isArray(mgmt.checks)) mgmt.checks = [];
+  if (!Array.isArray(mgmt.cases)) mgmt.cases = [];
+  if (!Array.isArray(mgmt.founders)) mgmt.founders = [];
   const holding = promoterHolding != null && Number.isFinite(promoterHolding) ? promoterHolding : null;
   const nextCheck = holding == null ? null : promoterCheck(holding);
   const idx = mgmt.checks.findIndex((c) => c.key === 'promoter');
