@@ -5,6 +5,7 @@ import InfoTip from './InfoTip';
 import { deriveKeyRatios, type KeyRatioContext, type RsiSource } from '../lib/keyRatios';
 import { withRatioDirection } from '../lib/ratioDirection';
 import { loadRatios, type RatiosSnapshot } from '../lib/ratios';
+import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
 
 interface Tile {
   key: string;
@@ -177,6 +178,7 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
   const kind = analysis.financials?.sectorKind ?? 'generic';
   const ctx = deriveKeyRatios(analysis, tech);
   const [liveRatios, setLiveRatios] = useState<RatiosSnapshot | null>(null);
+  const [revenueGeo, setRevenueGeo] = useState<RevenueGeographyEntry | null>(null);
   useEffect(() => {
     let alive = true;
     loadRatios(analysis.symbol)
@@ -184,6 +186,19 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
         if (alive) setLiveRatios(snapshot);
       })
       .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [analysis.symbol]);
+  useEffect(() => {
+    let alive = true;
+    loadRevenueGeography(analysis.symbol)
+      .then((entry) => {
+        if (alive) setRevenueGeo(entry);
+      })
+      .catch(() => {
+        if (alive) setRevenueGeo(null);
+      });
     return () => {
       alive = false;
     };
@@ -243,6 +258,20 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
     { key: 'peg', k: 'PEG', v: cr2(peg), basis: pegCard ? 'Consolidated' : 'TTM P/E ÷ growth' },
     { key: 'div yld', k: 'Div Yld', v: divEssential ?? pctVal(m.dividendYield, 2), basis: divEssential ? 'Consolidated' : 'TTM' },
     { key: 'mkt cap', k: 'Mkt Cap', v: analysis.marketCap ? fmtCompact(analysis.marketCap) : (largeCap ? essential(/market cap/) ?? '—' : '—'), basis: 'Current' },
+    {
+      key: 'rev india',
+      k: 'Revenue – India',
+      v: pctVal(revenueGeo?.indiaPct, 1),
+      basis: revenueGeo?.indiaPct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed',
+      info: 'Share of revenue earned in India from the latest geographic segment disclosure (Ind AS 108), as compiled from the company’s filings by Tijori Finance. Missing where the company does not disclose an India split.',
+    },
+    {
+      key: 'rev outside',
+      k: 'Revenue – Outside India',
+      v: pctVal(revenueGeo?.outsidePct, 1),
+      basis: revenueGeo?.outsidePct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed',
+      info: 'Share of revenue earned outside India from the latest geographic segment disclosure (Ind AS 108), as compiled from the company’s filings by Tijori Finance. Missing where the company does not disclose an India split.',
+    },
     { key: 'eps growth', k: 'EPS Growth', v: signedPct(ctx.epsGrowth), basis: ctx.epsGrowthBasis },
     { key: 'graham number', k: 'Graham Number', v: money(ctx.grahamNumber), basis: ctx.grahamBasis },
     {

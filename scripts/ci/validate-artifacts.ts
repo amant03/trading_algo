@@ -1074,6 +1074,45 @@ function validateCompanyFacts(data: unknown, file: string, issues: Issue[]): num
   return rows;
 }
 
+function validateRevenueGeography(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'revenue-geography must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const stocks = isRecord(data.stocks) ? data.stocks : null;
+  if (!stocks) {
+    issues.push(error(file, 'stocks', 'stocks map is required'));
+    return null;
+  }
+  let rows = 0;
+  for (const [symbol, entry] of Object.entries(stocks)) {
+    if (!isRecord(entry)) {
+      issues.push(error(file, `stocks.${symbol}`, 'entry must be an object'));
+      continue;
+    }
+    const india = entry.indiaPct;
+    const outside = entry.outsidePct;
+    if (india !== null && india !== undefined && (!isNum(india) || india < 0 || india > 100)) {
+      issues.push(error(file, `stocks.${symbol}.indiaPct`, 'indiaPct must be between 0 and 100'));
+    }
+    if (outside !== null && outside !== undefined && (!isNum(outside) || outside < 0 || outside > 100)) {
+      issues.push(error(file, `stocks.${symbol}.outsidePct`, 'outsidePct must be between 0 and 100'));
+    }
+    if (isNum(india) && isNum(outside) && Math.abs(india + outside - 100) > 0.5) {
+      issues.push(error(file, `stocks.${symbol}`, 'indiaPct + outsidePct must total ~100'));
+    }
+    if (entry.sourceUrl !== null && entry.sourceUrl !== undefined && !isHttpUrl(entry.sourceUrl)) {
+      issues.push(error(file, `stocks.${symbol}.sourceUrl`, 'sourceUrl must be http(s)'));
+    }
+    if (entry.parts !== undefined && !Array.isArray(entry.parts)) {
+      issues.push(error(file, `stocks.${symbol}.parts`, 'parts must be an array'));
+    }
+    rows += 1;
+  }
+  return rows;
+}
+
 function validateGlobalContext(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'global-context must be an object'));
@@ -1469,6 +1508,7 @@ export const SPECS: Spec[] = [
   { file: 'sector-flows.json', core: false, validate: validateSectorFlows },
   { file: 'named-deals.json', core: false, validate: validateNamedDeals },
   { file: 'company-facts.json', core: false, validate: validateCompanyFacts },
+  { file: 'revenue-geography.json', core: false, validate: validateRevenueGeography },
   { file: 'global-context.json', core: false, validate: validateGlobalContext },
   { file: 'concalls.json', core: false, validate: validateConcalls },
   { file: 'shareholding.json', core: false, validate: validateShareholding },
