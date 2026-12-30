@@ -55,6 +55,9 @@ export interface OverallBreakdownInput {
   techRow: TechRow | null | undefined;
   sectorAnalysis: SectorAnalysis | null;
   newsArticles: NewsArticle[];
+  /** Local chart-derived 0-100 technical score used only on a stock page
+   *  when the published technical scan has no row for this symbol yet. */
+  fallbackTechnicalScore?: number | null;
 }
 
 export interface OverallBreakdown {
@@ -98,9 +101,10 @@ export function buildOverallBreakdown({
   techRow,
   sectorAnalysis,
   newsArticles,
+  fallbackTechnicalScore,
 }: OverallBreakdownInput): OverallBreakdown {
   const sym = symbol.trim().toUpperCase();
-  const technical = finite(techRow?.techScore);
+  const technical = finite(techRow?.techScore) ?? finite(fallbackTechnicalScore);
   const fundamental = finite(analysis?.verdict?.score);
   const credit = balanceSheetCredit(
     analysis?.metrics?.debtToEquity ?? null,

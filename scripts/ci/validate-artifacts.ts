@@ -1239,6 +1239,40 @@ function validateLongTermShifts(data: unknown, file: string, issues: Issue[]): n
   return stocks;
 }
 
+function validateCorrectionBreakout(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'correction-breakout must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const rows = Array.isArray(data.rows) ? data.rows : null;
+  if (!rows) {
+    issues.push(error(file, 'rows', 'rows must be an array'));
+    return null;
+  }
+  if (isNum(data.count) && data.count !== rows.length) {
+    issues.push(error(file, 'count', `count ${data.count} does not match ${rows.length} rows`));
+  }
+  const stages = new Set(['breakout', 'near_breakout', 'basing']);
+  for (const [index, row] of rows.entries()) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `rows[${index}]`, 'row must be an object'));
+      continue;
+    }
+    if (!isStr(row.symbol)) issues.push(error(file, `rows[${index}].symbol`, 'symbol required'));
+    if (!isStr(row.stage) || !stages.has(row.stage)) {
+      issues.push(error(file, `rows[${index}].stage`, 'stage must be breakout, near_breakout or basing'));
+    }
+    if (!isNum(row.confidence) || row.confidence < 0 || row.confidence > 100) {
+      issues.push(error(file, `rows[${index}].confidence`, 'confidence must be 0-100'));
+    }
+    if (!isNum(row.price) || row.price <= 0) {
+      issues.push(error(file, `rows[${index}].price`, 'price must be positive'));
+    }
+  }
+  return rows.length;
+}
+
 function validatePaperState(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper state must be an object'));
@@ -1321,6 +1355,7 @@ export const SPECS: Spec[] = [
   { file: 'commodity-map.json', core: false, validate: validateCommodityMap },
   { file: 'cashflow.json', core: false, validate: validateCashflow },
   { file: 'long-term-shifts.json', core: false, validate: validateLongTermShifts },
+  { file: 'correction-breakout.json', core: false, validate: validateCorrectionBreakout },
   { file: 'sectors.json', core: false, validate: validateSectors },
   { file: 'sector-analysis.json', core: false, validate: validateSectorAnalysis },
   { file: 'sector-news.json', core: false, validate: validateSectorNews },

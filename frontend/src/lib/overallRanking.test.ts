@@ -109,6 +109,15 @@ const noTech = buildOverallBreakdown({
 });
 assert.equal(noTech.technical, null, 'a symbol with no published technical row does not invent a score');
 assert.equal(noTech.overall, 30, 'missing technical weight is redistributed, not replaced by a local chart score');
+const withChartFallback = buildOverallBreakdown({
+  symbol: 'BSE',
+  analysis: analysis('BSE', 40),
+  techRow: null,
+  sectorAnalysis: null,
+  newsArticles: [],
+  fallbackTechnicalScore: 60,
+});
+assert.equal(withChartFallback.technical, 60, 'a stock page with chart history can fill its short-term score when the scan row is missing');
 
 const rated = technicalRatingFromRow({
   symbol: 'HIGH',

@@ -232,6 +232,7 @@ export const RANGES: Record<string, { interval: string; label: string }> = {
   '1mo': { interval: '60m', label: '1M' },
   '6mo': { interval: '1d', label: '6M' },
   '1y': { interval: '1d', label: '1Y' },
+  '3y': { interval: '1d', label: '3Y' },
   '5y': { interval: '1wk', label: '5Y' },
   '10y': { interval: '1mo', label: '10Y' },
   max: { interval: '1mo', label: 'MAX' },
@@ -413,10 +414,14 @@ export async function fetchChart(
       ? [indexTicker]
       : [yahooTicker(symbol), `${symbol}.BO`];
   let best: OHLCV[] | null = null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  // Yahoo's named ranges have no 3y bucket; request the exact 3-year epoch
+  // window so the 3Y tab carries daily bars rather than a truncated 5Y slice.
+  const period = range === '3y' ? `&period1=${nowSec - 3 * 365 * 86400}&period2=${nowSec}` : `&range=${encodeURIComponent(range)}`;
   for (const ticker of tickers) {
     const qs =
       `/v8/finance/chart/${encodeURIComponent(ticker)}` +
-      `?range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}` +
+      `?interval=${encodeURIComponent(interval)}${period}` +
       `&includePrePost=false&events=div%2Csplit&lang=en-IN&region=IN`;
     const body = await yahooJson<ChartBody>(qs);
     const parsed = rowsFromChart(body);
@@ -629,6 +634,7 @@ async function fetchChartWithFallback(
     ],
     '6mo': [{ range: '6mo', interval: '1wk' }],
     '1y': [{ range: '1y', interval: '1wk' }],
+    '3y': [{ range: '3y', interval: '1wk' }, { range: '5y', interval: '1wk' }],
     '5y': [{ range: '5y', interval: '1mo' }],
     '10y': [{ range: '10y', interval: '1mo' }],
     max: [{ range: 'max', interval: '1mo' }],

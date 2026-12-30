@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { fmt, fmtPct } from '../format';
 import { classifySentiment } from '../lib/sentiment';
-import { analystRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
+import { analystRating, technicalRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
 import GlobalLens from './GlobalLens';
 import { PatternStrip } from './PatternPlan';
 import { pickBestMatch, useSymbolPatterns } from '../lib/chartPatterns';
@@ -100,7 +100,18 @@ export default function StockInsights({
   headlines,
   onOpenTab,
 }: Props) {
-  const { ready: inputsReady, techRating, breakdown } = useInsightScores(symbol, analysis, headlines);
+  const fallbackTech = useMemo(() => {
+    if (!tech) return null;
+    const local = technicalRating(tech);
+    if (local.buy + local.neutral + local.sell <= 0) return null;
+    return Math.round(((local.score + 1) / 2) * 100);
+  }, [tech]);
+  const { ready: inputsReady, techRating, breakdown } = useInsightScores(
+    symbol,
+    analysis,
+    headlines,
+    fallbackTech,
+  );
   const techTrend = tech?.verdict.trend ?? null;
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
   const action = useMemo(() => actionOf(techRating, anRating, analysis), [techRating, anRating, analysis]);

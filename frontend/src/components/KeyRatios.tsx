@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import type { RatioUnit, SectorRatioCard, StockAnalysis } from '../types';
 import { fmtCompact } from '../format';
 import InfoTip from './InfoTip';
 import { deriveKeyRatios, type KeyRatioContext, type RsiSource } from '../lib/keyRatios';
 import { withRatioDirection } from '../lib/ratioDirection';
+import { loadRatios, type RatiosSnapshot } from '../lib/ratios';
 
 interface Tile {
   key: string;
@@ -166,48 +168,101 @@ function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext): Tile[] {
   ];
 }
 
+type FinoCard = SectorRatioCard & { ttm?: number | null };
+
 export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis; tech?: RsiSource | null }) {
   const m = analysis.metrics;
   const view = analysis.financials?.views[analysis.financials.defaultView];
   const d = view?.derived;
-  const fino = analysis.financials?.finology;
   const kind = analysis.financials?.sectorKind ?? 'generic';
   const ctx = deriveKeyRatios(analysis, tech);
-  const ranges = view?.ranges ?? [];
+  const [liveRatios, setLiveRatios] = useState<RatiosSnapshot | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadRatios(analysis.symbol)
+      .then((snapshot) => {
+        if (alive) setLiveRatios(snapshot);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [analysis.symbol]);
+
+  // Consolidated Finology (`?mode=C` via the ratios endpoint) is the ratio
+  // authority; the stored analysis financials are fallback only.
+  const fino = analysis.financials?.finology;
+  const finoRatios: FinoCard[] = liveRatios?.cards?.length
+    ? liveRatios.cards.map((card) => ({
+        key: tileKey(card.label),
+        label: card.label,
+        value: card.value,
+        unit: card.unit,
+        y1: card.y1,
+        y3: card.y3,
+        y5: card.y5,
+        ttm: card.ttm ?? null,
+      }))
+    : (fino?.ratios ?? []);
+  const essential = (pattern: RegExp): string | null => {
+    const row = liveRatios?.essentials?.find((item) => pattern.test(tileKey(item.label)));
+    const value = row?.value?.trim();
+    if (!value || value === '-' || value === '—') return null;
+    if (!/yield/.test(pattern.source) && /^[+-]?0(?:\.0+)?%?$/.test(value.replace(/,/g, ''))) return null;
+    return value;
+  };
+  const cardValue = (label: string): number | null => {
+    const k = tileKey(label);
+    const hit = finoRatios.find((r) => tileKey(r.label) === k || r.key === k);
+    return hit?.value ?? null;
+  };
+  const consolidated = Boolean(analysis.financials?.views?.consolidated);
+  const ranges = consolidated ? (analysis.financials?.views?.consolidated?.ranges ?? []) : [];
   const ttmOf = (pattern: RegExp): number | null => ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
   const ttmForRatio = (label: string): number | null => {
     const k = tileKey(label);
-    if (/\broe\b/.test(k)) return n(m.roe, d?.roe);
-    if (/\broce\b/.test(k)) return n(m.roce, d?.roce);
-    if (/sales growth/.test(k)) return ttmOf(/sales growth/i) ?? n(m.revenueGrowth, d?.revenueGrowth);
-    if (/profit growth/.test(k)) return ttmOf(/profit growth/i) ?? n(m.growth, d?.earningsGrowth);
+    if (/\broe\b/.test(k)) return null;
+    if (/\broce\b/.test(k)) return null;
+    if (/sales growth/.test(k)) return ttmOf(/sales growth/i);
+    if (/profit growth/.test(k)) return ttmOf(/profit growth/i);
     return null;
   };
 
-  const peg = n(m.peg, d?.peg ?? fino?.peg ?? null);
+  const pegCard = finoRatios.find((r) => tileKey(r.label) === 'peg' || tileKey(r.label) === 'peg ratio');
+  const largeCap = /market cap/.test(tileKey(essential(/market cap/) ?? ''));
+  const peEssential = essential(/^p e$|^pe$|price to earning/);
+  const pbEssential = essential(/^p b$|price to book/);
+  const divEssential = essential(/div yield|dividend yield/);
+  const peg = n(pegCard?.value ?? null, n(m.peg, d?.peg ?? fino?.peg ?? null));
+  const debtToEquityFino = n(cardValue('Debt/Equity'), null);
   const core: Tile[] = [
-    { key: 'p/e', k: 'P/E', v: cr1(m.pe), basis: 'TTM' },
-    { key: 'p/b', k: 'P/B', v: cr1(m.pb), basis: ctx.bookValueBasis },
+    { key: 'p/e', k: 'P/E', v: peEssential ?? cr1(m.pe), basis: peEssential ? 'Consolidated' : 'TTM' },
+    { key: 'p/b', k: 'P/B', v: pbEssential ?? cr1(m.pb), basis: pbEssential ? 'Consolidated' : ctx.bookValueBasis },
     { key: 'p/s', k: 'P/S', v: cr2(m.ps), basis: 'TTM' },
-    { key: 'peg', k: 'PEG', v: cr2(peg), basis: 'TTM P/E ÷ growth' },
-    { key: 'div yld', k: 'Div Yld', v: pctVal(m.dividendYield, 2), basis: 'TTM' },
-    { key: 'mkt cap', k: 'Mkt Cap', v: analysis.marketCap ? fmtCompact(analysis.marketCap) : '—', basis: 'Current' },
+    { key: 'peg', k: 'PEG', v: cr2(peg), basis: pegCard ? 'Consolidated' : 'TTM P/E ÷ growth' },
+    { key: 'div yld', k: 'Div Yld', v: divEssential ?? pctVal(m.dividendYield, 2), basis: divEssential ? 'Consolidated' : 'TTM' },
+    { key: 'mkt cap', k: 'Mkt Cap', v: analysis.marketCap ? fmtCompact(analysis.marketCap) : (largeCap ? essential(/market cap/) ?? '—' : '—'), basis: 'Current' },
     { key: 'eps growth', k: 'EPS Growth', v: signedPct(ctx.epsGrowth), basis: ctx.epsGrowthBasis },
     { key: 'graham number', k: 'Graham Number', v: money(ctx.grahamNumber), basis: ctx.grahamBasis },
-    { key: 'debt to equity', k: 'Debt to Equity', v: cr2(ctx.debtToEquity), basis: ctx.debtToEquityBasis },
+    {
+      key: 'debt to equity',
+      k: 'Debt to Equity',
+      v: cr2(n(debtToEquityFino, ctx.debtToEquity)),
+      basis: debtToEquityFino != null ? 'Consolidated' : ctx.debtToEquityBasis,
+    },
     { key: 'rsi', k: 'RSI', v: cr1(ctx.rsi14), basis: ctx.rsiBasis },
   ];
 
-  const sector: Tile[] = (fino?.ratios?.length
-    ? fino.ratios
+  const sector: Tile[] = (finoRatios.length
+    ? finoRatios
         .filter((r) => !skipSectorLabel(r.label))
         .map((r) => {
-          const ttm = ttmForRatio(r.label);
+          const ttm = r.ttm ?? ttmForRatio(r.label);
           return {
             key: tileKey(r.label),
             k: r.label.replace(/\s+/g, ' ').trim(),
-            v: fmtUnit(ttm ?? r.value, r.unit),
-            basis: ttm != null ? 'TTM' : sectorBasis(r.label),
+            v: fmtUnit(r.value ?? ttm, r.unit),
+            basis: r.value != null ? 'Consolidated' : ttm != null ? 'TTM' : sectorBasis(r.label),
             sub: periods(r, ttm),
           };
         })

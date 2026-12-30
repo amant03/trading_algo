@@ -243,15 +243,29 @@ export default function QuickRatios({
         ]
       : [];
 
+  const finologyRowsLive = finologyRows(ratios?.essentials, analysis?.financials?.finology?.essentials);
   const baseRows =
-    finologyRows(ratios?.essentials, analysis?.financials?.finology?.essentials) ??
+    finologyRowsLive ??
     fallback.filter((row) => row.value !== '—');
 
-  // The "Key ratios" panel must show Screener's TTM numbers for the ratios
-  // that publish a TTM value, not Finology's annual/1-year figures.
+  // Finology consolidated (`?mode=C`) is the ratio source of truth. Only fill
+  // a row the Finology page left blank from the published analysis, and only
+  // use analysis values that are themselves on the consolidated view.
+  const hasFino = Boolean(finologyRowsLive?.length);
+  const consolidatedAnalysis = Boolean(analysis?.financials?.views?.consolidated);
+  const existingRow = (label: string) => baseRows.find((row) => sameMetric(row.label, label));
   const overrides: Record<string, { value: string; basis?: string }> = {};
   const offer = (label: string, value: string, basis?: string) => {
-    if (value && value !== '—' && value !== '-') overrides[metricKey(label)] = { value, ...(basis ? { basis } : {}) };
+    if (!value || value === '—' || value === '-') return;
+    if (hasFino) {
+      const row = existingRow(label);
+      const clean = (row?.value ?? '').replace(/,/g, '').trim();
+      const zero = /^[+-]?0(?:\.0+)?%?$/.test(clean);
+      const zeroIsPlaceholder = zero && /^(?:p\/e|p\/b|book value(?: \(ttm\))?|eps(?: \(ttm\))?|sales growth|profit growth|roe|roce)$/i.test(label);
+      if (row && row.value && row.value !== '—' && row.value !== '-' && !zeroIsPlaceholder) return;
+      if (!consolidatedAnalysis && row) return;
+    }
+    overrides[metricKey(label)] = { value, ...(basis ? { basis } : {}) };
   };
   offer('P/E', num(pick(snap?.pe, m?.pe)), 'TTM');
   offer('P/B', num(pick(snap?.pb, m?.pb)));
@@ -259,10 +273,10 @@ export default function QuickRatios({
   offer('Div. Yield', pct(pick(snap?.dividendYield, m?.dividendYield)), 'TTM');
   offer('Book Value (TTM)', num(pick(snap?.bookValue, m?.bookValue)));
   offer('Book Value', num(pick(snap?.bookValue, m?.bookValue)));
-  if (ttmEps != null) offer('EPS (TTM)', num(ttmEps), 'TTM');
-  if (ttmEps != null) offer('EPS', num(ttmEps), 'TTM');
-  if (salesGrowthTtm != null) offer('Sales Growth', signedPct(salesGrowthTtm), 'TTM');
-  if (profitGrowthTtm != null) offer('Profit Growth', signedPct(profitGrowthTtm), 'TTM');
+  if (ttmEps != null && consolidatedAnalysis) offer('EPS (TTM)', num(ttmEps), 'TTM');
+  if (ttmEps != null && consolidatedAnalysis) offer('EPS', num(ttmEps), 'TTM');
+  if (salesGrowthTtm != null && consolidatedAnalysis) offer('Sales Growth', signedPct(salesGrowthTtm), 'TTM');
+  if (profitGrowthTtm != null && consolidatedAnalysis) offer('Profit Growth', signedPct(profitGrowthTtm), 'TTM');
   offer('ROE', pct(pick(snap?.roe, m?.roe)), 'TTM');
   offer('ROCE', pct(pick(snap?.roce, m?.roce)), 'TTM');
 
@@ -279,10 +293,10 @@ export default function QuickRatios({
     if (!override) return row;
     return { ...row, value: override.value, ...(override.basis ? { basis: override.basis } : {}) };
   });
-  if (salesGrowthTtm != null && !rows.some((row) => metricKey(row.label) === 'sales growth')) {
+  if (salesGrowthTtm != null && consolidatedAnalysis && !rows.some((row) => metricKey(row.label) === 'sales growth')) {
     rows.push({ label: 'Sales Growth', basis: 'TTM', value: signedPct(salesGrowthTtm) });
   }
-  if (profitGrowthTtm != null && !rows.some((row) => metricKey(row.label) === 'profit growth')) {
+  if (profitGrowthTtm != null && consolidatedAnalysis && !rows.some((row) => metricKey(row.label) === 'profit growth')) {
     rows.push({ label: 'Profit Growth', basis: 'TTM', value: signedPct(profitGrowthTtm) });
   }
   if (authoritativePromoter) {

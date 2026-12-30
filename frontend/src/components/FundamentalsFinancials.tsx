@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ConsolidationView, RatioUnit, ScreenerFundamentals, ScreenerRow, ScreenerYearMetrics } from '../types';
+import type { ConsolidationView, RatioUnit, ScreenerFundamentals, ScreenerRow, ScreenerView, ScreenerYearMetrics } from '../types';
 
 interface Props {
   symbol: string;
@@ -69,6 +69,56 @@ function sectorRows(kind: string | undefined, rows: ScreenerRow[]): ScreenerRow[
     return hit.length ? hit : rows;
   }
   return rows;
+}
+
+function StatementTable({
+  title,
+  table,
+  note,
+}: {
+  title: string;
+  table: NonNullable<ScreenerView['pl']> | NonNullable<ScreenerView['cf']> | null | undefined;
+  note?: string;
+}) {
+  if (!table?.rows?.length || !table.years?.length) return null;
+  const latest = table.years.length - 1;
+  const cell = (value: number | null, unit?: RatioUnit | string): string => {
+    if (value == null || !Number.isFinite(value)) return '—';
+    if (unit === 'pct') return `${value.toFixed(1)}%`;
+    if (unit === 'rs') return value.toFixed(2);
+    return compactCr(value);
+  };
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div className="hint" style={{ marginBottom: 6 }}>{title}{note ? ` — ${note}` : ''}</div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="s-table">
+          <thead>
+            <tr>
+              <th className="s-rowhead">Rs Cr</th>
+              {table.years.map((year, i) => (
+                <th key={`${year}-${i}`} className={i === latest ? 's-cur' : ''}>
+                  {year === 'TTM' ? 'TTM' : year.slice(0, 4)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row) => (
+              <tr key={row.key}>
+                <td className="s-rowhead">{row.label.replace(/\s*\+$/, '')}</td>
+                {table.years.map((_, i) => (
+                  <td key={i} className={`mono${i === latest ? ' s-cur' : ''}`}>
+                    {cell(row.values[i] ?? null, row.unit)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 function Row({ label, right }: { label: string; right?: string }) {
@@ -152,6 +202,19 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
           <span style={{ color: 'var(--muted)' }}>PEG</span> <b>{cr2(d?.peg ?? financials.finology?.peg)}</b>
         </span>
       </div>
+
+      {/* P&L and cash-flow statements are shown directly in Fundamentals so
+          both are visible without opening the disclosure below. */}
+      <StatementTable
+        title="Profit & loss statement"
+        table={v.pl}
+        note={`${view === 'consolidated' ? 'Consolidated' : 'Standalone'}${v.pl?.years?.length === 1 ? ' · only one period published' : ''}`}
+      />
+      <StatementTable
+        title="Cash flow statement"
+        table={v.cf}
+        note={view === 'consolidated' ? 'Consolidated' : 'Standalone'}
+      />
 
       {/* Keep the headline numbers visible; the long annual matrix and
           sector-specific ratios open only when the user asks for them. */}

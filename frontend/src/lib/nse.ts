@@ -112,6 +112,7 @@ export const RANGES: Record<string, { interval: string; label: string }> = {
   '1mo': { interval: '60m', label: '1M' },
   '6mo': { interval: '1d', label: '6M' },
   '1y': { interval: '1d', label: '1Y' },
+  '3y': { interval: '1d', label: '3Y' },
   '5y': { interval: '1wk', label: '5Y' },
 };
 

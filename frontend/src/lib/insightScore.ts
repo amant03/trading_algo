@@ -253,6 +253,44 @@ function lacksCoreFundamentals(entry: unknown): boolean {
   return false;
 }
 
+function finiteNum(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Keep the published non-zero ratio; a missing/zero value from the Yahoo
+ *  relay is a "no data" sentinel and must never erase a real published
+ *  figure. Genuine missing published values are filled from the relay. */
+export function mergeMetrics(
+  prev: Record<string, number | null> | undefined,
+  incoming: Record<string, number | null> | undefined,
+): Record<string, number | null> | undefined {
+  if (!prev && !incoming) return prev ?? incoming;
+  const out: Record<string, number | null> = { ...(incoming ?? {}) };
+  for (const [key, prevRaw] of Object.entries(prev ?? {})) {
+    const prevVal = finiteNum(prevRaw);
+    const inVal = finiteNum(incoming?.[key]);
+    if (prevVal != null && prevVal !== 0) {
+      out[key] = prevVal;
+    } else if (inVal != null && inVal !== 0) {
+      out[key] = inVal;
+    } else if (prevVal != null) {
+      out[key] = prevVal;
+    } else if (inVal != null) {
+      out[key] = inVal;
+    } else {
+      out[key] = null;
+    }
+  }
+  return out;
+}
+
+function hasStatements(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  const fin = (entry as { financials?: { defaultView?: string; views?: Record<string, { pl?: { years?: unknown[] } }> } }).financials;
+  const view = fin?.views?.[fin.defaultView ?? ''];
+  return Boolean(view?.pl?.years?.length);
+}
+
 /** A live fundamentals rebuild must not blank management or nudge the
  *  published model score by a point. Larger moves (a real rerate) still apply
  *  unless the caller marks the fetch as a background fill. */
@@ -269,6 +307,43 @@ export function mergeAnalysisEntry<
     let next = incoming;
     if (prev.management) next = { ...next, management: prev.management };
     if (prev.peers?.length) next = { ...next, peers: prev.peers };
+    // Background fills are for gaps only. A relay row built from Yahoo often
+    // has null/zero P/E, ROE, ROCE, book value and standalone/partial
+    // statements; letting it replace the published analysis made stock pages
+    // flicker from real consolidated figures to zeros.
+    const prevRecord = prev as unknown as Record<string, unknown>;
+    const incomingRecord = incoming as unknown as Record<string, unknown>;
+    for (const key of ['name', 'sector', 'industry', 'description', 'symbol'] as const) {
+      const held = prevRecord[key];
+      if (typeof held === 'string' && held.trim()) {
+        (next as Record<string, unknown>)[key] = held;
+      }
+    }
+    const prevMetrics = (prev as { metrics?: Record<string, number | null> }).metrics;
+    const incomingMetrics = (incoming as { metrics?: Record<string, number | null> }).metrics;
+    if (prevMetrics || incomingMetrics) {
+      (next as { metrics?: Record<string, number | null> }).metrics = mergeMetrics(prevMetrics, incomingMetrics);
+    }
+    if (typeof (prev as { price?: number }).price === 'number' && (prev as { price?: number }).price! > 0) {
+      (next as { price?: number }).price = (prev as { price?: number }).price;
+    }
+    if (typeof (prev as { marketCap?: number | null }).marketCap === 'number' && (prev as { marketCap?: number | null }).marketCap! > 0) {
+      (next as { marketCap?: number | null }).marketCap = (prev as { marketCap?: number | null }).marketCap;
+    }
+    const prevFin = (prev as { financials?: StockAnalysis['financials'] | null }).financials;
+    const incomingFin = (incoming as { financials?: StockAnalysis['financials'] | null }).financials;
+    if (prevFin && (hasStatements(prev) || !hasStatements(incoming))) {
+      (next as { financials?: StockAnalysis['financials'] | null }).financials = {
+        ...prevFin,
+        finology: prevFin.finology ?? incomingFin?.finology ?? null,
+      };
+    } else if (incomingFin) {
+      (next as { financials?: StockAnalysis['financials'] | null }).financials = incomingFin;
+    }
+    const prevReports = (prev as { reports?: unknown }).reports;
+    if (prevReports && !incomingRecord.reports) {
+      (next as Record<string, unknown>).reports = prevReports;
+    }
     // If the published entry was built without ROE/debt (or its screens flag
     // them as missing) and the live relay now has the real data, the stale
     // screens/verdict/opinion must not be preserved — otherwise the stock

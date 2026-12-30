@@ -239,7 +239,12 @@ export default function LongTermShifts() {
                         {selected.stocks.map((stock) => (
                           <tr key={stock.symbol}>
                             <td>
-                              <Link to={`/stock/${stock.symbol}`} className="lts-stock-link">
+                              <Link
+                                to={`/stock/${encodeURIComponent(stock.symbol)}`}
+                                className="lts-stock-link"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
                                 {stock.symbol}
                               </Link>
                               <small>{stock.name}</small>

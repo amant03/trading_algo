@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { rollupBook } from '../lib/paperBook';
 import { withKiteCliBot } from '../lib/kiteCliBot';
+import { formatIstDateTime } from '../lib/agentLeagueDay';
 import Modal from './Modal';
 
 /**
@@ -579,7 +580,7 @@ export default function BotsOverview() {
       <div className="muted" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.65 }}>
         Simulated fills: 0.05% slippage per side; brokerage, STT, stamp duty, impact and circuit limits are not modelled.
         P&amp;L % is per-session capital (₹{view.capital.toLocaleString('en-IN')} fresh each day), averaged over the window.
-        Generated {data ? new Date(data.ts).toLocaleString('en-IN') : '—'}.
+        Generated {data ? `${formatIstDateTime(data.ts)} IST` : '-'}.
       </div>
 
       <Modal

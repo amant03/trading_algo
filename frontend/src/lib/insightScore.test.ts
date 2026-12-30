@@ -150,6 +150,46 @@ assert.equal(healed.verdict.score, 72, 'resolved verdict replaces the stale miss
 assert.equal(healed.opinion?.thesis, 'Fresh');
 assert.equal(healed.management?.score, 41, 'management scan still survives the fill');
 
+// A background relay built from Yahoo (zeros/nulls, standalone/partial
+// statements) must not wipe or zero the published consolidated ratios.
+const preserved = mergeAnalysisEntry(
+  {
+    ...published,
+    price: 3183.7,
+    marketCap: 1113200000000,
+    metrics: { pe: 72.9, roe: 50.5, roce: 67.8, eps: 30.89, dividendYield: 0.13, revenueGrowth: 39.3 },
+    financials: {
+      defaultView: 'standalone',
+      views: { standalone: { pl: { years: ['2025-09-30'], rows: [] } } },
+      finology: null,
+    } as never,
+  },
+  {
+    ...published,
+    price: 3307.9,
+    marketCap: 1178011041792,
+    metrics: { pe: null, roe: 0, roce: 0, eps: 50.01, dividendYield: 0, revenueGrowth: 30.9, bookValue: 0 },
+    financials: {
+      defaultView: 'consolidated',
+      views: { consolidated: { pl: { years: [], rows: [] } } },
+      finology: null,
+    } as never,
+  },
+  { preserveVerdict: true },
+);
+const preservedMetrics = (preserved as { metrics?: Record<string, number | null> }).metrics;
+assert.equal(preservedMetrics?.pe, 72.9, 'published P/E survives a relay null');
+assert.equal(preservedMetrics?.roe, 50.5, 'published ROE survives a relay zero');
+assert.equal(preservedMetrics?.roce, 67.8, 'published ROCE survives a relay zero');
+assert.equal(preservedMetrics?.dividendYield, 0.13, 'published yield survives a relay zero');
+assert.equal(preservedMetrics?.eps, 30.89, 'published EPS survives a relay override');
+assert.equal((preserved as { price?: number }).price, 3183.7, 'published price survives a background fill');
+assert.equal(
+  (preserved as { financials?: { views?: Record<string, unknown> } }).financials?.views?.standalone != null,
+  true,
+  'published statements survive a partial relay row',
+);
+
 assert.equal(overallScoreLabel(37), 'Sell');
 assert.equal(overallScoreLabel(58), 'Buy');
 assert.equal(overallScoreLabel(20), 'Strong Sell');

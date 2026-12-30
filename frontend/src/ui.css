@@ -8933,7 +8933,8 @@ body .stock-overview #peer-comparison-detailed {
    right-hand column so both charts sit beside the price history on every stock. */
 @media (min-width: 1101px) {
   body .stock-overview-top.grid-2-1 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* Wider chart/story column (left), narrower ratings/verdict rail (right). */
+    grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
   }
 }
 body .overview-pair {
@@ -9903,6 +9904,9 @@ body .cf-table td.down { color: var(--down); }
 
 /* ---------- Screener: Long term shifts ---------- */
 body .lts-page { display: flex; flex-direction: column; gap: 16px; }
+/* The long-term shifts screener opens on sector cycles and their stocks; the
+   market/themes context sits underneath. */
+body .lts-page > .lts-sectors { order: -1; }
 body .lts-market-grid {
   display: grid;
   grid-template-columns: minmax(140px, 180px) minmax(0, 1fr) minmax(220px, 0.9fr);
@@ -10113,4 +10117,62 @@ body .lts-note { margin: 6px 0; font-size: 11px; color: var(--dim); }
   body .lts-detail-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   body .lts-detail-metrics > div:nth-child(3) { border-left: 0; }
   body .lts-detail-metrics > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}
+
+/* Price chart zoom / pan / fullscreen controls (TradingView-style). */
+body .advchart-tools { display: inline-flex; align-items: center; gap: 2px; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px; }
+body .advchart-tools button { border: 0; background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 11px; padding: 4px 7px; border-radius: 4px; cursor: pointer; }
+body .advchart-tools button:hover:not(:disabled) { background: var(--panel2); color: var(--text); }
+body .advchart-tools button:disabled { opacity: 0.4; cursor: default; }
+body .advchart-body svg { touch-action: none; cursor: grab; }
+body .advchart-body svg:active { cursor: grabbing; }
+body .advchart-nav-hint { margin-left: auto; font-size: 10px; color: var(--dim); }
+body .advchart.is-full { position: fixed; inset: 0; z-index: 1000; background: var(--bg); padding: 14px 18px; overflow: auto; display: flex; flex-direction: column; justify-content: center; }
+body .advchart.is-full .advchart-head { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  body .advchart-nav-hint { display: none; }
+}
+
+/* Time & price correction breakout screener */
+body .cb-page { display: flex; flex-direction: column; gap: 16px; }
+body .cb-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+body .cb-summary > div { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg2); padding: 8px 10px; min-width: 0; }
+body .cb-k { display: block; font-size: 10px; color: var(--dim); margin-bottom: 3px; }
+body .cb-summary b { display: block; font-family: var(--font-mono); font-size: 16px; color: var(--text); }
+body .cb-summary small { display: block; margin-top: 2px; font-size: 9.5px; color: var(--dim); line-height: 1.35; }
+body .cb-method { margin: 10px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--dim); }
+body .cb-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+body .cb-count { margin-left: auto; }
+body .cb-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+body .cb-table { width: 100%; min-width: 1320px; border-collapse: collapse; font-size: 11px; }
+body .cb-table th { padding: 7px 8px; text-align: left; border-bottom: 1px solid var(--line); font-family: var(--font-display); font-size: 10px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+body .cb-table td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+body .cb-table tbody tr:first-child td { border-top: 0; }
+body .cb-table tbody tr:hover td { background: var(--bg2); }
+body .cb-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+body .cb-table td small { display: block; margin-top: 1px; font-size: 9.5px; line-height: 1.35; color: var(--dim); }
+body .cb-table td small.up { color: var(--up); }
+body .cb-table td small.down { color: var(--down); }
+body .cb-rank { color: var(--dim); font-family: var(--font-mono); }
+body .cb-stock small { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body .cb-symbol { font-family: var(--font-mono); font-weight: 650; color: var(--accent); text-decoration: none; }
+body .cb-symbol:hover { text-decoration: underline; }
+body .cb-conf { font-family: var(--font-mono); font-size: 15px; }
+body .cb-table .up { color: var(--up); }
+body .cb-table .down { color: var(--down); }
+body .cb-table .amber { color: var(--amber); }
+body .cb-stage { display: inline-block; padding: 2px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 650; white-space: nowrap; border: 1px solid var(--line2); }
+body .cb-stage-breakout { color: var(--up); border-color: color-mix(in srgb, var(--up) 45%, transparent); background: color-mix(in srgb, var(--up) 10%, transparent); }
+body .cb-stage-near_breakout { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+body .cb-stage-basing { color: var(--muted); }
+body .cb-rating { display: inline-block; font-size: 10px; font-weight: 650; white-space: nowrap; padding: 1px 5px; border-radius: 4px; background: var(--bg2); }
+body .cb-rating.up { color: var(--up); }
+body .cb-rating.down { color: var(--down); }
+body .cb-rating.amber { color: var(--amber); }
+body .cb-why { min-width: 240px; }
+body .cb-why small { display: block; font-size: 9.5px; line-height: 1.35; color: var(--dim); }
+body .cb-why small.down { color: var(--down); }
+body .cb-disclaimer { margin: 10px 0 0; font-size: 10px; color: var(--dim); line-height: 1.5; }
+@media (max-width: 960px) {
+  body .cb-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

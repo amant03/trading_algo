@@ -4296,6 +4296,8 @@ interface RatiosArtifactEntry {
   symbol: string;
   asOf: string | null;
   fetchedAt: string;
+  version?: number;
+  view?: 'consolidated' | 'standalone';
   cards: RatioCard[];
   essentials?: RatioEssential[];
 }
@@ -4521,7 +4523,9 @@ export function parseFinologyRatios(
 
     let value = y1;
     if (value == null) value = ratioHeadline(body);
-    if (value == null && series.length) value = series[series.length - 1].value;
+    // Growth charts plot absolute sales/profit (chartUnit cr) while their
+    // averages are percentages; never mistake the last bar for a growth rate.
+    if (value == null && series.length && chartUnit === unit) value = series[series.length - 1].value;
     const info = ratioInfo(head[0]);
     const na = value == null && y1 == null && y3 == null && y5 == null && !series.length;
     // A card with no number and no info is a malformed/empty tile, not a
@@ -4553,6 +4557,36 @@ export interface ScreenerTtm {
   salesGrowth: number | null;
   profitGrowth: number | null;
   ratios: Record<string, number>;
+}
+
+/** TTM growth from the last four quarterly columns versus the prior four.
+ *  Used when Screener's compounded-growth table is empty for a company. */
+export function parseScreenerQuarterTtm(html: string): { salesGrowth: number | null; profitGrowth: number | null } {
+  const section = html.match(/<section[^>]*id=(?:"quarters"|'quarters')[^>]*>([\s\S]*?)<\/section>/i)?.[1] ?? '';
+  if (!section) return { salesGrowth: null, profitGrowth: null };
+  const rows = new Map<string, (number | null)[]>();
+  for (const tr of section.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...tr[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((m) => m[1]);
+    if (cells.length < 5) continue;
+    const label = ratioKey(ratioText(cells[0]));
+    if (label !== 'sales' && label !== 'revenue' && label !== 'net profit') continue;
+    if (rows.has(label)) continue;
+    rows.set(label, cells.slice(1).map((cell) => ratioNumber(cell)));
+  }
+  const yoy = (row: (number | null)[] | undefined): number | null => {
+    if (!row || row.length < 8) return null;
+    const recent = row.slice(-4);
+    const prior = row.slice(-8, -4);
+    if (recent.some((v) => v == null) || prior.some((v) => v == null)) return null;
+    const a = recent.reduce<number>((s, v) => s + (v as number), 0);
+    const b = prior.reduce<number>((s, v) => s + (v as number), 0);
+    if (!(b > 0)) return null;
+    return Math.round(((a - b) / b) * 1000) / 10;
+  };
+  return {
+    salesGrowth: yoy(rows.get('sales') ?? rows.get('revenue')),
+    profitGrowth: yoy(rows.get('net profit')),
+  };
 }
 
 /** Screener's TTM growth rows (`ranges-table`) and top-strip TTM ratios. */
@@ -4589,6 +4623,11 @@ export function parseScreenerTtm(html: string): ScreenerTtm {
     ) {
       out.ratios[key] = nums[0];
     }
+  }
+  if (out.salesGrowth == null || out.profitGrowth == null) {
+    const quarterly = parseScreenerQuarterTtm(html);
+    if (out.salesGrowth == null) out.salesGrowth = quarterly.salesGrowth;
+    if (out.profitGrowth == null) out.profitGrowth = quarterly.profitGrowth;
   }
   return out;
 }
@@ -4634,9 +4673,33 @@ async function screenerTtmFor(symbol: string): Promise<ScreenerTtm> {
   return { salesGrowth: null, profitGrowth: null, ratios: {} };
 }
 
-export async function fetchFinologyRatiosHtml(symbol: string): Promise<string | null> {
+/** Finology rejects `&` in company URLs; these NSE symbols live under their
+ *  SCRIP-<fincode> page instead. */
+const FINOLOGY_SCRIP: Record<string, string> = {
+  'ARE&M': 'SCRIP-100008',
+  'GMRP&UI': 'SCRIP-305653',
+  'GVT&D': 'SCRIP-122275',
+  'IL&FSENGG': 'SCRIP-132907',
+  'IL&FSTRANS': 'SCRIP-210277',
+  'J&KBANK': 'SCRIP-132209',
+  'M&M': 'SCRIP-100520',
+  'M&MFIN': 'SCRIP-132720',
+  'S&SPOWER': 'SCRIP-117273',
+  'SURANAT&P': 'SCRIP-117530',
+};
+
+export function finologyCompanySlug(symbol: string): string {
+  const key = symbol.trim().toUpperCase();
+  return FINOLOGY_SCRIP[key] ?? encodeURIComponent(key);
+}
+
+export async function fetchFinologyRatiosHtml(
+  symbol: string,
+  consolidated = true,
+): Promise<string | null> {
   try {
-    const res = await fetch(`https://r.jina.ai/https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+    const page = `https://ticker.finology.in/company/${finologyCompanySlug(symbol)}${consolidated ? '?mode=C' : ''}`;
+    const res = await fetch(`https://r.jina.ai/${page}`, {
       headers: {
         'User-Agent': PEERS_UA,
         Accept: 'text/html',
@@ -4651,6 +4714,49 @@ export async function fetchFinologyRatiosHtml(symbol: string): Promise<string | 
   } catch {
     return null;
   }
+}
+
+/** Consolidated Finology pages can render empty/zero tiles for companies
+ *  that only publish standalone accounts; treat those as unusable so the
+ *  caller retries the standalone page instead of serving zeros. */
+export function hasUsableFinologyRatios(
+  parsed: NonNullable<ReturnType<typeof parseFinologyRatios>>,
+): boolean {
+  const positive = (value: string | undefined): boolean => {
+    if (!value) return false;
+    const m = value.replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+    return Boolean(m && Number(m[0]) > 0);
+  };
+  if (!parsed.essentials.some((e) => /market cap/.test(e.key) && positive(e.value))) {
+    return false;
+  }
+  // Some consolidated pages render the same placeholder value in every ratio
+  // tile (e.g. ENRIN's empty consolidated view) — reject that as unusable.
+  const core = ['sales growth', 'profit growth', 'roe', 'roce']
+    .map((key) => parsed.cards.find((c) => c.key === key)?.value)
+    .filter((v): v is number => v != null && Number.isFinite(v));
+  if (core.length >= 2 && new Set(core.map((v) => v.toFixed(2))).size === 1 && core.every((v) => v > 0)) {
+    return false;
+  }
+  if (parsed.essentials.some((e) => /market cap|p e|book value|eps/.test(e.key) && positive(e.value))) {
+    return true;
+  }
+  return parsed.cards.some(
+    (c) => (c.value != null && c.value !== 0) || c.series.some((p) => p.value !== 0),
+  );
+}
+
+/** Prefer consolidated (`?mode=C`); fall back to standalone only when the
+ *  consolidated page returns empty/zero rows. */
+async function fetchConsolidatedFinologyRatios(
+  symbol: string,
+): Promise<NonNullable<ReturnType<typeof parseFinologyRatios>> | null> {
+  const consolidatedHtml = await fetchFinologyRatiosHtml(symbol, true);
+  const consolidated = consolidatedHtml ? parseFinologyRatios(consolidatedHtml) : null;
+  if (consolidated && hasUsableFinologyRatios(consolidated)) return consolidated;
+  const standaloneHtml = await fetchFinologyRatiosHtml(symbol, false);
+  const standalone = standaloneHtml ? parseFinologyRatios(standaloneHtml) : null;
+  return standalone ?? consolidated;
 }
 
 async function artifactRatios(request: Request, symbol: string): Promise<RatiosArtifactEntry | null> {
@@ -4897,10 +5003,13 @@ async function ratiosResponse(request: Request): Promise<Response> {
 
   const artifact = await artifactRatios(request, symbol);
   const artifactAge = artifact ? Date.now() - Date.parse(artifact.fetchedAt) : Number.POSITIVE_INFINITY;
+  // Version 2 rows were scraped from Finology's standalone page; force a live
+  // consolidated read until the artifact refresher upgrades them.
   if (
     artifact &&
     artifact.cards.length &&
     artifact.essentials?.length &&
+    (artifact.version ?? 0) >= 3 &&
     Number.isFinite(artifactAge) &&
     artifactAge < RATIOS_ARTIFACT_FRESH
   ) {
@@ -4919,8 +5028,7 @@ async function ratiosResponse(request: Request): Promise<Response> {
   }
 
   try {
-    const [html, ttm] = await Promise.all([fetchFinologyRatiosHtml(symbol), screenerTtmFor(symbol)]);
-    const parsed = html ? parseFinologyRatios(html) : null;
+    const [parsed, ttm] = await Promise.all([fetchConsolidatedFinologyRatios(symbol), screenerTtmFor(symbol)]);
     if (!parsed) throw new Error('ratio section unavailable');
     const body: RatiosBody = {
       symbol,

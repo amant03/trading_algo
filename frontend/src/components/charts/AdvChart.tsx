@@ -21,6 +21,7 @@ const RANGES = [
   { id: '1mo', label: '1M' },
   { id: '6mo', label: '6M' },
   { id: '1y', label: '1Y' },
+  { id: '3y', label: '3Y' },
   { id: '5y', label: '5Y' },
   { id: '10y', label: '10Y' },
   { id: 'max', label: 'MAX' },
@@ -214,11 +215,26 @@ export default function AdvChart({
   onRangeChange?: (r: RangeId) => void;
   marketLabel?: string;
 }) {
-  const rows = useMemo(
+  const allRows = useMemo(
     () => applyLiveQuote(history, livePrice, liveTs, range),
     [history, livePrice, liveTs, range],
   );
+  const totalRows = allRows.length;
+  const [win, setWin] = useState<{ s: number; e: number } | null>(null);
+  const [isFull, setIsFull] = useState(false);
+  const [fullH, setFullH] = useState(520);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ x: number; s: number; e: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+  const pointersRef = useRef<Map<number, number>>(new Map());
+  const pinchRef = useRef<{ dist: number; s: number; e: number } | null>(null);
+  const winStart = win ? Math.max(0, Math.min(win.s, Math.max(0, totalRows - 1))) : 0;
+  const winEnd = win ? Math.max(winStart, Math.min(win.e, Math.max(0, totalRows - 1))) : Math.max(0, totalRows - 1);
+  const rows = useMemo(
+    () => (totalRows ? allRows.slice(winStart, winEnd + 1) : []),
+    [allRows, winStart, winEnd, totalRows],
+  );
   const [w, setW] = useState(640);
   const [hoverI, setHoverI] = useState<number | null>(null);
   const [hoverX, setHoverX] = useState<number | null>(null);
@@ -246,7 +262,7 @@ export default function AdvChart({
     const ro = new ResizeObserver(apply);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [rows.length]);
+  }, [rows.length, isFull]);
 
   useEffect(() => {
     let cancelled = false;
@@ -265,7 +281,109 @@ export default function AdvChart({
     setNewsOpen(false);
     setHoverI(null);
     setHoverX(null);
+    setWin(null);
+    dragRef.current = null;
+    pinchRef.current = null;
+    pointersRef.current.clear();
   }, [symbol, range]);
+
+  // Keep the zoomed window valid as live bars arrive.
+  useEffect(() => {
+    setWin((prev) => {
+      if (!prev) return prev;
+      const max = Math.max(0, totalRows - 1);
+      const s = Math.max(0, Math.min(prev.s, max));
+      const e = Math.max(s, Math.min(prev.e, max));
+      if (s === prev.s && e === prev.e) return prev;
+      return e - s >= 4 ? { s, e } : null;
+    });
+  }, [totalRows]);
+
+  useEffect(() => {
+    const onChange = () => setIsFull(document.fullscreenElement === containerRef.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!isFull) return;
+    const size = () => setFullH(Math.max(420, window.innerHeight - 190));
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.fullscreenElement) setIsFull(false);
+    };
+    size();
+    window.addEventListener('resize', size);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('resize', size);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isFull]);
+
+  const setZoomWindow = (s: number, e: number) => {
+    if (totalRows <= 1) return;
+    const span = Math.max(5, Math.min(totalRows, e - s + 1));
+    if (span >= totalRows) {
+      setWin(null);
+      return;
+    }
+    const start = Math.max(0, Math.min(s, totalRows - span));
+    setWin({ s: start, e: start + span - 1 });
+  };
+
+  const zoomAt = (factor: number, anchorFrac = 0.5) => {
+    if (totalRows <= 1) return;
+    const curSpan = winEnd - winStart + 1;
+    const newSpan = Math.max(5, Math.min(totalRows, Math.round(curSpan * factor)));
+    if (newSpan >= totalRows) {
+      setWin(null);
+      return;
+    }
+    const anchor = winStart + Math.max(0, Math.min(1, anchorFrac)) * Math.max(0, curSpan - 1);
+    const s = Math.round(anchor - Math.max(0, Math.min(1, anchorFrac)) * (newSpan - 1));
+    setZoomWindow(s, s + newSpan - 1);
+  };
+
+  // Wheel / trackpad zoom around the cursor (TradingView-style).
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || totalRows <= 5) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 1) return;
+      event.preventDefault();
+      const rect = event.currentTarget instanceof Element ? event.currentTarget.getBoundingClientRect() : el.getBoundingClientRect();
+      const frac = rect.width > 0 ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0.5;
+      const curSpan = winEnd - winStart + 1;
+      const factor = event.deltaY < 0 ? 0.8 : 1.25;
+      const newSpan = Math.max(5, Math.min(totalRows, Math.round(curSpan * factor)));
+      if (newSpan >= totalRows) {
+        setWin(null);
+        return;
+      }
+      const anchor = winStart + frac * Math.max(0, curSpan - 1);
+      const s = Math.round(anchor - frac * (newSpan - 1));
+      setZoomWindow(s, s + newSpan - 1);
+      setPinned(false);
+      setHoverI(null);
+      setHoverX(null);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  });
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    if (el.requestFullscreen) {
+      void el.requestFullscreen().catch(() => setIsFull((v) => !v));
+    } else {
+      setIsFull((v) => !v);
+    }
+  };
 
   // Clicking anywhere outside the chart closes the pinned card.
   useEffect(() => {
@@ -285,12 +403,19 @@ export default function AdvChart({
   const isDay = range === '1d';
   const asLine = style ? style === 'line' : true;
   const closes = useMemo(() => rows.map((r) => r.c), [rows]);
-  const sma20 = useMemo(() => sma(closes, 20), [closes]);
-  const sma50 = useMemo(() => sma(closes, 50), [closes]);
-  const sma200 = useMemo(() => sma(closes, 200), [closes]);
-  const ema21 = useMemo(() => ema(closes, 21), [closes]);
+  // Indicators are computed on the full series so zooming into a sub-window
+  // keeps SMA200 / EMA21 values identical to the full chart.
+  const allCloses = useMemo(() => allRows.map((r) => r.c), [allRows]);
+  const sma20All = useMemo(() => sma(allCloses, 20), [allCloses]);
+  const sma50All = useMemo(() => sma(allCloses, 50), [allCloses]);
+  const sma200All = useMemo(() => sma(allCloses, 200), [allCloses]);
+  const ema21All = useMemo(() => ema(allCloses, 21), [allCloses]);
+  const sma20 = useMemo(() => sma20All.slice(winStart, winEnd + 1), [sma20All, winStart, winEnd]);
+  const sma50 = useMemo(() => sma50All.slice(winStart, winEnd + 1), [sma50All, winStart, winEnd]);
+  const sma200 = useMemo(() => sma200All.slice(winStart, winEnd + 1), [sma200All, winStart, winEnd]);
+  const ema21 = useMemo(() => ema21All.slice(winStart, winEnd + 1), [ema21All, winStart, winEnd]);
 
-  const h = isDay ? 360 : 400;
+  const h = isFull ? fullH : isDay ? 360 : 400;
   const plotW = Math.max(1, w - PAD_L - PAD_R);
   const CHART_H = h - PAD_T - VOL_H - FOOTER;
 
@@ -446,7 +571,7 @@ export default function AdvChart({
   const fillId = `dayfill-${symbol}-${range}`;
 
   return (
-    <div className="advchart">
+    <div className={`advchart${isFull ? ' is-full' : ''}`} ref={containerRef}>
       <div className="advchart-head">
         <div>
           <div className="advchart-title">{symbol} - {RANGES.find((r) => r.id === range)?.label} - {marketLabel}</div>
@@ -474,6 +599,14 @@ export default function AdvChart({
                 </span>
               )}
           </div>
+          <div className="advchart-tools" role="group" aria-label="Chart zoom and view controls">
+            <button type="button" onClick={() => zoomAt(0.75)} title="Zoom in" aria-label="Zoom in">+</button>
+            <button type="button" onClick={() => zoomAt(1.33)} title="Zoom out" aria-label="Zoom out">−</button>
+            <button type="button" onClick={() => setWin(null)} disabled={!win} title="Show the full range" aria-label="Reset zoom">Reset</button>
+            <button type="button" onClick={toggleFullscreen} title={isFull ? 'Exit full screen' : 'Open chart full screen'} aria-label={isFull ? 'Exit full screen' : 'Full screen'}>
+              {isFull ? 'Exit' : 'Full screen'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -492,30 +625,118 @@ export default function AdvChart({
           viewBox={`0 0 ${Math.max(w, 1)} ${h}`}
           preserveAspectRatio="xMidYMid meet"
           style={{ width: '100%', height: h, display: 'block' }}
-          onMouseMove={(e) => {
-          if (pinned) return;
-          const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-          if (rect.width <= 0 || rows.length <= 0) return;
-          // Map CSS pixels into viewBox space so the crosshair matches the
-          // candle under the cursor even when the SVG is stretched (preserveAspectRatio=none).
-          const viewX = ((e.clientX - rect.left) / rect.width) * Math.max(w, 1);
-          const t = (viewX - PAD_L) / plotW;
-          const i = Math.round(t * Math.max(rows.length - 1, 1));
-          setHoverI(i >= 0 && i < rows.length ? i : null);
-          setHoverX(e.clientX - rect.left);
-        }}
-        onClick={(e) => {
-          if (pinned) return;
-          const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-          if (rect.width <= 0 || rows.length <= 0) return;
-          const viewX = ((e.clientX - rect.left) / rect.width) * Math.max(w, 1);
-          const i = Math.round(((viewX - PAD_L) / plotW) * Math.max(rows.length - 1, 1));
-          if (i < 0 || i >= rows.length) return;
-          setHoverI(i);
-          setHoverX(e.clientX - rect.left);
-          setPinned(true);
-          setNewsOpen(false);
-        }}
+          onPointerDown={(e) => {
+            const svg = e.currentTarget as SVGSVGElement;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            pointersRef.current.set(e.pointerId, e.clientX);
+            if (pointersRef.current.size === 2) {
+              const xs2 = [...pointersRef.current.values()];
+              pinchRef.current = { dist: Math.abs(xs2[0] - xs2[1]), s: winStart, e: winEnd };
+              dragRef.current = null;
+              return;
+            }
+            if (pinned || totalRows < 2) return;
+            dragRef.current = { x: e.clientX, s: winStart, e: winEnd, moved: false };
+            try {
+              svg.setPointerCapture(e.pointerId);
+            } catch {
+              // pointer capture unavailable
+            }
+          }}
+          onPointerMove={(e) => {
+            const svg = e.currentTarget as SVGSVGElement;
+            if (pointersRef.current.has(e.pointerId)) {
+              pointersRef.current.set(e.pointerId, e.clientX);
+            }
+            if (pinchRef.current && pointersRef.current.size === 2) {
+              const [a, b] = [...pointersRef.current.values()];
+              const rect = svg.getBoundingClientRect();
+              const p = pinchRef.current;
+              const ratio = Math.abs(a - b) / Math.max(1, p.dist);
+              const span = p.e - p.s + 1;
+              const newSpan = Math.max(5, Math.min(totalRows, Math.round(span / Math.max(0.05, ratio))));
+              if (newSpan >= totalRows) {
+                setWin(null);
+              } else {
+                const mid = rect.width > 0 ? Math.max(0, Math.min(1, ((a + b) / 2 - rect.left) / rect.width)) : 0.5;
+                const anchor = p.s + mid * Math.max(0, span - 1);
+                const ns = Math.round(anchor - mid * (newSpan - 1));
+                setZoomWindow(ns, ns + newSpan - 1);
+              }
+              setPinned(false);
+              setHoverI(null);
+              setHoverX(null);
+              return;
+            }
+            const drag = dragRef.current;
+            if (drag) {
+              const dx = e.clientX - drag.x;
+              if (Math.abs(dx) > 3) drag.moved = true;
+              if (drag.moved) {
+                const rect = svg.getBoundingClientRect();
+                const span = drag.e - drag.s;
+                if (span < totalRows - 1) {
+                  const frac = dx / Math.max(1, rect.width);
+                  const shift = -Math.round(frac * span);
+                  const ns = Math.max(0, Math.min(totalRows - 1 - span, drag.s + shift));
+                  setWin({ s: ns, e: ns + span });
+                }
+                suppressClickRef.current = true;
+                setHoverI(null);
+                setHoverX(null);
+                return;
+              }
+            }
+            if (pinned) return;
+            const rect = svg.getBoundingClientRect();
+            if (rect.width <= 0 || rows.length <= 0) return;
+            // Map CSS pixels into viewBox space so the crosshair matches the
+            // candle under the cursor even when the SVG is stretched (preserveAspectRatio=none).
+            const viewX = ((e.clientX - rect.left) / rect.width) * Math.max(w, 1);
+            const t = (viewX - PAD_L) / plotW;
+            const i = Math.round(t * Math.max(rows.length - 1, 1));
+            setHoverI(i >= 0 && i < rows.length ? i : null);
+            setHoverX(e.clientX - rect.left);
+          }}
+          onPointerUp={(e) => {
+            pointersRef.current.delete(e.pointerId);
+            if (pointersRef.current.size < 2) pinchRef.current = null;
+            dragRef.current = null;
+            try {
+              (e.currentTarget as SVGSVGElement).releasePointerCapture(e.pointerId);
+            } catch {
+              // not captured
+            }
+            if (suppressClickRef.current) {
+              window.setTimeout(() => {
+                suppressClickRef.current = false;
+              }, 0);
+            }
+          }}
+          onPointerCancel={(e) => {
+            pointersRef.current.delete(e.pointerId);
+            if (pointersRef.current.size < 2) pinchRef.current = null;
+            dragRef.current = null;
+          }}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            setWin(null);
+            setPinned(false);
+            setHoverI(null);
+            setHoverX(null);
+          }}
+          onClick={(e) => {
+            if (suppressClickRef.current || pinned) return;
+            const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+            if (rect.width <= 0 || rows.length <= 0) return;
+            const viewX = ((e.clientX - rect.left) / rect.width) * Math.max(w, 1);
+            const i = Math.round(((viewX - PAD_L) / plotW) * Math.max(rows.length - 1, 1));
+            if (i < 0 || i >= rows.length) return;
+            setHoverI(i);
+            setHoverX(e.clientX - rect.left);
+            setPinned(true);
+            setNewsOpen(false);
+          }}
       >
           <title>
             {symbol} price chart. Hover or tap a bar for its price and the return from that price to the latest price ({fmt(end)}).
@@ -761,6 +982,7 @@ export default function AdvChart({
           <i className="mk d" /> Dividend
           <i className="mk n" /> News
         </span>
+        <span className="advchart-nav-hint">Scroll / pinch to zoom · drag to pan · double-click reset</span>
         {!asLine && !isDay && (
           <span className="advchart-foot-stats">
             {[['SMA20', lastSma20], ['SMA50', lastSma50], ['SMA200', lastSma200], ['EMA21', lastEma21]]
