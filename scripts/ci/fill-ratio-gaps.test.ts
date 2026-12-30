@@ -108,4 +108,77 @@ assert.equal(stock.metrics.earningsGrowth, 39.3);
 assert.equal(stock.metrics.growth, 39.3);
 assert.equal(stock.financials.finology.view, 'consolidated');
 
+// A symbol without financials gets a minimal consolidated view from its
+// Finology entry instead of staying completely blank.
+const bare = { stocks: { BARE: { symbol: 'BARE', name: 'Bare Ltd', metrics: {}, financials: null as never } } };
+const art2 = {
+  generatedAt: '2026-12-30T00:00:00.000Z',
+  data: {
+    BARE: {
+      symbol: 'BARE',
+      asOf: '2026',
+      fetchedAt: '2026-12-30T00:00:00.000Z',
+      version: 3,
+      view: 'consolidated' as const,
+      cards: [
+        {
+          key: 'sales growth',
+          label: 'Sales Growth',
+          unit: 'pct' as const,
+          chartUnit: 'cr' as const,
+          value: 18.5,
+          y1: 18.5,
+          y3: 12,
+          y5: 9,
+          ttm: null,
+          series: [],
+          info: null,
+        },
+        {
+          key: 'profit growth',
+          label: 'Profit Growth',
+          unit: 'pct' as const,
+          chartUnit: 'cr' as const,
+          value: 22,
+          y1: 22,
+          y3: 15,
+          y5: 11,
+          ttm: null,
+          series: [],
+          info: null,
+        },
+      ],
+      essentials: [],
+    },
+  },
+};
+const res2 = fillRatioGaps(bare, art2);
+assert.deepEqual(res2.updated, ['BARE']);
+assert.deepEqual(res2.stillMissing, []);
+const bareStock = bare.stocks.BARE as unknown as {
+  metrics: Record<string, number | null>;
+  financials: { defaultView: string; views: { consolidated: { ranges: Array<{ label: string; y1: number | null }> } } };
+};
+assert.equal(bareStock.financials.defaultView, 'consolidated');
+assert.equal(bareStock.metrics.revenueGrowth, 18.5);
+assert.equal(bareStock.metrics.earningsGrowth, 22);
+assert.equal(bareStock.financials.views.consolidated.ranges.length >= 2, true);
+
+// Legacy rows without a view are not trusted as consolidated data.
+const legacy = { stocks: { LEGACY: structuredClone(emptyGrowth) } };
+const resLegacy = fillRatioGaps(legacy, {
+  generatedAt: '2026-12-30T00:00:00.000Z',
+  data: {
+    'GVT&D': {
+      symbol: 'GVT&D',
+      asOf: '2025',
+      fetchedAt: '2026-12-22T00:00:00.000Z',
+      version: 2,
+      cards: artifact.data['GVT&D'].cards,
+      essentials: artifact.data['GVT&D'].essentials,
+    },
+  },
+});
+assert.deepEqual(resLegacy.updated, []);
+
 console.log('fill-ratio-gaps: ok');

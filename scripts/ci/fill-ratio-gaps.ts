@@ -248,11 +248,54 @@ function fillRange(
 /** Fill a single stock from a consolidated Finology artifact entry. */
 export function applyEntryToStock(stock: StockLike, entry: ArtifactEntry | undefined): boolean {
   if (!entry) return false;
-  const fin = (stock.financials ??= { symbol: stock.symbol, views: {}, defaultView: 'consolidated' });
+  // Legacy artifact rows (v2, no view flag) were Finology's standalone page;
+  // only consolidated rows (or an explicitly labelled standalone-only company)
+  // may feed the ratio tiles.
+  if (entry.view !== 'consolidated' && entry.view !== 'standalone') return false;
+  if (!stock.financials || !stock.financials.views || !Object.keys(stock.financials.views).length) {
+    const defaultView = entry.view === 'standalone' ? 'standalone' : 'consolidated';
+    stock.financials = {
+      symbol: stock.symbol ?? entry.symbol,
+      name: stock.name ?? null,
+      broadSector: null,
+      sector: stock.sector ?? null,
+      industry: stock.industry ?? null,
+      sectorKind: 'generic',
+      defaultView,
+      views: {
+        [defaultView]: {
+          kind: defaultView,
+          exists: true,
+          snapshot: {
+            price: null,
+            marketCap: null,
+            pe: null,
+            pb: null,
+            bookValue: null,
+            dividendYield: null,
+            roce: null,
+            roe: null,
+            faceValue: null,
+            high: null,
+            low: null,
+            peg: null,
+          },
+          pl: null,
+          bs: null,
+          cf: null,
+          ratios: null,
+          ranges: [],
+          derived: {},
+        },
+      },
+      bank: null,
+      finology: null,
+    } as unknown as StockLike['financials'];
+  }
+  const fin = stock.financials!;
   const views = (fin.views ??= {});
-  const viewKey = fin.defaultView && views[fin.defaultView] ? fin.defaultView : views.consolidated ? 'consolidated' : 'standalone';
-  const view = views[viewKey];
-  if (!view) return false;
+  const viewKey = fin.defaultView && views[fin.defaultView] ? fin.defaultView : views.consolidated ? 'consolidated' : views.standalone ? 'standalone' : fin.defaultView ?? 'consolidated';
+  const view = (views[viewKey] ??= { ranges: [], derived: {}, snapshot: {} });
   let touched = false;
 
   const salesCard = entry.cards.find((c) => c.key === 'sales growth');
@@ -565,7 +608,7 @@ async function main(): Promise<void> {
 
   const needFetch = before.filter((symbol) => {
     const entry = artifact.data[symbol];
-    return !entry || entry.version !== ENTRY_VERSION || !entry.cards?.length;
+    return !entry || entry.version !== ENTRY_VERSION || !entry.view || !entry.cards?.length;
   });
   const toFetch = needFetch.slice(0, Number.isFinite(MAX_LIVE_FETCH) ? MAX_LIVE_FETCH : 160);
   const fetched: string[] = [];
