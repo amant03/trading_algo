@@ -9902,6 +9902,94 @@ body .cf-table td.down { color: var(--down); }
   body .cf-kpi:nth-child(n + 3) { border-top: 1px solid var(--line); }
 }
 
+/* ---------- Screener-style financial statements (Overview) ---------- */
+body .stmt-panel { scroll-margin-top: calc(var(--topbar-h, 46px) + var(--stock-sticky-h) + 10px); }
+body .stmt-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 10px;
+}
+body .stmt-section + .stmt-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+body .stmt-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+body .stmt-section-head h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+body .stmt-section-head .hint { font-size: 10.5px; color: var(--dim); }
+body .stmt-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+body .stmt-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+body .stmt-table th,
+body .stmt-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+body .stmt-table tbody tr:last-child th,
+body .stmt-table tbody tr:last-child td { border-bottom: 0; }
+body .stmt-table thead th {
+  text-align: right;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+  background: var(--panel2);
+}
+body .stmt-table td {
+  text-align: right;
+  color: var(--muted);
+}
+body .stmt-table .stmt-rowhead {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 160px;
+  text-align: left;
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--text);
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+body .stmt-table thead .stmt-rowhead { color: var(--dim); background: var(--panel2); }
+body .stmt-table tbody tr:hover td,
+body .stmt-table tbody tr:hover .stmt-rowhead { background: var(--panel2); }
+body .stmt-table .is-latest { background: var(--accent-soft); color: var(--text); font-weight: 650; }
+body .stmt-table thead .is-latest { color: var(--accent); }
+body .stmt-table td.is-negative { color: var(--down); }
+body .stmt-table td.is-negative.is-latest { color: var(--down); }
+body .stmt-empty { padding: 10px 0 2px; font-size: 11.5px; color: var(--dim); }
+@media (max-width: 640px) {
+  body .stmt-table th,
+  body .stmt-table td { padding: 5px 7px; }
+  body .stmt-table .stmt-rowhead { min-width: 124px; }
+}
+
 /* ---------- Screener: Long term shifts ---------- */
 body .lts-page { display: flex; flex-direction: column; gap: 16px; }
 /* The long-term shifts screener opens on sector cycles and their stocks; the

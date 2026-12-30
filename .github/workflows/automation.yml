@@ -548,7 +548,7 @@ jobs:
           # chart-patterns.json is deliberately NOT pre-staged here: the scan step
           # above just regenerated it, and re-downloading the published copy
           # would overwrite the fresh feed before the pattern agents read it.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json statements-index.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -756,6 +756,23 @@ jobs:
             fi
           fi
           git add frontend/public/sc 2>/dev/null || true
+          # Financial statements folder is published by statements.yml; keep
+          # the remote copy across the force-push when this run did not build it.
+          if [ ! -d frontend/public/statements ]; then
+            rm -rf /tmp/stmt-remote && mkdir -p /tmp/stmt-remote
+            git fetch origin automation-data 2>/dev/null || true
+            git archive origin/automation-data frontend/public/statements 2>/dev/null | tar -x -C /tmp/stmt-remote 2>/dev/null || true
+            if [ -d /tmp/stmt-remote/frontend/public/statements ]; then
+              mkdir -p frontend/public/statements
+              cp -r /tmp/stmt-remote/frontend/public/statements/. frontend/public/statements/
+            fi
+          fi
+          git fetch origin automation-data 2>/dev/null || true
+          if [ ! -f frontend/public/statements-index.json ]; then
+            git show origin/automation-data:frontend/public/statements-index.json > frontend/public/statements-index.json 2>/dev/null || rm -f frontend/public/statements-index.json
+          fi
+          git add -f frontend/public/statements 2>/dev/null || true
+          git add -f frontend/public/statements-index.json 2>/dev/null || true
           git add frontend/public/commodity-map.json 2>/dev/null || true
           git add frontend/public/cashflow.json 2>/dev/null || true
           git add frontend/public/long-term-shifts.json 2>/dev/null || true

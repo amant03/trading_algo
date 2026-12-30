@@ -257,6 +257,17 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     maxAgeHours: 80,
   },
   {
+    id: 'statements',
+    name: 'Financial statements: P&L, cash flow and quarterly results (all covered stocks)',
+    category: 'Scraping & data refresh',
+    workflow: 'statements.yml',
+    frequency: 'Every 2 days 23:50 IST + manual dispatch',
+    ui: 'Stock → Overview → Financial statements',
+    source: 'Screener.in reported statements (direct HTTP + HTML reader fallback) + Yahoo Finance fundamentals timeseries fallback',
+    artifact: 'statements-index.json',
+    maxAgeHours: 80,
+  },
+  {
     id: 'long-term-shifts',
     name: 'Long-term shifts screener (news → sector cycles → stocks)',
     category: 'Scraping & data refresh',

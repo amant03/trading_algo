@@ -39,7 +39,7 @@ import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { reconcileAnalysisHoldings } from '../lib/holdingsReconcile';
 import OverviewFinance, { RevenueToProfitPanel } from '../components/OverviewFinance';
-import CashFlowPanel from '../components/CashFlowPanel';
+import FinancialStatementsPanel from '../components/FinancialStatementsPanel';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
 import {
@@ -115,6 +115,7 @@ const OVERVIEW_SECTIONS: StockStickyNavItem[] = [
   { id: 'overview-notable-movement', label: 'Notable movement' },
   { id: 'overview-about', label: 'About' },
   { id: 'overview-company-news', label: 'Company news' },
+  { id: 'overview-financial-statements', label: 'Financial statements' },
   { id: 'overview-financial-ratios', label: 'Financial ratios' },
   { id: 'overview-valuation', label: 'Valuation' },
   { id: 'overview-peers', label: 'Peers' },
@@ -1312,7 +1313,7 @@ export default function Stock() {
           </div>
           {!indexPage && (
             <>
-          <CashFlowPanel symbol={upper} analysis={analysis ?? null} />
+          <FinancialStatementsPanel symbol={upper} analysis={analysis ?? null} />
           <NamedDeals symbol={upper} title="Named FII/DII deals" limit={8} hideWhenEmpty />
           <div id="overview-financial-ratios">
             <RatioCharts symbol={upper} analysis={analysis ?? null} />
@@ -1445,8 +1446,6 @@ export default function Stock() {
               <ManagementLegalRiskPanel mgmt={mgmt} />
 
               <FundamentalsFinancials symbol={upper} financials={analysis.financials ?? null} />
-
-              <CashFlowPanel symbol={upper} analysis={analysis} />
 
               <OverviewFinance analysis={analysis} />
 

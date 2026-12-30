@@ -1,0 +1,118 @@
+name: Financial statements refresh (Screener.in)
+
+# Profit & loss, cash-flow and quarterly results for every covered stock,
+# shown in the Stock Overview tab. Seeds from Screener statements already in
+# analysis.json, refreshes Screener company pages in a paced batch, and fills
+# any remaining gaps from Yahoo Finance fundamentals timeseries. Runs every
+# 2 days; manual dispatch can force or target symbols.
+
+on:
+  schedule:
+    # 23:50 IST every 2 days.
+    - cron: '20 18 */2 * *'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: 'Symbols to process this run (default 1600)'
+        type: string
+        default: '1600'
+      force:
+        description: "Set to '1' to refetch even fresh entries"
+        type: string
+        default: '0'
+      symbols:
+        description: 'Optional comma-separated symbols'
+        type: string
+        default: ''
+
+concurrency:
+  group: backend-automation
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    name: Fetch P&L, cash flow and quarterly results
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pre-stage analysis, universe and previous statements
+        run: |
+          mkdir -p frontend/public
+          for f in analysis.json universe.json; do
+            curl --retry 3 --retry-all-errors -sfL \
+              "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
+              -o "frontend/public/$f" || echo "no previous $f"
+          done
+          git fetch origin automation-data --depth=1 2>/dev/null || true
+          rm -rf frontend/public/statements
+          mkdir -p frontend/public
+          git archive origin/automation-data frontend/public/statements 2>/dev/null | tar -x -C frontend/public 2>/dev/null || true
+
+      - name: Fetch financial statements
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/statements.ts
+        env:
+          STATEMENTS_BATCH: ${{ inputs.batch || '1600' }}
+          STATEMENTS_FORCE: ${{ inputs.force || '0' }}
+          STATEMENTS_SYMBOLS: ${{ inputs.symbols }}
+          STATEMENTS_INCLUDE_UNIVERSE: '0'
+          STATEMENTS_REFRESH_DAYS: '1.5'
+          STATEMENTS_SCREENER: '1'
+          STATEMENTS_READER: '1'
+          STATEMENTS_READER_GAP_MS: '3500'
+          STATEMENTS_CONCURRENCY: '2'
+          STATEMENTS_GAP_MS: '250'
+          STATEMENTS_YAHOO: '1'
+
+      - name: Validate artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish statements to automation-data
+        if: always()
+        run: |
+          set -euo pipefail
+          test -d frontend/public/statements || { echo "no statements directory produced"; exit 0; }
+          mkdir -p /tmp/statements-publish
+          cp -a frontend/public/statements /tmp/statements-publish/statements
+          cp frontend/public/statements-index.json /tmp/statements-publish/statements-index.json 2>/dev/null || true
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          for attempt in 1 2 3; do
+            git reset --hard HEAD >/dev/null 2>&1 || true
+            git clean -fdx >/dev/null 2>&1 || true
+            git fetch origin automation-data
+            git checkout -B automation-data origin/automation-data
+            rm -rf frontend/public/statements
+            mkdir -p frontend/public
+            cp -a /tmp/statements-publish/statements frontend/public/statements
+            cp /tmp/statements-publish/statements-index.json frontend/public/statements-index.json 2>/dev/null || true
+            git add -f frontend/public/statements
+            git add -f frontend/public/statements-index.json 2>/dev/null || true
+            if git diff --cached --quiet; then
+              echo "Nothing new to commit"
+              exit 0
+            fi
+            git commit -m "chore(statements): P&L, cash flow and quarterly refresh #$GITHUB_RUN_NUMBER"
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt) - retrying"
+            sleep 5
+          done
+          echo "statements publish failed after 3 attempts" >&2
+          exit 1
