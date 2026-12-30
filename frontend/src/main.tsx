@@ -9,6 +9,14 @@ import './design.css';
 import './ui.css';
 import { connectLive } from './ws';
 import { useAuth } from './auth';
+import { reloadOnceForChunkError } from './lib/chunkReload';
+
+// A deploy retires old hashed chunks. If this tab preloads one that is gone,
+// reload once to pick up the new index.html instead of leaving a broken page.
+window.addEventListener('vite:preloadError', (event) => {
+  const payload = (event as Event & { payload?: unknown }).payload;
+  if (reloadOnceForChunkError(payload)) event.preventDefault();
+});
 
 connectLive();
 // Revalidate any cached session (drops dead tokens, keeps the rest).

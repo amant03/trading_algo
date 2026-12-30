@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Topbar from './components/Topbar';
 import Ticker from './components/Ticker';
@@ -9,6 +9,8 @@ import Seo from './components/Seo';
 import { Toasts } from './components/Toasts';
 import AskChat from './components/AskChat';
 import RouteScroll from './components/RouteScroll';
+import AppErrorBoundary from './components/AppErrorBoundary';
+import { lazyRoute } from './lib/lazyRoute';
 import { ensureRouteData } from './ws';
 import Home from './pages/Home';
 import './learn.css';
@@ -17,34 +19,34 @@ import './pages/home.css';
 import './ui.css';
 
 // Route-level code splitting: only the shell + landing page load up front.
-const DashInsights = lazy(() => import('./pages/Dashboard'));
-const Screener = lazy(() => import('./pages/Screener'));
-const Sectors = lazy(() => import('./pages/Sectors'));
-const SectorDetail = lazy(() => import('./pages/SectorDetail'));
-const RatioTest = lazy(() => import('./pages/RatioTest'));
-const Stock = lazy(() => import('./pages/Stock'));
-const Funds = lazy(() => import('./pages/Funds'));
-const AssetDetail = lazy(() => import('./pages/Asset'));
-const Trading = lazy(() => import('./pages/Trading'));
-const Algorithms = lazy(() => import('./pages/Algorithms'));
-const Watchlist = lazy(() => import('./pages/Watchlist'));
-const Paper = lazy(() => import('./pages/Paper'));
-const TechnicalCharts = lazy(() => import('./pages/TechnicalCharts'));
-const DataHealthPage = lazy(() => import('./pages/DataHealth'));
-const Compare = lazy(() => import('./pages/Compare'));
-const Test = lazy(() => import('./pages/Test'));
-const Login = lazy(() => import('./pages/Login'));
-const Signup = lazy(() => import('./pages/Signup'));
-const Profile = lazy(() => import('./pages/Profile'));
-const KiteCli = lazy(() => import('./pages/KiteCli'));
-const About = lazy(() => import('./pages/About'));
-const VibeTrading = lazy(() => import('./pages/VibeTrading'));
-const US = lazy(() => import('./pages/US'));
-const NotFound = lazy(() => import('./pages/NotFound'));
-const LearnHome = lazy(() => import('./pages/LearnHome'));
-const LearnGlossaryPage = lazy(() => import('./pages/LearnGlossary'));
-const LearnModulePage = lazy(() => import('./pages/LearnModule'));
-const LearnChapterPage = lazy(() => import('./pages/LearnChapter'));
+const DashInsights = lazyRoute(() => import('./pages/Dashboard'));
+const Screener = lazyRoute(() => import('./pages/Screener'));
+const Sectors = lazyRoute(() => import('./pages/Sectors'));
+const SectorDetail = lazyRoute(() => import('./pages/SectorDetail'));
+const RatioTest = lazyRoute(() => import('./pages/RatioTest'));
+const Stock = lazyRoute(() => import('./pages/Stock'));
+const Funds = lazyRoute(() => import('./pages/Funds'));
+const AssetDetail = lazyRoute(() => import('./pages/Asset'));
+const Trading = lazyRoute(() => import('./pages/Trading'));
+const Algorithms = lazyRoute(() => import('./pages/Algorithms'));
+const Watchlist = lazyRoute(() => import('./pages/Watchlist'));
+const Paper = lazyRoute(() => import('./pages/Paper'));
+const TechnicalCharts = lazyRoute(() => import('./pages/TechnicalCharts'));
+const DataHealthPage = lazyRoute(() => import('./pages/DataHealth'));
+const Compare = lazyRoute(() => import('./pages/Compare'));
+const Test = lazyRoute(() => import('./pages/Test'));
+const Login = lazyRoute(() => import('./pages/Login'));
+const Signup = lazyRoute(() => import('./pages/Signup'));
+const Profile = lazyRoute(() => import('./pages/Profile'));
+const KiteCli = lazyRoute(() => import('./pages/KiteCli'));
+const About = lazyRoute(() => import('./pages/About'));
+const VibeTrading = lazyRoute(() => import('./pages/VibeTrading'));
+const US = lazyRoute(() => import('./pages/US'));
+const NotFound = lazyRoute(() => import('./pages/NotFound'));
+const LearnHome = lazyRoute(() => import('./pages/LearnHome'));
+const LearnGlossaryPage = lazyRoute(() => import('./pages/LearnGlossary'));
+const LearnModulePage = lazyRoute(() => import('./pages/LearnModule'));
+const LearnChapterPage = lazyRoute(() => import('./pages/LearnChapter'));
 
 function RouteFallback() {
   return (
@@ -93,7 +95,8 @@ export default function App() {
         }
       >
         <main className="content" id="main">
-          <Suspense fallback={<RouteFallback />}>
+          <AppErrorBoundary key={pathname}>
+            <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/insights" element={<DashInsights />} />
@@ -125,7 +128,8 @@ export default function App() {
               <Route path="/about" element={<About />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
-          </Suspense>
+            </Suspense>
+          </AppErrorBoundary>
         </main>
       </div>
       <Footer />
