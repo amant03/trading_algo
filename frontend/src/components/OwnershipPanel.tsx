@@ -303,6 +303,64 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
         values: row.values.slice(start, start + quarters.length),
       }))
     : [];
+  const investors = data?.investors ?? [];
+  const changeNode = change ? (
+    <OwnershipChangeBlock
+      symbol={symbol}
+      change={change}
+      activity={activity}
+      investors={investors}
+      source={data?.source}
+    />
+  ) : (
+    <p className="ow-change ow-change-empty">
+      Last quarter FII/DII change is not on file yet. Two consecutive quarterly filings are needed.
+    </p>
+  );
+  const shareholdingTable = (
+    <div className="shp-scroll">
+      <table className="shp-table">
+        <caption className="sr-only">
+          Quarterly shareholding pattern for {symbol}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col" className="shp-cat">Category</th>
+            {quarters.map((quarter, index) => (
+              <th
+                key={`${quarter.date}-${index}`}
+                scope="col"
+                className={index === quarters.length - 1 ? 'is-latest' : undefined}
+              >
+                {quarter.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} className={row.key === 'promoter' ? 'is-promoter' : undefined}>
+              <th scope="row" className="shp-cat">{row.label}</th>
+              {row.values.map((value, index) => (
+                <td
+                  key={`${row.key}-${index}`}
+                  className={index === row.values.length - 1 ? 'is-latest' : undefined}
+                >
+                  {row.key === 'shareholders' ? formatCount(value) : formatPct(value)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+  const shareholdingFoot = (
+    <p className="hint shp-foot">
+      Figures are a percentage of equity capital, except the shareholder count. The promoter pledge
+      is reported separately from the shareholding pattern and may be dated a quarter earlier.
+    </p>
+  );
 
   return (
     <section className="panel ownership-panel" style={{ marginTop: compact ? 0 : 14 }}>
@@ -355,69 +413,53 @@ export default function OwnershipPanel({ symbol, compact = false }: Props) {
             </div>
           )}
 
-          {change ? (
-            <OwnershipChangeBlock
-              symbol={symbol}
-              change={change}
-              activity={activity}
-              investors={data.investors ?? []}
-              source={data.source}
-            />
+          {compact ? (
+            <>
+              {shareholdingTable}
+              {change ? (
+                <details className="ow-change-drawer" key={symbol}>
+                  <summary className="ow-change-summary-bar">
+                    <span className="ow-change-summary-title">
+                      <span className="ow-change-chevron" aria-hidden="true">▸</span>
+                      FII / DII holding change &amp; named holders who bought / sold
+                    </span>
+                    <span className="ow-change-summary-meta">
+                      {change.fii ? (
+                        <span className={`ow-sum-pill ${moveTone(change.fii.deltaPp)}`}>
+                          FII {fmtPp(change.fii.deltaPp)}
+                        </span>
+                      ) : null}
+                      {change.dii ? (
+                        <span className={`ow-sum-pill ${moveTone(change.dii.deltaPp)}`}>
+                          DII {fmtPp(change.dii.deltaPp)}
+                        </span>
+                      ) : null}
+                      <span className="ow-sum-named">{investors.length} named holders</span>
+                    </span>
+                  </summary>
+                  {changeNode}
+                </details>
+              ) : (
+                changeNode
+              )}
+              {shareholdingFoot}
+            </>
           ) : (
-            <p className="ow-change ow-change-empty">
-              Last quarter FII/DII change is not on file yet. Two consecutive quarterly filings are needed.
-            </p>
+            <>
+              {changeNode}
+
+              {mfHolders.length > 0 && (
+                <MutualFundsTable
+                  symbol={symbol}
+                  holders={mfHolders}
+                  latestLabel={latest?.label ?? data.asOf ?? null}
+                />
+              )}
+
+              {shareholdingTable}
+              {shareholdingFoot}
+            </>
           )}
-
-          {mfHolders.length > 0 && (
-            <MutualFundsTable
-              symbol={symbol}
-              holders={mfHolders}
-              latestLabel={latest?.label ?? data.asOf ?? null}
-            />
-          )}
-
-          <div className="shp-scroll">
-            <table className="shp-table">
-              <caption className="sr-only">
-                Quarterly shareholding pattern for {symbol}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col" className="shp-cat">Category</th>
-                  {quarters.map((quarter, index) => (
-                    <th
-                      key={`${quarter.date}-${index}`}
-                      scope="col"
-                      className={index === quarters.length - 1 ? 'is-latest' : undefined}
-                    >
-                      {quarter.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.key} className={row.key === 'promoter' ? 'is-promoter' : undefined}>
-                    <th scope="row" className="shp-cat">{row.label}</th>
-                    {row.values.map((value, index) => (
-                      <td
-                        key={`${row.key}-${index}`}
-                        className={index === row.values.length - 1 ? 'is-latest' : undefined}
-                      >
-                        {row.key === 'shareholders' ? formatCount(value) : formatPct(value)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <p className="hint shp-foot">
-            Figures are a percentage of equity capital, except the shareholder count. The promoter pledge
-            is reported separately from the shareholding pattern and may be dated a quarter earlier.
-          </p>
         </>
       ) : state === 'loading' ? (
         <p className="hint">Loading shareholding pattern.</p>
