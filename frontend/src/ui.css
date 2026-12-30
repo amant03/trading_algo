@@ -10177,6 +10177,45 @@ body .cb-disclaimer { margin: 10px 0 0; font-size: 10px; color: var(--dim); line
   body .cb-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* Verify breakouts (Profile → stored prediction verification) */
+body .vb-page .panel-title { flex-wrap: wrap; gap: 8px; }
+body .vb-page .cb-controls select.input { width: auto; min-width: 175px; }
+body .vb-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+body .vb-table { min-width: 1180px; }
+body .vb-table td { vertical-align: top; }
+body .vb-table td.vb-verdict { min-width: 250px; max-width: 320px; }
+body .vb-verdict > span { display: block; font-size: 10.5px; line-height: 1.4; color: var(--muted); }
+body .vb-toggle { margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--accent); font-family: var(--font-display); font-size: 10.5px; font-weight: 600; cursor: pointer; }
+body .vb-toggle:hover { text-decoration: underline; }
+body .vb-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body .vb-status { display: inline-block; padding: 2px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 650; white-space: nowrap; border: 1px solid var(--line2); }
+body .vb-status-breakout { color: var(--up); border-color: color-mix(in srgb, var(--up) 45%, transparent); background: color-mix(in srgb, var(--up) 10%, transparent); }
+body .vb-status-no_breakout { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+body .vb-status-failed { color: var(--down); border-color: color-mix(in srgb, var(--down) 45%, transparent); background: color-mix(in srgb, var(--down) 10%, transparent); }
+body .vb-status-pending { color: var(--muted); }
+body .vb-table tbody tr.vb-row-open td { background: var(--bg2); }
+body .vb-detail-row td { background: var(--bg2); padding: 12px 12px 14px; }
+body .vb-detail { display: flex; flex-direction: column; gap: 14px; }
+body .vb-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+body .vb-detail h4 { margin: 0 0 6px; font-size: 11.5px; font-weight: 650; color: var(--text); }
+body .vb-kv { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.2fr); gap: 3px 10px; margin: 0; font-size: 10.5px; line-height: 1.4; }
+body .vb-kv dt { color: var(--dim); }
+body .vb-kv dd { margin: 0; color: var(--text); font-family: var(--font-mono); overflow-wrap: anywhere; }
+body .vb-verdict-line { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.45; }
+body .vb-why { margin: 0; padding-left: 16px; display: grid; gap: 3px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+body .vb-why.vb-risks { color: var(--down); }
+body .vb-news { margin-top: 10px; }
+body .vb-news ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+body .vb-news li { font-size: 11px; line-height: 1.4; color: var(--muted); }
+body .vb-news a { color: var(--accent); text-decoration: none; }
+body .vb-news a:hover { text-decoration: underline; }
+body .vb-news small { display: block; color: var(--dim); font-size: 9.5px; }
+body .vb-more { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+@media (max-width: 960px) {
+  body .vb-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body .vb-detail-grid { grid-template-columns: 1fr; }
+}
+
 /* Overview Key ratios: highlight gross/net profit margins for every stock. */
 body .quick-ratios-grid > div.qr-margin-highlight {
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));

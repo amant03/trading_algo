@@ -279,6 +279,17 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     maxAgeHours: 30,
   },
   {
+    id: 'correction-breakout-history',
+    name: 'Breakout prediction verification history (stored calls + outcomes)',
+    category: 'Scraping & data refresh',
+    workflow: 'correction-breakout.yml',
+    frequency: 'Daily 08:00 IST + nightly full run',
+    ui: 'Profile → Verify breakouts',
+    source: 'Stored correction-breakout.json predictions re-checked against later Yahoo daily bars',
+    artifact: 'correction-breakout-history.json',
+    maxAgeHours: 30,
+  },
+  {
     id: 'company-facts',
     name: 'Company facts (sector, CEO, executives, exchange details)',
     category: 'Scraping & data refresh',

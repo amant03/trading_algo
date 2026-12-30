@@ -36,6 +36,7 @@ const Test = lazy(() => import('./pages/Test'));
 const Login = lazy(() => import('./pages/Login'));
 const Signup = lazy(() => import('./pages/Signup'));
 const Profile = lazy(() => import('./pages/Profile'));
+const VerifyBreakouts = lazy(() => import('./pages/VerifyBreakouts'));
 const KiteCli = lazy(() => import('./pages/KiteCli'));
 const About = lazy(() => import('./pages/About'));
 const VibeTrading = lazy(() => import('./pages/VibeTrading'));
@@ -121,6 +122,7 @@ export default function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
               <Route path="/profile" element={<Profile />} />
+              <Route path="/profile/verify-breakouts" element={<VerifyBreakouts />} />
               <Route path="/kite-cli" element={<KiteCli />} />
               <Route path="/about" element={<About />} />
               <Route path="*" element={<NotFound />} />
