@@ -142,6 +142,35 @@ function globalBody(limit: number) {
   };
 }
 
+const SYMBOL_CHUNK = 250;
+
+function tickerBody(tickers: string[]) {
+  return {
+    symbols: { query: { types: [] }, tickers },
+    options: { lang: 'en' },
+    columns: [...TECH_COLUMNS],
+  };
+}
+
+/** Query every requested symbol directly. The market-cap range scan below
+ *  silently drops small caps past the scanner's row cap (356 analysed names
+ *  had no technical row), which left their Day and Short-term cells empty in
+ *  the Insights table. Explicit ticker queries cover them. */
+async function scanSymbolTickers(
+  url: string,
+  label: string,
+  alias: { byTicker: Map<string, string> },
+): Promise<TechRow[]> {
+  const tickers = [...alias.byTicker.keys()];
+  const bySymbol = new Map<string, TechRow>();
+  for (let i = 0; i < tickers.length; i += SYMBOL_CHUNK) {
+    const chunk = tickers.slice(i, i + SYMBOL_CHUNK);
+    const rows = await scan(url, tickerBody(chunk), label, alias);
+    for (const row of rows) bySymbol.set(row.symbol, row);
+  }
+  return [...bySymbol.values()].sort((a, b) => (b.techScore ?? -1) - (a.techScore ?? -1));
+}
+
 function previousCount(): number {
   if (!existsSync(OUT)) return 0;
   try {
@@ -157,16 +186,33 @@ async function main(): Promise<void> {
   const symbols = [...new Set([...analysed, ...universeSymbols()])];
   const alias = symbols.length ? nseTickerMap(symbols) : undefined;
   const range = alias ? FULL_RANGE : LIMIT;
-  let rows = await scan('https://scanner.tradingview.com/india/scan', indiaBody(range), 'in.tradingview.com', alias);
-  let source = 'in.tradingview.com';
   // The freshness guard is based on the analyst-covered set; the wider
   // universe naturally has names with no TradingView match.
   const minExpected = analysed.length ? Math.max(MIN_ROWS, Math.round(analysed.length * 0.7)) : MIN_ROWS;
+  let rows: TechRow[] = [];
+  let source = 'in.tradingview.com';
+  if (alias) {
+    rows = await scanSymbolTickers('https://scanner.tradingview.com/india/scan', 'in.tradingview.com symbols', alias);
+    if (rows.length < minExpected) {
+      const global = await scanSymbolTickers('https://scanner.tradingview.com/global/scan', 'tradingview.com global symbols', alias);
+      if (global.length > rows.length) {
+        rows = global;
+        source = 'tradingview.com';
+      }
+    }
+  }
   if (rows.length < minExpected) {
-    const global = await scan('https://scanner.tradingview.com/global/scan', globalBody(range), 'tradingview.com global', alias);
-    if (global.length > rows.length) {
-      rows = global;
-      source = 'tradingview.com';
+    const broad = await scan('https://scanner.tradingview.com/india/scan', indiaBody(range), 'in.tradingview.com', alias);
+    if (broad.length > rows.length) {
+      rows = broad;
+      source = 'in.tradingview.com';
+    }
+    if (rows.length < minExpected) {
+      const global = await scan('https://scanner.tradingview.com/global/scan', globalBody(range), 'tradingview.com global', alias);
+      if (global.length > rows.length) {
+        rows = global;
+        source = 'tradingview.com';
+      }
     }
   }
   if (rows.length < MIN_ROWS || rows.length < minExpected) {
