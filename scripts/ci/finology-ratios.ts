@@ -20,14 +20,17 @@ import { parseFinologyRatios } from '../../frontend/api/macro.ts';
 const execFileAsync = promisify(execFile);
 
 /** Bumped when the parser starts extracting more from the same page, so the
- *  next run re-fetches rows written by older parsers. */
-const ENTRY_VERSION = 2;
+ *  next run re-fetches rows written by older parsers.
+ *  v3: consolidated (`?mode=C`) page is the source of truth. */
+const ENTRY_VERSION = 3;
 
 interface RatiosArtifactEntry {
   symbol: string;
   asOf: string | null;
   fetchedAt: string;
   version?: number;
+  /** Which Finology statement view the numbers came from. */
+  view?: 'consolidated' | 'standalone';
   cards: NonNullable<ReturnType<typeof parseFinologyRatios>>['cards'];
   essentials: NonNullable<ReturnType<typeof parseFinologyRatios>>['essentials'];
 }
@@ -42,6 +45,22 @@ interface RatiosArtifact {
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const BASE = 'https://ticker.finology.in/company/';
+const FINOLOGY_SCRIP: Record<string, string> = {
+  'ARE&M': 'SCRIP-100008',
+  'GMRP&UI': 'SCRIP-305653',
+  'GVT&D': 'SCRIP-122275',
+  'IL&FSENGG': 'SCRIP-132907',
+  'IL&FSTRANS': 'SCRIP-210277',
+  'J&KBANK': 'SCRIP-132209',
+  'M&M': 'SCRIP-100520',
+  'M&MFIN': 'SCRIP-132720',
+  'S&SPOWER': 'SCRIP-117273',
+  'SURANAT&P': 'SCRIP-117530',
+};
+function finologySlug(symbol: string): string {
+  const key = symbol.trim().toUpperCase();
+  return FINOLOGY_SCRIP[key] ?? encodeURIComponent(key);
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -118,13 +137,38 @@ async function readerFetch(url: string): Promise<string | null> {
   return null;
 }
 
-async function fetchRatiosPage(symbol: string): Promise<string | null> {
-  const url = `${BASE}${encodeURIComponent(symbol)}`;
+async function fetchRatiosPage(symbol: string, consolidated: boolean): Promise<string | null> {
+  const url = `${BASE}${finologySlug(symbol)}${consolidated ? '?mode=C' : ''}`;
   for (const loader of [directFetch, curlFetch, readerFetch]) {
     const html = await loader(url);
     if (html && html.includes('id="ratios"')) return html;
   }
   return null;
+}
+
+/** A consolidated page can render empty rows (zero P/E, no ratios) for a
+ *  company that files only standalone accounts (e.g. ENRIN). Treat that as
+ *  unusable and fall back to the standalone page rather than publishing zeros. */
+export function hasUsableRatios(parsed: NonNullable<ReturnType<typeof parseFinologyRatios>>): boolean {
+  const positive = (value: string | undefined): boolean => {
+    if (!value) return false;
+    const m = value.replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+    return Boolean(m && Number(m[0]) > 0);
+  };
+  if (!parsed.essentials.some((e) => /market cap/.test(e.key) && positive(e.value))) return false;
+  const core = ['sales growth', 'profit growth', 'roe', 'roce']
+    .map((key) => parsed.cards.find((c) => c.key === key)?.value)
+    .filter((v): v is number => v != null && Number.isFinite(v));
+  if (core.length >= 2 && new Set(core.map((v) => v.toFixed(2))).size === 1 && core.every((v) => v > 0)) {
+    return false;
+  }
+  const essentialsOk = parsed.essentials.some(
+    (e) => /market cap|p e|book value|eps/.test(e.key) && positive(e.value),
+  );
+  if (essentialsOk) return true;
+  return parsed.cards.some(
+    (c) => (c.value != null && c.value !== 0) || c.series.some((p) => p.value !== 0),
+  );
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -235,21 +279,34 @@ async function main(): Promise<void> {
 
   await mapLimit(symbols, concurrency, async (symbol) => {
     try {
-      const html = await fetchRatiosPage(symbol);
+      let view: 'consolidated' | 'standalone' = 'consolidated';
+      let html = await fetchRatiosPage(symbol, true);
+      let parsed = html ? parseFinologyRatios(html) : null;
+      if (!parsed || !hasUsableRatios(parsed)) {
+        // Some companies publish only standalone accounts; keep the real
+        // standalone numbers rather than zeros, and label the view.
+        const bare = await fetchRatiosPage(symbol, false);
+        const bareParsed = bare ? parseFinologyRatios(bare) : null;
+        if (bareParsed && (!parsed || hasUsableRatios(bareParsed))) {
+          html = bare;
+          parsed = bareParsed;
+          view = 'standalone';
+        }
+      }
       if (!html) throw new Error('ratio section not found');
-      const parsed = parseFinologyRatios(html);
       if (!parsed) throw new Error('no ratio cards parsed');
       artifact.data[symbol] = {
         symbol,
         asOf: parsed.asOf,
         fetchedAt: new Date().toISOString(),
         version: ENTRY_VERSION,
+        view,
         cards: parsed.cards,
         essentials: parsed.essentials,
       };
       updated += 1;
       cards += parsed.cards.length;
-      console.log(`finology-ratios: ${symbol} cards=${parsed.cards.length} asOf=${parsed.asOf ?? '?'}`);
+      console.log(`finology-ratios: ${symbol} cards=${parsed.cards.length} view=${view} asOf=${parsed.asOf ?? '?'}`);
     } catch (error) {
       failed += 1;
       console.warn(`finology-ratios: ${symbol} failed (${(error as Error).message})`);

@@ -10,6 +10,7 @@ assert.equal(formatChartDateLabel(dec24, '10y'), '24 Dec 2026');
 assert.equal(formatChartDateLabel(dec24, 'max'), '24 Dec 2026');
 
 assert.equal(chartDateShowsYear('1y'), false);
+assert.equal(chartDateShowsYear('3y'), true);
 assert.equal(chartDateShowsYear('5y'), true);
 assert.equal(chartDateShowsYear('10y'), true);
 assert.equal(chartDateShowsYear('max'), true);

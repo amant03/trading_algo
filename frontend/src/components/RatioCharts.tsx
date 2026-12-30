@@ -19,11 +19,14 @@ const GROWTH_KEYS = new Set(['sales growth', 'profit growth', 'income growth']);
 /** Client-side TTM fallback when the ratios endpoint had no live Screener read. */
 function fallbackTtm(card: RatioCard, analysis: StockAnalysis | null | undefined): number | null {
   if (!analysis) return null;
+  const fin = analysis.financials;
+  // Never mix a standalone analysis (Screener only has standalone accounts)
+  // into the consolidated Finology ratio cards.
+  if (!fin?.views?.consolidated || fin.defaultView !== 'consolidated') return null;
   const m = analysis.metrics;
   if (card.key === 'roe') return m?.roe ?? null;
   if (card.key === 'roce') return m?.roce ?? null;
-  const fin = analysis.financials;
-  const ranges = fin?.views[fin.defaultView]?.ranges ?? [];
+  const ranges = fin.views.consolidated.ranges ?? [];
   if (card.key === 'sales growth') return ranges.find((range) => /sales growth/i.test(range.label))?.ttm ?? null;
   if (card.key === 'profit growth') return ranges.find((range) => /profit growth/i.test(range.label))?.ttm ?? null;
   return null;
@@ -153,8 +156,8 @@ function RatioTile({ card, analysis }: { card: RatioCard; analysis?: StockAnalys
         </>
       ) : (
         <div className="ratio-single">
-          <b>{missing ? 'NA' : formatRatio(card.value, card.unit)}</b>
-          <span>{missing ? 'not reported' : 'latest'}</span>
+          <b>{missing ? 'NA' : formatRatio(card.value ?? ttm, card.unit)}</b>
+          <span>{missing ? 'not reported' : card.value == null && ttm != null ? 'TTM' : 'latest'}</span>
         </div>
       )}
     </article>

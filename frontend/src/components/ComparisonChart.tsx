@@ -3,7 +3,7 @@ import { fetchWithTimeout } from '../api';
 import { compareManySeries, correlationLabel, type MultiComparedSeries } from '../lib/chartCompare';
 import type { HistoryRow } from '../types';
 
-export type CompareRange = '6mo' | '1y' | '5y';
+export type CompareRange = '6mo' | '1y' | '3y' | '5y';
 
 export interface ComparisonSubject {
   name: string;
@@ -11,8 +11,8 @@ export interface ComparisonSubject {
   global?: boolean;
 }
 
-const RANGE_LABEL: Record<CompareRange, string> = { '6mo': '6M', '1y': '1Y', '5y': '5Y' };
-const DEFAULT_RANGES: CompareRange[] = ['6mo', '1y', '5y'];
+const RANGE_LABEL: Record<CompareRange, string> = { '6mo': '6M', '1y': '1Y', '3y': '3Y', '5y': '5Y' };
+const DEFAULT_RANGES: CompareRange[] = ['6mo', '1y', '3y', '5y'];
 /** Stock is cobalt; each linked commodity gets its own token colour. */
 export const SERIES_COLORS = ['var(--accent)', 'var(--amber)', 'var(--accent2)', 'var(--up)', 'var(--muted)'];
 const cache = new Map<string, Promise<HistoryRow[]>>();

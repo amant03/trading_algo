@@ -902,7 +902,12 @@ function staleAnalysis(s: string): boolean {
   // Old carried entries can have statements but still miss the two ratios the
   // Buffett screen needs; ask the relay once per session to fill them.
   if (existing.metrics && (existing.metrics.roe == null || existing.metrics.debtToEquity == null)) return true;
-  if (!existing.financials.finology) return true;
+  // The published financials do not need a live Finology block to be complete:
+  // requiring it made every stock call /api/funda on open, and that Yahoo
+  // relay overwrote the published ratios with zeros/nulls. Only a genuinely
+  // thin entry (no core ratios) should ask the relay again.
+  if (!existing.metrics) return true;
+  if (existing.metrics.pe == null && existing.metrics.bookValue == null && existing.metrics.eps == null) return true;
   return false;
 }
 

@@ -4,7 +4,7 @@ import StockLink from './StockLink';
 import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
 import { rollupBook } from '../lib/paperBook';
-import { istToday, resolveTodayDay } from '../lib/agentLeagueDay';
+import { formatIstDateTime, istToday, resolveTodayDay } from '../lib/agentLeagueDay';
 import { withKiteCliBot } from '../lib/kiteCliBot';
 import Modal from './Modal';
 
@@ -1077,10 +1077,12 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     if (dateSpan === 'all') return sessionDays;
     return sessionDays.filter((d) => d.date !== calendarToday).slice(0, 5);
   }, [sessionDays, dateSpan, calendarToday]);
+  const latestSession = sessionDays[0] ?? null;
+  const usingLatestFallback = scope === 'today' && !todayDay && Boolean(latestSession);
   const day = useMemo(() => {
-    if (scope === 'today') return todayDay;
+    if (scope === 'today') return todayDay ?? latestSession;
     return visibleSessions.find((d) => d.date === selectedDate) ?? visibleSessions[0] ?? null;
-  }, [scope, todayDay, visibleSessions, selectedDate]);
+  }, [scope, todayDay, latestSession, visibleSessions, selectedDate]);
 
   useEffect(() => {
     const el = sessionListRef.current;
@@ -1148,7 +1150,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     return (
       <div className="empty">
         {scope === 'today'
-          ? `Today’s session (${prettyDate(calendarToday)}) has not been published yet. This page refreshes every minute — the earlier sessions are on the Paper Trades tab. Last league update: ${new Date(data.ts).toLocaleString('en-IN')}.`
+          ? `Today’s NSE session (${prettyDate(calendarToday)}) has not been published yet. This page refreshes every minute — the earlier sessions are on the Paper Trades tab. Last league update: ${formatIstDateTime(data.ts)} IST.`
           : `No earlier sessions are stored yet. Today’s fills are on the Today’s trades tab.`}
       </div>
     );
@@ -1188,6 +1190,12 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
 
   return (
     <div className="pt-page">
+      {usingLatestFallback && day && (
+        <div className="panel" style={{ marginBottom: 14, padding: '10px 14px', fontSize: 12.5 }}>
+          Today’s NSE session ({prettyDate(calendarToday)}) has not started or has not been published yet. Showing the
+          latest published session: {prettyDate(day.date)}. Last league update: {formatIstDateTime(data.ts)} IST.
+        </div>
+      )}
       {scope === 'history' && (
         <div className="pt-sessions">
           <div className="pt-sessions-tools">
@@ -1409,7 +1417,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         {day.agents.length} independent bots, each running intraday, swing and trend books — longs and shorts — from ₹
         {data.config.capitalPerAgent.toLocaleString('en-IN')} of paper capital. Every trade is capped at a{' '}
         {Math.round(data.config.stopLossPct * 100)}% hard stop. {data.config.costNote} Updated{' '}
-        {new Date(data.ts).toLocaleString('en-IN')}.
+        {formatIstDateTime(data.ts)} IST.
       </div>
       </>
       )}

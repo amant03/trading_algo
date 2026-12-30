@@ -19,6 +19,7 @@ export function useInsightScores(
   symbol: string,
   analysis: StockAnalysis | undefined,
   headlines: NewsArticle[],
+  fallbackTechnicalScore?: number | null,
 ): InsightScores {
   const [techRows, setTechRows] = useState<TechRow[]>(() => peekTechRows() ?? []);
   const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(() => peekSectorAnalysis());
@@ -53,8 +54,16 @@ export function useInsightScores(
   const techRating = useMemo(() => technicalRatingFromRow(techRow), [techRow]);
 
   const breakdown = useMemo(
-    () => buildOverallBreakdown({ symbol, analysis, techRow, sectorAnalysis, newsArticles: headlines }),
-    [symbol, analysis, techRow, sectorAnalysis, headlines],
+    () =>
+      buildOverallBreakdown({
+        symbol,
+        analysis,
+        techRow,
+        sectorAnalysis,
+        newsArticles: headlines,
+        fallbackTechnicalScore,
+      }),
+    [symbol, analysis, techRow, sectorAnalysis, headlines, fallbackTechnicalScore],
   );
 
   return { ready, techRow, techRating, breakdown };

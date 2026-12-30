@@ -257,7 +257,7 @@ export interface KiteCliContext {
   fetchMf: (query: { search?: string; code?: string }) => Promise<KiteMfSearchResponse | KiteMfNavResponse>;
 }
 
-export const KITE_RANGES = ['1d', '5d', '1mo', '6mo', '1y', '5y', '10y', 'max'] as const;
+export const KITE_RANGES = ['1d', '5d', '1mo', '6mo', '1y', '3y', '5y', '10y', 'max'] as const;
 
 const RANGE_ALIASES: Record<string, string> = {
   '1m': '1mo',
@@ -268,6 +268,7 @@ const RANGE_ALIASES: Record<string, string> = {
   '1mo': '1mo',
   '6mo': '6mo',
   '1y': '1y',
+  '3y': '3y',
   '5y': '5y',
   '10y': '10y',
   max: 'max',

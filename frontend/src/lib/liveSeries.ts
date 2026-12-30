@@ -6,6 +6,7 @@ const DEFAULT_STEP: Record<string, number> = {
   '1mo': 60 * 60,
   '6mo': 86_400,
   '1y': 86_400,
+  '3y': 86_400,
   '5y': 7 * 86_400,
   '10y': 30 * 86_400,
   max: 30 * 86_400,

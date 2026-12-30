@@ -4,6 +4,7 @@ import InsightBoard from '../components/InsightBoard';
 import AttractiveScan from '../components/AttractiveScan';
 import CustomScreener from '../components/CustomScreener';
 import LongTermShifts from '../components/LongTermShifts';
+import CorrectionBreakout from '../components/CorrectionBreakout';
 import { openStock } from '../lib/stockNav';
 
 /**
@@ -12,8 +13,8 @@ import { openStock } from '../lib/stockNav';
  * progressive — a score first, the full formula one click away in the detail
  * modal, the full stock analysis two clicks away.
  */
-type ScreenerView = 'scores' | 'insights' | 'shifts' | 'live' | 'custom';
-const VIEW_IDS: ScreenerView[] = ['custom', 'scores', 'insights', 'shifts', 'live'];
+type ScreenerView = 'scores' | 'insights' | 'shifts' | 'breakout' | 'live' | 'custom';
+const VIEW_IDS: ScreenerView[] = ['custom', 'scores', 'insights', 'shifts', 'breakout', 'live'];
 
 export default function Screener() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -67,6 +68,13 @@ export default function Screener() {
         </button>
         <button
           type="button"
+          className={view === 'breakout' ? 'active' : ''}
+          onClick={() => setView('breakout')}
+        >
+          Correction &amp; breakout
+        </button>
+        <button
+          type="button"
           className={view === 'live' ? 'active' : ''}
           onClick={() => setView('live')}
         >
@@ -80,6 +88,8 @@ export default function Screener() {
         <InsightBoard />
       ) : view === 'shifts' ? (
         <LongTermShifts />
+      ) : view === 'breakout' ? (
+        <CorrectionBreakout />
       ) : view === 'custom' ? (
         <CustomScreener />
       ) : (

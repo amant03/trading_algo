@@ -271,6 +271,7 @@ const BAR_LABEL: Record<AdvRangeId, string> = {
   '1mo': 'hourly',
   '6mo': 'daily',
   '1y': 'daily',
+  '3y': 'daily',
   '5y': 'weekly',
   '10y': 'monthly',
   max: 'monthly',
@@ -414,7 +415,7 @@ function TechnicalTab({ upper, livePrice, liveTs, marketLabel = 'NSE' }: { upper
     if (aVal != null) {
       // Daily bars: >4% typical range is high volatility. Intraday bars are
       // far smaller, so scale the threshold to the bar size.
-      const hotThreshold = (price ?? 0) * (range === '6mo' || range === '1y' || range === '5y' ? 0.04 : 0.005);
+      const hotThreshold = (price ?? 0) * (range === '6mo' || range === '1y' || range === '3y' || range === '5y' ? 0.04 : 0.005);
       const hot = aVal > hotThreshold && (price ?? 0) > 0;
       cards.push({
         name: 'ATR (14)',

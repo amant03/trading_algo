@@ -22,6 +22,7 @@ import { TECH_COLUMNS, nseTickerMap, parseScanRows, type TechRow } from '../../f
 
 const OUT = join(process.cwd(), 'frontend', 'public', 'tech-screen.json');
 const ANALYSIS = join(process.cwd(), 'frontend', 'public', 'analysis.json');
+const UNIVERSE = join(process.cwd(), 'frontend', 'public', 'universe.json');
 const LIMIT = 220;
 const FULL_RANGE = 6000;
 const MIN_ROWS = 40;
@@ -34,6 +35,24 @@ function analysisSymbols(): string[] {
   try {
     const parsed = JSON.parse(readFileSync(ANALYSIS, 'utf8')) as { stocks?: Record<string, unknown> };
     return Object.keys(parsed.stocks ?? {}).map((s) => s.toUpperCase());
+  } catch {
+    return [];
+  }
+}
+
+/** All listed symbols in the universe feed. Coverage-batch names (and BSE,
+ *  which the universe lists without a market cap so it sorts late) still have
+ *  chart data; including the universe means their Technical read is published
+ *  even before an analysis entry exists. */
+function universeSymbols(): string[] {
+  if (!existsSync(UNIVERSE)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(UNIVERSE, 'utf8')) as {
+      stocks?: { symbol?: string }[];
+    };
+    return (parsed.stocks ?? [])
+      .map((row) => String(row?.symbol ?? '').trim().toUpperCase())
+      .filter(Boolean);
   } catch {
     return [];
   }
@@ -134,12 +153,15 @@ function previousCount(): number {
 }
 
 async function main(): Promise<void> {
-  const symbols = analysisSymbols();
+  const analysed = analysisSymbols();
+  const symbols = [...new Set([...analysed, ...universeSymbols()])];
   const alias = symbols.length ? nseTickerMap(symbols) : undefined;
   const range = alias ? FULL_RANGE : LIMIT;
   let rows = await scan('https://scanner.tradingview.com/india/scan', indiaBody(range), 'in.tradingview.com', alias);
   let source = 'in.tradingview.com';
-  const minExpected = alias ? Math.max(MIN_ROWS, Math.round(symbols.length * 0.7)) : MIN_ROWS;
+  // The freshness guard is based on the analyst-covered set; the wider
+  // universe naturally has names with no TradingView match.
+  const minExpected = analysed.length ? Math.max(MIN_ROWS, Math.round(analysed.length * 0.7)) : MIN_ROWS;
   if (rows.length < minExpected) {
     const global = await scan('https://scanner.tradingview.com/global/scan', globalBody(range), 'tradingview.com global', alias);
     if (global.length > rows.length) {
@@ -168,7 +190,9 @@ async function main(): Promise<void> {
   };
   writeFileSync(OUT, JSON.stringify(payload));
   const top = rows[0];
-  const coverage = symbols.length ? ` (${rows.length}/${symbols.length} analysed names)` : '';
+  const coverage = symbols.length
+    ? ` (${rows.length}/${symbols.length} requested, ${analysed.length} analysed)`
+    : '';
   console.log(`tech-screen: wrote ${rows.length} names${coverage} from ${source}; top ${top?.symbol} ${top?.techScore} ${top?.rating}`);
 }
 

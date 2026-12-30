@@ -31,7 +31,11 @@ function toneOf(score: number | null): 'up' | 'down' | 'amber' {
 }
 
 export default function OverviewScores({ symbol, analysis, headlines, technicalTrend, price, techVotes, analystVotes }: Props) {
-  const { ready, techRating, breakdown } = useInsightScores(symbol, analysis, headlines);
+  const fallbackTech =
+    techVotes && techVotes.buy + techVotes.neutral + techVotes.sell > 0
+      ? Math.round(((techVotes.score + 1) / 2) * 100)
+      : null;
+  const { ready, techRating, breakdown } = useInsightScores(symbol, analysis, headlines, fallbackTech);
   const [why, setWhy] = useState<WhyKind | null>(null);
 
   const fundamentalNote = `${analysis.verdict.rating} · ${analysis.verdict.grade}`;

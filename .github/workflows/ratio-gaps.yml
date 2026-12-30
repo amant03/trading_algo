@@ -1,0 +1,92 @@
+name: Ratio gap audit & fill
+
+# Finds covered stocks whose sales/profit growth tiles are blank (Screener.in
+# can publish an empty Compounded Growth table, e.g. GVT&D) and fills them
+# from Finology's consolidated page (`?mode=C`). Publishes the healed
+# analysis.json + refreshed finology-ratios.json to automation-data.
+
+on:
+  schedule:
+    # 07:00 IST, after the 03:00 IST full automation has finished.
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ratio-gaps
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NODE_OPTIONS: '--dns-result-order=ipv4first'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Pull latest published analysis and ratio artifact
+        run: |
+          set -e
+          mkdir -p frontend/public
+          rm -f frontend/public/analysis.json frontend/public/finology-ratios.json
+          curl --retry 5 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/analysis.json" \
+            -o frontend/public/analysis.json
+          curl --retry 5 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/finology-ratios.json" \
+            -o frontend/public/finology-ratios.json
+
+      - name: Audit and fill missing ratio gaps
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/fill-ratio-gaps.ts
+        env:
+          RATIO_GAP_MAX_FETCH: '160'
+          RATIO_GAP_CONCURRENCY: '2'
+          RATIO_GAP_SCREENER_FETCH: '1200'
+
+      - name: Validate artifacts
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
+
+      - name: Publish to automation-data
+        run: |
+          cp frontend/public/analysis.json /tmp/analysis.json
+          cp frontend/public/finology-ratios.json /tmp/finology-ratios.json
+          cp reports/ratio-gaps.md /tmp/ratio-gaps.md
+          cp reports/ratio-gaps.json /tmp/ratio-gaps.json
+          rm -f frontend/public/analysis.json frontend/public/finology-ratios.json
+          rm -f reports/artifact-validation.json
+          git fetch --depth=1 origin automation-data
+          git checkout -f -B automation-data FETCH_HEAD
+          cp /tmp/analysis.json frontend/public/analysis.json
+          cp /tmp/finology-ratios.json frontend/public/finology-ratios.json
+          mkdir -p reports
+          cp /tmp/ratio-gaps.md reports/ratio-gaps.md
+          cp /tmp/ratio-gaps.json reports/ratio-gaps.json
+          git add frontend/public/analysis.json frontend/public/finology-ratios.json reports/ratio-gaps.md reports/ratio-gaps.json
+          git config user.name "automation-bot"
+          git config user.email "actions@github.com"
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish"
+            exit 0
+          fi
+          git commit -m "chore(ratios): fill missing growth ratios from consolidated Finology"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:automation-data; then
+              exit 0
+            fi
+            git fetch origin automation-data
+            git rebase FETCH_HEAD
+            sleep 5
+          done
+          echo "push failed after retries"
+          exit 1

@@ -212,7 +212,7 @@ async function main(): Promise<void> {
   const parsed = parseKiteCommand('kite order place BUY INFY 10 --type LIMIT --price 1050 --product CNC --confirm');
   assert(parsed.ok && parsed.command.flags.confirm && parsed.command.flags.options.type === 'LIMIT' && parsed.command.flags.options.price === '1050', 'parses trading options');
   assert(!parseKiteCommand('kite order place BUY INFY 10 --nope').ok, 'rejects unknown flag');
-  assert(!parseKiteCommand('kite market history INFY --range 3y').ok, 'rejects bad range');
+  assert(!parseKiteCommand('kite market history INFY --range 4y').ok, 'rejects bad range');
   assert(tokenizeKiteInput('kite note add "watch breakout"').length === 4, 'quotes group words');
   assert(completeKiteCommand('kite opt') === 'kite option ', 'tab completion');
   const split = splitSymbolToken('nse:infy');
