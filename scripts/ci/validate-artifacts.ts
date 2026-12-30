@@ -479,6 +479,55 @@ function validateSectors(data: unknown, file: string, issues: Issue[]): number |
   return Object.keys(sectors).length;
 }
 
+const RATING_SENTIMENTS = new Set(['positive', 'neutral', 'negative']);
+const RATING_CONFIDENCE = new Set(['high', 'medium', 'low', 'none']);
+
+function validateCreditRatings(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'credit-ratings must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const ratings = isRecord(data.ratings) ? data.ratings : null;
+  if (!ratings) {
+    issues.push(error(file, 'ratings', 'ratings map is missing'));
+    return null;
+  }
+  for (const [symbol, raw] of Object.entries(ratings)) {
+    if (!isRecord(raw)) {
+      issues.push(error(file, `ratings.${symbol}`, 'rating record must be an object'));
+      continue;
+    }
+    if (!isStr(raw.checkedAt)) {
+      issues.push(error(file, `ratings.${symbol}.checkedAt`, 'checkedAt is required'));
+    }
+    if (!isNum(raw.score) || raw.score < -1 || raw.score > 1) {
+      issues.push(error(file, `ratings.${symbol}.score`, 'score must be within -1..1'));
+    }
+    if (!Array.isArray(raw.items)) {
+      issues.push(error(file, `ratings.${symbol}.items`, 'items must be an array'));
+      continue;
+    }
+    if (raw.confidence !== undefined && !RATING_CONFIDENCE.has(String(raw.confidence))) {
+      issues.push(error(file, `ratings.${symbol}.confidence`, 'unknown confidence'));
+    }
+    for (const [i, item] of raw.items.entries()) {
+      if (!isRecord(item)) {
+        issues.push(error(file, `ratings.${symbol}.items[${i}]`, 'item must be an object'));
+        continue;
+      }
+      if (!isStr(item.agency)) issues.push(error(file, `ratings.${symbol}.items[${i}].agency`, 'agency is required'));
+      if (item.sentiment !== undefined && !RATING_SENTIMENTS.has(String(item.sentiment))) {
+        issues.push(error(file, `ratings.${symbol}.items[${i}].sentiment`, 'unknown sentiment'));
+      }
+      if (item.url !== undefined && item.url !== '' && !isHttpUrl(item.url)) {
+        issues.push(error(file, `ratings.${symbol}.items[${i}].url`, 'url must be http(s)'));
+      }
+    }
+  }
+  return Object.keys(ratings).length;
+}
+
 const QUADRANTS = new Set(['leading', 'improving', 'weakening', 'lagging']);
 
 function validateSectorAnalysis(data: unknown, file: string, issues: Issue[]): number | null {
@@ -1273,6 +1322,56 @@ function validateCorrectionBreakout(data: unknown, file: string, issues: Issue[]
   return rows.length;
 }
 
+function validateCorrectionBreakoutHistory(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'correction-breakout-history must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  if (!isNum(data.horizonSessions) || data.horizonSessions <= 0) {
+    issues.push(error(file, 'horizonSessions', 'horizonSessions must be positive'));
+  }
+  const predictions = Array.isArray(data.predictions) ? data.predictions : null;
+  if (!predictions) {
+    issues.push(error(file, 'predictions', 'predictions must be an array'));
+    return null;
+  }
+  const statuses = new Set(['pending', 'breakout', 'no_breakout', 'failed']);
+  const stages = new Set(['breakout', 'near_breakout', 'basing']);
+  for (const [index, row] of predictions.entries()) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `predictions[${index}]`, 'prediction must be an object'));
+      continue;
+    }
+    if (!isStr(row.id)) issues.push(error(file, `predictions[${index}].id`, 'id required'));
+    if (!isStr(row.symbol)) issues.push(error(file, `predictions[${index}].symbol`, 'symbol required'));
+    if (!isStr(row.predictedDate)) {
+      issues.push(error(file, `predictions[${index}].predictedDate`, 'predictedDate required'));
+    }
+    if (!isStr(row.stage) || !stages.has(row.stage)) {
+      issues.push(error(file, `predictions[${index}].stage`, 'stage must be breakout, near_breakout or basing'));
+    }
+    if (!isNum(row.confidence) || row.confidence < 0 || row.confidence > 100) {
+      issues.push(error(file, `predictions[${index}].confidence`, 'confidence must be 0-100'));
+    }
+    if (!isNum(row.price) || row.price <= 0) {
+      issues.push(error(file, `predictions[${index}].price`, 'price must be positive'));
+    }
+    const outcome = isRecord(row.outcome) ? row.outcome : null;
+    if (!outcome) {
+      issues.push(error(file, `predictions[${index}].outcome`, 'outcome required'));
+      continue;
+    }
+    if (!isStr(outcome.status) || !statuses.has(outcome.status)) {
+      issues.push(error(file, `predictions[${index}].outcome.status`, 'invalid outcome status'));
+    }
+    if (!Array.isArray(outcome.why)) {
+      issues.push(error(file, `predictions[${index}].outcome.why`, 'why must be an array'));
+    }
+  }
+  return predictions.length;
+}
+
 function validatePaperState(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'paper state must be an object'));
@@ -1356,8 +1455,10 @@ export const SPECS: Spec[] = [
   { file: 'cashflow.json', core: false, validate: validateCashflow },
   { file: 'long-term-shifts.json', core: false, validate: validateLongTermShifts },
   { file: 'correction-breakout.json', core: false, validate: validateCorrectionBreakout },
+  { file: 'correction-breakout-history.json', core: false, validate: validateCorrectionBreakoutHistory },
   { file: 'sectors.json', core: false, validate: validateSectors },
   { file: 'sector-analysis.json', core: false, validate: validateSectorAnalysis },
+  { file: 'credit-ratings.json', core: false, validate: validateCreditRatings },
   { file: 'sector-news.json', core: false, validate: validateSectorNews },
   { file: 'tech-screen.json', core: false, validate: validateTechScreen },
   { file: 'chart-events.json', core: false, validate: validateChartEvents },

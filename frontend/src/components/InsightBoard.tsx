@@ -6,6 +6,7 @@ import { loadTech } from '../lib/screenData';
 import type { TechRow } from '../lib/lenses';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { buildOverallRanking, type OverallRankRow } from '../lib/overallRanking';
+import { useCreditRatings } from '../lib/creditRatings';
 import { overallScoreLabel } from '../lib/insightScore';
 import {
   defaultSortDir,
@@ -60,6 +61,7 @@ export default function InsightBoard() {
   const universeList = useLive((s) => s.universe);
   const [techRows, setTechRows] = useState<TechRow[]>([]);
   const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(null);
+  const creditRatings = useCreditRatings();
   const [loading, setLoading] = useState(true);
   const [searchParams, setSearchParams] = useSearchParams();
   const horizonParam = searchParams.get('horizon');
@@ -119,8 +121,16 @@ export default function InsightBoard() {
   }, [universeList]);
 
   const allRows = useMemo(
-    () => buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol, marketCapBySymbol }),
-    [fundamentals, techRows, sectorAnalysis, newsBySymbol, marketCapBySymbol],
+    () =>
+      buildOverallRanking({
+        fundamentals,
+        techRows,
+        sectorAnalysis,
+        newsBySymbol,
+        creditRatings: creditRatings?.ratings ?? null,
+        marketCapBySymbol,
+      }),
+    [fundamentals, techRows, sectorAnalysis, newsBySymbol, creditRatings, marketCapBySymbol],
   );
   const capBySymbol = useMemo(() => buildCapMap(universeList), [universeList]);
 

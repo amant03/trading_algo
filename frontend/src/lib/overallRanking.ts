@@ -4,16 +4,16 @@
 // (OverallScore.tsx): technical 20, fundamental 25, credit 10, news 15,
 // guidance 10, sector trend 20, with missing inputs reweighted.
 //
-// The stock page pulls agency credit ratings live one symbol at a time; the
-// all-stock ranking uses the same balance-sheet credit fallback the gauge
-// starts with, so a full ranking does not fire a thousand API requests. The
-// stock Insights page calls the same breakdown with the same inputs so a row
-// never changes value when opened.
+// Credit uses the published agency rating artifact (scripts/ci/score-inputs.ts)
+// when one exists, falling back to the balance-sheet proxy only for unrated
+// names. The stock Insights page and the Screener ranking call the same
+// breakdown with the same inputs so a row never changes value when opened.
 
 import type { NewsArticle, StockAnalysis } from '../types';
 import { decodeEntities } from '../format';
 import type { TechRow } from './lenses';
 import type { SectorAnalysis } from './sectorAnalysis';
+import { creditFromRating, type CreditRatingRecord } from './creditRatings';
 import {
   balanceSheetCredit,
   guidanceFromAnalysis,
@@ -45,6 +45,8 @@ export interface OverallRankingInput {
   techRows: TechRow[];
   sectorAnalysis: SectorAnalysis | null;
   newsBySymbol: Record<string, NewsArticle[]>;
+  /** Published agency credit ratings keyed by uppercase symbol. */
+  creditRatings?: Record<string, CreditRatingRecord> | null;
   /** Optional rupee market-cap fallback keyed by symbol (e.g. from universe). */
   marketCapBySymbol?: Record<string, number>;
 }
@@ -55,6 +57,8 @@ export interface OverallBreakdownInput {
   techRow: TechRow | null | undefined;
   sectorAnalysis: SectorAnalysis | null;
   newsArticles: NewsArticle[];
+  /** Agency credit rating for this symbol, when one is published. */
+  creditRating?: CreditRatingRecord | null;
   /** Local chart-derived 0-100 technical score used only on a stock page
    *  when the published technical scan has no row for this symbol yet. */
   fallbackTechnicalScore?: number | null;
@@ -101,15 +105,18 @@ export function buildOverallBreakdown({
   techRow,
   sectorAnalysis,
   newsArticles,
+  creditRating,
   fallbackTechnicalScore,
 }: OverallBreakdownInput): OverallBreakdown {
   const sym = symbol.trim().toUpperCase();
   const technical = finite(techRow?.techScore) ?? finite(fallbackTechnicalScore);
   const fundamental = finite(analysis?.verdict?.score);
-  const credit = balanceSheetCredit(
-    analysis?.metrics?.debtToEquity ?? null,
-    analysis?.metrics?.currentRatio ?? null,
-  );
+  const credit =
+    creditFromRating(creditRating) ??
+    balanceSheetCredit(
+      analysis?.metrics?.debtToEquity ?? null,
+      analysis?.metrics?.currentRatio ?? null,
+    );
   const news = stableNewsTone(sym, newsArticles);
   const guidance = guidanceFromAnalysis(analysis);
   const sector = sectorDetail(sym, sectorAnalysis);
@@ -143,6 +150,7 @@ export function buildOverallRanking({
   techRows,
   sectorAnalysis,
   newsBySymbol,
+  creditRatings,
   marketCapBySymbol,
 }: OverallRankingInput): OverallRankRow[] {
   const techBySymbol = new Map<string, TechRow>();
@@ -163,6 +171,7 @@ export function buildOverallRanking({
       techRow: tech,
       sectorAnalysis,
       newsArticles: newsBySymbol[symbol] ?? [],
+      creditRating: creditRatings?.[symbol] ?? null,
     });
     if (breakdown.overall == null) continue;
 

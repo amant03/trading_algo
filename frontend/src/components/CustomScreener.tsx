@@ -6,6 +6,7 @@ import { loadTech } from '../lib/screenData';
 import type { TechRow } from '../lib/lenses';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { buildOverallRanking } from '../lib/overallRanking';
+import { useCreditRatings } from '../lib/creditRatings';
 import type { StockAnalysis } from '../types';
 import { METRIC_BY_ID, METRIC_DEFS, METRIC_GROUPS, METRICS, formatMetric, unitText } from '../lib/screenerMetrics';
 import {
@@ -400,13 +401,20 @@ export default function CustomScreener() {
 
   const techBySymbol = useMemo(() => new Map(techRows.map((row) => [row.symbol.toUpperCase(), row])), [techRows]);
 
+  const creditRatings = useCreditRatings();
   const overallBySymbol = useMemo(() => {
     const map = new Map<string, number>();
-    for (const row of buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol })) {
+    for (const row of buildOverallRanking({
+      fundamentals,
+      techRows,
+      sectorAnalysis,
+      newsBySymbol,
+      creditRatings: creditRatings?.ratings ?? null,
+    })) {
       map.set(row.symbol, row.overall);
     }
     return map;
-  }, [fundamentals, techRows, sectorAnalysis, newsBySymbol]);
+  }, [fundamentals, techRows, sectorAnalysis, newsBySymbol, creditRatings]);
 
   const rows = useMemo<Row[]>(() => {
     const list = Object.values(fundamentals).filter(Boolean) as StockAnalysis[];
