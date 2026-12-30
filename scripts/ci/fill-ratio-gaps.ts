@@ -640,7 +640,7 @@ async function main(): Promise<void> {
     (a, b) => (finite(analysis.stocks?.[b]?.marketCap) ?? 0) - (finite(analysis.stocks?.[a]?.marketCap) ?? 0),
   );
   const wantScreenerFallback = orderedMissing.slice(0, Number.isFinite(screenerCap) ? screenerCap : 1000);
-  const fallbackConcurrency = Number(process.env.RATIO_GAP_SCREENER_CONCURRENCY ?? 6);
+  const fallbackConcurrency = Number(process.env.RATIO_GAP_SCREENER_CONCURRENCY ?? 2);
   if (wantScreenerFallback.length) {
     console.log(`ratio-gaps: trying Screener consolidated fallback for ${wantScreenerFallback.length} symbols`);
     let next = 0;
@@ -648,10 +648,10 @@ async function main(): Promise<void> {
     let filled = 0;
     let consecutiveFailures = 0;
     const workers = Array.from(
-      { length: Math.max(1, Math.min(Number.isFinite(fallbackConcurrency) ? fallbackConcurrency : 6, wantScreenerFallback.length)) },
+      { length: Math.max(1, Math.min(Number.isFinite(fallbackConcurrency) ? fallbackConcurrency : 2, wantScreenerFallback.length)) },
       async () => {
         for (;;) {
-          if (consecutiveFailures >= 25) return; // Screener blocking us: stop and retry next run
+          if (consecutiveFailures >= 40) return; // Screener blocking us: stop and retry next run
           const index = next;
           next += 1;
           if (index >= wantScreenerFallback.length) return;
@@ -659,7 +659,7 @@ async function main(): Promise<void> {
           const stock = analysis.stocks?.[symbol];
           if (!stock) continue;
           try {
-            const sf = await fetchScreenerFundamentals(symbol, 8000);
+            const sf = await fetchScreenerFundamentals(symbol, 12000, true);
             if (sf && applyScreenerFallback(stock, sf)) {
               updatedSet.add(symbol);
               filled += 1;
@@ -675,7 +675,7 @@ async function main(): Promise<void> {
           if (processed % 25 === 0) {
             console.log(`ratio-gaps: Screener fallback ${processed}/${wantScreenerFallback.length} (${filled} filled)`);
           }
-          await new Promise((resolve) => setTimeout(resolve, 120));
+          await new Promise((resolve) => setTimeout(resolve, 180));
         }
       },
     );
