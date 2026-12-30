@@ -10411,3 +10411,45 @@ body .ow-change-drawer > .ow-change-empty {
   padding: 10px 12px;
   border-top: 1px solid var(--line);
 }
+
+/* Price chart header: compact controls share the symbol-title row on desktop. */
+body .advchart-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 8px 10px;
+}
+body .advchart-head > div:first-child { min-width: 0; }
+body .advchart-controls {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+body .advchart-controls .range-tabs {
+  gap: 1px;
+  padding: 1px;
+}
+body .advchart-controls .range-tabs button {
+  padding: 3px 5px;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+body .advchart-tools {
+  gap: 0;
+  padding: 1px;
+}
+body .advchart-tools button {
+  padding: 3px 5px;
+  font-size: 10px;
+  line-height: 1.2;
+}
+body .advchart-tools button.advchart-icon-btn {
+  width: 22px;
+  height: 20px;
+}
+@media (max-width: 760px) {
+  body .advchart-head { flex-wrap: wrap; }
+  body .advchart-controls { flex-wrap: wrap; justify-content: flex-start; }
+}
