@@ -3,6 +3,7 @@ import type { SectorRatioCard, StockAnalysis } from '../types';
 import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } from '../lib/ratios';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { deriveKeyRatios, type RsiSource } from '../lib/keyRatios';
+import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
 
 function num(value: number | null | undefined, digits = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -171,11 +172,13 @@ export default function QuickRatios({
 }) {
   const [ratios, setRatios] = useState<RatiosSnapshot | null>(null);
   const [ownership, setOwnership] = useState<OwnershipSnapshot | null>(null);
+  const [revenueGeo, setRevenueGeo] = useState<RevenueGeographyEntry | null>(null);
 
   useEffect(() => {
     let live = true;
     setRatios(null);
     setOwnership(null);
+    setRevenueGeo(null);
     loadRatios(symbol)
       .then((data) => {
         if (live) setRatios(data);
@@ -189,6 +192,13 @@ export default function QuickRatios({
       })
       .catch(() => {
         /* verified metrics remain as fallback */
+      });
+    loadRevenueGeography(symbol)
+      .then((entry) => {
+        if (live) setRevenueGeo(entry);
+      })
+      .catch(() => {
+        if (live) setRevenueGeo(null);
       });
     return () => {
       live = false;
@@ -310,7 +320,10 @@ export default function QuickRatios({
   }
 
   if (ctx) {
+    const revenueBasis = revenueGeo?.indiaPct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed';
     const extras: Row[] = [
+      { label: 'Revenue in India', basis: revenueBasis, value: pct(revenueGeo?.indiaPct) },
+      { label: 'Revenue Outside India', basis: revenueBasis, value: pct(revenueGeo?.outsidePct) },
       { label: 'EPS Growth', basis: ctx.epsGrowthBasis, value: signedPct(ctx.epsGrowth) },
       { label: 'Graham Number', basis: ctx.grahamBasis, value: money(ctx.grahamNumber) },
       { label: 'Debt to Equity', basis: ctx.debtToEquityBasis, value: num(ctx.debtToEquity) },
