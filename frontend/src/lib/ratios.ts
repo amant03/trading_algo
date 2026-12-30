@@ -20,6 +20,8 @@ export interface RatioCard {
   info: string | null;
   /** Finology publishes "NA" for ratios with no meaningful value. */
   na?: boolean;
+  /** Chart came from Finology's other view; suppress mixed TTM overlays. */
+  noTtm?: boolean;
 }
 
 export interface RatioEssential {

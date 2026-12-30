@@ -15,7 +15,11 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { parseFinologyRatios } from '../../frontend/api/macro.ts';
+import {
+  hasUsableFinologyCharts,
+  mergeFinologyChartFallback,
+  parseFinologyRatios,
+} from '../../frontend/api/macro.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -282,6 +286,15 @@ async function main(): Promise<void> {
       let view: 'consolidated' | 'standalone' = 'consolidated';
       let html = await fetchRatiosPage(symbol, true);
       let parsed = html ? parseFinologyRatios(html) : null;
+      if (parsed && hasUsableRatios(parsed) && !hasUsableFinologyCharts(parsed)) {
+        // Consolidated page has only a stub chart (e.g. GVT&D's single 2010
+        // point): borrow the real multi-year charts from the default page.
+        const chartHtml = await fetchRatiosPage(symbol, false);
+        const chartParsed = chartHtml ? parseFinologyRatios(chartHtml) : null;
+        if (chartParsed && hasUsableFinologyCharts(chartParsed)) {
+          parsed = mergeFinologyChartFallback(parsed, chartParsed);
+        }
+      }
       if (!parsed || !hasUsableRatios(parsed)) {
         // Some companies publish only standalone accounts; keep the real
         // standalone numbers rather than zeros, and label the view.

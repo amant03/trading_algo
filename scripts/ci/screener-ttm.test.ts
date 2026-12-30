@@ -1,5 +1,13 @@
 ﻿import assert from 'node:assert/strict';
-import { parseScreenerTtm, parseScreenerQuarterTtm, finologyCompanySlug, parseFinologyRatios, hasUsableFinologyRatios } from '../../frontend/api/macro.ts';
+import {
+  parseScreenerTtm,
+  parseScreenerQuarterTtm,
+  finologyCompanySlug,
+  parseFinologyRatios,
+  hasUsableFinologyRatios,
+  hasUsableFinologyCharts,
+  mergeFinologyChartFallback,
+} from '../../frontend/api/macro.ts';
 
 // Empty compounded-growth tables fall back to the last 4 quarters vs prior 4.
 const quarters = `
@@ -43,4 +51,30 @@ assert(parsedBroken, 'broken page still parses structurally');
 assert.equal(hasUsableFinologyRatios(parsedBroken), false, 'zero market cap placeholder page is rejected');
 // Growth cards must not use absolute chart values as percentages when labels are NA.
 assert.equal(parsedBroken.cards.find((c) => c.key === 'sales growth')?.value, null);
+// Consolidated page with a stub single-year chart falls back to the default
+// page's multi-year charts while keeping consolidated essentials.
+const stub = `
+<div id="mainContent_updAddRatios"><div class="col-6 col-md-4 compess"><small>Market Cap</small><p>₹ 99858 Cr.</p></div><div class="col-6 col-md-4 compess"><small>P/E</small><p>534.74</p></div></div>
+<div class="row ratiorow" id="ratios">
+  <div><h4>Sales Growth</h4><div class="sparkchartwrapper"><canvas data-chart_values="[4020.04]" data-chart_labels="[ 2010]"></canvas></div><div><span class="duration">1 Year</span><span class="durationvalue">NA</span></div></div>
+  <div><h4>ROE%</h4><div class="sparkchartwrapper"><canvas data-chart_values="[18.64]" data-chart_labels="[ 2010]"></canvas></div><div><span class="duration">1 Year</span><span class="durationvalue">18.64%</span></div></div>
+</div>`;
+const charts = `
+<div id="mainContent_updAddRatios"><div class="col-6 col-md-4 compess"><small>Market Cap</small><p>₹ 99858 Cr.</p></div><div class="col-6 col-md-4 compess"><small>P/E</small><p>69.49</p></div></div>
+<div class="row ratiorow" id="ratios">
+  <div><h4>Sales Growth</h4><div class="sparkchartwrapper"><canvas data-chart_values="[3065.95,2773.22,3167.91,4292.3,6206.31]" data-chart_labels="[ 2022, 2023, 2024, 2025, 2026]"></canvas></div><div><span class="duration">1 Year</span><span class="durationvalue">44.59%</span></div><div><span class="duration">3 Year</span><span class="durationvalue">30.8%</span></div><div><span class="duration">5 Year</span><span class="durationvalue">12.45%</span></div></div>
+  <div><h4>ROE%</h4><div class="sparkchartwrapper"><canvas data-chart_values="[-4.5,-0.14,15.64,40.34,55.26]" data-chart_labels="[ 2022, 2023, 2024, 2025, 2026]"></canvas></div><div><span class="duration">1 Year</span><span class="durationvalue">55.26%</span></div></div>
+</div>`;
+const stubParsed = parseFinologyRatios(stub)!;
+const chartsParsed = parseFinologyRatios(charts)!;
+assert.equal(hasUsableFinologyCharts(stubParsed), false, 'single-point stub chart is not usable');
+assert.equal(hasUsableFinologyCharts(chartsParsed), true, 'multi-year chart is usable');
+const merged = mergeFinologyChartFallback(stubParsed, chartsParsed);
+assert.equal(merged.asOf, '2026');
+const mergedSales = merged.cards.find((c) => c.key === 'sales growth')!;
+assert.equal(mergedSales.value, 44.59);
+assert.equal(mergedSales.series.length, 5);
+assert.equal(mergedSales.noTtm, true);
+assert.equal(merged.essentials.find((e) => e.key === 'p e')?.value, '534.74', 'consolidated essentials are kept');
+
 console.log('screener-ttm.test: all assertions passed');
