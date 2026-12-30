@@ -217,7 +217,7 @@ jobs:
             -o frontend/public/paper/longterm.json || echo "no long-term pattern book yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in universe.json sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json; do
+          for f in universe.json sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -548,7 +548,7 @@ jobs:
           # chart-patterns.json is deliberately NOT pre-staged here: the scan step
           # above just regenerated it, and re-downloading the published copy
           # would overwrite the fresh feed before the pattern agents read it.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json; do
+          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -760,6 +760,7 @@ jobs:
           git add frontend/public/cashflow.json 2>/dev/null || true
           git add frontend/public/long-term-shifts.json 2>/dev/null || true
           git add frontend/public/correction-breakout.json 2>/dev/null || true
+          git add frontend/public/correction-breakout-history.json 2>/dev/null || true
           git add frontend/public/concalls.json 2>/dev/null || true
           git add frontend/public/cc/ 2>/dev/null || true
           git add frontend/public/tv-rank.json 2>/dev/null || true

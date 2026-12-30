@@ -140,6 +140,9 @@ function ProfileMenu() {
               <Link to="/profile" role="menuitem" className="profile-menu-item" onClick={close}>
                 Profile
               </Link>
+              <Link to="/profile/verify-breakouts" role="menuitem" className="profile-menu-item" onClick={close}>
+                Verify breakouts
+              </Link>
               <Link to="/watchlist" role="menuitem" className="profile-menu-item" onClick={close}>
                 Watchlist
               </Link>
@@ -170,6 +173,9 @@ function ProfileMenu() {
               </div>
               <Link to="/kite-cli" role="menuitem" className="profile-menu-item" onClick={close}>
                 Kite CLI
+              </Link>
+              <Link to="/profile/verify-breakouts" role="menuitem" className="profile-menu-item" onClick={close}>
+                Verify breakouts
               </Link>
               <Link to="/login" role="menuitem" className="profile-menu-item" onClick={close}>
                 Log in

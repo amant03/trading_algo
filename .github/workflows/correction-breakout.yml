@@ -44,6 +44,12 @@ jobs:
               "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f"
           done
+          # Existing prediction history is optional: first run seeds it by
+          # replaying the deterministic model over recent sessions.
+          curl --retry 5 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/correction-breakout-history.json" \
+            -o "frontend/public/correction-breakout-history.json" \
+            || echo "no prior correction-breakout-history.json — will seed from bars"
 
       - name: Run correction breakout scan
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/correction-screener.ts
@@ -58,18 +64,20 @@ jobs:
       - name: Publish to automation-data
         run: |
           cp frontend/public/correction-breakout.json /tmp/correction-breakout.json
-          rm -f frontend/public/correction-breakout.json reports/artifact-validation.json
+          cp frontend/public/correction-breakout-history.json /tmp/correction-breakout-history.json
+          rm -f frontend/public/correction-breakout.json frontend/public/correction-breakout-history.json reports/artifact-validation.json
           git fetch --depth=1 origin automation-data
           git checkout -f -B automation-data FETCH_HEAD
           cp /tmp/correction-breakout.json frontend/public/correction-breakout.json
-          git add frontend/public/correction-breakout.json
+          cp /tmp/correction-breakout-history.json frontend/public/correction-breakout-history.json
+          git add frontend/public/correction-breakout.json frontend/public/correction-breakout-history.json
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
           if git diff --cached --quiet; then
             echo "Nothing new to publish"
             exit 0
           fi
-          git commit -m "chore(screener): refresh correction breakout feed"
+          git commit -m "chore(screener): refresh correction breakout feed + verification history"
           for attempt in 1 2 3; do
             if git push origin HEAD:automation-data; then
               exit 0

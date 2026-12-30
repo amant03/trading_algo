@@ -117,7 +117,12 @@ export default function CorrectionBreakout() {
               confidence
             </span>
           </div>
-          <span className="hint">updated {formatIstDateTime(data.generatedAt)} IST</span>
+          <span className="hint">
+            updated {formatIstDateTime(data.generatedAt)} IST ·{' '}
+            <Link to="/profile/verify-breakouts" className="hint">
+              Verify past predictions
+            </Link>
+          </span>
         </div>
         <div className="cb-summary">
           <div>
