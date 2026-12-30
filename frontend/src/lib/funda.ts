@@ -494,6 +494,7 @@ export interface ScreenerView {
   pl: ScreenerTable | null;
   bs: ScreenerTable | null;
   cf: ScreenerTable | null;
+  quarters: ScreenerTable | null;
   ratios: ScreenerTable | null;
   ranges: ScreenerRange[];
   derived: ScreenerDerived | null;
@@ -592,6 +593,8 @@ export function normRatioKey(label: string): string {
 
 export function unitFromLabel(label: string): RatioUnit {
   const k = label.toLowerCase();
+  // "Profit before tax" is an absolute rupee figure; only the tax-rate row is %.
+  if (/profit before tax|\bpbt\b/.test(k)) return 'number';
   if (/%/.test(k) || /\b(roce|roe|roa|opm|npm|margin|yield|growth|npa|casa|tax|payout|nim|car)\b/.test(k)) return 'pct';
   if (/\bdays\b/.test(k) || /conversion cycle/.test(k)) return 'days';
   if (/coverage|current ratio|quick ratio|debt to equity|peg|debt\/equity/.test(k)) return 'x';
@@ -996,6 +999,7 @@ export function parseScreenerViewFromHtml(html: string, kind: ConsolidationView)
   const pl = parseScreenerTable(html, 'profit-loss');
   const bs = parseScreenerTable(html, 'balance-sheet');
   const cf = parseScreenerTable(html, 'cash-flow');
+  const quarters = parseScreenerTable(html, 'quarters');
   const ranges = parseRanges(html);
   const derived = deriveScreener(pl, bs, ratios, snapshot);
   if (derived) {
@@ -1004,7 +1008,7 @@ export function parseScreenerViewFromHtml(html: string, kind: ConsolidationView)
     if (derived.revenueGrowth == null && salesTtm != null) derived.revenueGrowth = salesTtm;
     if (derived.earningsGrowth == null && profitTtm != null) derived.earningsGrowth = profitTtm;
   }
-  return { kind, exists: true, snapshot, pl, bs, cf, ratios, ranges, derived };
+  return { kind, exists: true, snapshot, pl, bs, cf, quarters, ratios, ranges, derived };
 }
 
 function parseScreenerView(html: string, kind: ConsolidationView): ScreenerView {
