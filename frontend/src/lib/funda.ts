@@ -1057,12 +1057,26 @@ function bankFromScreenerRows(view: ScreenerView | undefined): ScreenerBankRatio
 }
 
 /** Full Screener fundamentals — consolidated (`/consolidated/`) + standalone (bare `/company/SYM/`). */
-export async function fetchScreenerFundamentals(symbol: string, timeoutMs = 15_000): Promise<ScreenerFundamentals | null> {
+export async function fetchScreenerFundamentals(
+  symbol: string,
+  timeoutMs = 15_000,
+  consolidatedOnly = false,
+): Promise<ScreenerFundamentals | null> {
   const page = `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
-  const [consH, bareH] = await Promise.all([
-    screenerViewFetch(`${page}consolidated/`, timeoutMs),
-    screenerViewFetch(page, timeoutMs),
-  ]);
+  let consH: string | null;
+  let bareH: string | null;
+  if (consolidatedOnly) {
+    // Gap-fill runs touch hundreds of names; one request per symbol keeps
+    // Screener's rate limit happy. Fall back to the bare page unless the
+    // consolidated response has a statement section.
+    consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+    bareH = consH && /id="profit-loss"/i.test(consH) ? null : await screenerViewFetch(page, timeoutMs);
+  } else {
+    [consH, bareH] = await Promise.all([
+      screenerViewFetch(`${page}consolidated/`, timeoutMs),
+      screenerViewFetch(page, timeoutMs),
+    ]);
+  }
 
   const views: Partial<Record<ConsolidationView, ScreenerView>> = {};
   const ingest = (html: string | null, hint: ConsolidationView) => {
