@@ -771,17 +771,12 @@ export default function AdvChart({
           </defs>
           {priceTicks.map((p, k) => {
             const ty = y(p);
-            // The live-price pill sits on this axis; hide a tick it would cover.
-            const hideLabel =
-              livePrice != null && livePrice > low && livePrice < high && Math.abs(ty - y(livePrice)) < 18;
             return (
               <g key={k}>
                 <line x1={PAD_L} y1={ty} x2={w - PAD_R} y2={ty} stroke="var(--line)" strokeWidth="1" />
-                {!hideLabel && (
-                  <text x={w - 8} y={ty} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
-                    {fmt(p)}
-                  </text>
-                )}
+                <text x={w - 8} y={ty} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
+                  {fmt(p)}
+                </text>
               </g>
             );
           })}
@@ -835,16 +830,6 @@ export default function AdvChart({
                 );
               })}
             </>
-          )}
-
-          {livePrice != null && livePrice > low && livePrice < high && (
-            <g>
-              <line x1={PAD_L} x2={w - PAD_R} y1={y(livePrice)} y2={y(livePrice)} stroke="var(--amber)" strokeWidth="1" strokeDasharray="5 4" opacity="0.9" />
-              <rect x={w - PAD_R + 6} y={y(livePrice) - 9} width={PAD_R - 12} height="18" rx="4" fill="var(--amber-soft)" stroke="var(--amber)" />
-              <text x={w - 8} y={y(livePrice) + 4} textAnchor="end" fill="var(--amber)" style={{ fontSize: AXIS, fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
-                {fmt(livePrice)}
-              </text>
-            </g>
           )}
 
           {marks.map((m, n) => {
