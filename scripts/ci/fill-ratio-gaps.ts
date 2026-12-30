@@ -592,30 +592,50 @@ async function main(): Promise<void> {
   // Companies like GVT&D have blank Finology/Screener annual growth tables
   // but populated consolidated quarterly results; derive TTM growth from those.
   const screenerCap = Number(process.env.RATIO_GAP_SCREENER_FETCH ?? 1000);
-  const wantScreenerFallback = afterFinology.slice(0, Number.isFinite(screenerCap) ? screenerCap : 1000);
+  // Fix the biggest names first so a partial run still improves the screen.
+  const orderedMissing = [...afterFinology].sort(
+    (a, b) => (finite(analysis.stocks?.[b]?.marketCap) ?? 0) - (finite(analysis.stocks?.[a]?.marketCap) ?? 0),
+  );
+  const wantScreenerFallback = orderedMissing.slice(0, Number.isFinite(screenerCap) ? screenerCap : 1000);
+  const fallbackConcurrency = Number(process.env.RATIO_GAP_SCREENER_CONCURRENCY ?? 6);
   if (wantScreenerFallback.length) {
     console.log(`ratio-gaps: trying Screener consolidated fallback for ${wantScreenerFallback.length} symbols`);
     let next = 0;
-    const workers = Array.from({ length: Math.min(3, wantScreenerFallback.length) }, async () => {
-      for (;;) {
-        const index = next;
-        next += 1;
-        if (index >= wantScreenerFallback.length) return;
-        const symbol = wantScreenerFallback[index];
-        const stock = analysis.stocks?.[symbol];
-        if (!stock) continue;
-        try {
-          const sf = await fetchScreenerFundamentals(symbol);
-          if (sf && applyScreenerFallback(stock, sf)) {
-            updatedSet.add(symbol);
-            console.log(`ratio-gaps: ${symbol} growth filled from Screener consolidated quarterly`);
+    let processed = 0;
+    let filled = 0;
+    let consecutiveFailures = 0;
+    const workers = Array.from(
+      { length: Math.max(1, Math.min(Number.isFinite(fallbackConcurrency) ? fallbackConcurrency : 6, wantScreenerFallback.length)) },
+      async () => {
+        for (;;) {
+          if (consecutiveFailures >= 25) return; // Screener blocking us: stop and retry next run
+          const index = next;
+          next += 1;
+          if (index >= wantScreenerFallback.length) return;
+          const symbol = wantScreenerFallback[index];
+          const stock = analysis.stocks?.[symbol];
+          if (!stock) continue;
+          try {
+            const sf = await fetchScreenerFundamentals(symbol, 8000);
+            if (sf && applyScreenerFallback(stock, sf)) {
+              updatedSet.add(symbol);
+              filled += 1;
+              consecutiveFailures = 0;
+              console.log(`ratio-gaps: ${symbol} growth filled from Screener consolidated quarterly`);
+            } else {
+              consecutiveFailures += 1;
+            }
+          } catch {
+            consecutiveFailures += 1;
           }
-        } catch {
-          // leave in still-missing report
+          processed += 1;
+          if (processed % 25 === 0) {
+            console.log(`ratio-gaps: Screener fallback ${processed}/${wantScreenerFallback.length} (${filled} filled)`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 120));
         }
-        await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-    });
+      },
+    );
     await Promise.all(workers);
   }
   const stillMissing = auditRatioGaps(analysis);

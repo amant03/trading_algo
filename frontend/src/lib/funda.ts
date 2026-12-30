@@ -1011,11 +1011,11 @@ function parseScreenerView(html: string, kind: ConsolidationView): ScreenerView 
   return parseScreenerViewFromHtml(html, kind);
 }
 
-async function screenerViewFetch(url: string): Promise<string | null> {
+async function screenerViewFetch(url: string, timeoutMs = 15_000): Promise<string | null> {
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': SCREENER_UA, Accept: 'text/html,application/xhtml+xml' },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return null;
     return await res.text();
@@ -1057,11 +1057,11 @@ function bankFromScreenerRows(view: ScreenerView | undefined): ScreenerBankRatio
 }
 
 /** Full Screener fundamentals — consolidated (`/consolidated/`) + standalone (bare `/company/SYM/`). */
-export async function fetchScreenerFundamentals(symbol: string): Promise<ScreenerFundamentals | null> {
+export async function fetchScreenerFundamentals(symbol: string, timeoutMs = 15_000): Promise<ScreenerFundamentals | null> {
   const page = `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
   const [consH, bareH] = await Promise.all([
-    screenerViewFetch(`${page}consolidated/`),
-    screenerViewFetch(page),
+    screenerViewFetch(`${page}consolidated/`, timeoutMs),
+    screenerViewFetch(page, timeoutMs),
   ]);
 
   const views: Partial<Record<ConsolidationView, ScreenerView>> = {};
