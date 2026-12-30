@@ -603,8 +603,30 @@ export default function AdvChart({
             <button type="button" onClick={() => zoomAt(0.75)} title="Zoom in" aria-label="Zoom in">+</button>
             <button type="button" onClick={() => zoomAt(1.33)} title="Zoom out" aria-label="Zoom out">−</button>
             <button type="button" onClick={() => setWin(null)} disabled={!win} title="Show the full range" aria-label="Reset zoom">Reset</button>
-            <button type="button" onClick={toggleFullscreen} title={isFull ? 'Exit full screen' : 'Open chart full screen'} aria-label={isFull ? 'Exit full screen' : 'Full screen'}>
-              {isFull ? 'Exit' : 'Full screen'}
+            <button
+              type="button"
+              className="advchart-icon-btn"
+              onClick={toggleFullscreen}
+              title={isFull ? 'Exit full screen' : 'Open chart full screen'}
+              aria-label={isFull ? 'Exit full screen' : 'Full screen'}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                {isFull ? (
+                  <>
+                    <path d="M6 2v4H2" />
+                    <path d="M10 2v4h4" />
+                    <path d="M14 10h-4v4" />
+                    <path d="M2 10h4v4" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M2 6V2h4" />
+                    <path d="M10 2h4v4" />
+                    <path d="M14 10v4h-4" />
+                    <path d="M6 14H2v-4" />
+                  </>
+                )}
+              </svg>
             </button>
           </div>
         </div>

@@ -319,6 +319,36 @@ export default function QuickRatios({
     for (const extra of extras) mergeExtra(rows, extra);
   }
 
+  const finiteOrNull = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const finoCardValue = (pattern: RegExp): number | null =>
+    finiteOrNull(ratios?.cards.find((card) => pattern.test(card.label))?.value) ??
+    finiteOrNull(analysis?.financials?.finology?.ratios?.find((card) => pattern.test(card.label))?.value);
+  const derived = view?.derived as Record<string, unknown> | null | undefined;
+  const grossMargin =
+    finiteOrNull(m?.grossMargin) ??
+    finiteOrNull(derived?.grossMargin) ??
+    finoCardValue(/gross\s*(?:profit\s*)?margin/i);
+  const netMargin =
+    finiteOrNull(m?.netMargin) ??
+    finiteOrNull(derived?.netMargin) ??
+    finoCardValue(/net\s*(?:profit\s*)?margin|pat\s*margin|npm/i);
+  const marginRows: Row[] = [
+    {
+      label: 'Gross Profit Margin',
+      basis: grossMargin != null ? 'Latest reported' : undefined,
+      value: grossMargin != null ? `${grossMargin.toFixed(1)}%` : '—',
+    },
+    {
+      label: 'Net Profit Margin',
+      basis: netMargin != null ? 'Latest reported' : undefined,
+      value: netMargin != null ? `${netMargin.toFixed(1)}%` : '—',
+    },
+  ];
+  const ordinaryRows = rows.filter(
+    (row) => !/^(gross|net)\s+profit\s+margin$/i.test(row.label.trim()),
+  );
+
   return (
     <div className="quick-ratios">
       <div className="quick-ratios-head">
@@ -326,7 +356,16 @@ export default function QuickRatios({
         <span className="hint">TTM / latest reported · period in brackets</span>
       </div>
       <dl className="quick-ratios-grid">
-        {rows.map((row, index) => (
+        {marginRows.map((row, index) => (
+          <div key={`${row.label}-${index}`} className="qr-margin-highlight">
+            <dt>
+              {row.label}
+              {row.basis && <span className="ratio-basis"> ({row.basis})</span>}
+            </dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+        {ordinaryRows.map((row, index) => (
           <div key={`${row.label}-${index}`}>
             <dt>
               {row.label}

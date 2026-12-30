@@ -65,6 +65,13 @@ export default function OverviewScores({ symbol, analysis, headlines, technicalT
   const shortTerm = scoreReadout(breakdown.technical);
   const longTerm = scoreReadout(breakdown.fundamental);
   const graham = grahamNumberFrom(analysis.metrics);
+  const financialView = analysis.financials?.views?.[analysis.financials.defaultView];
+  const rawNetMargin =
+    typeof analysis.metrics?.netMargin === 'number' && Number.isFinite(analysis.metrics.netMargin)
+      ? analysis.metrics.netMargin
+      : financialView?.derived?.netMargin;
+  const netMargin =
+    typeof rawNetMargin === 'number' && Number.isFinite(rawNetMargin) ? rawNetMargin : null;
   const currentPrice = price != null && price > 0 ? price : analysis.price;
   const grahamNote =
     graham == null
@@ -114,14 +121,20 @@ export default function OverviewScores({ symbol, analysis, headlines, technicalT
         <b>{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
         <small>{grahamNote}</small>
       </div>
-      {techVotes && analystVotes && (
-        <div className="rating-counts overview-votes">
-          <span><b className="buy">{techVotes.buy}</b> buy</span>
-          <span><b>{techVotes.neutral}</b> neutral</span>
-          <span><b className="sell">{techVotes.sell}</b> sell</span>
-          <span>{analystVotes.covered ? `Analyst ${analystVotes.rating}` : 'No analyst coverage'}</span>
+      <div className="overview-votes-row">
+        {techVotes && analystVotes && (
+          <div className="rating-counts overview-votes">
+            <span><b className="buy">{techVotes.buy}</b> buy</span>
+            <span><b>{techVotes.neutral}</b> neutral</span>
+            <span><b className="sell">{techVotes.sell}</b> sell</span>
+            <span>{analystVotes.covered ? `Analyst ${analystVotes.rating}` : 'No analyst coverage'}</span>
+          </div>
+        )}
+        <div className="overview-net-margin" title="Net profit margin (latest reported)">
+          <span>Net profit margin</span>
+          <b>{netMargin != null ? `${netMargin.toFixed(1)}%` : '—'}</b>
         </div>
-      )}
+      </div>
       {why && (
         <ScoreWhyModal
           kind={why}
