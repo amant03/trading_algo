@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { promoterCheck, syncManagementPromoter, type MgmtAnalysis } from './management.ts';
+import { headlineMatchesCompany, promoterCheck, syncManagementPromoter, type MgmtAnalysis } from './management.ts';
 
 function sample(): MgmtAnalysis {
   return {
@@ -59,5 +59,29 @@ const fresh: MgmtAnalysis = {
   ],
 };
 assert.equal(syncManagementPromoter(fresh, 51.34), false);
+
+// BSE/NSE are exchange acronyms first: headlines about other companies paying
+// fines to the exchange must not become BSE Ltd's own legal cases.
+const bseFalsePositives = [
+  'Petronet LNG pays ₹5.42 lakh penalty to BSE and NSE for compliance breach - scanx.trade',
+  'Burnpur Cement Receives Penalty Waivers from Both NSE and BSE for Regulatory Non-Compliance',
+  'SAT Reserves Order On SpiceJet Plea Against BSE Trading Suspension',
+  'RailTel fined ₹9.77 lakh by NSE and BSE for SEBI LODR non-compliance',
+];
+for (const title of bseFalsePositives) {
+  assert.equal(headlineMatchesCompany(title, 'BSE Limited', 'BSE'), false, `not BSE Ltd: ${title}`);
+}
+const bseTruePositives = [
+  'SEBI fines BSE Ltd for regulatory breach',
+  'BSE Limited Q2 profit rises',
+  'BSE shares fall after SEBI penalty order',
+  'BSE Q3 results: profit up 20%',
+];
+for (const title of bseTruePositives) {
+  assert.equal(headlineMatchesCompany(title, 'BSE Limited', 'BSE'), true, `is BSE Ltd: ${title}`);
+}
+// Normal company token matching is unchanged.
+assert.equal(headlineMatchesCompany('SEBI penalty on Reliance Industries', 'Reliance Industries Ltd', 'RELIANCE'), true);
+assert.equal(headlineMatchesCompany('Unrelated market wrap', 'Reliance Industries Ltd', 'RELIANCE'), false);
 
 console.log('management: ok');

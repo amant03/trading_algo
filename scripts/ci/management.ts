@@ -121,8 +121,41 @@ function significantTokens(name: string, symbol: string): string[] {
   return [...new Set(tokens)];
 }
 
-async function newsCases(symbol: string, name: string): Promise<{ ok: boolean; cases: LegalCase[] }> {
+const EXCHANGE_TOKENS = /^(bse|nse)$/i;
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Does a headline actually refer to this company?
+ *
+ *  Exchange acronyms (BSE, NSE) appear in almost every listing/filing headline
+ *  about other companies ("Petronet LNG pays penalty to BSE and NSE"), so a
+ *  plain token match floods the exchange operator's own risk scan with
+ *  unrelated cases. When the only identifying token is an exchange acronym,
+ *  require the company itself to be named or clearly the subject. */
+export function headlineMatchesCompany(title: string, name: string, symbol: string): boolean {
+  const low = title.toLowerCase();
   const tokens = significantTokens(name, symbol);
+  if (!tokens.length) return false;
+  if (!tokens.every((t) => EXCHANGE_TOKENS.test(t))) {
+    return tokens.some((tok) => low.includes(tok.toLowerCase()));
+  }
+  const full = name.trim().toLowerCase();
+  const short = escapeRegex(full.replace(/\s+(limited|ltd)\.?$/i, '').trim());
+  if (!short) return false;
+  if (
+    low.includes(full) ||
+    new RegExp(`\\b${short}\\s+(?:ltd|limited)\\.?\\b`).test(low)
+  ) {
+    return true;
+  }
+  return new RegExp(
+    `\\b${short}\\s+(?:shares?|stock|results?|q[1-4]|fy\\d{2}|profit|revenue|earnings|dividend|bonus|buyback|ipo|listing|market cap|ceo|chairman|managing director|board|company)\\b`,
+  ).test(low);
+}
+
+async function newsCases(symbol: string, name: string): Promise<{ ok: boolean; cases: LegalCase[] }> {
   const queries = [
     `"${name}" (fraud OR scam OR criminal OR arrest OR FIR OR CBI OR ED OR PMLA OR money launder)`,
     `"${name}" SEBI (penalty OR ban OR barred OR order OR investigation)`,
@@ -146,7 +179,7 @@ async function newsCases(symbol: string, name: string): Promise<{ ok: boolean; c
       const title = titleM[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
       const low = title.toLowerCase();
       // skip economy-wide filler that doesn't name the company
-      if (!tokens.some((tok) => low.includes(tok.toLowerCase()))) continue;
+      if (!headlineMatchesCompany(title, name, symbol)) continue;
       if (!relevance.test(low)) continue;
       const key = low.replace(/[^a-z0-9]/g, '').slice(0, 70);
       const kind = classify(title);
