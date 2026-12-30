@@ -128,6 +128,7 @@ function main(): void {
   const finology = readJson<{ generatedAt?: string }>('finology-ratios.json');
   const sectorNews = readJson<{ generatedAt?: string }>('sector-news.json');
   const companyFacts = readJson<{ generatedAt?: string }>('company-facts.json');
+  const revenueGeography = readJson<{ generatedAt?: string }>('revenue-geography.json');
   const freshness = [
     freshnessRow('snapshot', 'Live snapshot', snapshot?.generatedAt, 43200, 'snapshot.json'),
     freshnessRow('quote', 'Latest quote stamp', snapshot?.overview?.updatedAt, 900, 'NSE quote overlay'),
@@ -148,6 +149,7 @@ function main(): void {
     freshnessRow('global', 'Global lens', readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, 129600, 'global-context.json'),
     freshnessRow('finology', 'Finology ratios', finology?.generatedAt, 691200, 'finology-ratios.json'),
     freshnessRow('companyFacts', 'Company facts', companyFacts?.generatedAt, 3024000, 'company-facts.json'),
+    freshnessRow('revenueGeography', 'Revenue geography', revenueGeography?.generatedAt, 3024000, 'revenue-geography.json'),
   ];
 
   const quotes = checkQuotes(snapshot?.instruments ?? []);

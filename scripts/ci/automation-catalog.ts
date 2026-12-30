@@ -312,6 +312,17 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     maxAgeHours: 60,
   },
   {
+    id: 'revenue-geography',
+    name: 'Revenue split: India vs outside India',
+    category: 'Scraping & data refresh',
+    workflow: 'automation.yml',
+    frequency: 'Daily full run (rotating 250/run)',
+    ui: 'Stock → Key ratios',
+    source: 'Tijori Finance public company pages (Location Wise Break-Up)',
+    artifact: 'revenue-geography.json',
+    maxAgeHours: 60,
+  },
+  {
     id: 'sector-news',
     name: 'Sector news wires (policy/regulator/sector feeds)',
     category: 'Scraping & data refresh',
