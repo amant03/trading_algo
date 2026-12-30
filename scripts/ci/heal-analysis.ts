@@ -37,7 +37,10 @@ function cleanDeep<T>(value: T): T {
 }
 
 const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
+const GROWTH_KEYS = ['growth', 'earningsGrowth', 'revenueGrowth'] as const;
+const MAX_ABS_GROWTH = 10_000;
 const quarantine: string[] = [];
+const growthQuarantine: string[] = [];
 
 /** Null impossible margins instead of publishing them. A missing value is
  *  honest; a 2920% net margin is not. Returns the keys that were quarantined. */
@@ -46,6 +49,22 @@ export function sanitizeMargins(metrics: Record<string, unknown>): string[] {
   for (const key of MARGIN_KEYS) {
     const value = metrics[key];
     if (typeof value === 'number' && Number.isFinite(value) && (value < -100 || value > 100)) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
+
+/** Null profit/sales growth artefacts above the validator's off-the-charts
+ *  rail (e.g. a one-paisa base turning into +18,631%). Carried entries keep
+ *  stale Finology spikes forever otherwise, and the nightly validator blocks
+ *  the whole publish step over them. */
+export function sanitizeGrowth(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of GROWTH_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) > MAX_ABS_GROWTH) {
       metrics[key] = null;
       removed.push(`${key}=${value}`);
     }
@@ -70,6 +89,10 @@ function metricsFromStored(e: any): Metrics | null {
       const n = Number(v);
       if ((MARGIN_KEYS as readonly string[]).includes(k) && (n < -100 || n > 100)) {
         quarantine.push(`${e.symbol}.${k}=${n}`);
+        continue;
+      }
+      if ((GROWTH_KEYS as readonly string[]).includes(k) && Math.abs(n) > MAX_ABS_GROWTH) {
+        growthQuarantine.push(`${e.symbol}.${k}=${n}`);
         continue;
       }
       (m as unknown as Record<string, unknown>)[k] = n;
@@ -119,6 +142,9 @@ async function main(): Promise<void> {
     for (const removed of sanitizeMargins(rebuilt.metrics as unknown as Record<string, unknown>)) {
       quarantine.push(`${sym}.${removed}`);
     }
+    for (const removed of sanitizeGrowth(rebuilt.metrics as unknown as Record<string, unknown>)) {
+      growthQuarantine.push(`${sym}.${removed}`);
+    }
     // buildEntry nulls management — restore the management.ts product, then
     // align its promoter check with the authoritative metrics figure.
     (rebuilt as any).management = e.management ?? null;
@@ -136,9 +162,10 @@ async function main(): Promise<void> {
   raw.generatedAt = new Date().toISOString();
   writeFileSync(ANALYSIS_FILE, JSON.stringify(raw));
   console.log(
-    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged} · management promoter checks synced ${mgmtSynced} · margins quarantined ${quarantine.length}`,
+    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged} · management promoter checks synced ${mgmtSynced} · margins quarantined ${quarantine.length} · growth quarantined ${growthQuarantine.length}`,
   );
-  if (quarantine.length) console.log(`  quarantined: ${quarantine.slice(0, 20).join(', ')}`);
+  if (quarantine.length) console.log(`  quarantined margins: ${quarantine.slice(0, 20).join(', ')}`);
+  if (growthQuarantine.length) console.log(`  quarantined growth: ${growthQuarantine.slice(0, 20).join(', ')}`);
 }
 
 const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];
