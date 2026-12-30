@@ -44,6 +44,7 @@ import {
   type ScreenerFundamentals,
 } from '../../frontend/src/lib/funda.js';
 import { sessionDailyPoints } from '../../frontend/src/lib/dailySeries.js';
+import { selectCoverageCandidates } from './coverage-batch.ts';
 
 interface Row {
   symbol: string;
@@ -232,15 +233,34 @@ async function main(): Promise<void> {
     stocks[r.symbol] = entry;
   }
 
-  // ---- 2. nightly coverage batch (market-cap order) ----------------------
-  let universe: Array<{ symbol: string; name: string; mktCap: number | null }> = [];
+  // ---- 2. nightly coverage batch (metadata-gap NSE rows, then market cap) --
+  let universe: Array<{
+    symbol: string;
+    name: string;
+    mktCap: number | null;
+    exchange: string | null;
+    series: string | null;
+  }> = [];
   if (BATCH > 0 && existsSync(UNIVERSE_FILE)) {
     try {
       const raw = JSON.parse(readFileSync(UNIVERSE_FILE, 'utf8')) as {
-        stocks?: Array<{ symbol: string; name: string; mktCap?: number | null; cap?: string | null }>;
+        stocks?: Array<{
+          symbol: string;
+          name: string;
+          mktCap?: number | null;
+          cap?: string | null;
+          exchange?: string | null;
+          series?: string | null;
+        }>;
       };
       if (Array.isArray(raw.stocks)) {
-        universe = raw.stocks.map((u) => ({ symbol: u.symbol, name: u.name, mktCap: u.mktCap ?? null }));
+        universe = raw.stocks.map((u) => ({
+          symbol: u.symbol,
+          name: u.name,
+          mktCap: u.mktCap ?? null,
+          exchange: u.exchange ?? null,
+          series: u.series ?? null,
+        }));
       }
     } catch {
       universe = [];
@@ -248,10 +268,7 @@ async function main(): Promise<void> {
   }
 
   const covered = new Set(Object.keys(stocks));
-  const candidates = universe
-    .filter((u) => u.symbol && !covered.has(u.symbol) && !dbRows.has(u.symbol))
-    .sort((a, b) => (b.mktCap ?? 0) - (a.mktCap ?? 0))
-    .slice(0, BATCH);
+  const candidates = selectCoverageCandidates(universe, covered, dbRows, BATCH);
 
   for (const u of candidates) {
     const m = emptyMetrics(u.symbol, { name: u.name });
