@@ -10234,6 +10234,29 @@ body .cb-count { margin-left: auto; }
 body .cb-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 body .cb-table { width: 100%; min-width: 1320px; border-collapse: collapse; font-size: 11px; }
 body .cb-table th { padding: 7px 8px; text-align: left; border-bottom: 1px solid var(--line); font-family: var(--font-display); font-size: 10px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+body .cb-table .cb-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+body .cb-table .cb-sort:hover,
+body .cb-table .cb-sort.is-active { color: var(--text); }
+body .cb-table .cb-sort:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+body .cb-table .cb-sort-arrow {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
 body .cb-table td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; color: var(--muted); }
 body .cb-table tbody tr:first-child td { border-top: 0; }
 body .cb-table tbody tr:hover td { background: var(--bg2); }
