@@ -4281,6 +4281,9 @@ interface RatioCard {
   info: string | null;
   /** Finology publishes "NA" for ratios with no meaningful value. */
   na?: boolean;
+  /** Chart data came from Finology's other statement view; keep TTM out so
+   *  year/period figures stay consistent with the chart. */
+  noTtm?: boolean;
 }
 
 interface RatiosBody {
@@ -4642,6 +4645,7 @@ function withScreenerTtm(cards: RatioCard[], ttm: ScreenerTtm): RatioCard[] {
     return null;
   };
   return cards.map((card) => {
+    if (card.noTtm) return { ...card, ttm: null };
     let value: number | null = null;
     if (card.key === 'sales growth') value = ttm.salesGrowth;
     else if (card.key === 'profit growth') value = ttm.profitGrowth;
@@ -4746,17 +4750,65 @@ export function hasUsableFinologyRatios(
   );
 }
 
-/** Prefer consolidated (`?mode=C`); fall back to standalone only when the
- *  consolidated page returns empty/zero rows. */
+type FinologyRatiosParsed = NonNullable<ReturnType<typeof parseFinologyRatios>>;
+type FinologyRatioCard = FinologyRatiosParsed['cards'][number];
+
+/** A card is chart-worthy when it carries a multi-year non-zero series. */
+export function hasFinologyChartData(card: FinologyRatioCard | undefined): boolean {
+  if (!card || card.series.length < 3) return false;
+  return card.series.some((point) => Number.isFinite(point.value) && point.value !== 0);
+}
+
+/** True when enough of the core ratio cards have real multi-year charts. */
+export function hasUsableFinologyCharts(parsed: FinologyRatiosParsed): boolean {
+  return ['sales growth', 'profit growth', 'roe', 'roce'].filter((key) =>
+    hasFinologyChartData(parsed.cards.find((card) => card.key === key)),
+  ).length >= 2;
+}
+
+/**
+ * Some companies' consolidated Finology page renders just a stub chart (GVT&D
+ * shows a single 2010 bar) while the default Finology company page carries the
+ * full 5-year ratio charts. Keep the consolidated essentials/values, but take
+ * missing/stub ratio charts from the fallback parse.
+ */
+export function mergeFinologyChartFallback(
+  primary: FinologyRatiosParsed,
+  fallback: FinologyRatiosParsed,
+): FinologyRatiosParsed {
+  const fallbackByKey = new Map(fallback.cards.map((card) => [card.key, card]));
+  const merged: FinologyRatioCard[] = primary.cards.map((card) => {
+    const alt = fallbackByKey.get(card.key);
+    if (!alt) return card;
+    const useAltChart = hasFinologyChartData(alt) && !hasFinologyChartData(card);
+    if (useAltChart) return { ...alt, ttm: null, noTtm: true };
+    if (card.value == null && alt.value != null && !hasFinologyChartData(alt)) {
+      return { ...card, value: alt.value, y1: card.y1 ?? alt.y1, y3: card.y3 ?? alt.y3, y5: card.y5 ?? alt.y5 };
+    }
+    return card;
+  });
+  const known = new Set(merged.map((card) => card.key));
+  for (const card of fallback.cards) {
+    if (!known.has(card.key) && card.series.length >= 2) merged.push(card);
+  }
+  const asOf =
+    fallback.asOf && (!primary.asOf || fallback.asOf > primary.asOf) ? fallback.asOf : primary.asOf;
+  return { ...primary, cards: merged, asOf };
+}
+
+/** Prefer consolidated (`?mode=C`); fall back to the default page when the
+ *  consolidated page returns empty/zero rows or stub-only ratio charts. */
 async function fetchConsolidatedFinologyRatios(
   symbol: string,
-): Promise<NonNullable<ReturnType<typeof parseFinologyRatios>> | null> {
+): Promise<FinologyRatiosParsed | null> {
   const consolidatedHtml = await fetchFinologyRatiosHtml(symbol, true);
   const consolidated = consolidatedHtml ? parseFinologyRatios(consolidatedHtml) : null;
-  if (consolidated && hasUsableFinologyRatios(consolidated)) return consolidated;
-  const standaloneHtml = await fetchFinologyRatiosHtml(symbol, false);
-  const standalone = standaloneHtml ? parseFinologyRatios(standaloneHtml) : null;
-  return standalone ?? consolidated;
+  const usable = consolidated && hasUsableFinologyRatios(consolidated) ? consolidated : null;
+  if (usable && hasUsableFinologyCharts(usable)) return usable;
+  const defaultHtml = await fetchFinologyRatiosHtml(symbol, false);
+  const fallback = defaultHtml ? parseFinologyRatios(defaultHtml) : null;
+  if (!usable) return fallback ?? consolidated;
+  return fallback ? mergeFinologyChartFallback(usable, fallback) : usable;
 }
 
 async function artifactRatios(request: Request, symbol: string): Promise<RatiosArtifactEntry | null> {

@@ -113,8 +113,8 @@ function Sparkline({ card }: { card: RatioCard }) {
 
 function RatioTile({ card, analysis }: { card: RatioCard; analysis?: StockAnalysis | null }) {
   const hasChart = card.series.length > 1;
-  const ttm = card.ttm ?? fallbackTtm(card, analysis);
-  const showTtm = ttm != null || GROWTH_KEYS.has(card.key);
+  const ttm = card.noTtm ? null : (card.ttm ?? fallbackTtm(card, analysis));
+  const showTtm = !card.noTtm && (ttm != null || GROWTH_KEYS.has(card.key));
   const missing =
     card.na ||
     (card.value == null &&

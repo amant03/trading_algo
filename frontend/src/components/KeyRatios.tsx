@@ -168,7 +168,7 @@ function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext): Tile[] {
   ];
 }
 
-type FinoCard = SectorRatioCard & { ttm?: number | null };
+type FinoCard = SectorRatioCard & { ttm?: number | null; noTtm?: boolean };
 
 export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis; tech?: RsiSource | null }) {
   const m = analysis.metrics;
@@ -201,7 +201,8 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
         y1: card.y1,
         y3: card.y3,
         y5: card.y5,
-        ttm: card.ttm ?? null,
+        ttm: card.noTtm ? null : (card.ttm ?? null),
+        noTtm: card.noTtm,
       }))
     : (fino?.ratios ?? []);
   const essential = (pattern: RegExp): string | null => {
@@ -257,7 +258,7 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
     ? finoRatios
         .filter((r) => !skipSectorLabel(r.label))
         .map((r) => {
-          const ttm = r.ttm ?? ttmForRatio(r.label);
+          const ttm = r.noTtm ? null : (r.ttm ?? ttmForRatio(r.label));
           return {
             key: tileKey(r.label),
             k: r.label.replace(/\s+/g, ' ').trim(),
