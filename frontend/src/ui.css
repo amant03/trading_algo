@@ -10218,3 +10218,69 @@ body .advchart-tools button.advchart-icon-btn {
   height: 22px;
   padding: 2px;
 }
+
+/* Overview shareholding: FII/DII change + named holders drawer below the table. */
+body .ow-change-drawer {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel2);
+  overflow: hidden;
+}
+body .ow-change-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+body .ow-change-summary-bar::-webkit-details-marker { display: none; }
+body .ow-change-summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+body .ow-change-chevron {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 11px;
+  transition: transform 0.15s ease;
+}
+body .ow-change-drawer[open] .ow-change-chevron { transform: rotate(90deg); }
+body .ow-change-summary-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body .ow-sum-pill {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+body .ow-sum-pill.up { color: var(--up); border-color: color-mix(in srgb, var(--up) 40%, var(--line)); }
+body .ow-sum-pill.down { color: var(--down); border-color: color-mix(in srgb, var(--down) 40%, var(--line)); }
+body .ow-sum-named { font-size: 10px; color: var(--dim); white-space: nowrap; }
+body .ow-change-drawer > .ow-change {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+}
+body .ow-change-drawer > .ow-change-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
