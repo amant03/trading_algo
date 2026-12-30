@@ -259,8 +259,8 @@ export default function QuickRatios({
     if (!value || value === '—' || value === '-') return;
     if (hasFino) {
       const row = existingRow(label);
-      const clean = (row?.value ?? '').replace(/,/g, '').trim();
-      const zero = /^[+-]?0(?:\.0+)?%?$/.test(clean);
+      const numeric = (row?.value ?? '').replace(/,/g, '').replace(/[^0-9.+-]/g, '');
+      const zero = /^[+-]?0(?:\.0+)?$/.test(numeric);
       const zeroIsPlaceholder = zero && /^(?:p\/e|p\/b|book value(?: \(ttm\))?|eps(?: \(ttm\))?|sales growth|profit growth|roe|roce)$/i.test(label);
       if (row && row.value && row.value !== '—' && row.value !== '-' && !zeroIsPlaceholder) return;
       if (!consolidatedAnalysis && row) return;
