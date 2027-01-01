@@ -4,7 +4,13 @@ import StockLink from './StockLink';
 import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
 import { rollupBook } from '../lib/paperBook';
-import { formatIstDateTime, istToday, resolveTodayDay } from '../lib/agentLeagueDay';
+import {
+  formatIstDateTime,
+  istToday,
+  mergeLiveToday,
+  resolveTodayDay,
+  shouldPollLiveToday,
+} from '../lib/agentLeagueDay';
 import { withKiteCliBot } from '../lib/kiteCliBot';
 import Modal from './Modal';
 
@@ -1026,18 +1032,50 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         })[0];
       if (!live) return;
       if (best) {
+        let payload = best.json;
+        let payloadStamp = best.stamp;
+        if (scope === 'today') {
+          const publishedDays = [
+            ...(payload.today ? [payload.today] : []),
+            ...payload.days,
+          ];
+          if (shouldPollLiveToday(new Date(), publishedDays)) {
+            try {
+              // No cache-buster here: Vercel's CDN caches the replay for ~30s
+              // so many viewers share one Yahoo fetch/replay.
+              const res = await fetchWithTimeout(
+                '/api/paper-live',
+                { cache: 'no-store' },
+                25_000,
+              );
+              if (res.ok) {
+                const ct = res.headers.get('content-type') ?? '';
+                if (!ct.includes('text/html')) {
+                  const liveJson = (await res.json()) as { ts: string; today: DayFile | null };
+                  if (liveJson?.today && liveJson.today.date === istToday()) {
+                    payload = mergeLiveToday(payload, liveJson);
+                    payloadStamp = Math.max(payloadStamp, Date.parse(liveJson.ts) || 0);
+                  }
+                }
+              }
+            } catch {
+              // Live replay unavailable — keep the published session.
+            }
+          }
+        }
+        if (!live) return;
         setData((prev) => {
-          if (!prev) return best.json;
+          if (!prev) return payload;
           const prevDay = prev.today?.date ?? prev.days[0]?.date ?? '';
-          const nextDay = best.json.today?.date ?? best.json.days[0]?.date ?? '';
-          if (nextDay !== prevDay) return nextDay > prevDay ? best.json : prev;
+          const nextDay = payload.today?.date ?? payload.days[0]?.date ?? '';
+          if (nextDay !== prevDay) return nextDay > prevDay ? payload : prev;
           const prevStamp = Date.parse(prev.ts) || 0;
-          return best.stamp >= prevStamp ? best.json : prev;
+          return payloadStamp >= prevStamp ? payload : prev;
         });
         setErr(null);
         setSelectedDate((prev) => {
           const today = istToday();
-          const dates = best.json.days
+          const dates = payload.days
             .map((d) => d.date)
             .filter((d) => (scope === 'today' ? d === today : d !== today))
             .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
@@ -1051,7 +1089,8 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
       }
     };
     void load();
-    const t = setInterval(load, 60_000);
+    // Today's live replay is polled faster so a fresh fill shows within ~30s.
+    const t = setInterval(load, scope === 'today' ? 30_000 : 60_000);
     return () => {
       live = false;
       clearInterval(t);
