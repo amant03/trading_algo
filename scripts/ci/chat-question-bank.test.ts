@@ -16,11 +16,16 @@ const fileForPath = (pathname: string): string | null => {
   return full;
 };
 const jsonRes = (file: string) => new Response(readFileSync(file), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const AI_HOSTS = new Set([
+  'text.pollinations.ai',
+  'openrouter.ai',
+  'api.openai.com',
+  'generativelanguage.googleapis.com',
+]);
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-  if (url.includes('pollinations.ai') || url.includes('openrouter') || url.includes('openai.com') || url.includes('generativelanguage')) {
-    return new Response('{}', { status: 503 });
-  }
+  const host = new URL(url).hostname.toLowerCase();
+  if (AI_HOSTS.has(host)) return new Response('{}', { status: 503 });
   const u = new URL(url);
   if (u.pathname === '/api/live' || u.pathname === '/api/news') return new Response('{}', { status: 404 });
   const file = fileForPath(u.pathname);
