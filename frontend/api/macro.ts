@@ -2202,6 +2202,7 @@ function ratingAction(text: string): string | null {
   if (/\bdowngrad/i.test(text)) return 'Downgraded';
   if (/\bupgrad/i.test(text)) return 'Upgraded';
   if (/\bre-?affirm/i.test(text)) return 'Reaffirmed';
+  if (/\baffirm(?:s|ed|ing)?\b/i.test(text)) return 'Affirmed';
   if (/\bassign/i.test(text)) return 'Assigned';
   if (/\bwithdraw/i.test(text)) return 'Withdrawn';
   if (/\brevis/i.test(text)) return 'Revised';
@@ -2307,6 +2308,19 @@ function ratingPageText(html: string): string {
   return decode(out).replace(/\s+/g, ' ').trim();
 }
 
+async function ratingReaderText(url: string): Promise<string> {
+  try {
+    const res = await fetch(`https://r.jina.ai/${url}`, {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/plain' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) return '';
+    return (await res.text()).replace(/\s+/g, ' ').trim();
+  } catch {
+    return '';
+  }
+}
+
 async function ratingText(url: string): Promise<string> {
   try {
     const icra = /icra\.in\/Rationale\/ShowRationaleReport\/?\?Id=(\d+)/i.exec(url);
@@ -2324,7 +2338,15 @@ async function ratingText(url: string): Promise<string> {
       const parsed = await pdfParse(buf);
       return (parsed.text ?? '').replace(/\s+/g, ' ').trim();
     }
-    return ratingPageText(await res.text());
+    let text = ratingPageText(await res.text());
+    // India Ratings (and some agency portals) render via JavaScript: the raw
+    // HTML is a 70-char shell. Read the rendered Markdown through the text
+    // proxy before treating the rationale as unreadable.
+    if (text.length < 200 || !/(?:AAA|AA[+-]?|A[+-]?|BBB[+-]?|BB[+-]?|B[+-]?|C|D)\b/.test(text)) {
+      const rendered = await ratingReaderText(url);
+      if (rendered.length > text.length) text = rendered;
+    }
+    return text;
   } catch {
     return '';
   }
@@ -3379,30 +3401,48 @@ function peersJson(body: unknown, status = 200): Response {
   });
 }
 
+// Screener renamed a few NSE tickers (ICICI Pru Life -> ICICILIFE, Maharashtra
+// Scooters -> BAJAJNIV, HEG -> HEGRAPHITE, Tata Motors -> TMCV, Novartis India
+// -> EVONILE, Shukra Pharma -> SHUKRAMED). Keep the symbol lookup working for
+// the ratings/documents readers. Keep in sync with scripts/ci/score-inputs.ts.
+const SCREENER_SYMBOL_ALIASES: Record<string, string> = {
+  ICICIPRULI: 'ICICILIFE',
+  MAHSCOOTER: 'BAJAJNIV',
+  HEG: 'HEGRAPHITE',
+  TATAMOTORS: 'TMCV',
+  NOVARTIND: 'EVONILE',
+  SHUKRAPHAR: 'SHUKRAMED',
+};
+
 async function companyHtml(symbol: string): Promise<string | null> {
-  const encoded = encodeURIComponent(symbol);
-  for (const url of [
-    `https://www.screener.in/company/${encoded}/consolidated/`,
-    `https://www.screener.in/company/${encoded}/`,
-  ]) {
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!res.ok) continue;
-      const html = await res.text();
-      // The About section and the peer table come from the same page, but
-      // either can be missing on its own. Take the page when it has either.
-      if (
-        html.includes('id="peers"') ||
-        html.includes('class="company-profile"') ||
-        html.includes('id="quarterly-shp"')
-      ) {
-        return html;
+  const key = symbol.trim().toUpperCase();
+  const alias = SCREENER_SYMBOL_ALIASES[key];
+  const candidates = alias ? [key, alias] : [key];
+  for (const candidate of candidates) {
+    const encoded = encodeURIComponent(candidate);
+    for (const url of [
+      `https://www.screener.in/company/${encoded}/consolidated/`,
+      `https://www.screener.in/company/${encoded}/`,
+    ]) {
+      try {
+        const res = await fetch(url, {
+          headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!res.ok) continue;
+        const html = await res.text();
+        // The About section and the peer table come from the same page, but
+        // either can be missing on its own. Take the page when it has either.
+        if (
+          html.includes('id="peers"') ||
+          html.includes('class="company-profile"') ||
+          html.includes('id="quarterly-shp"')
+        ) {
+          return html;
+        }
+      } catch {
+        // try the other consolidation view
       }
-    } catch {
-      // try the other consolidation view
     }
   }
   return null;

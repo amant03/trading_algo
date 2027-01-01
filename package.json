@@ -37,6 +37,7 @@
     "x-news": "tsx scripts/ci/x-news.ts",
     "institutional": "tsx scripts/ci/institutional-activity.ts",
     "audit:ratios": "tsx scripts/ci/audit-ratios.ts",
+    "score:inputs": "tsx scripts/ci/score-inputs.ts",
     "fill:ratio-gaps": "tsx scripts/ci/fill-ratio-gaps.ts",
     "screen:correction": "tsx scripts/ci/correction-screener.ts",
     "perplexity": "tsx scripts/ci/perplexity-finance.ts",
