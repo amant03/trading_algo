@@ -40,6 +40,7 @@ const BATCH = batchRaw === undefined ? 250 : Math.max(0, Number(batchRaw) || 0);
 const CONCURRENCY = Math.max(1, Number(process.env.BASIS_BACKFILL_CONCURRENCY ?? 1) || 1);
 const GAP_MS = Math.max(0, Number(process.env.BASIS_BACKFILL_GAP_MS ?? 350) || 350);
 const READER_GAP_MS = Math.max(0, Number(process.env.BASIS_BACKFILL_READER_GAP_MS ?? 3500) || 3500);
+const COOLDOWN_MS = Math.max(0, Number(process.env.BASIS_BACKFILL_COOLDOWN_MS ?? 45000) || 45000);
 const READER_ENABLED = process.env.BASIS_BACKFILL_READER !== '0';
 const ONLY = (process.env.BASIS_BACKFILL_SYMBOLS ?? '')
   .split(',')
@@ -119,6 +120,7 @@ function viewHasData(view: ReturnType<typeof parseScreenerViewFromHtml>): boolea
 class ScreenerViewFetcher {
   private readerMode = false;
   private consecutiveBlocks = 0;
+  private cooldowns = 0;
   private readerChain: Promise<void> = Promise.resolve();
 
   private paceReader(): Promise<void> {
@@ -176,13 +178,26 @@ class ScreenerViewFetcher {
 
   async fetchPage(url: string): Promise<{ html: string | null; blocked: boolean }> {
     if (!this.readerMode) {
-      const direct = await this.direct(url);
+      let direct = await this.direct(url);
       this.consecutiveBlocks = direct.html ? 0 : direct.blocked ? this.consecutiveBlocks + 1 : 0;
-      if (this.consecutiveBlocks >= 2) {
-        this.readerMode = true;
-        console.log('backfill-basis: Screener blocking direct requests; switching to HTML reader proxy');
+      if (!direct.html && direct.blocked && this.consecutiveBlocks >= 2 && this.cooldowns < 4) {
+        // Screener rate-limits after a few hundred direct requests. Cool down
+        // and keep using direct HTTP before paying the slow reader proxy.
+        this.cooldowns += 1;
+        this.consecutiveBlocks = 0;
+        console.log(
+          `backfill-basis: Screener rate-limited (cooldown ${Math.round(COOLDOWN_MS / 1000)}s, try ${this.cooldowns}/4)`,
+        );
+        await sleep(COOLDOWN_MS);
+        direct = await this.direct(url);
+        this.cooldowns = direct.html ? 0 : this.cooldowns;
+        this.consecutiveBlocks = direct.html ? 0 : this.consecutiveBlocks + 1;
       }
       if (direct.html) return direct;
+      if (this.consecutiveBlocks >= 2) {
+        this.readerMode = true;
+        console.log('backfill-basis: Screener still blocking; switching to HTML reader proxy');
+      }
     }
     if (!READER_ENABLED) return { html: null, blocked: true };
     const html = await this.reader(url);
@@ -211,6 +226,11 @@ async function main(): Promise<void> {
   const noOtherView: { symbol: string; view: ConsolidationView }[] = [];
   let next = 0;
   const fetcher = new ScreenerViewFetcher();
+  const checkpoint = () => {
+    if (!added.length) return;
+    analysis.generatedAt = new Date().toISOString();
+    writeJsonAtomic(ANALYSIS_FILE, analysis);
+  };
 
   // Shared paced work queue (keeps a single reader-chain regardless of concurrency).
   const worker = async () => {
@@ -245,6 +265,7 @@ async function main(): Promise<void> {
               if (!fin.sectorKind) fin.sectorKind = undefined;
               added.push({ symbol, view: wanted });
               console.log(`backfill-basis: ${symbol} +${wanted}`);
+              if (added.length % 40 === 0) checkpoint();
             } else {
               noOtherView.push({ symbol, view: wanted });
             }
