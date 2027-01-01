@@ -8,6 +8,8 @@ import {
 } from '../lib/ratios';
 import type { StockAnalysis } from '../types';
 import { withRatioDirection } from '../lib/ratioDirection';
+import { useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
 
 interface Props {
   symbol: string;
@@ -17,16 +19,19 @@ interface Props {
 const GROWTH_KEYS = new Set(['sales growth', 'profit growth', 'income growth']);
 
 /** Client-side TTM fallback when the ratios endpoint had no live Screener read. */
-function fallbackTtm(card: RatioCard, analysis: StockAnalysis | null | undefined): number | null {
+function fallbackTtm(
+  card: RatioCard,
+  analysis: StockAnalysis | null | undefined,
+  basisView: 'consolidated' | 'standalone',
+): number | null {
   if (!analysis) return null;
   const fin = analysis.financials;
-  // Never mix a standalone analysis (Screener only has standalone accounts)
-  // into the consolidated Finology ratio cards.
-  if (!fin?.views?.consolidated || fin.defaultView !== 'consolidated') return null;
+  const view = fin?.views?.[basisView];
+  if (!view) return null;
   const m = analysis.metrics;
-  if (card.key === 'roe') return m?.roe ?? null;
-  if (card.key === 'roce') return m?.roce ?? null;
-  const ranges = fin.views.consolidated.ranges ?? [];
+  if (card.key === 'roe') return m?.roe ?? view.snapshot?.roe ?? null;
+  if (card.key === 'roce') return m?.roce ?? view.snapshot?.roce ?? null;
+  const ranges = view.ranges ?? [];
   if (card.key === 'sales growth') return ranges.find((range) => /sales growth/i.test(range.label))?.ttm ?? null;
   if (card.key === 'profit growth') return ranges.find((range) => /profit growth/i.test(range.label))?.ttm ?? null;
   return null;
@@ -111,9 +116,17 @@ function Sparkline({ card }: { card: RatioCard }) {
   );
 }
 
-function RatioTile({ card, analysis }: { card: RatioCard; analysis?: StockAnalysis | null }) {
+function RatioTile({
+  card,
+  analysis,
+  basisView,
+}: {
+  card: RatioCard;
+  analysis?: StockAnalysis | null;
+  basisView: 'consolidated' | 'standalone';
+}) {
   const hasChart = card.series.length > 1;
-  const ttm = card.noTtm ? null : (card.ttm ?? fallbackTtm(card, analysis));
+  const ttm = card.noTtm ? null : (card.ttm ?? fallbackTtm(card, analysis, basisView));
   const showTtm = !card.noTtm && (ttm != null || GROWTH_KEYS.has(card.key));
   const missing =
     card.na ||
@@ -156,8 +169,8 @@ function RatioTile({ card, analysis }: { card: RatioCard; analysis?: StockAnalys
         </>
       ) : (
         <div className="ratio-single">
-          <b>{missing ? 'NA' : formatRatio(card.value ?? ttm, card.unit)}</b>
-          <span>{missing ? 'not reported' : card.value == null && ttm != null ? 'TTM' : 'latest'}</span>
+          <b>{missing ? 'NA' : formatRatio(ttm ?? card.value, card.unit)}</b>
+          <span>{missing ? 'not reported' : ttm != null ? 'TTM' : 'latest'}</span>
         </div>
       )}
     </article>
@@ -165,17 +178,24 @@ function RatioTile({ card, analysis }: { card: RatioCard; analysis?: StockAnalys
 }
 
 export default function RatioCharts({ symbol, analysis }: Props) {
+  const basis = useBasis();
+  const basisView: 'consolidated' | 'standalone' =
+    basis.resolution.available.length > 0
+      ? basis.view
+      : (analysis?.financials?.defaultView ?? 'consolidated');
+  const scoped = analysisForView(analysis, basisView) ?? analysis ?? null;
   const [data, setData] = useState<RatiosSnapshot | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
 
   useEffect(() => {
     let alive = true;
     setState('loading');
-    loadRatios(symbol)
+    loadRatios(symbol, basisView)
       .then((result) => {
         if (!alive) return;
-        setData(result);
-        setState(result ? 'ready' : 'missing');
+        const matches = !result?.view || result.view === basisView;
+        setData(matches ? result : null);
+        setState(result && matches ? 'ready' : 'missing');
       })
       .catch(() => {
         if (alive) setState('missing');
@@ -183,7 +203,7 @@ export default function RatioCharts({ symbol, analysis }: Props) {
     return () => {
       alive = false;
     };
-  }, [symbol]);
+  }, [symbol, basisView]);
 
   if (state === 'loading') {
     return (
@@ -207,11 +227,11 @@ export default function RatioCharts({ symbol, analysis }: Props) {
     <section className="panel ratios-panel">
       <div className="panel-title">
         <h3>Financial ratios</h3>
-        <span className="hint">{data.asOf ? `5-year trend - ${data.asOf}` : '5-year trend'}</span>
+        <span className="hint">{data.asOf ? `5-year trend - ${data.asOf}` : '5-year trend'} - {basisView}</span>
       </div>
       <div className="ratio-grid">
         {data.cards.map((card) => (
-          <RatioTile key={card.key} card={card} analysis={analysis} />
+          <RatioTile key={card.key} card={card} analysis={scoped} basisView={basisView} />
         ))}
       </div>
     </section>

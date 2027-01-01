@@ -139,10 +139,12 @@ export function filterByRange<T extends { t: number }>(points: T[], range: Ratio
 export function buildFundamentalSeries(
   analysis: StockAnalysis | null | undefined,
   priceRows: HistoryRow[],
+  basisView?: 'consolidated' | 'standalone',
 ): FundamentalSeries | null {
   const financials = analysis?.financials;
   if (!analysis || !financials) return null;
   const view: ScreenerView | undefined =
+    (basisView ? financials.views[basisView] : undefined) ??
     financials.views[financials.defaultView] ??
     Object.values(financials.views).find((v) => v?.exists);
   if (!view?.pl?.years?.length) return null;

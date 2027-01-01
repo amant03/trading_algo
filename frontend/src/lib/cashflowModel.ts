@@ -62,11 +62,14 @@ export function statementFromTable(
 }
 
 /** Fallback: the Screener cash-flow table already stored on analysis.financials. */
-export function cashflowFromAnalysis(analysis: StockAnalysis | null | undefined): CashflowStatement | null {
+export function cashflowFromAnalysis(
+  analysis: StockAnalysis | null | undefined,
+  basisView?: 'consolidated' | 'standalone',
+): CashflowStatement | null {
   const financials = analysis?.financials;
   if (!financials) return null;
   const views = financials.views ?? {};
-  const order = [financials.defaultView, ...Object.keys(views)];
+  const order = [basisView ?? financials.defaultView, ...Object.keys(views)];
   for (const key of order) {
     const view = views[key as keyof typeof views];
     const cf = view?.cf;
@@ -86,11 +89,13 @@ export function cashflowForSymbol(
   artifact: CashflowArtifact | null,
   analysis: StockAnalysis | null | undefined,
   symbol: string,
+  basisView?: 'consolidated' | 'standalone',
 ): CashflowStatement | null {
   const key = symbol.trim().toUpperCase();
   const fromArtifact = artifact?.data?.[key] ?? artifact?.data?.[symbol] ?? null;
-  if (fromArtifact && fromArtifact.rows?.length && fromArtifact.years?.length) return fromArtifact;
-  return cashflowFromAnalysis(analysis);
+  const artifactMatches = !basisView || fromArtifact?.view === basisView;
+  if (artifactMatches && fromArtifact && fromArtifact.rows?.length && fromArtifact.years?.length) return fromArtifact;
+  return cashflowFromAnalysis(analysis, basisView);
 }
 
 /** Row lookup by Screener key, falling back to label keywords. */

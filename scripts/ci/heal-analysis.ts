@@ -19,7 +19,15 @@
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
-import { emptyMetrics, buildEntry, type Metrics } from '../../frontend/src/lib/funda.js';
+import {
+  emptyMetrics,
+  buildEntry,
+  applyScreener,
+  resolveBasisView,
+  sectorBasisPolicy,
+  type Metrics,
+  type ConsolidationView,
+} from '../../frontend/src/lib/funda.js';
 import { decodeEntities } from '../../frontend/src/format.ts';
 import { syncManagementPromoter } from './management.ts';
 
@@ -128,6 +136,21 @@ async function main(): Promise<void> {
     const beforeLynch = e.screens?.lynch?.thesis ?? null;
     const m = metricsFromStored(e);
     if (!m) continue;
+    // Sector policy decides the default statement basis; recompute every
+    // displayed metric from THAT view (TTM growth, P/E, ROE, D/E ...) so the
+    // screen scores can never disagree with the ratios shown on the page.
+    const fin = e.financials;
+    if (fin?.views && Object.keys(fin.views).length) {
+      const policy = sectorBasisPolicy(
+        fin.broadSector ?? fin.sector ?? e.sector ?? null,
+        fin.industry ?? e.industry ?? null,
+        fin.sectorKind ?? null,
+      );
+      const available = (['consolidated', 'standalone'] as ConsolidationView[]).filter((view) => fin.views[view]);
+      const resolved = resolveBasisView(available, policy);
+      fin.defaultView = resolved.selected;
+      applyScreener(m, fin);
+    }
     const rebuilt = buildEntry({
       symbol: sym,
       name: e.name ?? sym,

@@ -405,7 +405,7 @@ export interface ScreenerView {
   pl: ScreenerTable | null;
   bs: ScreenerTable | null;
   cf: ScreenerTable | null;
-  quarters?: ScreenerTable | null;
+  quarters: ScreenerTable | null;
   ratios: ScreenerTable | null;
   ranges: ScreenerRange[];
   derived: ScreenerDerived | null;
@@ -434,6 +434,8 @@ export interface FinologySnapshot {
   essentials: SectorRatioCard[];
   ratios: SectorRatioCard[];
   bank: ScreenerBankRatios | null;
+  /** Statement view the Finology numbers came from. */
+  view?: ConsolidationView;
 }
 
 export interface ScreenerFundamentals {

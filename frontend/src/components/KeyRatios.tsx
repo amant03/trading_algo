@@ -5,6 +5,8 @@ import InfoTip from './InfoTip';
 import { deriveKeyRatios, type KeyRatioContext, type RsiSource } from '../lib/keyRatios';
 import { withRatioDirection } from '../lib/ratioDirection';
 import { loadRatios, type RatiosSnapshot } from '../lib/ratios';
+import { useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
 import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
 
 interface Tile {
@@ -134,9 +136,9 @@ function sectorBasis(label: string): string | undefined {
   return undefined;
 }
 
-function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext): Tile[] {
+function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext, basisView: 'consolidated' | 'standalone'): Tile[] {
   const m = analysis.metrics;
-  const view = analysis.financials?.views[analysis.financials.defaultView];
+  const view = analysis.financials?.views[basisView] ?? analysis.financials?.views[analysis.financials.defaultView];
   const d = view?.derived;
   const ranges = view?.ranges ?? [];
   const ttmOf = (pattern: RegExp): number | null => ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
@@ -172,16 +174,23 @@ function fallbackTiles(analysis: StockAnalysis, ctx: KeyRatioContext): Tile[] {
 type FinoCard = SectorRatioCard & { ttm?: number | null; noTtm?: boolean };
 
 export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis; tech?: RsiSource | null }) {
-  const m = analysis.metrics;
-  const view = analysis.financials?.views[analysis.financials.defaultView];
+  const basis = useBasis();
+  const basisView: 'consolidated' | 'standalone' =
+    basis.resolution.available.length > 0
+      ? basis.view
+      : (analysis.financials?.defaultView ?? 'consolidated');
+  const scoped = analysisForView(analysis, basisView) ?? analysis;
+  const m = scoped.metrics;
+  const view = scoped.financials?.views[basisView] ?? scoped.financials?.views[scoped.financials?.defaultView ?? 'consolidated'];
   const d = view?.derived;
-  const kind = analysis.financials?.sectorKind ?? 'generic';
-  const ctx = deriveKeyRatios(analysis, tech);
+  const kind = scoped.financials?.sectorKind ?? 'generic';
+  const ctx = deriveKeyRatios(scoped, tech, basisView);
+  const basisLabel = basisView === 'consolidated' ? 'Consolidated' : 'Standalone';
   const [liveRatios, setLiveRatios] = useState<RatiosSnapshot | null>(null);
   const [revenueGeo, setRevenueGeo] = useState<RevenueGeographyEntry | null>(null);
   useEffect(() => {
     let alive = true;
-    loadRatios(analysis.symbol)
+    loadRatios(analysis.symbol, basisView)
       .then((snapshot) => {
         if (alive) setLiveRatios(snapshot);
       })
@@ -189,7 +198,7 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
     return () => {
       alive = false;
     };
-  }, [analysis.symbol]);
+  }, [analysis.symbol, basisView]);
   useEffect(() => {
     let alive = true;
     loadRevenueGeography(analysis.symbol)
@@ -204,11 +213,12 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
     };
   }, [analysis.symbol]);
 
-  // Consolidated Finology (`?mode=C` via the ratios endpoint) is the ratio
-  // authority; the stored analysis financials are fallback only.
-  const fino = analysis.financials?.finology;
-  const finoRatios: FinoCard[] = liveRatios?.cards?.length
-    ? liveRatios.cards.map((card) => ({
+  // Finology is only used when it is on the SAME statement view as the page.
+  const liveMatches = !liveRatios?.view || liveRatios.view === basisView;
+  const live = liveMatches ? liveRatios : null;
+  const fino = scoped.financials?.finology?.view === basisView ? scoped.financials.finology : null;
+  const finoRatios: FinoCard[] = live?.cards?.length
+    ? live.cards.map((card) => ({
         key: tileKey(card.label),
         label: card.label,
         value: card.value,
@@ -221,7 +231,7 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
       }))
     : (fino?.ratios ?? []);
   const essential = (pattern: RegExp): string | null => {
-    const row = liveRatios?.essentials?.find((item) => pattern.test(tileKey(item.label)));
+    const row = live?.essentials?.find((item) => pattern.test(tileKey(item.label)));
     const value = row?.value?.trim();
     if (!value || value === '-' || value === '—') return null;
     if (!/yield/.test(pattern.source) && /^[+-]?0(?:\.0+)?%?$/.test(value.replace(/,/g, ''))) return null;
@@ -232,8 +242,7 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
     const hit = finoRatios.find((r) => tileKey(r.label) === k || r.key === k);
     return hit?.value ?? null;
   };
-  const consolidated = Boolean(analysis.financials?.views?.consolidated);
-  const ranges = consolidated ? (analysis.financials?.views?.consolidated?.ranges ?? []) : [];
+  const ranges = view?.ranges ?? [];
   const ttmOf = (pattern: RegExp): number | null => ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
   const ttmForRatio = (label: string): number | null => {
     const k = tileKey(label);
@@ -249,59 +258,79 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
   const peEssential = essential(/^p e$|^pe$|price to earning/);
   const pbEssential = essential(/^p b$|price to book/);
   const divEssential = essential(/div yield|dividend yield/);
-  const peg = n(pegCard?.value ?? null, n(m.peg, d?.peg ?? fino?.peg ?? null));
+  const peg = n(m.peg, d?.peg ?? fino?.peg ?? pegCard?.value ?? null);
   const debtToEquityFino = n(cardValue('Debt/Equity'), null);
   const core: Tile[] = [
-    { key: 'p/e', k: 'P/E', v: peEssential ?? cr1(m.pe), basis: peEssential ? 'Consolidated' : 'TTM' },
-    { key: 'p/b', k: 'P/B', v: pbEssential ?? cr1(m.pb), basis: pbEssential ? 'Consolidated' : ctx.bookValueBasis },
+    { key: 'p/e', k: 'P/E', v: m.pe != null ? cr1(m.pe) : peEssential ?? cr1(m.pe), basis: m.pe != null ? 'TTM' : peEssential ? basisLabel : 'TTM' },
+    { key: 'p/b', k: 'P/B', v: m.pb != null ? cr1(m.pb) : pbEssential ?? cr1(m.pb), basis: m.pb != null ? ctx.bookValueBasis : pbEssential ? basisLabel : ctx.bookValueBasis },
     { key: 'p/s', k: 'P/S', v: cr2(m.ps), basis: 'TTM' },
-    { key: 'peg', k: 'PEG', v: cr2(peg), basis: pegCard ? 'Consolidated' : 'TTM P/E ÷ growth' },
-    { key: 'div yld', k: 'Div Yld', v: divEssential ?? pctVal(m.dividendYield, 2), basis: divEssential ? 'Consolidated' : 'TTM' },
+    { key: 'peg', k: 'PEG', v: cr2(peg), basis: m.peg != null ? 'TTM P/E / growth' : pegCard ? basisLabel : 'TTM P/E / growth' },
+    { key: 'div yld', k: 'Div Yld', v: m.dividendYield != null ? pctVal(m.dividendYield, 2) : divEssential ?? pctVal(m.dividendYield, 2), basis: m.dividendYield != null ? 'TTM' : divEssential ? basisLabel : 'TTM' },
     { key: 'mkt cap', k: 'Mkt Cap', v: analysis.marketCap ? fmtCompact(analysis.marketCap) : (largeCap ? essential(/market cap/) ?? '—' : '—'), basis: 'Current' },
     {
       key: 'rev india',
-      k: 'Revenue – India',
+      k: 'Revenue - India',
       v: pctVal(revenueGeo?.indiaPct, 1),
       basis: revenueGeo?.indiaPct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed',
-      info: 'Share of revenue earned in India from the latest geographic segment disclosure (Ind AS 108), as compiled from the company’s filings by Tijori Finance. Missing where the company does not disclose an India split.',
+      info: 'Share of revenue earned in India from the latest geographic segment disclosure (Ind AS 108). Missing where the company does not disclose an India split.',
     },
     {
       key: 'rev outside',
-      k: 'Revenue – Outside India',
+      k: 'Revenue - Outside India',
       v: pctVal(revenueGeo?.outsidePct, 1),
       basis: revenueGeo?.outsidePct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed',
-      info: 'Share of revenue earned outside India from the latest geographic segment disclosure (Ind AS 108), as compiled from the company’s filings by Tijori Finance. Missing where the company does not disclose an India split.',
+      info: 'Share of revenue earned outside India from the latest geographic segment disclosure (Ind AS 108). Missing where the company does not disclose an India split.',
     },
     { key: 'eps growth', k: 'EPS Growth', v: signedPct(ctx.epsGrowth), basis: ctx.epsGrowthBasis },
     { key: 'graham number', k: 'Graham Number', v: money(ctx.grahamNumber), basis: ctx.grahamBasis },
     {
       key: 'debt to equity',
       k: 'Debt to Equity',
-      v: cr2(n(debtToEquityFino, ctx.debtToEquity)),
-      basis: debtToEquityFino != null ? 'Consolidated' : ctx.debtToEquityBasis,
+      v: cr2(n(ctx.debtToEquity, debtToEquityFino)),
+      basis: ctx.debtToEquity != null ? ctx.debtToEquityBasis : debtToEquityFino != null ? basisLabel : ctx.debtToEquityBasis,
     },
     { key: 'rsi', k: 'RSI', v: cr1(ctx.rsi14), basis: ctx.rsiBasis },
   ];
 
+  const canonicalFor = (label: string): number | null => {
+    const k = tileKey(label);
+    if (/sales growth|revenue growth/.test(k)) return m.revenueGrowth;
+    if (/profit growth|earnings growth/.test(k)) return m.earningsGrowth;
+    if (/^roe\b|return on equity/.test(k)) return m.roe;
+    if (/^roce\b|return on capital/.test(k)) return m.roce;
+    if (/^roa\b|return on assets/.test(k)) return m.roa;
+    if (/net margin|^npm\b|pat margin/.test(k)) return m.netMargin;
+    if (/operating margin|^opm\b/.test(k)) return m.operatingMargin;
+    if (/^eps\b|earnings per share/.test(k)) return m.eps;
+    if (/book value/.test(k)) return m.bookValue;
+    if (/dividend yield|div yield/.test(k)) return m.dividendYield;
+    if (/debt.*equity|debt equity/.test(k)) return ctx.debtToEquity;
+    if (/interest cover/.test(k)) return d?.interestCoverage ?? null;
+    if (/current ratio/.test(k)) return m.currentRatio;
+    if (/quick ratio/.test(k)) return m.quickRatio;
+    return null;
+  };
   const sector: Tile[] = (finoRatios.length
     ? finoRatios
         .filter((r) => !skipSectorLabel(r.label))
         .map((r) => {
           const ttm = r.noTtm ? null : (r.ttm ?? ttmForRatio(r.label));
+          const canonical = canonicalFor(r.label);
+          const value = canonical ?? r.value ?? ttm;
           return {
             key: tileKey(r.label),
             k: r.label.replace(/\s+/g, ' ').trim(),
-            v: fmtUnit(r.value ?? ttm, r.unit),
-            basis: r.value != null ? 'Consolidated' : ttm != null ? 'TTM' : sectorBasis(r.label),
+            v: fmtUnit(value, r.unit),
+            basis: canonical != null ? (ttmForRatio(r.label) != null ? 'TTM' : 'Latest') : r.value != null ? basisLabel : ttm != null ? 'TTM' : sectorBasis(r.label),
             sub: periods(r, ttm),
           };
         })
-    : fallbackTiles(analysis, ctx)
+    : fallbackTiles(scoped, ctx, basisView)
   ).filter((tile) => !core.some((item) => item.key === tile.key));
 
   const extras: Tile[] = [];
   if (kind === 'bank' || kind === 'nbfc') {
-    const b = analysis.financials?.bank ?? fino?.bank;
+    const b = scoped.financials?.bank ?? fino?.bank;
     if (b?.grossNpa != null && !sector.some((t) => /gross npa/i.test(t.k))) {
       extras.push({ key: 'gross npa', k: 'Gross NPA', v: `${cr2(b.grossNpa)}%`, basis: 'Latest quarter' });
     }

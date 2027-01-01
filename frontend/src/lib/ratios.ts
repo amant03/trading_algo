@@ -37,6 +37,8 @@ export interface RatiosSnapshot {
   essentials: RatioEssential[];
   fetchedAt: string;
   source: 'live' | 'artifact';
+  /** Statement view these Finology cards came from. */
+  view?: 'consolidated' | 'standalone';
 }
 
 const TTL_MS = 30 * 60 * 1000;
@@ -45,9 +47,12 @@ const inflight = new Map<string, Promise<RatiosSnapshot | null>>();
 
 /** One live ratio payload per symbol. The server caches the scrape for six
  *  hours and falls back to the nightly artifact, so this stays cheap. */
-export function loadRatios(symbol: string): Promise<RatiosSnapshot | null> {
-  const key = symbol.trim().toUpperCase();
-  if (!key) return Promise.resolve(null);
+export function loadRatios(
+  symbol: string,
+  view: 'consolidated' | 'standalone' = 'consolidated',
+): Promise<RatiosSnapshot | null> {
+  const key = `${symbol.trim().toUpperCase()}:${view}`;
+  if (!symbol.trim()) return Promise.resolve(null);
 
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.data);
@@ -55,7 +60,7 @@ export function loadRatios(symbol: string): Promise<RatiosSnapshot | null> {
   const pending = inflight.get(key);
   if (pending) return pending;
 
-  const task = fetch(`/api/macro?ratios=${encodeURIComponent(key)}`, {
+  const task = fetch(`/api/macro?ratios=${encodeURIComponent(symbol.trim().toUpperCase())}&view=${view}`, {
     headers: { Accept: 'application/json' },
   })
     .then(async (res) => (res.ok ? ((await res.json()) as unknown) : null))

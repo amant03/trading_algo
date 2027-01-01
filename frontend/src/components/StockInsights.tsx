@@ -9,6 +9,8 @@ import { pickBestMatch, useSymbolPatterns } from '../lib/chartPatterns';
 import CreditRatingGauge from './CreditRatingGauge';
 import OverallScore from './OverallScore';
 import { useInsightScores } from '../lib/useInsightScores';
+import { useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -94,12 +96,21 @@ function actionOf(tech: TechnicalRating, analyst: AnalystRating, analysis: Stock
 export default function StockInsights({
   symbol,
   companyName,
-  analysis,
+  analysis: rawAnalysis,
   snapshot,
   tech,
   headlines,
   onOpenTab,
 }: Props) {
+  const basis = useBasis();
+  const basisView =
+    basis.resolution.available.length > 0
+      ? basis.view
+      : (rawAnalysis?.financials?.defaultView ?? 'consolidated');
+  const analysis = useMemo(
+    () => (rawAnalysis ? analysisForView(rawAnalysis, basisView) ?? rawAnalysis : rawAnalysis),
+    [rawAnalysis, basisView],
+  );
   const fallbackTech = useMemo(() => {
     if (!tech) return null;
     const local = technicalRating(tech);

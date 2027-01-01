@@ -18,6 +18,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncManagementPromoter, type MgmtAnalysis } from './management.ts';
+import { applyScreener, buildEntry, emptyMetrics, type ScreenerFundamentals } from '../../frontend/src/lib/funda.ts';
 
 interface Ratios {
   pe: number | null;
@@ -43,10 +44,17 @@ interface ShareArtifact {
 
 interface Stock {
   symbol?: string;
+  name?: string | null;
+  sector?: string | null;
+  industry?: string | null;
   price?: number | null;
+  marketCap?: number | null;
   metrics?: Record<string, number | null>;
+  screens?: unknown;
+  verdict?: Record<string, unknown>;
   opinion?: { risks?: string[] };
   management?: MgmtAnalysis | null;
+  financials?: ScreenerFundamentals | null;
   screener?: { asOf: string; source: string };
 }
 
@@ -101,6 +109,49 @@ function syncPromoterRisk(stock: Stock, promoter: number | null | undefined): bo
   return true;
 }
 
+/** Recompute screens, verdict and opinion after a ratio update so the
+ *  displayed ratios and the model score always come from the same numbers. */
+function rebuildModel(stock: Stock, symbol: string): void {
+  const price = Number(stock.price ?? 0);
+  if (!(price > 0)) return;
+  const m = emptyMetrics(symbol, {
+    name: stock.name ?? symbol,
+    sector: stock.sector ?? null,
+    industry: stock.industry ?? null,
+    price,
+  });
+  for (const [key, value] of Object.entries(stock.metrics ?? {})) {
+    if (value != null && Number.isFinite(Number(value))) {
+      (m as unknown as Record<string, unknown>)[key] = Number(value);
+    }
+  }
+  m.price = price;
+  m.marketCap = stock.marketCap ?? m.marketCap;
+  const verdict = (stock.verdict ?? {}) as Record<string, unknown>;
+  for (const key of ['targetLow', 'targetMean', 'targetHigh', 'analysts'] as const) {
+    const value = verdict[key];
+    if (value != null && Number.isFinite(Number(value))) (m as unknown as Record<string, unknown>)[key] = Number(value);
+  }
+  if (stock.financials) applyScreener(m, stock.financials);
+  const rebuilt = buildEntry({
+    symbol,
+    name: stock.name ?? symbol,
+    m,
+    price,
+    financials: stock.financials ?? null,
+  });
+  // Keep the authoritative holding precision (e.g. 46.84%) that the
+  // shareholding pattern stores; buildEntry rounds it to a whole percent.
+  stock.metrics = {
+    ...rebuilt.metrics,
+    promoterHolding: stock.metrics?.promoterHolding ?? rebuilt.metrics.promoterHolding,
+    fiiHolding: stock.metrics?.fiiHolding ?? rebuilt.metrics.fiiHolding,
+  };
+  stock.screens = rebuilt.screens;
+  stock.verdict = { ...(stock.verdict ?? {}), ...rebuilt.verdict };
+  stock.opinion = rebuilt.opinion;
+}
+
 export function applyScreenerRatios(
   analysis: Analysis,
   shareholding: ShareArtifact,
@@ -113,6 +164,7 @@ export function applyScreenerRatios(
     if (!stock) continue;
     const metrics = (stock.metrics ??= {});
     let touched = false;
+    let ratiosTouched = false;
 
     // Promoter/FII from the shareholding pattern itself. The quote feed's
     // insiders/institutions proxy is 0 or missing for many names (Lupin:
@@ -127,25 +179,61 @@ export function applyScreenerRatios(
       touched = syncManagementPromoter(stock.management, metrics.promoterHolding ?? null) || touched;
     }
 
-    if (row.ratios) {
-      touched = setIfNumber(metrics, 'pe', row.ratios.pe) || touched;
-      touched = setIfNumber(metrics, 'roe', row.ratios.roe) || touched;
-      touched = setIfNumber(metrics, 'roce', row.ratios.roce) || touched;
-      touched = setIfNumber(metrics, 'bookValue', row.ratios.bookValue) || touched;
-      touched = setIfNumber(metrics, 'dividendYield', row.ratios.dividendYield) || touched;
-      touched = setIfNumber(metrics, 'fiftyTwoWeekHigh', row.ratios.high) || touched;
-      touched = setIfNumber(metrics, 'fiftyTwoWeekLow', row.ratios.low) || touched;
-
+    const fin = stock.financials;
+    const view = fin?.views?.[fin.defaultView ?? 'consolidated'];
+    const snap = view?.snapshot;
+    // The shareholding page is always Screener's consolidated page. On a
+    // standalone-default stock (banks/NBFCs/AMCs) those consolidated ratios
+    // must not overwrite the standalone model; use the selected view's own
+    // Screener snapshot instead.
+    const ratioSource: Record<string, number | null> | undefined =
+      fin?.defaultView === 'standalone' && snap
+        ? (snap as unknown as Record<string, number | null>)
+        : ((row.ratios ?? snap) as unknown as Record<string, number | null> | undefined);
+    if (ratioSource) {
+      const ratioBefore = JSON.stringify([
+        metrics.pe,
+        metrics.roe,
+        metrics.roce,
+        metrics.bookValue,
+        metrics.dividendYield,
+        metrics.fiftyTwoWeekHigh,
+        metrics.fiftyTwoWeekLow,
+        metrics.pb,
+      ]);
+      touched = setIfNumber(metrics, 'pe', ratioSource.pe) || touched;
+      touched = setIfNumber(metrics, 'roe', ratioSource.roe) || touched;
+      touched = setIfNumber(metrics, 'roce', ratioSource.roce) || touched;
+      touched = setIfNumber(metrics, 'bookValue', ratioSource.bookValue) || touched;
+      touched = setIfNumber(metrics, 'dividendYield', ratioSource.dividendYield) || touched;
+      touched = setIfNumber(metrics, 'fiftyTwoWeekHigh', ratioSource.high) || touched;
+      touched = setIfNumber(metrics, 'fiftyTwoWeekLow', ratioSource.low) || touched;
       const price = stock.price;
-      const bookValue = row.ratios.bookValue;
+      const bookValue = ratioSource.bookValue;
       if (price != null && price > 0 && bookValue != null && bookValue > 0) {
         metrics.pb = Math.round((price / bookValue) * 100) / 100;
         touched = true;
+      } else if ('pb' in ratioSource) {
+        touched = setIfNumber(metrics, 'pb', ratioSource.pb) || touched;
       }
+      ratiosTouched =
+        JSON.stringify([
+          metrics.pe,
+          metrics.roe,
+          metrics.roce,
+          metrics.bookValue,
+          metrics.dividendYield,
+          metrics.fiftyTwoWeekHigh,
+          metrics.fiftyTwoWeekLow,
+          metrics.pb,
+        ]) !== ratioBefore;
     }
 
     if (touched) {
       stock.screener = { asOf: row.asOf ?? '', source };
+      // Rebuild the model only when a ratio moved; holdings-only updates must
+      // keep the existing thesis/opinion wording (promoter line is synced above).
+      if (ratiosTouched) rebuildModel(stock, symbol);
       updated += 1;
       symbols.push(symbol);
     }

@@ -54,6 +54,9 @@ jobs:
           RATIO_GAP_CONCURRENCY: '2'
           RATIO_GAP_SCREENER_FETCH: '1200'
 
+      - name: Audit statement basis consistency (heal)
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-basis.ts --fix
+
       - name: Validate artifacts
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
 
@@ -63,6 +66,8 @@ jobs:
           cp frontend/public/finology-ratios.json /tmp/finology-ratios.json
           cp reports/ratio-gaps.md /tmp/ratio-gaps.md
           cp reports/ratio-gaps.json /tmp/ratio-gaps.json
+          cp reports/basis-audit.md /tmp/basis-audit.md
+          cp reports/basis-audit.json /tmp/basis-audit.json
           rm -f frontend/public/analysis.json frontend/public/finology-ratios.json
           rm -f reports/artifact-validation.json
           git fetch --depth=1 origin automation-data
@@ -72,7 +77,9 @@ jobs:
           mkdir -p reports
           cp /tmp/ratio-gaps.md reports/ratio-gaps.md
           cp /tmp/ratio-gaps.json reports/ratio-gaps.json
-          git add frontend/public/analysis.json frontend/public/finology-ratios.json reports/ratio-gaps.md reports/ratio-gaps.json
+          cp /tmp/basis-audit.md reports/basis-audit.md
+          cp /tmp/basis-audit.json reports/basis-audit.json
+          git add frontend/public/analysis.json frontend/public/finology-ratios.json reports/ratio-gaps.md reports/ratio-gaps.json reports/basis-audit.md reports/basis-audit.json
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
           if git diff --cached --quiet; then

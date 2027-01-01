@@ -403,6 +403,90 @@ export type ConsolidationView = 'consolidated' | 'standalone';
 export type RatioUnit = 'pct' | 'days' | 'x' | 'cr' | 'rs' | 'number';
 export type SectorKind = 'bank' | 'nbfc' | 'insurance' | 'realty' | 'amc' | 'generic';
 
+export interface SectorBasisPolicy {
+  /** Preferred statement basis for this sector when both views are published. */
+  view: ConsolidationView;
+  /** Short sector group name for the UI notice. */
+  group: string;
+  /** Plain-English reason shown next to the toggle. */
+  reason: string;
+}
+
+/**
+ * Sector default for reading accounts. Consolidated is the default for groups
+ * with subsidiaries (IT, pharma, FMCG, auto, cement, metals, telecom, realty,
+ * utilities, capital goods) because valuation multiples (P/E, P/B, EV/EBITDA)
+ * only describe the economic group on consolidated accounts. Lenders and asset
+ * managers are the exceptions: bank/NBFC analysts value the regulated lending
+ * entity on standalone accounts (RBI ratios, standalone book value) and add
+ * subsidiaries separately, and AMC economics sit in the management company.
+ */
+export function sectorBasisPolicy(
+  sector: string | null | undefined,
+  industry: string | null | undefined,
+  sectorKind?: SectorKind | null,
+): SectorBasisPolicy {
+  const text = `${sector ?? ''} ${industry ?? ''}`.toLowerCase();
+  const kind = sectorKind ?? sectorKindOf(sector ?? null, industry ?? null);
+  if (kind === 'bank' || /\bbanks?\b|banking/.test(text)) {
+    return {
+      view: 'standalone',
+      group: 'Banks',
+      reason:
+        'Bank analysts value the regulated lending entity on standalone accounts (RBI capital, NPA and book-value ratios), then add subsidiaries separately. Consolidated accounts mix insurance and AMC arms into the bank multiples.',
+    };
+  }
+  if (kind === 'nbfc' || /\bnbfc\b|housing finance|non.?banking/.test(text)) {
+    return {
+      view: 'standalone',
+      group: 'NBFCs and housing finance',
+      reason:
+        'NBFC analysts value the regulated lending entity on standalone accounts (RBI capital and asset-quality ratios), then add subsidiaries and joint ventures separately. Consolidated accounts blend other group businesses into the lender.',
+    };
+  }
+  if (kind === 'amc' || /asset management|mutual fund|\bamc\b/.test(text)) {
+    return {
+      view: 'standalone',
+      group: 'Asset management',
+      reason:
+        'Asset-management economics (fees and AUM) sit in the management company; consolidated accounts add minor subsidiaries that can distort the core fee margin.',
+    };
+  }
+  if (kind === 'insurance' || /\binsurance\b/.test(text)) {
+    return {
+      view: 'consolidated',
+      group: 'Insurance',
+      reason:
+        'Insurance groups report subsidiaries and other group entities alongside the insurer; consolidated accounts show the group position, while standalone shows the regulated insurer alone.',
+    };
+  }
+  if (kind === 'realty' || /real estate|realty|construction|developer/.test(text)) {
+    return {
+      view: 'consolidated',
+      group: 'Real estate and construction',
+      reason:
+        'Real-estate and construction groups hold projects and debt in subsidiaries, SPVs and joint ventures. Consolidated accounts capture the group leverage and project pipeline that standalone accounts hide.',
+    };
+  }
+  return {
+    view: 'consolidated',
+    group: sector?.trim() || 'This sector',
+    reason:
+      'Consolidated accounts are the standard for valuing a listed group: they include subsidiaries, remove inter-company transactions and show the earnings and debt that the market price actually owns.',
+  };
+}
+
+/** Choose the sector-preferred view, falling back to the only view available. */
+export function resolveBasisView(
+  available: ConsolidationView[],
+  policy: SectorBasisPolicy,
+): { preferred: ConsolidationView; selected: ConsolidationView; fallbackUsed: boolean } {
+  const has = (view: ConsolidationView) => available.includes(view);
+  const preferred = policy.view;
+  const selected = has(preferred) ? preferred : has('consolidated') ? 'consolidated' : 'standalone';
+  return { preferred, selected, fallbackUsed: selected !== preferred };
+}
+
 /** PEG = P/E ÷ earnings-growth %. Screener does not publish a PEG field — we derive it from their PE + profit growth. */
 export function pegFromPeAndGrowth(pe: number | null | undefined, growthPct: number | null | undefined): number | null {
   if (pe == null || !Number.isFinite(pe) || pe <= 0) return null;
@@ -484,7 +568,7 @@ export interface ScreenerSnapshot {
   faceValue: number | null;
   high: number | null;
   low: number | null;
-  peg: number | null;
+  peg?: number | null;
 }
 
 export interface ScreenerView {
@@ -534,11 +618,11 @@ export interface ScreenerFundamentals {
   broadSector: string | null;
   sector: string | null;
   industry: string | null;
-  sectorKind: SectorKind;
+  sectorKind?: SectorKind;
   defaultView: ConsolidationView;
   views: Partial<Record<ConsolidationView, ScreenerView>>;
   bank: ScreenerBankRatios | null;
-  finology: FinologySnapshot | null;
+  finology?: FinologySnapshot | null;
 }
 
 const deEnt = (s: string): string => decodeEntities(s);
@@ -1106,8 +1190,10 @@ export async function fetchScreenerFundamentals(
     decodeLabel(
       src.match(/<span class="min-width-0 overflow-wrap-anywhere">([\s\S]*?)<\/span>/)?.[1] ?? '',
     ) || null;
-  const defaultView: ConsolidationView = views.consolidated ? 'consolidated' : 'standalone';
   const kind = sectorKindOf([broad, sector, industry, brand].filter(Boolean).join(' '), null);
+  const policy = sectorBasisPolicy(broad ?? sector, industry, kind);
+  const available = (['consolidated', 'standalone'] as ConsolidationView[]).filter((view) => views[view]);
+  const defaultView: ConsolidationView = resolveBasisView(available, policy).selected;
 
   return {
     symbol,
@@ -1300,83 +1386,141 @@ async function fetchFinologyHtml(symbol: string, consolidated: boolean): Promise
   }
 }
 
-/** Finology numbers are consolidated (`?mode=C`) whenever the company files
- *  consolidated accounts; an empty consolidated page falls back to standalone. */
-export async function fetchFinologySnapshot(symbol: string): Promise<FinologySnapshot | null> {
-  const consolidatedHtml = await fetchFinologyHtml(symbol, true);
-  const consolidated = consolidatedHtml ? { ...parseFinologyHtml(consolidatedHtml), view: 'consolidated' as const } : null;
-  if (finologyUsable(consolidated)) return consolidated;
-  const standaloneHtml = await fetchFinologyHtml(symbol, false);
-  const standalone = standaloneHtml ? { ...parseFinologyHtml(standaloneHtml), view: 'standalone' as const } : null;
-  return finologyUsable(standalone) ? standalone : (standalone ?? consolidated);
+/** Finology numbers follow the requested statement view first. A missing /
+ *  empty page falls back to the other view, but the returned snapshot is
+ *  always labelled with the view it actually came from so callers can refuse
+ *  to mix a consolidated Finology card into a standalone model. */
+export async function fetchFinologySnapshot(
+  symbol: string,
+  preferredView: ConsolidationView = 'consolidated',
+): Promise<FinologySnapshot | null> {
+  const order: ConsolidationView[] =
+    preferredView === 'standalone' ? ['standalone', 'consolidated'] : ['consolidated', 'standalone'];
+  for (const view of order) {
+    const html = await fetchFinologyHtml(symbol, view === 'consolidated');
+    const parsed = html ? { ...parseFinologyHtml(html), view } : null;
+    if (finologyUsable(parsed)) return parsed;
+    if (view === order[order.length - 1]) return parsed ?? null;
+  }
+  return null;
 }
 
 /** Pull quarterly Gross NPA / Net NPA / ROA / NPM for a bank from Finology. */
-export async function fetchFinologyBankRatios(symbol: string): Promise<ScreenerBankRatios | null> {
-  const snap = await fetchFinologySnapshot(symbol);
+export async function fetchFinologyBankRatios(
+  symbol: string,
+  preferredView: ConsolidationView = 'standalone',
+): Promise<ScreenerBankRatios | null> {
+  const snap = await fetchFinologySnapshot(symbol, preferredView);
   return snap?.bank ?? null;
 }
 
 /** Best-effort full fundamentals (Screener + Finology sector ratios). */
 export async function fetchRealFundamentals(symbol: string): Promise<ScreenerFundamentals | null> {
-  const [sf, fino] = await Promise.all([fetchScreenerFundamentals(symbol), fetchFinologySnapshot(symbol)]);
+  const sf = await fetchScreenerFundamentals(symbol);
   if (!sf) return null;
-  if (fino) {
+  const fino = await fetchFinologySnapshot(symbol, sf.defaultView);
+  if (fino && fino.view === sf.defaultView) {
     sf.finology = fino;
-    if (fino.bank && (sf.sectorKind === 'bank' || sf.sectorKind === 'nbfc')) sf.bank = fino.bank;
+    if (fino.bank && (sf.sectorKind === 'bank' || sf.sectorKind === 'nbfc')) {
+      sf.bank = fino.bank;
+    }
   }
   return sf;
 }
 
-/** Fill legacy Metrics with Screener values. Top-strip (current TTM) wins over reconstructed annuals. */
+/** Canonical trailing growth from Screener's ranges table. The UI labels this
+ *  row "TTM", so the model must use the same number; the annual derived YoY is
+ *  only a fallback when Screener does not publish a TTM row. */
+export function viewGrowth(view: ScreenerView | null | undefined): {
+  revenueGrowth: number | null;
+  earningsGrowth: number | null;
+} {
+  if (!view) return { revenueGrowth: null, earningsGrowth: null };
+  const ttm = (pattern: RegExp): number | null => {
+    const hit = (view.ranges ?? []).find((range) => pattern.test(range.label));
+    const value = hit?.ttm;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  };
+  return {
+    revenueGrowth: ttm(/sales growth/i) ?? view.derived?.revenueGrowth ?? null,
+    earningsGrowth: ttm(/profit growth/i) ?? view.derived?.earningsGrowth ?? null,
+  };
+}
+
+/** Build the Metrics blob for ONE statement view. Basis-independent market
+ *  fields (price, beta, 52-week range, holdings, targets) come from the base
+ *  metrics; every company fundamental is replaced by the selected view so a
+ *  standalone model can never borrow a consolidated ratio (or vice versa). */
+export function metricsFromScreenerView(base: Metrics, view: ScreenerView | null | undefined): Metrics {
+  if (!view) return { ...base };
+  const s = view.snapshot;
+  const d = view.derived;
+  const price = base.price > 0 ? base.price : (s.price ?? 0);
+  const growth = viewGrowth(view);
+  const eps = d?.eps ?? null;
+  const bookValue = s.bookValue ?? null;
+  const pe = s.pe ?? (price > 0 && eps != null && eps > 0 ? Math.round((price / eps) * 100) / 100 : null);
+  const pb =
+    s.pb ??
+    (price > 0 && bookValue != null && bookValue > 0
+      ? Math.round((price / bookValue) * 100) / 100
+      : null);
+  const ttmRow = d?.byYear?.find((row) => row.year === 'TTM');
+  const ttmSales = ttmRow?.sales ?? d?.sales ?? null;
+  const marketCapCr = base.marketCap != null ? base.marketCap / 1e7 : null;
+  const ps =
+    marketCapCr != null && ttmSales != null && ttmSales > 0
+      ? Math.round((marketCapCr / ttmSales) * 100) / 100
+      : null;
+  const growthRate = growth.earningsGrowth ?? growth.revenueGrowth ?? null;
+  return {
+    ...base,
+    price,
+    pe,
+    pb,
+    ps,
+    peg: pegFromPeAndGrowth(pe, growthRate) ?? d?.peg ?? s.peg ?? null,
+    roe: s.roe ?? d?.roe ?? null,
+    roce: s.roce ?? d?.roce ?? null,
+    roa: d?.roa ?? null,
+    netMargin: d?.netMargin ?? null,
+    operatingMargin: d?.operatingMargin ?? null,
+    revenueGrowth: growth.revenueGrowth,
+    earningsGrowth: growth.earningsGrowth,
+    growth: growthRate,
+    debtToEquity: d?.debtToEquity ?? null,
+    currentRatio: d?.currentRatio ?? null,
+    quickRatio: d?.quickRatio ?? null,
+    dividendYield: s.dividendYield ?? null,
+    eps,
+    bookValue,
+    fiftyTwoWeekHigh: s.high ?? base.fiftyTwoWeekHigh,
+    fiftyTwoWeekLow: s.low ?? base.fiftyTwoWeekLow,
+    marketCap: base.marketCap ?? (s.marketCap != null ? s.marketCap * 1e7 : null),
+  };
+}
+
+/** Fill legacy Metrics with Screener values for the default view. */
 export function applyScreener(m: Metrics, sf: ScreenerFundamentals | null): void {
   if (!sf) return;
   const v = sf.views[sf.defaultView];
   if (!v) return;
   const s = v.snapshot;
-  const d = v.derived;
   if (sf.name && (!m.name || m.name === m.symbol)) m.name = sf.name;
   if (sf.broadSector) m.sector = sf.broadSector;
   if (sf.sector) m.industry = sf.industry ?? sf.sector;
   if (m.price == null || m.price <= 0) m.price = s.price ?? m.price;
   if ((m.marketCap == null || m.marketCap <= 0) && s.marketCap != null) m.marketCap = s.marketCap * 1e7;
-  if (s.pe != null) m.pe = s.pe;
-  if (s.pb != null) m.pb = s.pb;
-  if (s.bookValue != null) m.bookValue = s.bookValue;
-  if (m.pb == null && s.bookValue != null && s.bookValue > 0 && (m.price ?? 0) > 0) {
-    m.pb = Math.round((m.price / s.bookValue) * 100) / 100;
-  }
-  if (s.dividendYield != null) m.dividendYield = s.dividendYield;
-  if (s.roce != null) m.roce = s.roce;
-  if (s.roe != null) m.roe = s.roe;
-  if (s.high != null) m.fiftyTwoWeekHigh = s.high;
-  if (s.low != null) m.fiftyTwoWeekLow = s.low;
-  if (d) {
-    if (m.roe == null && d.roe != null) m.roe = d.roe;
-    if (m.roce == null && d.roce != null) m.roce = d.roce;
-    if (d.roa != null) m.roa = d.roa;
-    if (d.netMargin != null) m.netMargin = d.netMargin;
-    if (d.operatingMargin != null) m.operatingMargin = d.operatingMargin;
-    if (d.revenueGrowth != null) m.revenueGrowth = d.revenueGrowth;
-    if (d.earningsGrowth != null) m.earningsGrowth = d.earningsGrowth;
-    if (d.debtToEquity != null) m.debtToEquity = d.debtToEquity;
-    if (d.currentRatio != null) m.currentRatio = d.currentRatio;
-    if (d.quickRatio != null) m.quickRatio = d.quickRatio;
-    if (d.eps != null) m.eps = d.eps;
-    m.growth = d.earningsGrowth ?? m.growth ?? d.revenueGrowth;
-    if (d.peg != null) m.peg = d.peg;
-  }
+  Object.assign(m, metricsFromScreenerView(m, v));
 
   const fino = sf.finology;
-  if (fino) {
+  // Finology is a gap filler only, and only when its statement view matches
+  // the selected view. A consolidated Finology card must never fill a
+  // standalone model (banks/NBFCs/AMCs) or vice versa.
+  if (fino && fino.view === sf.defaultView) {
     const pool = [...fino.essentials, ...fino.ratios];
-    // When Screener only has standalone accounts (e.g. ENRIN), the consolidated
-    // Finology page is the better ratio source; otherwise Finology only fills gaps.
-    const preferFino = (current: number | null, next: number | null): number | null => {
-      if (next == null || next === 0) return current;
-      if (current == null || current === 0) return next;
-      return sf.defaultView === 'consolidated' ? current : next;
-    };
+    const preferFino = (current: number | null, next: number | null): number | null =>
+      current != null && current !== 0 ? current : next != null && next !== 0 ? next : current;
     const pick = (aliases: string[]): number | null => finoFind(pool, aliases);
     m.roe = preferFino(m.roe, pick(['roe', 'roe%']));
     m.roce = preferFino(m.roce, pick(['roce', 'roce%']));
@@ -1390,7 +1534,7 @@ export function applyScreener(m: Metrics, sf: ScreenerFundamentals | null): void
     const fProfitGrowth = pick(['profit growth', 'earnings growth']);
     if (fBv != null && fBv !== 0) {
       m.bookValue = preferFino(m.bookValue, fBv);
-      if (sf.defaultView !== 'consolidated' || m.pb == null || m.pb === 0) {
+      if (m.pb == null || m.pb === 0) {
         if (fPb != null && fPb > 0) m.pb = fPb;
         else if ((m.price ?? 0) > 0) m.pb = Math.round((m.price / fBv) * 100) / 100;
       }
@@ -1403,19 +1547,16 @@ export function applyScreener(m: Metrics, sf: ScreenerFundamentals | null): void
     if (fProfitGrowth != null) m.earningsGrowth = preferFino(m.earningsGrowth, fProfitGrowth);
     m.debtToEquity = preferFino(m.debtToEquity, pick(['debt equity', 'debt to equity']));
     m.netMargin = preferFino(m.netMargin, pick(['pat margin', 'npm', 'net margin']));
-    if (sf.defaultView !== 'consolidated') {
-      m.growth = m.earningsGrowth ?? m.growth ?? m.revenueGrowth;
-    }
   }
 
-  m.growth = m.earningsGrowth ?? m.growth ?? m.revenueGrowth;
+  m.growth = m.earningsGrowth ?? m.revenueGrowth ?? m.growth;
   // PEG must agree with the DISPLAYED pe and growth: recompute whenever both
   // are positive (overrides stale/Screener pegs that used other inputs).
   // When growth is missing, a Screener/Finology peg is better than nothing.
   const strict = pegFromPeAndGrowth(m.pe, m.growth);
-  m.peg = strict ?? m.peg ?? fino?.peg ?? null;
+  m.peg = strict ?? m.peg ?? (fino?.view === sf.defaultView ? fino.peg : null) ?? null;
   // Bank P&L has no meaningful operating/gross margin (interest is both raw
-  // material and product) — Yahoo's versions are artifacts like -887%.
+  // material and product) - Yahoo's versions are artifacts like -887%.
   if (sf.sectorKind === 'bank') {
     m.operatingMargin = null;
     m.grossMargin = null;

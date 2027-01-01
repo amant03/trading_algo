@@ -384,6 +384,13 @@ jobs:
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/heal-analysis.ts
 
+      # Statement-basis consistency across every covered stock: the displayed
+      # ratios, TTM growth and screen/verdict scores must come from the same
+      # view (sector default: consolidated, except banks/NBFCs/AMCs standalone).
+      - name: Audit statement basis consistency (heal)
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-basis.ts --fix
+
       # Fill blank sales/profit growth ranges (e.g. GVT&D) from consolidated
       # Finology (`?mode=C`) and record the audit report.
       - name: Fill missing ratio gaps
@@ -424,6 +431,12 @@ jobs:
       - name: Reconcile Screener ratios
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/screener-reconcile.ts
+
+      # Re-check after reconcile: model scores must still match the selected
+      # statement view and its ratios. Fails the run on any remaining mismatch.
+      - name: Audit statement basis consistency
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-basis.ts
 
       # Management analysis runs AFTER reconcile on purpose: its promoter
       # check reads metrics.promoterHolding, which only becomes the Screener

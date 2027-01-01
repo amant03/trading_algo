@@ -1,6 +1,7 @@
 import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { StockAnalysis } from '../types';
 import { overviewModel, type FlowStep, type YearBar } from '../lib/overviewModel';
+import { useBasis } from '../lib/basisContext';
 
 const BLUE = 'var(--accent)';
 const TEAL = 'var(--accent2)';
@@ -524,7 +525,9 @@ function Legend({ items }: { items: { name: string; color: string }[] }) {
 
 /** Standalone revenue-to-profit bridge for the stock Overview row. */
 export function RevenueToProfitPanel({ analysis }: { analysis: StockAnalysis | null | undefined }) {
-  const model = overviewModel(analysis);
+  const basis = useBasis();
+  const basisView = basis.resolution.available.length > 0 ? basis.view : (analysis?.financials?.defaultView ?? 'consolidated');
+  const model = overviewModel(analysis, basisView);
   if (!model) return null;
   const latest = model.years[model.years.length - 1];
   return (
@@ -546,7 +549,9 @@ export function RevenueToProfitPanel({ analysis }: { analysis: StockAnalysis | n
 }
 
 export default function OverviewFinance({ analysis }: { analysis: StockAnalysis | null | undefined }) {
-  const model = overviewModel(analysis);
+  const basis = useBasis();
+  const basisView = basis.resolution.available.length > 0 ? basis.view : (analysis?.financials?.defaultView ?? 'consolidated');
+  const model = overviewModel(analysis, basisView);
   if (!model) return null;
   const latest = model.years[model.years.length - 1];
   const revenue = latest?.sales ?? null;

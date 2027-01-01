@@ -22,6 +22,7 @@ import {
   stableNewsTone,
   weightedOverallScore,
 } from './insightScore';
+import { analysisForDefaultView } from './consolidation';
 
 export interface OverallRankRow {
   symbol: string;
@@ -150,8 +151,9 @@ export function buildOverallRanking({
 
   const out: OverallRankRow[] = [];
   const seen = new Set<string>();
-  for (const [key, analysis] of Object.entries(fundamentals)) {
-    if (!analysis) continue;
+  for (const [key, rawAnalysis] of Object.entries(fundamentals)) {
+    if (!rawAnalysis) continue;
+    const analysis = analysisForDefaultView(rawAnalysis) ?? rawAnalysis;
     const symbol = (analysis.symbol || key).trim().toUpperCase();
     if (!symbol || seen.has(symbol)) continue;
     seen.add(symbol);

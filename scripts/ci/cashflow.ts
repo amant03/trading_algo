@@ -128,11 +128,16 @@ class ScreenerCashflowClient {
     return null;
   }
 
-  async fetch(symbol: string): Promise<CashflowStatement | null> {
-    const candidates = [
-      `${SCREENER}/company/${encodeURIComponent(symbol)}/consolidated/`,
-      `${SCREENER}/company/${encodeURIComponent(symbol)}/`,
-    ];
+  async fetch(
+    symbol: string,
+    preferredView: 'consolidated' | 'standalone' = 'consolidated',
+    allowOtherView = false,
+  ): Promise<CashflowStatement | null> {
+    const base = `${SCREENER}/company/${encodeURIComponent(symbol)}`;
+    const candidates =
+      preferredView === 'standalone'
+        ? [`${base}/`, ...(allowOtherView ? [`${base}/consolidated/`] : [])]
+        : [`${base}/consolidated/`, ...(allowOtherView ? [`${base}/`] : [])];
     for (const url of candidates) {
       let html: string | null = null;
       if (!this.readerMode) {
@@ -152,7 +157,7 @@ class ScreenerCashflowClient {
       if (!html && this.readerEnabled && this.readerMode) html = await this.fetchViaReader(url);
       if (!html) continue;
       const statement = extractCashflowFromHtml(symbol, html, url);
-      if (statement) return statement;
+      if (statement && (statement.view === preferredView || allowOtherView)) return statement;
     }
     return null;
   }
@@ -198,6 +203,13 @@ async function main(): Promise<void> {
   const data: Record<string, CashflowStatement> = { ...(previous?.data ?? {}) };
   const analysis = readJson<{ generatedAt?: string; stocks?: Record<string, any> }>(ANALYSIS_FILE);
   const seededAt = analysis?.generatedAt && Number.isFinite(Date.parse(analysis.generatedAt)) ? analysis.generatedAt : new Date().toISOString();
+  const basisFor = (symbol: string): { view: 'consolidated' | 'standalone'; allowOther: boolean } => {
+    const fin = analysis?.stocks?.[symbol]?.financials;
+    const views = fin?.views ?? {};
+    const available = (['consolidated', 'standalone'] as const).filter((view) => Boolean(views[view]));
+    const view = fin?.defaultView === 'standalone' ? 'standalone' : 'consolidated';
+    return { view, allowOther: available.length <= 1 || !available.includes(view) };
+  };
   let seeded = 0;
   for (const [symbol, entry] of Object.entries(analysis?.stocks ?? {})) {
     const key = symbol.trim().toUpperCase();
@@ -244,7 +256,8 @@ async function main(): Promise<void> {
       if (index >= targets.length) return;
       const symbol = targets[index];
       try {
-        const statement = await client.fetch(symbol);
+        const basis = basisFor(symbol);
+        const statement = await client.fetch(symbol, basis.view, basis.allowOther);
         if (statement) {
           data[symbol] = statement;
           fetched += 1;

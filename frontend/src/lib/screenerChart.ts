@@ -86,6 +86,8 @@ export interface ScreenerChartPayload {
   confidence: 'high';
   companyId: number;
   consolidated: boolean;
+  /** Statement view requested by the page. */
+  view?: 'consolidated' | 'standalone';
   series: ChartSeries[];
 }
 

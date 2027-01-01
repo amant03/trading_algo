@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import type { ConsolidationView, RatioUnit, ScreenerFundamentals, ScreenerRow, ScreenerYearMetrics } from '../types';
+import { useBasis } from '../lib/basisContext';
 
 interface Props {
   symbol: string;
@@ -83,12 +83,20 @@ function Row({ label, right }: { label: string; right?: string }) {
 /** Per-stock Screener.in fundamentals (annual matrix, sector rows, derived ratios).
  *  Not the market screener — that lives at /screener. */
 export default function FundamentalsFinancials({ symbol, financials }: Props) {
-  const [view, setView] = useState<ConsolidationView>(financials?.defaultView ?? 'consolidated');
+  const basis = useBasis();
   if (!financials) return null;
+  const views = (['consolidated', 'standalone'] as ConsolidationView[]).filter((key) => Boolean(financials.views[key]));
+  const hasBoth = views.length > 1;
+  const contextView = basis.resolution.available.includes(basis.view) ? basis.view : null;
+  const view: ConsolidationView =
+    contextView && financials.views[contextView]
+      ? contextView
+      : financials.views[financials.defaultView]
+        ? financials.defaultView
+        : (views[0] ?? 'consolidated');
+  const setView = basis.setView;
   const v = financials.views[view] ?? financials.views[financials.defaultView];
   if (!v) return null;
-  const views = Object.keys(financials.views) as ConsolidationView[];
-  const hasBoth = views.length > 1;
 
   const s = v.snapshot;
   const d = v.derived;
@@ -117,7 +125,7 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
           <h3>Reported fundamentals — {financials.name ?? symbol}</h3>
           <div className="seg" role="tablist" aria-label="Consolidated or standalone">
             {hasBoth ? (
-              (['consolidated', 'standalone'] as ConsolidationView[]).filter((k) => financials.views[k]).map((k) => (
+              views.map((k) => (
                 <button
                   key={k}
                   type="button"
@@ -128,11 +136,11 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
                 </button>
               ))
             ) : (
-              <span className="seg-note mono">{financials.defaultView} only</span>
+              <span className="seg-note mono">{views[0] ?? financials.defaultView} only</span>
             )}
           </div>
         </div>
-        <span className="hint">Reported financials · {view}{view === financials.defaultView ? ' · default' : ''}</span>
+        <span className="hint">Reported financials - {view}{view === financials.defaultView ? ' - sector default' : ' - overridden'}</span>
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '12px 0 4px' }}>

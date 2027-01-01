@@ -12,6 +12,9 @@ import {
   weightedOverallScore,
 } from '../lib/insightScore';
 import type { AnalystRating, TechnicalRating } from '../lib/ratings';
+import { useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
+import { analystRating } from '../lib/ratings';
 
 interface Props {
   symbol: string;
@@ -30,7 +33,25 @@ function toneOf(score: number | null): 'up' | 'down' | 'amber' {
   return 'down';
 }
 
-export default function OverviewScores({ symbol, analysis, headlines, technicalTrend, price, techVotes, analystVotes }: Props) {
+export default function OverviewScores({
+  symbol,
+  analysis: rawAnalysis,
+  headlines,
+  technicalTrend,
+  price,
+  techVotes,
+  analystVotes,
+}: Props) {
+  const basis = useBasis();
+  const basisView =
+    basis.resolution.available.length > 0
+      ? basis.view
+      : (rawAnalysis?.financials?.defaultView ?? 'consolidated');
+  const analysis = useMemo(
+    () => analysisForView(rawAnalysis, basisView) ?? rawAnalysis,
+    [rawAnalysis, basisView],
+  );
+  const scopedAnalyst = useMemo(() => analystRating(analysis), [analysis]);
   const fallbackTech =
     techVotes && techVotes.buy + techVotes.neutral + techVotes.sell > 0
       ? Math.round(((techVotes.score + 1) / 2) * 100)
@@ -127,7 +148,7 @@ export default function OverviewScores({ symbol, analysis, headlines, technicalT
             <span><b className="buy">{techVotes.buy}</b> buy</span>
             <span><b>{techVotes.neutral}</b> neutral</span>
             <span><b className="sell">{techVotes.sell}</b> sell</span>
-            <span>{analystVotes.covered ? `Analyst ${analystVotes.rating}` : 'No analyst coverage'}</span>
+            <span>{scopedAnalyst.covered ? `Analyst ${scopedAnalyst.rating}` : 'No analyst coverage'}</span>
           </div>
         )}
         <div className="overview-net-margin" title="Net profit margin (latest reported)">
