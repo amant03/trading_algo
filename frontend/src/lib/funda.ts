@@ -1160,10 +1160,20 @@ export async function fetchScreenerFundamentals(
     consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
     bareH = consH && /id="profit-loss"/i.test(consH) ? null : await screenerViewFetch(page, timeoutMs);
   } else {
-    [consH, bareH] = await Promise.all([
-      screenerViewFetch(`${page}consolidated/`, timeoutMs),
-      screenerViewFetch(page, timeoutMs),
-    ]);
+    // Fetch the two Screener views sequentially (with a short pause and one
+    // retry). Parallel requests often hit Screener's rate limit, leaving the
+    // standalone page null and silently publishing a consolidated-only stock.
+    consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    bareH = await screenerViewFetch(page, timeoutMs);
+    if (!consH) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+    }
+    if (!bareH) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      bareH = await screenerViewFetch(page, timeoutMs);
+    }
   }
 
   const views: Partial<Record<ConsolidationView, ScreenerView>> = {};
