@@ -10853,6 +10853,14 @@ body .basis-notice-warn {
    ========================================================================== */
 
 /* === human-ui foundation === */
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/Archivo-500-latin.woff2') format('woff2');
+}
+
 :root {
   --bg: #F2F4F7;
   --bg2: #F5F6F8;
@@ -10860,7 +10868,7 @@ body .basis-notice-warn {
   --panel2: #F5F6F8;
   --panel3: #ECEFF3;
   --line: #DCE1E8;
-  --line2: #B8C1CC;
+  --line2: #87919D;
   --text: #14181F;
   --muted: #4E5866;
   --dim: #5B6572;

@@ -12,4 +12,4 @@ TradeAlgo is an equity research product, and its UI had accumulated LLM-dashboar
 
 - `DESIGN.md` and `ui.css` tokens must change together (`scripts/ci/design-system.test.ts` enforces equality), and `npm run design:lint` runs in CI.
 - App components must not import global CSS directly; adding a CSS import to `App.tsx` fails `scripts/ci/style-order.test.ts`. Lazy page CSS can still arrive after `ui.css`, so final overrides in `ui.css` use `body` scoping and live inside per-ticket marked blocks to avoid parallel merge conflicts.
-- Archivo's statically loaded weights (500, 600, 700, 800) are used explicitly instead of synthetic intermediate values like 650; `--dim` is darkened so metadata passes WCAG AA contrast.
+- Archivo's five "static" normal font files turned out to be byte-identical variable-font binaries; one `@font-face` range (`100 900`) now serves all weights from a single file (true 400 body prose, no five-copy font downloads, no rupee exclusion from `unicode-range`). `--dim` is darkened so metadata passes WCAG AA contrast and `--line2` (`#87919D`) passes 3:1 non-text boundary contrast on white.

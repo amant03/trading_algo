@@ -12,7 +12,7 @@ colors:
   surface-subtle: "#F5F6F8"
   background: "#F2F4F7"
   border: "#DCE1E8"
-  border-strong: "#B8C1CC"
+  border-strong: "#87919D"
   on-primary: "#FFFFFF"
   up: "#0B6E4F"
   down: "#B42332"
@@ -137,13 +137,13 @@ Cool architectural neutrals keep white and near-white surfaces crisp without war
 - **Primary (`#1F4ED8`):** Cobalt for interactive affordances and the single primary action in a view. Links, primary buttons, active tab rules and focus rings use it; headings and decorative chips use ink instead.
 - **Ink (`#14181F`), muted (`#4E5866`), dim (`#5B6572`):** Three text tones, all passing AA on page and panel backgrounds. `dim` is for metadata that still must be read, never faint decoration.
 - **Surface (`#FFFFFF`), surface-subtle (`#F5F6F8`), background (`#F2F4F7`):** White panels sit on a cool gray paper ground; `surface-subtle` marks table headers, inset rows and hover states.
-- **Border (`#DCE1E8`), border-strong (`#B8C1CC`):** Hairlines separate regions. Stronger rules mark table head bottoms and input boundaries. (`borderColor` is expressed in CSS as `var(--line)` and `var(--line2)`; the alpha DESIGN.md component schema has no border property.)
+- **Border (`#DCE1E8`), border-strong (`#87919D`):** Hairlines separate regions. Stronger rules mark table head bottoms and input/button boundaries; `border-strong` reaches 3.2:1 on white so interactive field boundaries pass WCAG 1.4.11 non-text contrast. (`borderColor` is expressed in CSS as `var(--line)` and `var(--line2)`; the alpha DESIGN.md component schema has no border property.)
 - **Up (`#0B6E4F`), down (`#B42332`):** Reserved strictly for market direction and directional outcomes (returns, advances/declines, P&L). Never category colours.
 - **Warning (`#8A4B00`):** Caution text for stale data or genuine risk flags, never decorative badges.
 
 ## Typography
 
-Archivo carries UI, prose and headings. IBM Plex Mono is restricted to figures, prices, percentages, tickers, timestamps and code-like symbols; pair it with `font-variant-numeric: tabular-nums` so columns of figures align.
+Archivo carries UI, prose and headings. One variable `@font-face` (weight range `100 900`) serves all normal weights from a single self-hosted file, giving true weight-400 prose and crisp 600/700 headings without duplicate downloads. IBM Plex Mono is restricted to figures, prices, percentages, tickers, timestamps and code-like symbols; pair it with `font-variant-numeric: tabular-nums` so columns of figures align.
 
 - **Page title (`32px`, weight 700, tracking -0.03em):** Literal screen name such as `Sectors` or `Stock screener`. Stock detail titles may run 26–28px so company names stay on one line.
 - **Section title (`17px`, weight 700):** Direct `h2` or `h3` with no label above it. Differentiate labels from headings with weight and colour, not extra font sizes.
