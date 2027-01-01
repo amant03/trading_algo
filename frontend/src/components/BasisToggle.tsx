@@ -60,7 +60,7 @@ export default function BasisToggle() {
         </p>
       ) : hasBoth ? (
         <p className="basis-notice" role="status">
-          Our analysis reads {policy.group.toLowerCase()} stocks on <b>{defaultLabel}</b> accounts: {policy.reason}
+          Our analysis reads {policy.group} on <b>{defaultLabel}</b> accounts: {policy.reason}
         </p>
       ) : (
         <p className="basis-notice" role="status">

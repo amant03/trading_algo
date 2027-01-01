@@ -431,7 +431,7 @@ export function sectorBasisPolicy(
   if (kind === 'bank' || /\bbanks?\b|banking/.test(text)) {
     return {
       view: 'standalone',
-      group: 'Banks',
+      group: 'bank stocks',
       reason:
         'Bank analysts value the regulated lending entity on standalone accounts (RBI capital, NPA and book-value ratios), then add subsidiaries separately. Consolidated accounts mix insurance and AMC arms into the bank multiples.',
     };
@@ -439,7 +439,7 @@ export function sectorBasisPolicy(
   if (kind === 'nbfc' || /\bnbfc\b|housing finance|non.?banking/.test(text)) {
     return {
       view: 'standalone',
-      group: 'NBFCs and housing finance',
+      group: 'NBFC and housing-finance stocks',
       reason:
         'NBFC analysts value the regulated lending entity on standalone accounts (RBI capital and asset-quality ratios), then add subsidiaries and joint ventures separately. Consolidated accounts blend other group businesses into the lender.',
     };
@@ -447,7 +447,7 @@ export function sectorBasisPolicy(
   if (kind === 'amc' || /asset management|mutual fund|\bamc\b/.test(text)) {
     return {
       view: 'standalone',
-      group: 'Asset management',
+      group: 'asset-management stocks',
       reason:
         'Asset-management economics (fees and AUM) sit in the management company; consolidated accounts add minor subsidiaries that can distort the core fee margin.',
     };
@@ -455,7 +455,7 @@ export function sectorBasisPolicy(
   if (kind === 'insurance' || /\binsurance\b/.test(text)) {
     return {
       view: 'consolidated',
-      group: 'Insurance',
+      group: 'insurance stocks',
       reason:
         'Insurance groups report subsidiaries and other group entities alongside the insurer; consolidated accounts show the group position, while standalone shows the regulated insurer alone.',
     };
@@ -463,14 +463,14 @@ export function sectorBasisPolicy(
   if (kind === 'realty' || /real estate|realty|construction|developer/.test(text)) {
     return {
       view: 'consolidated',
-      group: 'Real estate and construction',
+      group: 'real-estate and construction stocks',
       reason:
         'Real-estate and construction groups hold projects and debt in subsidiaries, SPVs and joint ventures. Consolidated accounts capture the group leverage and project pipeline that standalone accounts hide.',
     };
   }
   return {
     view: 'consolidated',
-    group: sector?.trim() || 'This sector',
+    group: sector?.trim() ? `${sector.trim()} stocks` : 'stocks in this sector',
     reason:
       'Consolidated accounts are the standard for valuing a listed group: they include subsidiaries, remove inter-company transactions and show the earnings and debt that the market price actually owns.',
   };
