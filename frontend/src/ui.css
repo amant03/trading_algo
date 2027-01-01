@@ -3655,7 +3655,7 @@ body .cc-status {
   right: 20px;
   bottom: 82px;
   width: min(420px, calc(100vw - 32px));
-  height: min(640px, calc(100dvh - 118px));
+  height: min(640px, calc(100% - 141px));
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -4174,7 +4174,7 @@ body .ask-panel .ask-input:focus-visible,
     left: 8px;
     bottom: 70px;
     width: auto;
-    height: min(640px, calc(100dvh - 88px));
+    height: min(640px, calc(100% - 177px));
     animation: none;
   }
 
