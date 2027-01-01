@@ -57,23 +57,53 @@ async function readMap(url: string): Promise<CommodityMapArtifact | null> {
 
 let cached: Promise<CommodityMapArtifact | null> | null = null;
 
+function pickBestMap(files: CommodityMapArtifact[]): CommodityMapArtifact | null {
+  let best: CommodityMapArtifact | null = null;
+  for (const file of files) {
+    if (!file) continue;
+    if (!best) {
+      best = file;
+      continue;
+    }
+    const fileRules = file.rulesVersion ?? 1;
+    const bestRules = best.rulesVersion ?? 1;
+    if (fileRules > bestRules || (fileRules === bestRules && (file.generatedAt ?? '') > (best.generatedAt ?? ''))) {
+      best = file;
+    }
+  }
+  return best;
+}
+
 export function loadCommodityMap(): Promise<CommodityMapArtifact | null> {
   if (!cached) {
-    cached = Promise.all(URLS.map((url) => readMap(url))).then((files) => {
-      let best: CommodityMapArtifact | null = null;
-      for (const file of files) {
-        if (!file) continue;
-        if (!best) {
-          best = file;
-          continue;
+    cached = new Promise((resolve) => {
+      let pending = URLS.length;
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const valid: CommodityMapArtifact[] = [];
+      const finish = (file: CommodityMapArtifact | null) => {
+        pending -= 1;
+        if (file) {
+          valid.push(file);
+          if (!timer && !settled) {
+            // Give siblings a very short head start so a fast local copy still
+            // wins over a slower fallback, but never wait on a stalled URL.
+            timer = setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              resolve(pickBestMap(valid));
+            }, 150);
+          }
         }
-        const fileRules = file.rulesVersion ?? 1;
-        const bestRules = best.rulesVersion ?? 1;
-        if (fileRules > bestRules || (fileRules === bestRules && (file.generatedAt ?? '') > (best.generatedAt ?? ''))) {
-          best = file;
+        if (pending === 0 && !settled) {
+          if (timer) clearTimeout(timer);
+          settled = true;
+          resolve(pickBestMap(valid));
         }
+      };
+      for (const url of URLS) {
+        readMap(url).then(finish, () => finish(null));
       }
-      return best;
     });
   }
   return cached;
