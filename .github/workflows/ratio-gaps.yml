@@ -54,6 +54,14 @@ jobs:
           RATIO_GAP_CONCURRENCY: '2'
           RATIO_GAP_SCREENER_FETCH: '1200'
 
+      - name: Backfill missing statement views (standalone + consolidated)
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/backfill-basis.ts
+        env:
+          BASIS_BACKFILL_BATCH: '800'
+          BASIS_BACKFILL_CONCURRENCY: '2'
+          BASIS_BACKFILL_GAP_MS: '200'
+
       - name: Audit statement basis consistency (heal)
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-basis.ts --fix
 
@@ -68,6 +76,8 @@ jobs:
           cp reports/ratio-gaps.json /tmp/ratio-gaps.json
           cp reports/basis-audit.md /tmp/basis-audit.md
           cp reports/basis-audit.json /tmp/basis-audit.json
+          cp reports/basis-backfill.md /tmp/basis-backfill.md 2>/dev/null || true
+          cp reports/basis-backfill.json /tmp/basis-backfill.json 2>/dev/null || true
           rm -f frontend/public/analysis.json frontend/public/finology-ratios.json
           rm -f reports/artifact-validation.json
           git fetch --depth=1 origin automation-data
@@ -79,7 +89,9 @@ jobs:
           cp /tmp/ratio-gaps.json reports/ratio-gaps.json
           cp /tmp/basis-audit.md reports/basis-audit.md
           cp /tmp/basis-audit.json reports/basis-audit.json
-          git add frontend/public/analysis.json frontend/public/finology-ratios.json reports/ratio-gaps.md reports/ratio-gaps.json reports/basis-audit.md reports/basis-audit.json
+          cp /tmp/basis-backfill.md reports/basis-backfill.md 2>/dev/null || true
+          cp /tmp/basis-backfill.json reports/basis-backfill.json 2>/dev/null || true
+          git add frontend/public/analysis.json frontend/public/finology-ratios.json reports/ratio-gaps.md reports/ratio-gaps.json reports/basis-audit.md reports/basis-audit.json reports/basis-backfill.md reports/basis-backfill.json 2>/dev/null || true
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
           if git diff --cached --quiet; then
