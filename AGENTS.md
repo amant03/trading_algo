@@ -18,7 +18,7 @@ Single-context layout (one `CONTEXT.md` + `docs/adr/` at root). See `docs/agents
 
 ### UI work
 
-Read `docs/agents/ui-standards.md` before changing any screen. The audit workflow is `.agents/skills/deslop-ui/SKILL.md`. Add new visual rules to `frontend/src/ui.css` (the final layer); only delete from the legacy sheets. Run `npm run ui:smells` before committing UI work.
+Before designing or changing any screen, read `DESIGN.md` (normative tokens and visual rationale) and `docs/agents/ui-standards.md` (component and review rules). Keep `DESIGN.md` and `frontend/src/ui.css` tokens in sync (`scripts/ci/design-system.test.ts` checks this). The audit workflow is `.agents/skills/deslop-ui/SKILL.md`. Add new visual rules to `frontend/src/ui.css` (the final layer); only delete from the legacy sheets. Run `npm run ui:smells` before committing UI work.
 
 ## Skill usage rules (mattpocock/skills)
 

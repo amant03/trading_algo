@@ -383,11 +383,13 @@ export default function AskChat() {
         className="ask-fab"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={open ? 'Close Ask TradeAlgo' : 'Open Ask TradeAlgo'}
-        title={open ? 'Close Ask TradeAlgo' : 'Ask TradeAlgo'}
-        onClick={() => setOpen((value) => !value)}
+        aria-label="Open Ask TradeAlgo"
+        title="Ask TradeAlgo"
+        hidden={open}
+        onClick={() => setOpen(true)}
       >
-        {open ? CLOSE_ICON : FAB_ICON}
+        {FAB_ICON}
+        <span>Ask</span>
       </button>
       {open &&
         createPortal(

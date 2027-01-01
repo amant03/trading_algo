@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import { stockPath } from '../lib/stockNav';
@@ -6,6 +6,7 @@ import { fmtPct, cls } from '../format';
 import { rankSearch } from '../lib/searchRank';
 import { brandAliasesFor } from '../lib/brandAliases';
 import { GLOBAL_ASSETS, GLOBAL_CLASS_LABEL, assetPath } from '../lib/globalAssets';
+import { rovingIndex } from '../lib/menuKeyboard';
 
 interface Row {
   symbol: string;
@@ -21,6 +22,9 @@ interface Row {
   priority?: number;
 }
 
+const DIRECT_SYMBOL = /^[A-Za-z0-9][A-Za-z0-9&-]{0,19}$/;
+const GLOBAL_EXPRESSION = /[-=^]/;
+
 export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'hero' }) {
   const navigate = useNavigate();
   const instruments = useLive((s) => s.instruments);
@@ -33,6 +37,8 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
   const [remote, setRemote] = useState<Row[]>([]);
   const box = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const inputId = useId();
 
   const rows = useMemo(() => {
     const map = new Map<string, Row>();
@@ -80,8 +86,6 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
     for (const r of remote) {
       add(r.symbol, r.name, r.sector, r.price, r.changePct, undefined, 0, r.market, r.raw, r.aliases);
     }
-    // Curated entries win the display fields (names/classes) over raw Yahoo
-    // hits; the map is keyed by market+symbol, so this overwrites in place.
     for (const asset of GLOBAL_ASSETS) {
       add(
         asset.symbol,
@@ -101,6 +105,9 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
   }, [instruments, universe, fundamentals, snapshots, remote]);
 
   const results = useMemo(() => rankSearch(rows, q, 12), [rows, q]);
+  const trimmed = q.trim();
+  const expanded = open && trimmed.length > 0;
+  const canOpenDirect = trimmed.length > 0 && (DIRECT_SYMBOL.test(trimmed) || GLOBAL_EXPRESSION.test(trimmed));
 
   useEffect(() => {
     const term = q.trim();
@@ -108,8 +115,6 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
       setRemote([]);
       return;
     }
-    // Abort the previous keystroke's request: without this, fast typing
-    // piles up overlapping /api/search calls and their resolving setStates.
     const ctrl = new AbortController();
     const t = setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(term)}`, { cache: 'no-store', signal: ctrl.signal })
@@ -147,12 +152,9 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
       navigate(assetPath(row.raw ?? row.symbol));
       return;
     }
-    // Same-tab navigation: a search result should feel instant, not spawn a
-    // background tab (which mobile browsers often hide behind the current one).
     navigate(stockPath(row.symbol));
   };
 
-  // Ctrl+K / Cmd+K focuses search from anywhere (standard command-palette key).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -166,68 +168,124 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
   }, []);
 
   useEffect(() => {
+    if (!expanded) return;
     const list = listRef.current;
-    const item = list?.children[hi] as HTMLElement | undefined;
+    const item = list?.querySelectorAll<HTMLElement>('[role="option"]')[hi];
     if (!list || !item) return;
     const top = item.offsetTop;
     const bottom = top + item.offsetHeight;
     if (top < list.scrollTop) list.scrollTop = top;
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
-  }, [hi, results]);
+  }, [hi, results, expanded]);
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { reset(); box.current?.blur(); }
-    else if (e.key === 'ArrowDown' && results.length) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (expanded) setOpen(false);
+      else if (q) setQ('');
+      return;
+    }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && results.length) {
       e.preventDefault();
       setOpen(true);
-      setHi((h) => (h + 1) % results.length);
-    } else if (e.key === 'ArrowUp' && results.length) {
-      e.preventDefault();
-      setOpen(true);
-      setHi((h) => (h - 1 + results.length) % results.length);
-    } else if (e.key === 'Enter') {
+      setHi((h) => rovingIndex(e.key, h, results.length) ?? h);
+      return;
+    }
+    if (e.key === 'Enter') {
       e.preventDefault();
       if (results[hi]) go(results[hi]);
-      else if (/[-=^]/.test(q.trim())) navigate(assetPath(q.trim()));
-      else if (/^[A-Za-z0-9][A-Za-z0-9&-]{0,19}$/.test(q.trim())) go({
-        symbol: q.trim().toUpperCase(),
-        name: q.trim().toUpperCase(),
-        sector: '',
-        price: 0,
-        changePct: 0,
-        market: 'IN',
-      });
+      else if (GLOBAL_EXPRESSION.test(trimmed)) navigate(assetPath(trimmed));
+      else if (DIRECT_SYMBOL.test(trimmed)) {
+        go({
+          symbol: trimmed.toUpperCase(),
+          name: trimmed.toUpperCase(),
+          sector: '',
+          price: 0,
+          changePct: 0,
+          market: 'IN',
+        });
+      }
     }
   };
 
+  const activeDescendant = expanded && results[hi] ? `${listId}-option-${hi}` : undefined;
+
   return (
     <div className={cls('stock-search', variant === 'hero' && 'stock-search-hero')}>
-      <svg className="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <label htmlFor={inputId} className="sr-only">Search stocks, companies and assets</label>
+      <svg className="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
         <circle cx="11" cy="11" r="7" />
         <line x1="16.5" y1="16.5" x2="21" y2="21" />
       </svg>
       <input
+        id={inputId}
         ref={box}
         className="search-input"
-        placeholder={variant === 'hero' ? 'Search a company or brand…' : 'Search stocks, brands, crypto, gold, USD/INR…'}
+        type="text"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={expanded}
+        aria-controls={listId}
+        aria-activedescendant={activeDescendant}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={variant === 'hero' ? 'Search a company, ticker or brand' : 'Search stocks or company'}
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
           setOpen(true);
           setHi(0);
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          if (q.trim()) setOpen(true);
+        }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={onKey}
       />
-      {!q && <span className="search-kbd" title="Focus search">Ctrl K</span>}
-      {open && q.trim() ? (
-        <div className="search-results" ref={listRef} role="listbox">
-          {results.length === 0 && <div className="search-empty">No match in the listed universe — press Enter to open {q.trim().toUpperCase()}</div>}
+      {q ? (
+        <button
+          type="button"
+          className="search-clear"
+          aria-label="Clear search"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setQ('');
+            setHi(0);
+            setOpen(false);
+            box.current?.focus();
+          }}
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      ) : (
+        <span className="search-kbd" title="Focus search (Ctrl K or Cmd K)" aria-hidden="true">Ctrl K</span>
+      )}
+      {expanded ? (
+        <div className="search-results" id={listId} ref={listRef} role="listbox" aria-label="Search suggestions">
+          {results.length === 0 && (
+            <div className="search-empty">
+              {canOpenDirect
+                ? `No match found. Press Enter to open ${trimmed.toUpperCase()} directly.`
+                : 'No matching company or asset found.'}
+            </div>
+          )}
           {results.map((r, i) => {
             const brand = r.match?.kind === 'alias' ? r.match.alias : null;
             return (
-              <div key={`${r.market ?? 'IN'}:${r.symbol}`} role="option" aria-selected={i === hi} className={cls('search-item', i === hi && 'hi')} onMouseDown={(e) => { e.preventDefault(); go(r); }} onMouseEnter={() => setHi(i)}>
+              <div
+                key={`${r.market ?? 'IN'}:${r.symbol}`}
+                id={`${listId}-option-${i}`}
+                role="option"
+                aria-selected={i === hi}
+                className={cls('search-item', i === hi && 'hi')}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  go(r);
+                }}
+                onMouseEnter={() => setHi(i)}
+              >
                 <span className="sym">{r.symbol}</span>
                 <span className="name">
                   <span className="search-name-main">

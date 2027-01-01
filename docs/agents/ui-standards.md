@@ -11,9 +11,14 @@ Cool neutral paper, hairline rules, one cobalt accent, dense type, tabular
 figures. Hierarchy comes from size, weight and spacing — not from cards, glows,
 gradients or labels above headings.
 
+Read `DESIGN.md` at the repo root before designing or restyling a screen. Its
+YAML tokens and rationale are normative; this file holds component and review
+rules. Validate with `npm run design:lint` and `scripts/ci/design-system.test.ts`.
+
 ## Tokens
 
-Defined in `frontend/src/index.css` and re-stated by `ui.css` where needed.
+Defined at runtime in `frontend/src/ui.css` (mirrored in `DESIGN.md`), with
+legacy defaults starting in `frontend/src/index.css`.
 
 | Token | Use |
 | --- | --- |
