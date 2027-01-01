@@ -55,10 +55,10 @@ import {
   type BrainMetric,
   type BrainLogAgent,
   type Mistake,
-} from '../../frontend/api/paper-live.ts';
+} from '../../frontend/api/live.ts';
 import { loadSectorRegime } from './sector-regime.js';
 
-export * from '../../frontend/api/paper-live.ts';
+export * from '../../frontend/api/live.ts';
 
 const LIVE_ONLY = process.env.PAPER_AGENT_LIVE_ONLY === '1';
 const SWEEP = !LIVE_ONLY && process.env.PAPER_AGENT_SWEEP === '1';
