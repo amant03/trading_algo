@@ -40,7 +40,7 @@ import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { reconcileAnalysisHoldings } from '../lib/holdingsReconcile';
 import OverviewFinance, { RevenueToProfitPanel } from '../components/OverviewFinance';
-import BasisToggle from '../components/BasisToggle';
+import BasisToggle, { BasisNotice } from '../components/BasisToggle';
 import { BasisProvider, useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
 import FinancialStatementsPanel from '../components/FinancialStatementsPanel';
@@ -1174,10 +1174,11 @@ export default function Stock() {
   return (
     <BasisProvider symbol={upper} analysis={analysis}>
     <div>
-      <nav className="crumb" aria-label="Breadcrumb">
+      <nav className="crumb stock-crumb" aria-label="Breadcrumb">
         <Link to="/insights">Insights</Link>
         <span aria-hidden="true">/</span>
         <span>{seoName === upper ? upper : `${seoName} (${upper})`}</span>
+        {!indexPage && <BasisToggle />}
       </nav>
       <header className="stock-header" ref={headerRef}>
         <div className="stock-title">
@@ -1233,7 +1234,7 @@ export default function Stock() {
         visible={showSticky}
       />
 
-      {!indexPage && <BasisToggle />}
+      {!indexPage && <BasisNotice />}
 
       <div className="tabs">
         {(indexPage

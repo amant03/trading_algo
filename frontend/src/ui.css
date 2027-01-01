@@ -10799,49 +10799,48 @@ body .advchart-tools button.advchart-icon-btn {
   body .advchart-controls { flex-wrap: wrap; justify-content: flex-start; }
 }
 
-/* Statement-basis toggle: one basis for every number on the stock page. */
-body .basis-bar {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-body .basis-bar-row {
-  display: flex;
-  align-items: center;
+/* Statement-basis control: inline on the right of the stock breadcrumb; the
+ * one-line notice below explains the sector default / any override. */
+body .stock-crumb {
   flex-wrap: wrap;
-  gap: 8px 12px;
+  row-gap: 6px;
 }
-body .basis-bar-label {
-  font-size: 12px;
+body .basis-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+body .basis-inline-label {
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
 }
-body .basis-seg button {
-  min-width: 92px;
+body .basis-inline .basis-seg button {
+  min-width: 0;
+  padding: 3px 9px;
+  font-size: 11px;
+  line-height: 1.3;
 }
-body .basis-bar-only {
+body .basis-inline-only {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text);
 }
-body .basis-bar-note {
+body .basis-reset-inline {
+  padding: 3px 8px;
   font-size: 11px;
-  color: var(--dim);
 }
-body .basis-reset {
-  margin-left: auto;
+body .basis-notice-row {
+  margin: 0 0 10px;
 }
 body .basis-notice {
-  margin: 8px 0 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--muted);
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dim);
 }
 body .basis-notice-warn {
   color: var(--amber);
-}
-@media (max-width: 640px) {
-  body .basis-reset { margin-left: 0; }
 }
