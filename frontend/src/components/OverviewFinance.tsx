@@ -262,7 +262,7 @@ function Performance({ years }: { years: YearBar[] }) {
   );
 }
 
-function Flow({ steps }: { steps: FlowStep[] }) {
+function Flow({ steps, compact = false }: { steps: FlowStep[]; compact?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   let cursor = 0;
   const bars = steps.map((s) => {
@@ -279,9 +279,9 @@ function Flow({ steps }: { steps: FlowStep[] }) {
   const ticks = niceTicks(Math.min(0, ...bars.map((b) => b.lo)), Math.max(1, ...bars.map((b) => b.hi)), 4);
   const min = ticks[0];
   const max = ticks[ticks.length - 1];
-  const w = 460;
-  const h = 220;
-  const pad = { l: 10, r: 10, t: 24, b: 50 };
+  const w = compact ? 360 : 460;
+  const h = compact ? 208 : 220;
+  const pad = { l: compact ? 8 : 10, r: compact ? 8 : 10, t: 24, b: 50 };
   const slot = (w - pad.l - pad.r) / Math.max(bars.length, 1);
   const y = (v: number) => pad.t + (1 - (v - min) / ((max - min) || 1)) * (h - pad.t - pad.b);
   const centers = bars.map((_, i) => pad.l + slot * i + slot / 2);
@@ -290,7 +290,7 @@ function Flow({ steps }: { steps: FlowStep[] }) {
   const label = `Profit bridge for ${bars[bars.length - 1]?.label ?? 'the latest year'}`;
   return (
     <div className="ov-chart-wrap">
-      <svg viewBox={`0 0 ${w} ${h}`} className="ov-chart" role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${w} ${h}`} className={`ov-chart${compact ? ' ov-flow-compact' : ''}`} role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         <title>{label}</title>
         {ticks.filter((t) => t !== 0).map((t) => (
           <line key={t} x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} className="ov-grid" />
@@ -535,7 +535,11 @@ export function RevenueToProfitPanel({ analysis }: { analysis: StockAnalysis | n
       </div>
       {model.flow.length > 1 ? (
         <>
-          <Flow steps={model.flow} />
+          <p className="ov-rev-lead">
+            Start with revenue, subtract operating expenses, then add other income and subtract interest and
+            depreciation to reach net profit.
+          </p>
+          <Flow steps={model.flow} compact />
           <Legend items={[{ name: 'Total', color: BLUE }, { name: 'Added', color: GREEN }, { name: 'Deducted', color: RED }]} />
         </>
       ) : (
