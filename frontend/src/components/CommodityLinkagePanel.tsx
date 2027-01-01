@@ -16,6 +16,7 @@ import {
 } from '../lib/costStory';
 import { loadMarketHistory } from '../lib/marketHistory';
 import { useStockCostProfile } from '../lib/useStockCostProfile';
+import { useBasis } from '../lib/basisContext';
 import type { StockAnalysis } from '../types';
 
 const ROLE_LABEL: Record<CommodityLink['role'], string> = {
@@ -56,12 +57,14 @@ export default function CommodityLinkagePanel({
   symbol: string;
   analysis: StockAnalysis | null | undefined;
 }) {
+  const basis = useBasis();
+  const basisView = basis.resolution.available.length > 0 ? basis.view : (analysis?.financials?.defaultView ?? 'consolidated');
   const profile = useStockCostProfile(symbol);
   const [changePct, setChangePct] = useState(10);
   const [reaction, setReaction] = useState<MarginReactionPoint[]>([]);
-  const model = useMemo(() => overviewModel(analysis), [analysis]);
+  const model = useMemo(() => overviewModel(analysis, basisView), [analysis, basisView]);
   const context = useMemo(() => profitBridgeContext(model?.flow), [model]);
-  const marginSeries = useMemo(() => marginHistory(analysis), [analysis]);
+  const marginSeries = useMemo(() => marginHistory(analysis, basisView), [analysis, basisView]);
 
   useEffect(() => {
     setChangePct(10);
