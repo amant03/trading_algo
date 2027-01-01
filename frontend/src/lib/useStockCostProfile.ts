@@ -29,41 +29,50 @@ export function useStockCostProfile(symbol: string): StockCostProfile {
     setProfile(EMPTY);
     (async () => {
       try {
-        const [map, artifact] = await Promise.all([
-          loadCommodityMap().catch(() => null),
-          loadInstitutionalActivity().catch(() => null),
-        ]);
+        const map = await loadCommodityMap().catch(() => null);
         const mapped = commodityStock(map, symbol);
-        let links: DerivedCommodityLink[] = mapped?.links ?? [];
+        const mappedLinks: DerivedCommodityLink[] = mapped?.links ?? [];
         let costSplit = mapped?.costSplit ?? null;
         let rawMaterialPct = mapped?.rawMaterialPct ?? null;
 
-        if (!links.length) {
-          const stock = stockActivity(artifact, symbol);
-          links = commodityLinksForStock(symbol, stock?.sector ?? null, stock?.sectorName ?? null).map((item) => ({
-            ...item,
-            basis: 'sector-text' as const,
-            confidence: 'medium' as const,
-          }));
-        }
-
-        if (!costSplit?.length) {
-          const deps = await loadDepLookup(symbol).catch(() => null);
-          if (deps?.costSplit?.length) {
-            costSplit = deps.costSplit;
-            const raw = deps.costSplit.find((row) => /raw material/i.test(row.label));
-            if (raw && Number.isFinite(raw.pct)) rawMaterialPct = raw.pct;
-          }
-        }
-
+        // Publish the map result first so the expense card does not wait for
+        // slower fallback lookups.
         if (live) {
           setProfile({
             loading: false,
-            links,
+            links: mappedLinks,
             costSplit,
             rawMaterialPct,
             name: mapped?.name ?? null,
           });
+        }
+
+        const depsTask = !costSplit?.length ? loadDepLookup(symbol).catch(() => null) : null;
+        const activityTask = !mappedLinks.length ? loadInstitutionalActivity().catch(() => null) : null;
+
+        if (depsTask) {
+          const deps = await depsTask;
+          if (!live) return;
+          if (deps?.costSplit?.length) {
+            costSplit = deps.costSplit;
+            const raw = deps.costSplit.find((row) => /raw material/i.test(row.label));
+            if (raw && Number.isFinite(raw.pct)) rawMaterialPct = raw.pct;
+            setProfile((prev) => ({ ...prev, costSplit, rawMaterialPct }));
+          }
+        }
+
+        if (activityTask) {
+          const artifact = await activityTask;
+          if (!live) return;
+          const stock = stockActivity(artifact, symbol);
+          const links = commodityLinksForStock(symbol, stock?.sector ?? null, stock?.sectorName ?? null).map(
+            (item) => ({
+              ...item,
+              basis: 'sector-text' as const,
+              confidence: 'medium' as const,
+            }),
+          );
+          if (links.length) setProfile((prev) => ({ ...prev, links }));
         }
       } catch {
         if (live) {
