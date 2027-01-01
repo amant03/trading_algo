@@ -66,6 +66,18 @@ assert.equal(bracketed.rating, 'AAA');
 assert.equal(bracketed.outlook, 'Stable');
 assert.equal(bracketed.action, 'Reaffirmed');
 
+// India Ratings press releases say "has affirmed" and write IND AA+/Stable.
+const indRa = parseRatingDocument(
+  'India Ratings',
+  'India Ratings and Research (Ind-Ra) has affirmed the rating on the company NCDs as IND AA+/Stable. Details of Instruments Rating Action Affirmed.',
+  'Rating update',
+  'https://www.indiaratings.co.in/pressrelease/81861',
+);
+assert.equal(indRa.rating, 'AA+');
+assert.equal(indRa.outlook, 'Stable');
+assert.equal(indRa.action, 'Affirmed');
+assert.equal(indRa.sentiment, 'neutral');
+
 const splitLine = parseRatingDocument(
   'CRISIL',
   'Crisil AAA. The outlook remains stable on the back of liquidity.',

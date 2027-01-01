@@ -59,6 +59,7 @@ function actionOf(text: string): string | null {
   if (/\bdowngrad(?:e|ed|es)\b/i.test(text)) return 'Downgraded';
   if (/\bupgrad(?:e|ed|es)\b/i.test(text)) return 'Upgraded';
   if (/\bre-?affirm(?:s|ed|ing)?\b/i.test(text)) return 'Reaffirmed';
+  if (/\baffirm(?:s|ed|ing)?\b/i.test(text)) return 'Affirmed';
   if (/(?:has|have)\s+assigned|assign(?:s|ed)\s+(?:the\s+)?rating/i.test(text)) return 'Assigned';
   if (/\bwithdraw(?:n|s|ing)?\b/i.test(text)) return 'Withdrawn';
   if (/\brevis(?:e|ed|es|ion)\b/i.test(text)) return 'Revised';

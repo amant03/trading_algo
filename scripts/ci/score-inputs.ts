@@ -26,9 +26,10 @@
  *       npx tsx scripts/ci/score-inputs.ts --fill     # audit + populate
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchScreenerFundamentals } from '../../frontend/src/lib/funda.ts';
 import { buildBaskets } from './sector-baskets.ts';
 import {
   agencyOf,
@@ -50,6 +51,15 @@ const CONCALLS_FILE = join(PUB, 'concalls.json');
 const DEFAULT_API = 'https://frontend-amantiwari201608gmailcoms-projects.vercel.app';
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
+// Screener renamed a few NSE tickers; keep in sync with frontend/api/macro.ts.
+const SCREENER_SYMBOL_ALIASES: Record<string, string> = {
+  ICICIPRULI: 'ICICILIFE',
+  MAHSCOOTER: 'BAJAJNIV',
+  HEG: 'HEGRAPHITE',
+  TATAMOTORS: 'TMCV',
+  NOVARTIND: 'EVONILE',
+  SHUKRAPHAR: 'SHUKRAMED',
+};
 
 export interface CreditItem {
   agency: string;
@@ -394,10 +404,19 @@ async function fetchRatingRecord(
   throw lastError instanceof Error ? lastError : new Error('ratings fetch failed');
 }
 
-function isFresh(record: CreditRecord | undefined, nowMs: number, ttlMs: number): boolean {
+function isFresh(
+  record: CreditRecord | undefined,
+  nowMs: number,
+  ttlMs: number,
+  emptyTtlMs: number,
+): boolean {
   if (!record?.checkedAt) return false;
   const at = Date.parse(record.checkedAt);
-  return Number.isFinite(at) && nowMs - at < ttlMs;
+  if (!Number.isFinite(at)) return false;
+  // An empty lookup is not as settled as a parsed rating: retry it on the
+  // short TTL so a transient timeout / JS-only agency page heals next run.
+  const age = nowMs - at;
+  return hasUsableCreditRating(record) ? age < ttlMs : age < emptyTtlMs;
 }
 
 async function fillCreditRatings(): Promise<void> {
@@ -408,6 +427,7 @@ async function fillCreditRatings(): Promise<void> {
   const symbols = Object.keys(analysis.stocks).map((key) => key.trim().toUpperCase()).filter(Boolean);
   const nowMs = Date.now();
   const ttlMs = Math.max(1, Number(process.env.CREDIT_RATINGS_TTL_DAYS ?? 7)) * 86_400_000;
+  const emptyTtlMs = Math.max(0.25, Number(process.env.CREDIT_RATINGS_EMPTY_TTL_DAYS ?? 2)) * 86_400_000;
   const max = Number(process.env.CREDIT_RATINGS_MAX ?? 150);
   const concurrency = Math.max(1, Math.min(8, Number(process.env.CREDIT_RATINGS_CONCURRENCY ?? 3)));
   const gapMs = Math.max(0, Number(process.env.CREDIT_RATINGS_GAP_MS ?? 300));
@@ -419,12 +439,16 @@ async function fillCreditRatings(): Promise<void> {
   let skippedFresh = 0;
   for (const symbol of symbols) {
     const record = existing?.ratings?.[symbol];
-    if (isFresh(record, nowMs, ttlMs)) {
+    if (isFresh(record, nowMs, ttlMs, emptyTtlMs)) {
       skippedFresh += 1;
       continue;
     }
-    const missingProxy = !hasBalanceSheetCredit(analysis.stocks[symbol]) ? 0 : 1;
-    priority.push({ symbol, rank: missingProxy, checkedAt: record?.checkedAt ?? '' });
+    const usable = hasUsableCreditRating(record);
+    // Highest priority: no usable agency rating and no balance-sheet proxy
+    // (the visible "No data" cases). Then never-fetched names, then empty
+    // lookups due for retry, then stale parsed ratings.
+    const rank = !usable && !hasBalanceSheetCredit(analysis.stocks[symbol]) ? 0 : !record ? 1 : !usable ? 2 : 3;
+    priority.push({ symbol, rank, checkedAt: record?.checkedAt ?? '' });
   }
   priority.sort((a, b) => a.rank - b.rank || a.checkedAt.localeCompare(b.checkedAt));
   const queue = (max > 0 ? priority.slice(0, max) : priority).map((row) => row.symbol);
@@ -487,6 +511,129 @@ async function fillCreditRatings(): Promise<void> {
   );
 }
 
+function sourceMetric(value: unknown): number | null {
+  const n = finite(value);
+  return n == null ? null : Math.round(n * 100) / 100;
+}
+
+type ScreenerParsed = NonNullable<Awaited<ReturnType<typeof fetchScreenerFundamentals>>>;
+
+function proxyFromScreener(sf: ScreenerParsed): { de: number | null; cr: number | null } {
+  let de: number | null = null;
+  let cr: number | null = null;
+  const views = sf.views as Record<
+    string,
+    {
+      derived?: Record<string, unknown>;
+      bs?: { rows?: { key?: string }[] };
+    } | undefined
+  >;
+  for (const view of Object.values(views)) {
+    const derived = view?.derived;
+    de ??= sourceMetric(derived?.debtToEquity);
+    cr ??= sourceMetric(derived?.currentRatio);
+    if (de == null) {
+      const byYear = Array.isArray(derived?.byYear)
+        ? (derived?.byYear as { netWorth?: unknown; totalDebt?: unknown }[])
+        : [];
+      for (let i = byYear.length - 1; i >= 0; i -= 1) {
+        const netWorth = finite(byYear[i]?.netWorth);
+        const totalDebt = finite(byYear[i]?.totalDebt);
+        if (netWorth != null && netWorth !== 0 && totalDebt != null) {
+          de = sourceMetric(totalDebt / netWorth);
+          break;
+        }
+      }
+    }
+    if (de == null) {
+      // Some debt-free companies omit the Borrowings row from their balance
+      // sheet. With net worth present and no debt line anywhere, debt is zero.
+      const rows = view?.bs?.rows ?? [];
+      const hasDebtRow = rows.some((row) => /^(borrowings?|total debt)$/.test(String(row?.key ?? '')));
+      const netWorth = finite(derived?.netWorth);
+      if (!hasDebtRow && rows.length > 0 && netWorth != null && netWorth > 0) de = 0;
+    }
+  }
+  return { de, cr };
+}
+
+/**
+ * Last mile for the credit input: when neither an agency rating nor a
+ * balance-sheet proxy exists, read the Screener consolidated statement and
+ * store its D/E (or current ratio) on the analysis entry. Unrated, debt-free
+ * names (COLPAL, IEX, ...) then get the honest low-debt proxy instead of
+ * showing "No data — weight redistributed" in the overall score.
+ */
+async function fillBalanceSheetCreditInputs(): Promise<void> {
+  const analysis = readJson<{ stocks?: Record<string, AnalysisStockLite> }>(ANALYSIS_FILE);
+  if (!analysis?.stocks) return;
+  const stocks = analysis.stocks;
+  const credit = readJson<CreditRatingsFile>(CREDIT_FILE);
+  const keyBySymbol = new Map<string, string>();
+  for (const key of Object.keys(stocks)) keyBySymbol.set(key.trim().toUpperCase(), key);
+  const targets: string[] = [];
+  for (const [sym, key] of keyBySymbol) {
+    const stock = stocks[key];
+    if (!hasUsableCreditRating(credit?.ratings?.[sym]) && !hasBalanceSheetCredit(stock)) targets.push(sym);
+  }
+  if (!targets.length) {
+    console.log('score-inputs: balance-sheet credit inputs already covered');
+    return;
+  }
+  const concurrency = Math.max(1, Math.min(6, Number(process.env.CREDIT_PROXY_CONCURRENCY ?? 2)));
+  const gapMs = Math.max(0, Number(process.env.CREDIT_PROXY_GAP_MS ?? 300));
+  const changed: string[] = [];
+  let failed = 0;
+  let cursor = 0;
+  console.log(
+    `score-inputs: reading Screener statements for ${targets.length} stocks without agency rating or balance-sheet proxy`,
+  );
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const sym = targets[cursor];
+      cursor += 1;
+      const stock = stocks[keyBySymbol.get(sym)!];
+      const lookup = SCREENER_SYMBOL_ALIASES[sym] ?? sym;
+      let de: number | null = null;
+      let cr: number | null = null;
+      for (let attempt = 1; attempt <= 2 && de == null && cr == null; attempt += 1) {
+        try {
+          const sf = await fetchScreenerFundamentals(lookup, 20_000, true);
+          if (sf) {
+            const proxy = proxyFromScreener(sf);
+            de ??= proxy.de;
+            cr ??= proxy.cr;
+          }
+        } catch {
+          // retry below
+        }
+        if (de == null && cr == null && attempt < 2) await sleep(1200);
+      }
+      if (de != null || cr != null) {
+        const metrics = (stock.metrics ??= {});
+        if (de != null) metrics.debtToEquity = de;
+        if (cr != null && finite(metrics.currentRatio) == null) metrics.currentRatio = cr;
+        changed.push(sym);
+      } else {
+        failed += 1;
+      }
+      if (gapMs) await sleep(gapMs);
+      if ((changed.length + failed) % 25 === 0) {
+        console.log(`score-inputs: balance-sheet proxy ${changed.length + failed}/${targets.length} filled=${changed.length}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, () => worker()));
+  if (changed.length) {
+    const tmp = `${ANALYSIS_FILE}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(analysis)}\n`);
+    renameSync(tmp, ANALYSIS_FILE);
+  }
+  console.log(
+    `score-inputs: balance-sheet proxy done — filled=${changed.length} failed=${failed}${failed ? ` [${targets.filter((s) => !changed.includes(s)).slice(0, 12).join(', ')}${failed > 12 ? ', …' : ''}]` : ''}`,
+  );
+}
+
 function printAudit(label: string, audit: ScoreInputAudit): void {
   console.log(
     `score-inputs: ${label} — stocks=${audit.total} · technical=${audit.technical.covered}/${audit.total} · fundamental=${audit.fundamental.covered}/${audit.total} · credit=${audit.credit.covered}/${audit.total} (agency=${audit.credit.agency}, balanceSheet=${audit.credit.balanceSheet}) · guidance=${audit.guidance.covered}/${audit.total} · sector=${audit.sector.covered}/${audit.total}`,
@@ -522,6 +669,7 @@ async function main(): Promise<void> {
     );
   }
   await fillCreditRatings();
+  await fillBalanceSheetCreditInputs();
   printAudit('after', runAudit());
 }
 
