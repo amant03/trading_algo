@@ -16,12 +16,20 @@ import {
 } from '../lib/capFilter';
 import { fmtMarketCap } from '../format';
 import { formatIstDateTime } from '../lib/agentLeagueDay';
+import {
+  correctionDefaultDir,
+  sortCorrectionRows,
+  type CorrectionSortKey,
+  type SortDir,
+} from '../lib/correctionBreakoutSort';
 
 const STAGE_LABEL: Record<CorrectionStage, string> = {
   breakout: 'Breakout confirmed',
   near_breakout: 'Near breakout',
   basing: 'Base building',
 };
+
+type SortHeaderOptions = { num?: boolean; title?: string };
 
 function pct(value: number | null | undefined, digits = 1): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -58,6 +66,19 @@ export default function CorrectionBreakout() {
   const [capFilter, setCapFilter] = useState<CapFilterState>(DEFAULT_CAP_FILTER);
   const [stage, setStage] = useState<'all' | CorrectionStage>('all');
   const [q, setQ] = useState('');
+  const [sortKey, setSortKey] = useState<CorrectionSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const effectiveSortKey: CorrectionSortKey = sortKey ?? 'confidence';
+  const effectiveSortDir: SortDir = sortKey ? sortDir : 'desc';
+  const handleSort = (key: CorrectionSortKey) => {
+    if (effectiveSortKey === key) {
+      setSortKey(key);
+      setSortDir(effectiveSortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortKey(key);
+      setSortDir(correctionDefaultDir(key));
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -80,13 +101,14 @@ export default function CorrectionBreakout() {
   const rows = useMemo(() => {
     if (!data) return [];
     const needle = q.trim().toLowerCase();
-    return data.rows.filter((row) => {
+    const filtered = data.rows.filter((row) => {
       if (!matchesCapFilter(capBucketOf(row), capFilter)) return false;
       if (stage !== 'all' && row.stage !== stage) return false;
       if (needle && !`${row.symbol} ${row.name} ${row.sector}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-  }, [data, capFilter, stage, q]);
+    return sortKey ? sortCorrectionRows(filtered, sortKey, sortDir) : filtered;
+  }, [data, capFilter, stage, q, sortKey, sortDir]);
 
   if (loading) {
     return (
@@ -106,6 +128,28 @@ export default function CorrectionBreakout() {
     );
   }
 
+  const sortHeader = (key: CorrectionSortKey, label: string, options: SortHeaderOptions = {}) => {
+    const isActive = effectiveSortKey === key;
+    const ariaSort = isActive ? (effectiveSortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+    return (
+      <th key={key} className={options.num ? 'num' : undefined} aria-sort={ariaSort}>
+        <button
+          type="button"
+          className={`cb-sort${isActive ? ' is-active' : ''}`}
+          onClick={() => handleSort(key)}
+          title={options.title ?? `Sort by ${label}`}
+        >
+          {label}
+          {isActive && (
+            <span className="cb-sort-arrow" aria-hidden="true">
+              {effectiveSortDir === 'asc' ? '↑' : '↓'}
+            </span>
+          )}
+        </button>
+      </th>
+    );
+  };
+
   return (
     <div className="cb-page">
       <section className="panel cb-overview" aria-label="Correction breakout overview">
@@ -117,7 +161,12 @@ export default function CorrectionBreakout() {
               confidence
             </span>
           </div>
-          <span className="hint">updated {formatIstDateTime(data.generatedAt)} IST</span>
+          <span className="hint">
+            updated {formatIstDateTime(data.generatedAt)} IST ·{' '}
+            <Link to="/profile/verify-breakouts" className="hint">
+              Verify past predictions
+            </Link>
+          </span>
         </div>
         <div className="cb-summary">
           <div>
@@ -181,24 +230,24 @@ export default function CorrectionBreakout() {
             <table className="cb-table">
               <thead>
                 <tr>
-                  <th>#</th>
-                  <th>Stock</th>
-                  <th className="num">Confidence</th>
-                  <th>Stage</th>
-                  <th className="num">Price</th>
-                  <th className="num">Mkt Cap</th>
-                  <th className="num">Time correction</th>
-                  <th className="num">Price correction</th>
-                  <th className="num">Base range</th>
-                  <th className="num">To breakout</th>
-                  <th className="num">Vol x</th>
-                  <th className="num">RSI</th>
-                  <th className="num">Overall</th>
-                  <th className="num">Short term</th>
-                  <th className="num">Long term</th>
-                  <th className="num">Technical</th>
-                  <th className="num">Analyst</th>
-                  <th>Why / risks</th>
+                  <th title="Rank in the current sort order">#</th>
+                  {sortHeader('symbol', 'Stock')}
+                  {sortHeader('confidence', 'Confidence', { num: true })}
+                  {sortHeader('stage', 'Stage', { title: 'Sort by stage (breakout first)' })}
+                  {sortHeader('price', 'Price', { num: true })}
+                  {sortHeader('marketCap', 'Mkt Cap', { num: true })}
+                  {sortHeader('timeCorrection', 'Time correction', { num: true })}
+                  {sortHeader('priceCorrection', 'Price correction', { num: true, title: 'Sort by price correction depth' })}
+                  {sortHeader('baseRange', 'Base range', { num: true, title: 'Sort by base tightness (tightest first)' })}
+                  {sortHeader('toBreakout', 'To breakout', { num: true, title: 'Sort by distance to breakout (closest / above first)' })}
+                  {sortHeader('volumeRatio', 'Vol x', { num: true })}
+                  {sortHeader('rsi', 'RSI', { num: true })}
+                  {sortHeader('overall', 'Overall', { num: true })}
+                  {sortHeader('shortTerm', 'Short term', { num: true })}
+                  {sortHeader('longTerm', 'Long term', { num: true })}
+                  {sortHeader('technical', 'Technical', { num: true })}
+                  {sortHeader('analyst', 'Analyst', { num: true })}
+                  {sortHeader('risks', 'Why / risks', { title: 'Sort by number of risks flagged' })}
                 </tr>
               </thead>
               <tbody>

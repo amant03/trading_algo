@@ -27,10 +27,13 @@ export interface CorrectionRow {
   correctionWeeks: number;
   baseWeeks: number;
   baseRangePct: number;
+  baseLow?: number;
+  baseHigh?: number;
   breakoutLevel: number;
   breakoutDistancePct: number;
   offLowPct: number;
   volumeRatio: number;
+  lastVolRatio?: number;
   rsi14: number;
   rsiChange5d: number;
   macdHist: number;

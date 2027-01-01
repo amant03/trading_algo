@@ -14,6 +14,45 @@
 // exposes to the UI, so on-demand entries are drop-in compatible with the
 // nightly batch entries.
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '\u2019',
+  lsquo: '\u2018',
+  ldquo: '\u201c',
+  rdquo: '\u201d',
+  ndash: '\u2013',
+  mdash: '\u2014',
+  hellip: '\u2026',
+  middot: '\u00b7',
+  bull: '\u2022',
+  copy: '\u00a9',
+  reg: '\u00ae',
+  trade: '\u2122',
+  euro: '\u20ac',
+  pound: '\u00a3',
+  yen: '\u00a5',
+  times: '\u00d7',
+  divide: '\u00f7',
+  deg: '\u00b0',
+};
+
+const decodeEntities = (value: string): string =>
+  value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
+    const key = code.toLowerCase();
+    if (key in NAMED_ENTITIES) return NAMED_ENTITIES[key];
+    const point = key.startsWith('#x')
+      ? Number.parseInt(key.slice(2), 16)
+      : key.startsWith('#')
+        ? Number.parseInt(key.slice(1), 10)
+        : Number.NaN;
+    return Number.isFinite(point) ? String.fromCodePoint(point) : match;
+  });
+
 export interface Metrics {
   symbol: string;
   name: string | null;
@@ -496,6 +535,7 @@ export interface ScreenerView {
   pl: ScreenerTable | null;
   bs: ScreenerTable | null;
   cf: ScreenerTable | null;
+  quarters: ScreenerTable | null;
   ratios: ScreenerTable | null;
   ranges: ScreenerRange[];
   derived: ScreenerDerived | null;
@@ -525,6 +565,8 @@ export interface FinologySnapshot {
   essentials: SectorRatioCard[];
   ratios: SectorRatioCard[];
   bank: ScreenerBankRatios | null;
+  /** Statement view the numbers came from (consolidated unless only standalone exists). */
+  view?: 'consolidated' | 'standalone';
 }
 
 export interface ScreenerFundamentals {
@@ -540,14 +582,33 @@ export interface ScreenerFundamentals {
   finology: FinologySnapshot | null;
 }
 
-const deEnt = (s: string): string =>
-  s
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+const deEnt = (s: string): string => decodeEntities(s);
+
+const LABEL_ENTITIES: Record<string, string> = {
+  amp: '&',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: "'",
+  lsquo: "'",
+  ndash: '-',
+  mdash: '-',
+};
+
+/** Decode display labels without ever producing raw HTML delimiters. */
+function decodeLabel(s: string): string {
+  return s
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, code: string) => {
+      const key = code.toLowerCase();
+      if (key in LABEL_ENTITIES) return LABEL_ENTITIES[key];
+      if (!key.startsWith('#')) return match;
+      const point = key.startsWith('#x') ? Number.parseInt(key.slice(2), 16) : Number.parseInt(key.slice(1), 10);
+      return Number.isFinite(point) && point !== 60 && point !== 62 ? String.fromCodePoint(point) : ' ';
+    })
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /** Pull the number out of a Screener or Finology cell (Indian commas, %, ₹, blanks, NA). */
 function scrNum(text: string): number | null {
@@ -573,6 +634,8 @@ export function normRatioKey(label: string): string {
 
 export function unitFromLabel(label: string): RatioUnit {
   const k = label.toLowerCase();
+  // "Profit before tax" is an absolute rupee figure; only the tax-rate row is %.
+  if (/profit before tax|\bpbt\b/.test(k)) return 'number';
   if (/%/.test(k) || /\b(roce|roe|roa|opm|npm|margin|yield|growth|npa|casa|tax|payout|nim|car)\b/.test(k)) return 'pct';
   if (/\bdays\b/.test(k) || /conversion cycle/.test(k)) return 'days';
   if (/coverage|current ratio|quick ratio|debt to equity|peg|debt\/equity/.test(k)) return 'x';
@@ -691,6 +754,34 @@ function parseScreenerStrip(html: string): ScreenerSnapshot {
   return out;
 }
 
+function rangeHasValue(row: ScreenerRange | undefined): boolean {
+  if (!row) return false;
+  return [row.y10, row.y5, row.y3, row.y1, row.ttm].some((v) => v != null && Number.isFinite(v));
+}
+
+/** Some companies publish empty compounded-growth tables even though their
+ *  quarterly consolidated results are populated (GVT&D). Fall back to the TTM
+ *  growth from the last four quarters versus the prior four quarters. */
+function quarterlyTtmGrowth(html: string): { sales: number | null; profit: number | null } {
+  const q = parseScreenerTable(html, 'quarters');
+  if (!q || q.years.length < 8) return { sales: null, profit: null };
+  const n = q.years.length;
+  const sum = (row: ScreenerRow | undefined, from: number, to: number): number | null => {
+    const values = row?.values.slice(from, to) ?? [];
+    if (values.length < 4 || values.some((v) => v == null || !Number.isFinite(v))) return null;
+    return values.reduce<number>((a, b) => a + (b as number), 0);
+  };
+  const yoy = (row: ScreenerRow | undefined): number | null => {
+    const recent = sum(row, n - 4, n);
+    const prior = sum(row, n - 8, n - 4);
+    if (recent == null || prior == null || prior <= 0) return null;
+    return Math.round(((recent - prior) / prior) * 1000) / 10;
+  };
+  const salesRow = q.rows.find((r) => r.key === 'sales' || r.key === 'revenue');
+  const profitRow = q.rows.find((r) => r.key === 'net profit');
+  return { sales: yoy(salesRow), profit: yoy(profitRow) };
+}
+
 function parseRanges(html: string): ScreenerRange[] {
   const out: ScreenerRange[] = [];
   for (const m of html.matchAll(/<table class="ranges-table">([\s\S]*?)<\/table>/g)) {
@@ -710,6 +801,20 @@ function parseRanges(html: string): ScreenerRange[] {
       y1: val('Last Year:') ?? val('1 Year:'),
       ttm: val('TTM:'),
     });
+  }
+  const quarterly = quarterlyTtmGrowth(html);
+  if (quarterly.sales != null || quarterly.profit != null) {
+    const fill = (pattern: RegExp, fallbackLabel: string, value: number | null) => {
+      if (value == null) return;
+      let row = out.find((r) => pattern.test(r.label));
+      if (!row) {
+        row = { label: fallbackLabel, y10: null, y5: null, y3: null, y1: null, ttm: null };
+        out.push(row);
+      }
+      if (!rangeHasValue(row)) row.ttm = value;
+    };
+    fill(/sales growth/i, 'Compounded Sales Growth', quarterly.sales);
+    fill(/profit growth/i, 'Compounded Profit Growth', quarterly.profit);
   }
   return out;
 }
@@ -935,20 +1040,27 @@ export function parseScreenerViewFromHtml(html: string, kind: ConsolidationView)
   const pl = parseScreenerTable(html, 'profit-loss');
   const bs = parseScreenerTable(html, 'balance-sheet');
   const cf = parseScreenerTable(html, 'cash-flow');
+  const quarters = parseScreenerTable(html, 'quarters');
   const ranges = parseRanges(html);
   const derived = deriveScreener(pl, bs, ratios, snapshot);
-  return { kind, exists: true, snapshot, pl, bs, cf, ratios, ranges, derived };
+  if (derived) {
+    const salesTtm = ranges.find((r) => /sales growth/i.test(r.label))?.ttm ?? null;
+    const profitTtm = ranges.find((r) => /profit growth/i.test(r.label))?.ttm ?? null;
+    if (derived.revenueGrowth == null && salesTtm != null) derived.revenueGrowth = salesTtm;
+    if (derived.earningsGrowth == null && profitTtm != null) derived.earningsGrowth = profitTtm;
+  }
+  return { kind, exists: true, snapshot, pl, bs, cf, quarters, ratios, ranges, derived };
 }
 
 function parseScreenerView(html: string, kind: ConsolidationView): ScreenerView {
   return parseScreenerViewFromHtml(html, kind);
 }
 
-async function screenerViewFetch(url: string): Promise<string | null> {
+async function screenerViewFetch(url: string, timeoutMs = 15_000): Promise<string | null> {
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': SCREENER_UA, Accept: 'text/html,application/xhtml+xml' },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return null;
     return await res.text();
@@ -990,12 +1102,26 @@ function bankFromScreenerRows(view: ScreenerView | undefined): ScreenerBankRatio
 }
 
 /** Full Screener fundamentals — consolidated (`/consolidated/`) + standalone (bare `/company/SYM/`). */
-export async function fetchScreenerFundamentals(symbol: string): Promise<ScreenerFundamentals | null> {
+export async function fetchScreenerFundamentals(
+  symbol: string,
+  timeoutMs = 15_000,
+  consolidatedOnly = false,
+): Promise<ScreenerFundamentals | null> {
   const page = `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
-  const [consH, bareH] = await Promise.all([
-    screenerViewFetch(`${page}consolidated/`),
-    screenerViewFetch(page),
-  ]);
+  let consH: string | null;
+  let bareH: string | null;
+  if (consolidatedOnly) {
+    // Gap-fill runs touch hundreds of names; one request per symbol keeps
+    // Screener's rate limit happy. Fall back to the bare page unless the
+    // consolidated response has a statement section.
+    consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+    bareH = consH && /id="profit-loss"/i.test(consH) ? null : await screenerViewFetch(page, timeoutMs);
+  } else {
+    [consH, bareH] = await Promise.all([
+      screenerViewFetch(`${page}consolidated/`, timeoutMs),
+      screenerViewFetch(page, timeoutMs),
+    ]);
+  }
 
   const views: Partial<Record<ConsolidationView, ScreenerView>> = {};
   const ingest = (html: string | null, hint: ConsolidationView) => {
@@ -1009,15 +1135,18 @@ export async function fetchScreenerFundamentals(symbol: string): Promise<Screene
   if (!views.consolidated && !views.standalone) return null;
 
   const src = (views.consolidated ? consH : bareH) ?? consH ?? bareH ?? '';
-  const sector = src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? null;
-  const industry = src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? null;
+  const sector = decodeLabel(src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
+  const industry = decodeLabel(src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
   const broad =
-    src.match(/title="Broad Sector">([^<]+)<\/a>/)?.[1]?.trim() ??
-    src.match(/title="Broad Industry">([^<]+)<\/a>/)?.[1]?.trim() ??
-    null;
+    decodeLabel(
+      src.match(/title="Broad Sector">([^<]+)<\/a>/)?.[1]?.trim() ??
+        src.match(/title="Broad Industry">([^<]+)<\/a>/)?.[1]?.trim() ??
+        '',
+    ) || null;
   const brand =
-    src.match(/<span class="min-width-0 overflow-wrap-anywhere">([\s\S]*?)<\/span>/)?.[1]?.replace(/<[^>]+>/g, '').trim() ??
-    null;
+    decodeLabel(
+      src.match(/<span class="min-width-0 overflow-wrap-anywhere">([\s\S]*?)<\/span>/)?.[1] ?? '',
+    ) || null;
   const defaultView: ConsolidationView = views.consolidated ? 'consolidated' : 'standalone';
   const kind = sectorKindOf([broad, sector, industry, brand].filter(Boolean).join(' '), null);
 
@@ -1166,17 +1295,61 @@ export function parseFinologyHtml(html: string): FinologySnapshot {
   return { peg, essentials, ratios, bank };
 }
 
-export async function fetchFinologySnapshot(symbol: string): Promise<FinologySnapshot | null> {
+const FINOLOGY_SCRIP: Record<string, string> = {
+  'ARE&M': 'SCRIP-100008',
+  'GMRP&UI': 'SCRIP-305653',
+  'GVT&D': 'SCRIP-122275',
+  'IL&FSENGG': 'SCRIP-132907',
+  'IL&FSTRANS': 'SCRIP-210277',
+  'J&KBANK': 'SCRIP-132209',
+  'M&M': 'SCRIP-100520',
+  'M&MFIN': 'SCRIP-132720',
+  'S&SPOWER': 'SCRIP-117273',
+  'SURANAT&P': 'SCRIP-117530',
+};
+function finologySlug(symbol: string): string {
+  const key = symbol.trim().toUpperCase();
+  return FINOLOGY_SCRIP[key] ?? encodeURIComponent(key);
+}
+
+function finologyUsable(snap: FinologySnapshot | null): boolean {
+  if (!snap) return false;
+  const usableCard = (card: SectorRatioCard): boolean =>
+    (card.value != null && card.value !== 0) || [card.y1, card.y3, card.y5].some((v) => v != null && v !== 0);
+  const marketCap = snap.essentials.find((c) => c.key === 'market cap')?.value;
+  if (marketCap == null || marketCap <= 0) return false;
+  const core = ['sales growth', 'profit growth', 'roe', 'roce']
+    .map((key) => snap.ratios.find((c) => c.key === key)?.value ?? snap.essentials.find((c) => c.key === key)?.value)
+    .filter((v): v is number => v != null && Number.isFinite(v));
+  if (core.length >= 2 && new Set(core.map((v) => v.toFixed(2))).size === 1 && core.every((v) => v > 0)) {
+    return false;
+  }
+  return snap.ratios.some(usableCard) || snap.essentials.some(usableCard);
+}
+
+async function fetchFinologyHtml(symbol: string, consolidated: boolean): Promise<string | null> {
   try {
-    const res = await fetch(`https://ticker.finology.in/company/${encodeURIComponent(symbol)}`, {
+    const page = `https://ticker.finology.in/company/${finologySlug(symbol)}${consolidated ? '?mode=C' : ''}`;
+    const res = await fetch(page, {
       headers: { 'User-Agent': FINOLOGY_UA, Accept: 'text/html,application/xhtml+xml' },
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) return null;
-    return parseFinologyHtml(await res.text());
+    return await res.text();
   } catch {
     return null;
   }
+}
+
+/** Finology numbers are consolidated (`?mode=C`) whenever the company files
+ *  consolidated accounts; an empty consolidated page falls back to standalone. */
+export async function fetchFinologySnapshot(symbol: string): Promise<FinologySnapshot | null> {
+  const consolidatedHtml = await fetchFinologyHtml(symbol, true);
+  const consolidated = consolidatedHtml ? { ...parseFinologyHtml(consolidatedHtml), view: 'consolidated' as const } : null;
+  if (finologyUsable(consolidated)) return consolidated;
+  const standaloneHtml = await fetchFinologyHtml(symbol, false);
+  const standalone = standaloneHtml ? { ...parseFinologyHtml(standaloneHtml), view: 'standalone' as const } : null;
+  return finologyUsable(standalone) ? standalone : (standalone ?? consolidated);
 }
 
 /** Pull quarterly Gross NPA / Net NPA / ROA / NPM for a bank from Finology. */
@@ -1194,13 +1367,6 @@ export async function fetchRealFundamentals(symbol: string): Promise<ScreenerFun
     if (fino.bank && (sf.sectorKind === 'bank' || sf.sectorKind === 'nbfc')) sf.bank = fino.bank;
   }
   return sf;
-}
-
-function preferFilled(current: number | null, next: number | null): number | null {
-  if (next == null) return current;
-  if (current == null) return next;
-  if (current === 0 && next !== 0) return next;
-  return current;
 }
 
 /** Fill legacy Metrics with Screener values. Top-strip (current TTM) wins over reconstructed annuals. */
@@ -1245,20 +1411,42 @@ export function applyScreener(m: Metrics, sf: ScreenerFundamentals | null): void
   const fino = sf.finology;
   if (fino) {
     const pool = [...fino.essentials, ...fino.ratios];
-    m.roe = preferFilled(m.roe, finoFind(pool, ['roe', 'roe%']));
-    m.roce = preferFilled(m.roce, finoFind(pool, ['roce', 'roce%']));
-    m.roa = preferFilled(m.roa, finoFind(pool, ['roa', 'roa%']));
-    const fBv = finoFind(pool, ['book value ttm', 'book value']);
-    const fPb = finoFind(pool, ['p b']);
-    if (m.bookValue == null || m.bookValue === 0) {
-      if (fBv != null && fBv !== 0) {
-        m.bookValue = fBv;
+    // When Screener only has standalone accounts (e.g. ENRIN), the consolidated
+    // Finology page is the better ratio source; otherwise Finology only fills gaps.
+    const preferFino = (current: number | null, next: number | null): number | null => {
+      if (next == null || next === 0) return current;
+      if (current == null || current === 0) return next;
+      return sf.defaultView === 'consolidated' ? current : next;
+    };
+    const pick = (aliases: string[]): number | null => finoFind(pool, aliases);
+    m.roe = preferFino(m.roe, pick(['roe', 'roe%']));
+    m.roce = preferFino(m.roce, pick(['roce', 'roce%']));
+    m.roa = preferFino(m.roa, pick(['roa', 'roa%']));
+    const fBv = pick(['book value ttm', 'book value']);
+    const fPb = pick(['p b']);
+    const fPe = pick(['p e', 'p/e', 'pe', 'stock p e']);
+    const fDiv = pick(['div yield', 'dividend yield']);
+    const fEps = pick(['eps ttm', 'eps']);
+    const fSalesGrowth = pick(['sales growth', 'revenue growth']);
+    const fProfitGrowth = pick(['profit growth', 'earnings growth']);
+    if (fBv != null && fBv !== 0) {
+      m.bookValue = preferFino(m.bookValue, fBv);
+      if (sf.defaultView !== 'consolidated' || m.pb == null || m.pb === 0) {
         if (fPb != null && fPb > 0) m.pb = fPb;
         else if ((m.price ?? 0) > 0) m.pb = Math.round((m.price / fBv) * 100) / 100;
       }
     }
-    m.debtToEquity = preferFilled(m.debtToEquity, finoFind(pool, ['debt equity', 'debt to equity']));
-    m.netMargin = preferFilled(m.netMargin, finoFind(pool, ['pat margin', 'npm', 'net margin']));
+    if (fPe != null && fPe !== 0) m.pe = preferFino(m.pe, fPe);
+    if (fPb != null && fPb > 0) m.pb = preferFino(m.pb, fPb);
+    if (fDiv != null) m.dividendYield = preferFino(m.dividendYield, fDiv);
+    if (fEps != null) m.eps = preferFino(m.eps, fEps);
+    if (fSalesGrowth != null) m.revenueGrowth = preferFino(m.revenueGrowth, fSalesGrowth);
+    if (fProfitGrowth != null) m.earningsGrowth = preferFino(m.earningsGrowth, fProfitGrowth);
+    m.debtToEquity = preferFino(m.debtToEquity, pick(['debt equity', 'debt to equity']));
+    m.netMargin = preferFino(m.netMargin, pick(['pat margin', 'npm', 'net margin']));
+    if (sf.defaultView !== 'consolidated') {
+      m.growth = m.earningsGrowth ?? m.growth ?? m.revenueGrowth;
+    }
   }
 
   m.growth = m.earningsGrowth ?? m.growth ?? m.revenueGrowth;

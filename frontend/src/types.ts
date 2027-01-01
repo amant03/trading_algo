@@ -405,6 +405,7 @@ export interface ScreenerView {
   pl: ScreenerTable | null;
   bs: ScreenerTable | null;
   cf: ScreenerTable | null;
+  quarters?: ScreenerTable | null;
   ratios: ScreenerTable | null;
   ranges: ScreenerRange[];
   derived: ScreenerDerived | null;

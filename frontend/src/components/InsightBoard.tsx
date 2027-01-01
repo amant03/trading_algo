@@ -148,6 +148,11 @@ export default function InsightBoard() {
 
   const rows = useMemo(() => {
     const filtered = allRows.filter((row) => {
+      // The Overall blend includes the Short-term read; a stock with no
+      // published technical row would show an overall score with blank Day
+      // and Short-term cells and, worse, its reweighted score floated it to
+      // the top of this table. Keep it in the Long-term view only.
+      if (active.field === 'overall' && row.technical == null) return false;
       const score = scoreOf(row, active.field);
       if (score == null || score < minimum) return false;
       if (sector !== 'all' && row.sector !== sector) return false;

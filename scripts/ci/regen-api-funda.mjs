@@ -8,7 +8,52 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const engine = readFileSync(join(root, 'frontend', 'src', 'lib', 'funda.ts'), 'utf8');
+const rawEngine = readFileSync(join(root, 'frontend', 'src', 'lib', 'funda.ts'), 'utf8');
+// Vercel compiles api/*.ts as its own function and does not bundle relative
+// imports. The engine imports decodeEntities from ../format for the bundled
+// frontend; inline the same helper here instead of emitting that import.
+const engine = rawEngine.replace(
+  /^import \{ decodeEntities \} from '\.\.\/format';\r?\n/m,
+  `const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '\\u2019',
+  lsquo: '\\u2018',
+  ldquo: '\\u201c',
+  rdquo: '\\u201d',
+  ndash: '\\u2013',
+  mdash: '\\u2014',
+  hellip: '\\u2026',
+  middot: '\\u00b7',
+  bull: '\\u2022',
+  copy: '\\u00a9',
+  reg: '\\u00ae',
+  trade: '\\u2122',
+  euro: '\\u20ac',
+  pound: '\\u00a3',
+  yen: '\\u00a5',
+  times: '\\u00d7',
+  divide: '\\u00f7',
+  deg: '\\u00b0',
+};
+
+const decodeEntities = (value: string): string =>
+  value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
+    const key = code.toLowerCase();
+    if (key in NAMED_ENTITIES) return NAMED_ENTITIES[key];
+    const point = key.startsWith('#x')
+      ? Number.parseInt(key.slice(2), 16)
+      : key.startsWith('#')
+        ? Number.parseInt(key.slice(1), 10)
+        : Number.NaN;
+    return Number.isFinite(point) ? String.fromCodePoint(point) : match;
+  });
+`,
+);
 const relay = readFileSync(join(root, 'scripts', 'ci', 'api-funda-relay.ts.tpl'), 'utf8');
 
 const outPath = join(root, 'frontend', 'api', 'funda.ts');

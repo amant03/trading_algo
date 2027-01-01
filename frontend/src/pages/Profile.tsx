@@ -282,6 +282,22 @@ export default function Profile() {
 
       <div className="panel reveal" style={{ marginBottom: 16 }}>
         <div className="panel-title">
+          <h3>Verify breakouts</h3>
+          <Link className="hint" to="/profile/verify-breakouts">
+            Open Verify breakouts
+          </Link>
+        </div>
+        <p className="muted" style={{ fontSize: 13, lineHeight: 1.55, marginBottom: 10 }}>
+          Recheck stored Correction &amp; breakout predictions: when each stock was flagged, the values at prediction
+          time, whether it actually broke out, and what happened next.
+        </p>
+        <Link className="btn" to="/profile/verify-breakouts">
+          Open Verify breakouts
+        </Link>
+      </div>
+
+      <div className="panel reveal" style={{ marginBottom: 16 }}>
+        <div className="panel-title">
           <h3>Your watchlist</h3>
           <Link className="hint" to="/watchlist">
             Open watchlist →
