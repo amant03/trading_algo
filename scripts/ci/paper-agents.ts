@@ -29,6 +29,8 @@ import {
   buildBrain,
   freshBooks,
   stepAgentDay,
+  allocFor,
+  dayIntradayTotal,
   dayOf,
   inr,
   r2,
@@ -163,7 +165,7 @@ function tripKey(t: LessonTrip): string {
 /** Pair each exit with its entry so a round trip carries the entry tape.
  *  Pairing is per symbol + direction + horizon and carries across days, so
  *  swing/trend trips opened on an earlier session still pair with their exit. */
-export function collectTrips(days: DayFile[]): LessonTrip[] {
+export function collectTrips(days: DayFile[], onlyHorizon?: 'intraday' | 'swing' | 'trend'): LessonTrip[] {
   const out: LessonTrip[] = [];
   const chrono = [...days].sort((a, b) => (a.date < b.date ? -1 : 1));
   const agentIds = [...new Set(chrono.flatMap((d) => d.agents.map((a) => a.id)))];
@@ -172,7 +174,10 @@ export function collectTrips(days: DayFile[]): LessonTrip[] {
     for (const d of chrono) {
       const a = d.agents.find((x) => x.id === agentId);
       if (!a) continue;
-      const trades = [...a.trades].sort((x, y) => {
+      const sourceTrades = onlyHorizon
+        ? a.trades.filter((t) => (t.horizon ?? 'intraday') === onlyHorizon)
+        : a.trades;
+      const trades = [...sourceTrades].sort((x, y) => {
         if (x.time !== y.time) return x.time < y.time ? -1 : 1;
         const xe = x.exitClass === 'entry' ? 1 : 0;
         const ye = y.exitClass === 'entry' ? 1 : 0;
@@ -278,7 +283,9 @@ function buildAgentEdges(trips: LessonTrip[]): Record<string, FeatureStat[]> {
 }
 
 function metricForDay(d: DayFile): BrainMetric {
-  const sells = d.agents.flatMap((a) => a.trades.filter((t) => t.exitClass !== 'entry'));
+  const sells = d.agents.flatMap((a) =>
+    a.trades.filter((t) => (t.horizon ?? 'intraday') === 'intraday' && t.exitClass !== 'entry'),
+  );
   const wins = sells.filter((t) => t.pnl >= 0);
   const losses = sells.filter((t) => t.pnl < 0);
   const grossWin = wins.reduce((s, t) => s + t.pnl, 0);
@@ -286,7 +293,7 @@ function metricForDay(d: DayFile): BrainMetric {
   const repeats = d.repeats ?? [];
   return {
     date: d.date,
-    pnl: d.totalPnl,
+    pnl: dayIntradayTotal(d),
     trades: sells.length,
     wins: wins.length,
     losses: losses.length,
@@ -409,6 +416,7 @@ function updateBrainLog(
     for (const a of d.agents) {
       for (const t of a.trades) {
         // Exit legs only: SELL closes a long, BUY covers a short.
+        if ((t.horizon ?? 'intraday') !== 'intraday') continue;
         if (t.exitClass === 'entry' || t.pnl >= 0) continue;
         const m: Mistake = {
           date: d.date,
@@ -434,7 +442,7 @@ function updateBrainLog(
   // The feature leaderboard is recomputed from this rolling memory, so it grows
   // across runs without ever double-counting a session.
   const remembered = new Map(log.trips.map((t) => [tripKey(t), t]));
-  for (const t of collectTrips(days)) remembered.set(tripKey(t), t);
+  for (const t of collectTrips(days, 'intraday')) remembered.set(tripKey(t), t);
   log.trips = [...remembered.values()]
     .sort((a, b) => (a.date === b.date ? (a.exitTime < b.exitTime ? 1 : -1) : a.date < b.date ? 1 : -1))
     .slice(0, 500);
@@ -617,7 +625,7 @@ async function main(): Promise<void> {
     brainLog,
     rt,
     patterns: patternMap,
-    previousStore: LIVE_ONLY ? previous : null,
+    previousStore: previous,
     liveOnly: LIVE_ONLY,
     now,
   });
@@ -719,6 +727,8 @@ async function main(): Promise<void> {
     config: {
       capitalPerAgent: CAPITAL_PER_AGENT,
       totalCapital: CAPITAL_PER_AGENT * AGENTS.length,
+      intradayCapital: r2(AGENTS.reduce((s, a) => s + allocFor(a, 'intraday'), 0)),
+      longTermCapital: r2(AGENTS.reduce((s, a) => s + allocFor(a, 'swing') + allocFor(a, 'trend'), 0)),
       stopLossPct: SL_PCT,
       takeProfitPct: TP_PCT,
       trailArmPct: TRAIL_ARM_PCT,
@@ -726,7 +736,7 @@ async function main(): Promise<void> {
       sessions: archived.length,
       patternFeedGeneratedAt,
       agents: AGENTS,
-      note: `Fourteen independent bots. Each runs intraday, swing and trend books (longs and shorts) from ₹${CAPITAL_PER_AGENT.toLocaleString('en-IN')} of paper capital; every trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
+      note: `Fourteen independent bots. Paper Trades reports each bot's intraday book only; swing and trend books are tracked separately in the Long term tab. Every trade is capped at a ${(SL_PCT * 100).toFixed(0)}% hard stop.`,
       costNote: 'Simulated fills: 0.05% slippage per side. Brokerage, STT, stamp duty, market impact and circuit limits are not modelled.',
     },
     today: archived[0] ?? null,

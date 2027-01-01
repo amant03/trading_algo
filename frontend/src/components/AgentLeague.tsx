@@ -4,6 +4,7 @@ import StockLink from './StockLink';
 import { fetchWithTimeout } from '../api';
 import { fmtCompact, fmtSessionStamp } from '../format';
 import { rollupBook } from '../lib/paperBook';
+import { intradayDay, isLongTermHorizon, longTermDayTotal, longTermSnapshot } from '../lib/paperHorizons';
 import {
   formatIstDateTime,
   istToday,
@@ -76,6 +77,51 @@ interface Trade {
   horizon?: 'intraday' | 'swing' | 'trend';
 }
 
+interface AgentOpen {
+  symbol: string;
+  qty: number;
+  entryPrice: number;
+  lastPrice: number;
+  unrealized: number;
+  entryTime: string;
+  entryReason: string;
+  lastTs?: number | null;
+  dayChange?: number;
+  dayChangePct?: number;
+  dayVolume?: number;
+  dir?: 1 | -1;
+  horizon: 'intraday' | 'swing' | 'trend';
+}
+
+interface AgentBook {
+  horizon: 'intraday' | 'swing' | 'trend';
+  allocated: number;
+  cash: number;
+  equity: number;
+  realizedPnl: number;
+  dayPnl: number;
+  wins: number;
+  losses: number;
+  roundTrips: number;
+}
+
+interface AgentLongTerm {
+  dayPnl: number;
+  dayPnlPct?: number;
+  cash: number;
+  equity: number;
+  allocated: number;
+  realizedPnl: number;
+  wins: number;
+  losses: number;
+  roundTrips: number;
+  winRate: number | null;
+  biggestWin: number;
+  biggestLoss: number;
+  trades: Trade[];
+  open: AgentOpen[];
+}
+
 interface AgentDay {
   id: string;
   num: number;
@@ -101,33 +147,10 @@ interface AgentDay {
   stopLossPct: number;
   maxLossCap: number;
   trades: Trade[];
-  books?: {
-    horizon: 'intraday' | 'swing' | 'trend';
-    allocated: number;
-    cash: number;
-    equity: number;
-    realizedPnl: number;
-    dayPnl: number;
-    wins: number;
-    losses: number;
-    roundTrips: number;
-  }[];
+  books?: AgentBook[];
+  longTerm?: AgentLongTerm;
   riskNote?: string;
-  open: {
-    symbol: string;
-    qty: number;
-    entryPrice: number;
-    lastPrice: number;
-    unrealized: number;
-    entryTime: string;
-    entryReason: string;
-    lastTs?: number | null;
-    dayChange?: number;
-    dayChangePct?: number;
-    dayVolume?: number;
-    dir?: 1 | -1;
-    horizon?: 'intraday' | 'swing' | 'trend';
-  }[];
+  open: AgentOpen[];
 }
 
 interface DayFile {
@@ -136,6 +159,7 @@ interface DayFile {
   status: 'open' | 'closed' | 'holiday';
   bars: number;
   totalPnl: number;
+  longTermPnl?: number;
   riskMode?: string;
   repeats?: unknown[];
   agents: AgentDay[];
@@ -213,6 +237,8 @@ interface AgentsFile {
   config: {
     capitalPerAgent: number;
     totalCapital: number;
+    intradayCapital?: number;
+    longTermCapital?: number;
     stopLossPct: number;
     takeProfitPct: number;
     trailArmPct: number;
@@ -687,7 +713,7 @@ function AgentModal({
       footer={
         <div className="pt-modal-foot">
           <span className="muted">
-            {agent.rules.length} rules · max loss {inr(agent.maxLossCap)} per trade · intraday flat by 15:15, swing/trend carried
+            {agent.rules.length} rules · max loss {inr(agent.maxLossCap)} per trade · intraday flat by 15:15 · long-term books in the Long term tab
           </span>
           <span className="muted pt-modal-hint">Simulated fills, 0.05% slippage per side</span>
         </div>
@@ -822,9 +848,6 @@ function BotRow({
   onOpen: () => void;
 }) {
   const sittingOut = a.trades.length === 0;
-  const multiBooks = (a.books ?? []).filter(
-    (b) => b.horizon !== 'intraday' && (Math.abs(b.dayPnl) > 0.005 || b.roundTrips > 0),
-  );
   return (
     <div className={`pt-bot-row${sittingOut ? ' idle' : ''}`}>
       <span className="pt-bot-rank">{rank ?? ''}</span>
@@ -839,15 +862,6 @@ function BotRow({
           {a.wins}W / {a.losses}L
           {a.trades.length > 0 && ` · ${a.trades.length} fills`}
         </div>
-        {multiBooks.length > 0 && (
-          <div className="pt-books">
-            {multiBooks.map((b) => (
-              <span key={b.horizon} className={cls(b.dayPnl)}>
-                {horizonLabel(b.horizon)} {b.dayPnl >= 0 ? '+' : ''}{inr(b.dayPnl)}
-              </span>
-            ))}
-          </div>
-        )}
         {sittingOut && a.riskNote && !a.riskNote.startsWith('Benched by cooloff') && (
           <div className="pt-bot-note">{a.riskNote}</div>
         )}
@@ -901,7 +915,8 @@ function OverallBook({ days, onOpenDay }: { days: DayFile[]; onOpenDay: (date: s
             {book.totalPnl >= 0 ? '+' : ''}{inr(book.totalPnl)}
           </div>
           <div className="pt-summary-sub muted">
-            Every bot combined, every stored session. Weeks run Monday to Sunday.
+            Intraday only — every bot combined across stored sessions. Long-term swing/trend books are in the
+            Long term tab. Weeks run Monday to Sunday.
           </div>
         </div>
       </div>
@@ -936,7 +951,7 @@ function OverallBook({ days, onOpenDay }: { days: DayFile[]; onOpenDay: (date: s
           <div>
             <span className="section-kicker">Bots</span>
             <h3>Highest profit first</h3>
-            <span className="hint">Each row is that bot’s P&amp;L across every stored session. A date opens that day.</span>
+            <span className="hint">Each row is that bot’s intraday P&amp;L across every stored session. A date opens that day.</span>
           </div>
         </div>
         <div className="pt-overall-list">
@@ -1098,20 +1113,24 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   }, [scope]);
 
   const calendarToday = istToday();
+  // Paper Trades is the intraday book only. Older published days still carry
+  // swing/trend P&L at the top level, so normalize every day to its intraday
+  // book before anything on this page reads dayPnl/totalPnl/trades.
+  const intradayDays = useMemo(() => (data ? data.days.map((d) => intradayDay(d)) : []), [data]);
+  const intradayToday = useMemo(() => (data?.today ? intradayDay(data.today) : null), [data]);
   const todayDay = useMemo(() => {
     if (!data) return null;
     // data.today normally duplicates days[0]; include it so a file whose
     // days[] lags its today card still resolves to that session. Only today's
     // own session is accepted — never substitute an earlier trading day.
-    const candidates = data.today && !data.days.some((d) => d.date === data.today?.date)
-      ? [data.today, ...data.days]
-      : data.days;
+    const candidates = intradayToday && !intradayDays.some((d) => d.date === intradayToday.date)
+      ? [intradayToday, ...intradayDays]
+      : intradayDays;
     return resolveTodayDay(candidates, calendarToday);
-  }, [data, calendarToday]);
+  }, [data, intradayDays, intradayToday, calendarToday]);
   const sessionDays = useMemo(() => {
-    if (!data) return [];
-    return data.days.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  }, [data]);
+    return intradayDays.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }, [intradayDays]);
   const visibleSessions = useMemo(() => {
     if (dateSpan === 'all') return sessionDays;
     return sessionDays.filter((d) => d.date !== calendarToday).slice(0, 5);
@@ -1122,6 +1141,71 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     if (scope === 'today') return todayDay ?? latestSession;
     return visibleSessions.find((d) => d.date === selectedDate) ?? visibleSessions[0] ?? null;
   }, [scope, todayDay, latestSession, visibleSessions, selectedDate]);
+
+  const rawDays = useMemo(() => {
+    if (!data) return [];
+    return data.today && !data.days.some((d) => d.date === data.today?.date)
+      ? [data.today, ...data.days]
+      : data.days;
+  }, [data]);
+  const rawDay = useMemo(() => {
+    if (!rawDays.length || !day) return null;
+    return rawDays.find((d) => d.date === day.date) ?? null;
+  }, [rawDays, day]);
+
+  // Same session, three books: keep the headline intraday-only, but show the
+  // swing and trend fills for this exact day in their own sub-section so
+  // nothing is hidden from the date view.
+  const longTermDayView = useMemo(() => {
+    if (!rawDay) return null;
+    type BookRow = AgentBook & { agentId: string; agentNum: number; agentName: string };
+    const bookRows: BookRow[] = [];
+    const rows: SessionTrade[] = [];
+    const openRows: (AgentOpen & { agentId: string; agentNum: number; agentName: string })[] = [];
+    for (const a of rawDay.agents) {
+      for (const b of (a.books ?? []).filter((book) => isLongTermHorizon(book.horizon))) {
+        bookRows.push({ ...b, agentId: a.id, agentNum: a.num, agentName: a.name });
+      }
+      const lt = longTermSnapshot(a);
+      (lt.trades as Trade[]).forEach((t, i) => {
+        rows.push({
+          ...t,
+          sessionDate: rawDay.date,
+          agentId: a.id,
+          agentNum: a.num,
+          agentName: a.name,
+          ord: i,
+        });
+      });
+      (lt.open as AgentOpen[]).forEach((p) => {
+        openRows.push({ ...p, agentId: a.id, agentNum: a.num, agentName: a.name });
+      });
+    }
+    rows.sort((a, b) => {
+      if (a.time !== b.time) return a.time < b.time ? 1 : -1;
+      if (a.agentNum !== b.agentNum) return a.agentNum - b.agentNum;
+      return b.ord - a.ord;
+    });
+    const round = (n: number): number => Math.round(n * 100) / 100;
+    const horizonRows = (h: 'swing' | 'trend'): BookRow[] => bookRows.filter((b) => b.horizon === h);
+    const swingPnl = round(horizonRows('swing').reduce((s, b) => s + b.dayPnl, 0));
+    const trendPnl = round(horizonRows('trend').reduce((s, b) => s + b.dayPnl, 0));
+    const swingTrips = horizonRows('swing').reduce((s, b) => s + b.roundTrips, 0);
+    const trendTrips = horizonRows('trend').reduce((s, b) => s + b.roundTrips, 0);
+    const bookPnl = round(bookRows.reduce((s, b) => s + (b.equity - b.allocated), 0));
+    const total = longTermDayTotal(rawDay);
+    return {
+      ...total,
+      swingPnl,
+      trendPnl,
+      swingTrips,
+      trendTrips,
+      bookPnl,
+      bookRows,
+      rows,
+      openRows,
+    };
+  }, [rawDay]);
 
   useEffect(() => {
     const el = sessionListRef.current;
@@ -1196,7 +1280,13 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
   }
 
   const totalPnl = day.totalPnl;
-  const totalEquity = data.config.totalCapital + totalPnl;
+  const booksCapital = day.agents.reduce(
+    (s, a) => s + (a.books?.find((b) => b.horizon === 'intraday')?.allocated ?? 0),
+    0,
+  );
+  const intradayCapital = data.config.intradayCapital ?? (booksCapital > 0 ? booksCapital : data.config.totalCapital);
+  const equityFromAgents = day.agents.reduce((s, a) => s + (a.equity ?? 0), 0);
+  const totalEquity = equityFromAgents > 0 ? equityFromAgents : intradayCapital + totalPnl;
   const profitable = day.agents.filter((a) => a.dayPnl > 0).length;
   const losing = day.agents.filter((a) => a.dayPnl < 0).length;
   const bestLoss = Math.min(...day.agents.map((a) => a.biggestLoss), 0);
@@ -1305,7 +1395,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
 
       {scope === 'history' && bookView === 'overall' ? (
         <OverallBook
-          days={data.days}
+          days={intradayDays}
           onOpenDay={(date) => {
             setDateSpan('all');
             setBookView('session');
@@ -1323,7 +1413,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
           <div className="pt-summary-date">{prettyDate(day.date)}</div>
           <div className={`pt-summary-pnl ${cls(totalPnl)}`}>
             {totalPnl >= 0 ? '+' : ''}{inr(totalPnl)}
-            <small>{signedPct((totalPnl / data.config.totalCapital) * 100)}</small>
+            <small>{signedPct((totalPnl / Math.max(intradayCapital, 1)) * 100)}</small>
           </div>
           <div className="pt-summary-sub muted">
             {inr(totalEquity)} equity across {day.agents.length} bots · {tradedBots} traded ·{' '}
@@ -1413,6 +1503,87 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         </div>
       </div>
 
+      {longTermDayView && (
+        <section className="panel pt-longterm-sub" style={{ marginTop: 12 }}>
+          <div className="panel-title">
+            <h3>Same session — all three books · {prettyDate(day.date)}</h3>
+            <span className="hint">
+              Intraday is the headline above. Swing and trend are the long-term books, held across sessions and
+              marked to market today — shown separately so nothing is hidden or mixed.
+            </span>
+          </div>
+          <div className="pt-summary-grid">
+            <div>
+              <span>Intraday</span>
+              <b className={cls(totalPnl)}>{totalPnl >= 0 ? '+' : ''}{inr(totalPnl)}</b>
+              <small>{wins}W / {losses}L · {totalTrips} trip{totalTrips === 1 ? '' : 's'} · shown above</small>
+            </div>
+            <div>
+              <span>Swing</span>
+              <b className={cls(longTermDayView.swingPnl)}>
+                {longTermDayView.swingPnl >= 0 ? '+' : ''}{inr(longTermDayView.swingPnl)}
+              </b>
+              <small>{longTermDayView.swingTrips} closed trip{longTermDayView.swingTrips === 1 ? '' : 's'} today</small>
+            </div>
+            <div>
+              <span>Trend</span>
+              <b className={cls(longTermDayView.trendPnl)}>
+                {longTermDayView.trendPnl >= 0 ? '+' : ''}{inr(longTermDayView.trendPnl)}
+              </b>
+              <small>{longTermDayView.trendTrips} closed trip{longTermDayView.trendTrips === 1 ? '' : 's'} today</small>
+            </div>
+            <div>
+              <span>Long-term books now</span>
+              <b className={cls(longTermDayView.bookPnl)}>
+                {longTermDayView.bookPnl >= 0 ? '+' : ''}{inr(longTermDayView.bookPnl)}
+              </b>
+              <small>
+                equity vs allocation · {longTermDayView.openRows.length} open ·{' '}
+                <Link to="/paper?tab=longterm">Open Long term tab</Link>
+              </small>
+            </div>
+          </div>
+
+          {longTermDayView.rows.length > 0 ? (
+            <div style={{ marginTop: 12 }}>
+              <div className="pt-subhead">Swing &amp; trend fills · {longTermDayView.rows.length}</div>
+              <TradesTable rows={longTermDayView.rows} showAgent />
+            </div>
+          ) : (
+            <div className="empty" style={{ marginTop: 10 }}>No swing or trend fills on this session.</div>
+          )}
+
+          {longTermDayView.openRows.length > 0 && (
+            <div style={{ marginTop: 14 }}>
+              <div className="pt-subhead">Long-term positions held at this session close</div>
+              <div className="lt-table-wrap">
+                <table className="lt-table">
+                  <thead>
+                    <tr>
+                      <th>Bot</th><th>Book</th><th>Stock</th><th>Qty</th><th>Entry</th><th>Last</th><th>Unrealised</th><th>Entry time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {longTermDayView.openRows.map((p, i) => (
+                      <tr key={`${p.agentId}-${p.horizon}-${p.symbol}-${i}`}>
+                        <td>Agent {p.agentNum} · {p.agentName}</td>
+                        <td>{horizonLabel(p.horizon)}</td>
+                        <td><StockLink symbol={p.symbol}>{p.symbol}</StockLink></td>
+                        <td className="mono">{p.qty}</td>
+                        <td className="mono">{inr(p.entryPrice, 2)}</td>
+                        <td className="mono">{inr(p.lastPrice, 2)}</td>
+                        <td className={`mono ${cls(p.unrealized)}`}>{inr(p.unrealized)}</td>
+                        <td className="mono muted">{p.entryTime}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="pt-learn panel">
         <div className="pt-learn-head">
           <div>
@@ -1453,10 +1624,10 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
       </div>
 
       <div className="muted agent-disclaimer">
-        {day.agents.length} independent bots, each running intraday, swing and trend books — longs and shorts — from ₹
-        {data.config.capitalPerAgent.toLocaleString('en-IN')} of paper capital. Every trade is capped at a{' '}
-        {Math.round(data.config.stopLossPct * 100)}% hard stop. {data.config.costNote} Updated{' '}
-        {formatIstDateTime(data.ts)} IST.
+        {day.agents.length} independent bots running the intraday paper book — longs and shorts — with ₹
+        {intradayCapital.toLocaleString('en-IN')} of intraday capital across the league. Every trade is capped at a{' '}
+        {Math.round(data.config.stopLossPct * 100)}% hard stop. Swing and trend trades for this session are listed
+        separately above and in the Long term tab. {data.config.costNote} Updated {formatIstDateTime(data.ts)} IST.
       </div>
       </>
       )}
@@ -1475,7 +1646,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         onClose={() => setAgentOpen(null)}
         agent={selectedAgent}
         day={day}
-        days={data.days}
+        days={intradayDays}
         leader={selectedAgent ? leaders.get(selectedAgent.id) : undefined}
         brain={selectedAgent ? data.brain.agents[selectedAgent.id] : undefined}
         edges={selectedAgent ? data.evolution?.agentEdges?.[selectedAgent.id] : undefined}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { rollupBook } from '../lib/paperBook';
+import { intradayDay } from '../lib/paperHorizons';
 import { withKiteCliBot } from '../lib/kiteCliBot';
 import { formatIstDateTime } from '../lib/agentLeagueDay';
 import Modal from './Modal';
@@ -13,6 +14,7 @@ import Modal from './Modal';
 
 interface BotTrade {
   time: string;
+  horizon?: string;
   symbol: string;
   side: 'BUY' | 'SELL';
   qty: number;
@@ -42,6 +44,17 @@ interface BotAgentDay {
   biggestWin: number;
   biggestLoss: number;
   trades: BotTrade[];
+  books?: {
+    horizon: string;
+    allocated?: number;
+    cash?: number;
+    equity?: number;
+    realizedPnl?: number;
+    dayPnl?: number;
+    wins?: number;
+    losses?: number;
+    roundTrips?: number;
+  }[];
   riskNote?: string;
   patternStats?: { feedSymbols: number; bandSymbols: number; signals: number };
 }
@@ -51,6 +64,7 @@ interface BotDay {
   weekday: string;
   status: 'open' | 'closed' | 'holiday';
   totalPnl: number;
+  longTermPnl?: number;
   riskMode?: string;
   agents: BotAgentDay[];
 }
@@ -278,7 +292,9 @@ export default function BotsOverview() {
 
   const view = useMemo(() => {
     if (!data) return null;
-    const days = data.days; // newest first, as published
+    // Bots overview is the intraday league. Normalize archived days that
+    // still carry combined swing/trend P&L at the top level.
+    const days = data.days.map((d) => intradayDay(d)); // newest first, as published
     const slice = range === 'all' ? days : days.slice(0, range);
     const chrono = [...slice].sort((a, b) => (a.date < b.date ? -1 : 1));
     const book = rollupBook(slice);
@@ -453,8 +469,8 @@ export default function BotsOverview() {
               </div>
             </div>
             <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
-              Every bot, side by side. “Idle” always carries its reason — benched by risk mode, no qualifying setup, or (for pattern bots) the feed/gate funnel.
-              Click any bot for every trade it took. History grows by one session per market day; All days shows everything stored, from the first published session.
+              Every bot, side by side — intraday book only. “Idle” always carries its reason — benched by risk mode, no qualifying setup, or (for pattern bots) the feed/gate funnel.
+              Click any bot for every intraday trade it took. History grows by one session per market day; All days shows everything stored, from the first published session. Long-term swing/trend books live in the Long term tab.
             </div>
           </div>
           <div aria-label="Range in sessions" style={{ display: 'flex', gap: 8 }}>
