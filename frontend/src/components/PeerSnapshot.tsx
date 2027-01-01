@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import StockLink from './StockLink';
 import type { PeerComparison } from '../lib/peerTable';
 import { fetchScreenerCompany } from '../lib/screenerCompany';
+import { useBasis } from '../lib/basisContext';
 
 export default function PeerSnapshot({
   symbol,
@@ -12,6 +13,8 @@ export default function PeerSnapshot({
   onDetailedComparison: () => void;
   onOpenResearch: () => void;
 }) {
+  const basis = useBasis();
+  const basisView = basis.resolution.available.length > 0 ? basis.view : undefined;
   const [sheet, setSheet] = useState<PeerComparison | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
 
@@ -19,7 +22,7 @@ export default function PeerSnapshot({
     let live = true;
     setState('loading');
     setSheet(null);
-    fetchScreenerCompany(symbol)
+    fetchScreenerCompany(symbol, basisView)
       .then((data) => {
         if (!live) return;
         if (data?.columns?.length && data.rows?.length) {
@@ -29,7 +32,7 @@ export default function PeerSnapshot({
       })
       .catch(() => { if (live) setState('error'); });
     return () => { live = false; };
-  }, [symbol]);
+  }, [symbol, basisView]);
 
   // Show every default ratio the public peer table carries, not a hand-picked
   // subset. The table scrolls sideways and keeps the company names pinned.

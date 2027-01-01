@@ -39,6 +39,7 @@
     "audit:ratios": "tsx scripts/ci/audit-ratios.ts",
     "score:inputs": "tsx scripts/ci/score-inputs.ts",
     "fill:ratio-gaps": "tsx scripts/ci/fill-ratio-gaps.ts",
+    "audit:basis": "tsx scripts/ci/audit-basis.ts",
     "screen:correction": "tsx scripts/ci/correction-screener.ts",
     "perplexity": "tsx scripts/ci/perplexity-finance.ts",
     "reconcile:screener": "tsx scripts/ci/screener-reconcile.ts",

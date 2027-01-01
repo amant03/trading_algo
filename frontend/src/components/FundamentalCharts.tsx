@@ -14,6 +14,8 @@ import InfoTip from './InfoTip';
 import { withRatioDirection } from '../lib/ratioDirection';
 import ScreenerChartPlot from './ScreenerChartPlot';
 import CostBreakup from './CostBreakup';
+import { useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
 
 const INFO: Record<ScreenerChartId, string> = {
   pe: 'Price divided by trailing earnings per share. Bars are TTM EPS, the line is the P/E, and the dashed line is the median P/E over the range on screen. A rising P/E with flat EPS means the market is paying more for the same earnings.',
@@ -29,8 +31,8 @@ const INFO: Record<ScreenerChartId, string> = {
 const priceCache = new Map<string, HistoryRow[]>();
 const chartCache = new Map<string, ScreenerChartPayload>();
 
-function cacheKey(symbol: string, chart: ScreenerChartId, days: number): string {
-  return `${symbol.toUpperCase()}:${chart}:${days}`;
+function cacheKey(symbol: string, chart: ScreenerChartId, days: number, view: string): string {
+  return `${symbol.toUpperCase()}:${chart}:${days}:${view}`;
 }
 
 export default function FundamentalCharts({
@@ -51,6 +53,12 @@ export default function FundamentalCharts({
   /** Render inside the overview's Key ratios card without a second frame. */
   embedded?: boolean;
 }) {
+  const basis = useBasis();
+  const basisView: 'consolidated' | 'standalone' =
+    basis.resolution.available.length > 0
+      ? basis.view
+      : (analysis?.financials?.defaultView ?? 'consolidated');
+  const scopedAnalysis = analysisForView(analysis, basisView) ?? analysis;
   const [priceRows, setPriceRows] = useState<HistoryRow[]>([]);
   const [rangeId, setRangeId] = useState<ScreenerRangeId>('5y');
   const [tab, setTab] = useState<ScreenerChartId>('pe');
@@ -97,7 +105,7 @@ export default function FundamentalCharts({
 
   useEffect(() => {
     if (global) return;
-    const key = cacheKey(symbol, activeTab, days);
+    const key = cacheKey(symbol, activeTab, days, basisView);
     const cached = chartCache.get(key);
     if (cached) {
       setPayload(cached);
@@ -107,7 +115,7 @@ export default function FundamentalCharts({
     let alive = true;
     const controller = new AbortController();
     setStatus('loading');
-    fetch(`/api/chart?symbol=${encodeURIComponent(symbol)}&fundamental=${activeTab}&days=${days}`, {
+    fetch(`/api/chart?symbol=${encodeURIComponent(symbol)}&fundamental=${activeTab}&days=${days}&view=${basisView}`, {
       cache: 'no-store',
       signal: controller.signal,
     })
@@ -129,22 +137,23 @@ export default function FundamentalCharts({
       alive = false;
       controller.abort();
     };
-  }, [symbol, activeTab, days, global]);
+  }, [symbol, activeTab, days, global, basisView]);
 
   const statements = useMemo(
     () =>
       yahooFinancials
         ? buildYahooFundamentalSeries(yahooFinancials, priceRows)
-        : buildFundamentalSeries(analysis, priceRows),
-    [yahooFinancials, analysis, priceRows],
+        : buildFundamentalSeries(scopedAnalysis, priceRows, basisView),
+    [yahooFinancials, scopedAnalysis, priceRows, basisView],
   );
 
-  const cached = global ? null : (chartCache.get(cacheKey(symbol, activeTab, days)) ?? null);
+  const cached = global ? null : (chartCache.get(cacheKey(symbol, activeTab, days, basisView)) ?? null);
   const matched =
     payload &&
     payload.symbol.toUpperCase() === symbol.toUpperCase() &&
     payload.chart === activeTab &&
-    payload.days === days
+    payload.days === days &&
+    (payload.view ? payload.view === basisView : true)
       ? payload
       : null;
   const live = global ? null : (cached ?? matched);
@@ -221,15 +230,15 @@ export default function FundamentalCharts({
       )}
 
       {!global && activeTab === 'salesMargin' && (
-        <CostBreakup symbol={symbol} grossMargin={analysis?.metrics?.grossMargin ?? null} />
+        <CostBreakup symbol={symbol} grossMargin={scopedAnalysis?.metrics?.grossMargin ?? null} />
       )}
 
       <p className="fc-note">
         {fromScreener
-          ? `${live?.consolidated ? 'Consolidated' : 'Standalone'} · ${fetched ?? 'latest'}`
+          ? `${basisView === 'consolidated' ? 'Consolidated' : 'Standalone'} · ${fetched ?? 'latest'}`
           : yahooFinancials
             ? 'Annual statements. P/B and EV/EBITDA are not in this feed.'
-            : 'Annual statements fallback · the quarterly chart is unavailable right now.'}
+            : `Annual statements fallback · ${basisView} accounts · the quarterly chart is unavailable right now.`}
       </p>
     </section>
   );

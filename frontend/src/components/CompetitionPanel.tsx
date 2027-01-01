@@ -20,6 +20,7 @@ import {
 } from '../lib/peerRatios';
 import { loadShareholdingMap, type ShareholdingRow } from '../lib/shareholding';
 import LivePrice from './LivePrice';
+import { useBasis } from '../lib/basisContext';
 
 const PREF_KEY = 'peer-compare-cols-v1';
 
@@ -78,6 +79,8 @@ export default function CompetitionPanel({
   peers: PeerInfo[];
   onContext?: (q: string) => void;
 }) {
+  const basis = useBasis();
+  const basisView = basis.resolution.available.length > 0 ? basis.view : undefined;
   const fundamentals = useLive((s) => s.fundamentals);
   const snapshots = useLive((s) => s.snapshots);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
@@ -111,7 +114,7 @@ export default function CompetitionPanel({
     setStatus('loading');
     setSheet(null);
     setSort(null);
-    fetchScreenerCompany(symbol)
+    fetchScreenerCompany(symbol, basisView)
       .then((data) => {
         if (!live) return;
         if (data && data.columns?.length && data.rows?.length) {
@@ -121,7 +124,7 @@ export default function CompetitionPanel({
       })
       .catch(() => { if (live) setStatus('error'); });
     return () => { live = false; };
-  }, [symbol]);
+  }, [symbol, basisView]);
 
   const rows: ViewRow[] = useMemo(() => {
     if (sheet) {

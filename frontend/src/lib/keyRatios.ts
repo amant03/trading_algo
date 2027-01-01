@@ -79,8 +79,13 @@ function annualEpsGrowth(view: ScreenerView | null): number | null {
  * quarterly YoY data, and the daily RSI series. Label each derived value with
  * the period it actually uses so the UI never presents them as interchangeable.
  */
-export function deriveKeyRatios(analysis: StockAnalysis, tech?: RsiSource | null): KeyRatioContext {
-  const view = analysis.financials?.views[analysis.financials.defaultView] ?? null;
+export function deriveKeyRatios(
+  analysis: StockAnalysis,
+  tech?: RsiSource | null,
+  basisView?: 'consolidated' | 'standalone',
+): KeyRatioContext {
+  const viewKey = basisView ?? analysis.financials?.defaultView;
+  const view = analysis.financials?.views[viewKey ?? 'consolidated'] ?? null;
   const derived = view?.derived ?? null;
   const m = analysis.metrics;
   const hasAnnualStatements = Boolean(derived);

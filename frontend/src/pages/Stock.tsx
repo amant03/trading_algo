@@ -40,6 +40,9 @@ import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { reconcileAnalysisHoldings } from '../lib/holdingsReconcile';
 import OverviewFinance, { RevenueToProfitPanel } from '../components/OverviewFinance';
+import BasisToggle from '../components/BasisToggle';
+import { BasisProvider, useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
 import FinancialStatementsPanel from '../components/FinancialStatementsPanel';
 import FillFundaStrip from '../components/FillFundaStrip';
 import SectorNews from '../components/SectorNews';
@@ -56,7 +59,7 @@ import {
   macdBias,
   trendBias,
 } from '../indicators';
-import { computeTech } from '../ai';
+import { computeTech, type TechComputation } from '../ai';
 import { usePageMeta } from '../seo';
 import type {
   Instrument,
@@ -231,6 +234,128 @@ function ScreenBox({ title, result }: { title: string; result?: ScreenResult }) 
       )}
     </div>
   );
+}
+
+/** Verdict gauge + key ratios for the selected statement basis. */
+function BasisVerdictPanel({
+  analysis,
+  tech,
+  instrument,
+  symbol,
+}: {
+  analysis: StockAnalysis;
+  tech: TechComputation | null;
+  instrument: Instrument | undefined;
+  symbol: string;
+}) {
+  const { view } = useBasis();
+  const scoped = analysisForView(analysis, view) ?? analysis;
+  const verdict = scoped.verdict;
+  return (
+    <div className="panel">
+      <div className="panel-title">
+        <h3>Fundamentals &amp; fair value</h3>
+        <span className="hint">
+          Reported fundamentals + market data - rule-based ratings, not advice
+        </span>
+      </div>
+      <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+        <svg width="150" height="150" className="gauge" style={{ width: 150, height: 150 }}>
+          <circle className="ring-bg" cx="75" cy="75" r="62" fill="none" strokeWidth="12" />
+          <circle
+            className="ring-fg"
+            cx="75" cy="75" r="62" fill="none" strokeWidth="12"
+            style={{ stroke: (verdict?.score ?? 0) >= 60 ? 'var(--up)' : (verdict?.score ?? 0) >= 40 ? 'var(--amber)' : 'var(--down)' }}
+            strokeDasharray={`${2 * Math.PI * 62}`}
+            strokeDashoffset={`${2 * Math.PI * 62 * (1 - Math.min(100, verdict?.score ?? 0) / 100)}`}
+          />
+          <text x="75" y="86" textAnchor="middle" fill="var(--text)" style={{ font: "600 34px 'IBM Plex Mono', monospace", letterSpacing: -1 }}>
+            {verdict?.score}
+          </text>
+          <text x="75" y="104" textAnchor="middle" fill="var(--dim)" style={{ font: "600 11px Archivo, sans-serif" }}>
+            {verdict?.grade ?? '-'}
+          </text>
+        </svg>
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+            <span className="mono dim" style={{ fontSize: 12 }}>Analyst Verdict</span>
+            <span className="mono" style={{ fontSize: 13, fontWeight: 700, color: RATING_COLOR[verdict?.rating ?? 'Hold'] }}>{verdict?.rating}</span>
+            <GradeBadge grade={verdict?.grade ?? 'C'} />
+          </div>
+          <div className="muted" style={{ fontSize: 12, lineHeight: 1.55, marginBottom: 4 }}>{plain(verdict?.summary)}</div>
+          {verdict?.targetMean != null && (
+            <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
+              Street target {fmt(verdict.targetMean)}{verdict.analysts ? ` from ${verdict.analysts} analysts` : ''} - Fair value {fmtMoney(verdict.fairValueMid)} - MoS {verdict.marginOfSafety > 0 ? '+' : ''}{verdict.marginOfSafety}%
+            </div>
+          )}
+          {verdict && <VerdictBar mid={verdict.fairValueMid} low={verdict.fairValueLow} high={verdict.fairValueHigh} price={scoped.price} />}
+        </div>
+      </div>
+
+      <KeyRatios analysis={analysis} tech={tech} />
+      <div className="dim" style={{ fontSize: 11, lineHeight: 1.8, marginBottom: 4 }}>
+        {instrument?.isin && <span>ISIN <span className="mono">{instrument.isin}</span> - </span>}
+        {instrument?.exchange && <span>listed on {instrument.exchange}</span>}
+        <span> - 52-wk {fmt(scoped.metrics.fiftyTwoWeekLow)}-{fmt(scoped.metrics.fiftyTwoWeekHigh)}</span>
+        {scoped.metrics.targetMean != null && (
+          <span> - Street target {fmt(scoped.metrics.targetMean)} ({scoped.metrics.analysts ?? 0} analysts)</span>
+        )}
+        <span> - {symbol} {view} accounts</span>
+      </div>
+    </div>
+  );
+}
+
+function BasisScreenBreakdown({ analysis }: { analysis: StockAnalysis }) {
+  const { view } = useBasis();
+  const scoped = analysisForView(analysis, view) ?? analysis;
+  return (
+    <div className="panel">
+      <div className="panel-title">
+        <h3>Screen breakdown - why the score</h3>
+        <span className="hint">quality (Buffett) - growth at a fair price (Lynch) - margin of safety (Graham) - {view} accounts</span>
+      </div>
+      <div className="grid-3">
+        <ScreenBox title="Warren Buffett" result={scoped.screens.buffett} />
+        <ScreenBox title="Peter Lynch" result={scoped.screens.lynch} />
+        <ScreenBox title="Benjamin Graham" result={scoped.screens.graham} />
+      </div>
+    </div>
+  );
+}
+
+function BasisAnalystGauge({
+  analysis,
+  onMore,
+}: {
+  analysis: StockAnalysis | undefined;
+  onMore?: () => void;
+}) {
+  const { view } = useBasis();
+  if (!analysis) return null;
+  const scoped = analysisForView(analysis, view) ?? analysis;
+  const anRating = analystRating(scoped);
+  return (
+    <RatingGauge
+      title="Analyst rating"
+      label={anRating.label}
+      score={anRating.score}
+      caption={anRating.covered ? `${anRating.rating} - ${anRating.scoreOutOf100}/100${anRating.analysts ? ` - ${anRating.analysts} analysts` : ''}` : 'no analyst coverage yet'}
+      targetLabel={anRating.targetLabel}
+      targetValue={anRating.target != null ? fmt(anRating.target) : undefined}
+      upside={anRating.upside}
+      onMore={onMore}
+      moreLabel="See forecast"
+    />
+  );
+}
+
+function BasisAnalystCount({ analysis }: { analysis: StockAnalysis | undefined }) {
+  const { view } = useBasis();
+  if (!analysis) return <span>No analyst coverage</span>;
+  const scoped = analysisForView(analysis, view) ?? analysis;
+  const anRating = analystRating(scoped);
+  return <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>;
 }
 
 function ManagementLegalRiskPanel({ mgmt }: { mgmt: MgmtAnalysis | null }) {
@@ -1020,7 +1145,6 @@ export default function Stock() {
     const u = universe.find((row) => row.symbol === upper);
     return u ? (CAP_LABEL[u.cap] ?? null) : null;
   })();
-  const verdict = analysis?.verdict;
   const mgmt = analysis?.management ?? null;
   const quotePrice = snap && snap.price > 0 ? snap.price : null;
   const peerList: PeerInfo[] = analysis?.peers?.length
@@ -1048,6 +1172,7 @@ export default function Stock() {
             : null;
 
   return (
+    <BasisProvider symbol={upper} analysis={analysis}>
     <div>
       <nav className="crumb" aria-label="Breadcrumb">
         <Link to="/insights">Insights</Link>
@@ -1107,6 +1232,8 @@ export default function Stock() {
         onNav={openOverviewSection}
         visible={showSticky}
       />
+
+      {!indexPage && <BasisToggle />}
 
       <div className="tabs">
         {(indexPage
@@ -1240,16 +1367,9 @@ export default function Stock() {
                   moreLabel="More technicals"
                 />
                 {!indexPage && (
-                  <RatingGauge
-                    title="Analyst rating"
-                    label={anRating.label}
-                    score={anRating.score}
-                    caption={anRating.covered ? `${anRating.rating} - ${anRating.scoreOutOf100}/100${anRating.analysts ? ` - ${anRating.analysts} analysts` : ''}` : 'no analyst coverage yet'}
-                    targetLabel={anRating.targetLabel}
-                    targetValue={anRating.target != null ? fmt(anRating.target) : undefined}
-                    upside={anRating.upside}
+                  <BasisAnalystGauge
+                    analysis={analysis}
                     onMore={analysis ? () => setTab('fundamentals') : undefined}
-                    moreLabel="See forecast"
                   />
                 )}
               </div>
@@ -1258,7 +1378,7 @@ export default function Stock() {
                   <span><b className="buy">{techRating.buy}</b> buy</span>
                   <span><b>{techRating.neutral}</b> neutral</span>
                   <span><b className="sell">{techRating.sell}</b> sell</span>
-                  {!indexPage && <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>}
+                  {!indexPage && <BasisAnalystCount analysis={analysis} />}
                 </div>
               )}
               {indexPage ? (
@@ -1392,56 +1512,7 @@ export default function Stock() {
         <div>
           {analysis ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="panel">
-                <div className="panel-title">
-                  <h3>Fundamentals &amp; fair value</h3>
-                  <span className="hint">
-                    Reported fundamentals + market data - rule-based ratings, not advice
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
-                  <svg width="150" height="150" className="gauge" style={{ width: 150, height: 150 }}>
-                    <circle className="ring-bg" cx="75" cy="75" r="62" fill="none" strokeWidth="12" />
-                    <circle
-                      className="ring-fg"
-                      cx="75" cy="75" r="62" fill="none" strokeWidth="12"
-                      style={{ stroke: (verdict?.score ?? 0) >= 60 ? 'var(--up)' : (verdict?.score ?? 0) >= 40 ? 'var(--amber)' : 'var(--down)' }}
-                      strokeDasharray={`${2 * Math.PI * 62}`}
-                      strokeDashoffset={`${2 * Math.PI * 62 * (1 - Math.min(100, verdict?.score ?? 0) / 100)}`}
-                    />
-                    <text x="75" y="86" textAnchor="middle" fill="var(--text)" style={{ font: "600 34px 'IBM Plex Mono', monospace", letterSpacing: -1 }}>
-                      {verdict?.score}
-                    </text>
-                    <text x="75" y="104" textAnchor="middle" fill="var(--dim)" style={{ font: "600 11px Archivo, sans-serif" }}>
-                      {verdict?.grade ?? '-'}
-                    </text>
-                  </svg>
-                  <div style={{ flex: 1, minWidth: 260 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-                      <span className="mono dim" style={{ fontSize: 12 }}>Analyst Verdict</span>
-                      <span className="mono" style={{ fontSize: 13, fontWeight: 700, color: RATING_COLOR[verdict?.rating ?? 'Hold'] }}>{verdict?.rating}</span>
-                      <GradeBadge grade={verdict?.grade ?? 'C'} />
-                    </div>
-                    <div className="muted" style={{ fontSize: 12, lineHeight: 1.55, marginBottom: 4 }}>{plain(verdict?.summary)}</div>
-                    {verdict?.targetMean != null && (
-                      <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
-                        Street target {fmt(verdict.targetMean)}{verdict.analysts ? ` from ${verdict.analysts} analysts` : ''} - Fair value {fmtMoney(verdict.fairValueMid)} - MoS {verdict.marginOfSafety > 0 ? '+' : ''}{verdict.marginOfSafety}%
-                      </div>
-                    )}
-                    {verdict && <VerdictBar mid={verdict.fairValueMid} low={verdict.fairValueLow} high={verdict.fairValueHigh} price={analysis.price} />}
-                  </div>
-                </div>
-
-                <KeyRatios analysis={analysis} tech={tech} />
-                <div className="dim" style={{ fontSize: 11, lineHeight: 1.8, marginBottom: 4 }}>
-                  {instrument?.isin && <span>ISIN <span className="mono">{instrument.isin}</span> - </span>}
-                  {instrument?.exchange && <span>listed on {instrument.exchange}</span>}
-                  <span> - 52-wk {fmt(analysis.metrics.fiftyTwoWeekLow)}-{fmt(analysis.metrics.fiftyTwoWeekHigh)}</span>
-                  {analysis.metrics.targetMean != null && (
-                    <span> - Street target {fmt(analysis.metrics.targetMean)} ({analysis.metrics.analysts ?? 0} analysts)</span>
-                  )}
-                </div>
-              </div>
+              <BasisVerdictPanel analysis={analysis} tech={tech} instrument={instrument} symbol={upper} />
 
               <FundamentalCharts symbol={upper} analysis={analysis ?? null} />
 
@@ -1451,17 +1522,7 @@ export default function Stock() {
 
               <OverviewFinance analysis={analysis} />
 
-              <div className="panel">
-                <div className="panel-title">
-                  <h3>Screen breakdown - why the score</h3>
-                  <span className="hint">quality (Buffett) - growth at a fair price (Lynch) - margin of safety (Graham)</span>
-                </div>
-                <div className="grid-3">
-                  <ScreenBox title="Warren Buffett" result={analysis.screens.buffett} />
-                  <ScreenBox title="Peter Lynch" result={analysis.screens.lynch} />
-                  <ScreenBox title="Benjamin Graham" result={analysis.screens.graham} />
-                </div>
-              </div>
+              <BasisScreenBreakdown analysis={analysis} />
 
               <div id="peer-comparison">
                 <CompetitionPanel symbol={upper} peers={peerList} onContext={(q) => { setAiPrompt(q); setTab('ai'); }} />
@@ -1513,6 +1574,7 @@ export default function Stock() {
 
       {view === 'news' && <SectorNews symbol={upper} />}
     </div>
+    </BasisProvider>
   );
 }
 

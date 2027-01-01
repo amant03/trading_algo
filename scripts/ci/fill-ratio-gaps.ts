@@ -294,8 +294,14 @@ export function applyEntryToStock(stock: StockLike, entry: ArtifactEntry | undef
   }
   const fin = stock.financials!;
   const views = (fin.views ??= {});
-  const viewKey = fin.defaultView && views[fin.defaultView] ? fin.defaultView : views.consolidated ? 'consolidated' : views.standalone ? 'standalone' : fin.defaultView ?? 'consolidated';
-  const view = (views[viewKey] ??= { ranges: [], derived: {}, snapshot: {} });
+  // Apply a Finology entry only to its own statement view. Never write a
+  // consolidated Finology row into a standalone view (or vice versa).
+  const entryView = entry.view === 'standalone' ? 'standalone' : 'consolidated';
+  const viewKey = entryView;
+  if (!views[viewKey]) views[viewKey] = { ranges: [], derived: {}, snapshot: {} };
+  const view = views[viewKey]!;
+  const isDefaultView = !fin.defaultView || fin.defaultView === viewKey;
+  if (!fin.defaultView || !views[fin.defaultView]) fin.defaultView = viewKey;
   let touched = false;
 
   const salesCard = entry.cards.find((c) => c.key === 'sales growth');
@@ -314,26 +320,28 @@ export function applyEntryToStock(stock: StockLike, entry: ArtifactEntry | undef
   const roeValue = finite(roeCard?.y1) ?? finite(roeCard?.value);
   const roceValue = finite(roceCard?.y1) ?? finite(roceCard?.value);
 
-  // When Screener's growth ranges were absent, its Yahoo-derived growth may be
-  // on a standalone basis; the consolidated Finology figure is authoritative.
-  if (salesValue != null && (hadMissingGrowth || metrics.revenueGrowth == null)) {
-    metrics.revenueGrowth = Math.round(salesValue * 10) / 10;
-    touched = true;
+  // Top-level metrics belong to the default view only. Filling a secondary
+  // view's ranges must not move the published model or score.
+  if (isDefaultView) {
+    if (salesValue != null && (hadMissingGrowth || metrics.revenueGrowth == null)) {
+      metrics.revenueGrowth = Math.round(salesValue * 10) / 10;
+      touched = true;
+    }
+    if (profitValue != null && (hadMissingGrowth || metrics.earningsGrowth == null)) {
+      metrics.earningsGrowth = Math.round(profitValue * 10) / 10;
+      touched = true;
+    }
+    if (roeValue != null && metrics.roe == null) {
+      metrics.roe = Math.round(roeValue * 10) / 10;
+      touched = true;
+    }
+    if (roceValue != null && metrics.roce == null) {
+      metrics.roce = Math.round(roceValue * 10) / 10;
+      touched = true;
+    }
+    if (metrics.earningsGrowth != null) metrics.growth = metrics.earningsGrowth;
+    syncPeg(stock);
   }
-  if (profitValue != null && (hadMissingGrowth || metrics.earningsGrowth == null)) {
-    metrics.earningsGrowth = Math.round(profitValue * 10) / 10;
-    touched = true;
-  }
-  if (roeValue != null && metrics.roe == null) {
-    metrics.roe = Math.round(roeValue * 10) / 10;
-    touched = true;
-  }
-  if (roceValue != null && metrics.roce == null) {
-    metrics.roce = Math.round(roceValue * 10) / 10;
-    touched = true;
-  }
-  if (metrics.earningsGrowth != null) metrics.growth = metrics.earningsGrowth;
-  syncPeg(stock);
 
   const derived = (view.derived ??= {}) as Record<string, unknown>;
   if (derived.revenueGrowth == null && salesValue != null) {
@@ -357,8 +365,7 @@ export function applyEntryToStock(stock: StockLike, entry: ArtifactEntry | undef
   // Key ratios / Reported fundamentals can show it without another fetch.
   const finology = buildFinoSnapshot(entry);
   const prevFino = fin.finology as { view?: string } | null | undefined;
-  const prefer = !prevFino || prevFino.view !== 'consolidated' || entry.view === 'consolidated';
-  if (prefer) {
+  if (isDefaultView && (!prevFino || prevFino.view !== entryView)) {
     fin.finology = finology;
     touched = true;
   }
@@ -370,21 +377,22 @@ export function applyEntryToStock(stock: StockLike, entry: ArtifactEntry | undef
  *  quarterly TTM fallback when the annual growth table is blank). */
 export function applyScreenerFallback(stock: StockLike, sf: Awaited<ReturnType<typeof fetchScreenerFundamentals>>): boolean {
   if (!sf) return false;
-  const srcView = sf.views[sf.defaultView] ?? sf.views.consolidated ?? sf.views.standalone;
-  if (!srcView) return false;
   // Carried entries without statement views get the full Screener parse so
   // fundamentals tables and ratio tiles fill in too, not just growth.
   if (!stock.financials || !stock.financials.views || !Object.keys(stock.financials.views).length) {
     stock.financials = sf as unknown as StockLike['financials'];
   }
   const fin = (stock.financials ??= { symbol: stock.symbol, views: {}, defaultView: sf.defaultView });
-  const views = (fin.views ??= {});
+  const views = (fin.views ??= {}) as Record<string, ViewLike>;
   const targetKey =
     fin.defaultView && views[fin.defaultView]
       ? fin.defaultView
-      : views[sf.defaultView]
+      : sf.views[sf.defaultView]
         ? sf.defaultView
         : sf.defaultView;
+  const sfViews = sf.views as Partial<Record<string, ViewLike>>;
+  const srcView = sfViews[targetKey] ?? sfViews[sf.defaultView] ?? sfViews.consolidated ?? sfViews.standalone;
+  if (!srcView) return false;
   if (!views[targetKey]) views[targetKey] = srcView as unknown as ViewLike;
   const target = views[targetKey] ?? { ranges: [], derived: {}, snapshot: {} };
   const metrics = (stock.metrics ??= {});
@@ -409,7 +417,7 @@ export function applyScreenerFallback(stock: StockLike, sf: Awaited<ReturnType<t
     }
   }
   const merge = (pattern: RegExp, label: string, field: 'revenueGrowth' | 'earningsGrowth') => {
-    const src = srcView.ranges?.find((r) => pattern.test(r.label));
+    const src = srcView.ranges?.find((r: RangeRow) => pattern.test(r.label));
     if (!src) return;
     const ranges = (target.ranges ??= []);
     let row = findRange(ranges, pattern);

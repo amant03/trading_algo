@@ -3360,7 +3360,10 @@ async function fullKeyPoints(html: string): Promise<string | null> {
   }
 }
 
-type PeersBody = PeerComparison & { profile: CompanyProfile };
+type PeersBody = PeerComparison & {
+  profile: CompanyProfile;
+  view?: 'consolidated' | 'standalone';
+};
 
 // Sent when the company page is readable but #peers is not. The About section
 // rides on the same response, so it must not be swallowed by a 404 here.
@@ -3414,16 +3417,22 @@ const SCREENER_SYMBOL_ALIASES: Record<string, string> = {
   SHUKRAPHAR: 'SHUKRAMED',
 };
 
-async function companyHtml(symbol: string): Promise<string | null> {
+async function companyHtml(
+  symbol: string,
+  view: 'consolidated' | 'standalone' = 'consolidated',
+): Promise<string | null> {
   const key = symbol.trim().toUpperCase();
   const alias = SCREENER_SYMBOL_ALIASES[key];
   const candidates = alias ? [key, alias] : [key];
+  const views =
+    view === 'standalone' ? ['standalone', 'consolidated'] : ['consolidated', 'standalone'];
   for (const candidate of candidates) {
     const encoded = encodeURIComponent(candidate);
-    for (const url of [
-      `https://www.screener.in/company/${encoded}/consolidated/`,
-      `https://www.screener.in/company/${encoded}/`,
-    ]) {
+    for (const targetView of views) {
+      const url =
+        targetView === 'consolidated'
+          ? `https://www.screener.in/company/${encoded}/consolidated/`
+          : `https://www.screener.in/company/${encoded}/`;
       try {
         const res = await fetch(url, {
           headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
@@ -3810,10 +3819,13 @@ async function peersResponse(request: Request): Promise<Response> {
     return peersJson({ error: 'missing or invalid symbol' }, 400);
   }
 
-  const hit = pageCache.get(symbol);
+  const rawView = (url.searchParams.get('view') ?? '').trim().toLowerCase();
+  const view: 'consolidated' | 'standalone' = rawView === 'standalone' ? 'standalone' : 'consolidated';
+  const cacheKey = `${symbol}:${view}`;
+  const hit = pageCache.get(cacheKey);
   if (hit && Date.now() - hit.at < PEERS_TTL) return peersJson(hit.body);
 
-  const html = await companyHtml(symbol);
+  const html = await companyHtml(symbol, view);
   if (!html) return peersJson({ error: 'company page unavailable' }, 404);
 
   const profile = parseCompanyProfile(html);
@@ -3832,17 +3844,17 @@ async function peersResponse(request: Request): Promise<Response> {
     if (!profile.aboutHtml && !profile.pointsHtml) {
       return peersJson({ error: 'peer comparison unavailable' }, 404);
     }
-    const empty: PeersBody = { ...EMPTY_PEERS, profile };
-    pageCache.set(symbol, { at: Date.now(), body: empty });
-  capCache(pageCache, PAGE_CACHE_MAX);
+    const empty: PeersBody = { ...EMPTY_PEERS, profile, view };
+    pageCache.set(cacheKey, { at: Date.now(), body: empty });
+    capCache(pageCache, PAGE_CACHE_MAX);
     return peersJson(empty);
   }
 
   for (const row of parsed.rows) {
     if (row.self) row.symbol = symbol;
   }
-  const body: PeersBody = { ...parsed, profile };
-  pageCache.set(symbol, { at: Date.now(), body });
+  const body: PeersBody = { ...parsed, profile, view };
+  pageCache.set(cacheKey, { at: Date.now(), body });
   capCache(pageCache, PAGE_CACHE_MAX);
   return peersJson(body);
 }
@@ -4333,6 +4345,7 @@ interface RatiosBody {
   essentials: RatioEssential[];
   fetchedAt: string;
   source: 'live' | 'artifact';
+  view: 'consolidated' | 'standalone';
 }
 
 interface RatiosArtifactEntry {
@@ -4700,17 +4713,20 @@ function withScreenerTtm(cards: RatioCard[], ttm: ScreenerTtm): RatioCard[] {
   });
 }
 
-async function screenerTtmFor(symbol: string): Promise<ScreenerTtm> {
+async function screenerTtmFor(
+  symbol: string,
+  view: 'consolidated' | 'standalone' = 'consolidated',
+): Promise<ScreenerTtm> {
   try {
-    // Consolidated first: the rest of the fundamentals engine prefers that
-    // view, so growth/ROE numbers on the page agree with the ratio cards.
-    const consolidatedUrl = `https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`;
-    const consolidated = await requestText(consolidatedUrl, 12000, HTML_HEADERS);
-    if (consolidated.ok && consolidated.text.includes('ranges-table')) {
-      return parseScreenerTtm(consolidated.text);
-    }
-    const page = await fetchScreenerPage(symbol);
-    if (page.ok) return parseScreenerTtm(page.text);
+    // Read the SAME statement view the page is showing so the TTM overlay
+    // cannot mix a consolidated Screener figure into standalone cards.
+    const encoded = encodeURIComponent(symbol);
+    const url =
+      view === 'consolidated'
+        ? `https://www.screener.in/company/${encoded}/consolidated/`
+        : `https://www.screener.in/company/${encoded}/`;
+    const page = await requestText(url, 12000, HTML_HEADERS);
+    if (page.ok && page.text.includes('ranges-table')) return parseScreenerTtm(page.text);
   } catch {
     // fall back to no TTM values
   }
@@ -4836,19 +4852,15 @@ export function mergeFinologyChartFallback(
   return { ...primary, cards: merged, asOf };
 }
 
-/** Prefer consolidated (`?mode=C`); fall back to the default page when the
- *  consolidated page returns empty/zero rows or stub-only ratio charts. */
-async function fetchConsolidatedFinologyRatios(
+/** Fetch the requested statement view only. Never borrow the other view's
+ *  cards or charts: a mixed-basis card is worse than no chart. */
+async function fetchFinologyRatiosForView(
   symbol: string,
+  view: 'consolidated' | 'standalone',
 ): Promise<FinologyRatiosParsed | null> {
-  const consolidatedHtml = await fetchFinologyRatiosHtml(symbol, true);
-  const consolidated = consolidatedHtml ? parseFinologyRatios(consolidatedHtml) : null;
-  const usable = consolidated && hasUsableFinologyRatios(consolidated) ? consolidated : null;
-  if (usable && hasUsableFinologyCharts(usable)) return usable;
-  const defaultHtml = await fetchFinologyRatiosHtml(symbol, false);
-  const fallback = defaultHtml ? parseFinologyRatios(defaultHtml) : null;
-  if (!usable) return fallback ?? consolidated;
-  return fallback ? mergeFinologyChartFallback(usable, fallback) : usable;
+  const html = await fetchFinologyRatiosHtml(symbol, view === 'consolidated');
+  const parsed = html ? parseFinologyRatios(html) : null;
+  return parsed && hasUsableFinologyRatios(parsed) ? parsed : null;
 }
 
 async function artifactRatios(request: Request, symbol: string): Promise<RatiosArtifactEntry | null> {
@@ -5087,25 +5099,31 @@ async function ogImageResponse(request: Request): Promise<Response> {
 }
 
 async function ratiosResponse(request: Request): Promise<Response> {
-  const symbol = (new URL(request.url).searchParams.get('ratios') ?? '').trim().toUpperCase();
+  const url = new URL(request.url);
+  const symbol = (url.searchParams.get('ratios') ?? '').trim().toUpperCase();
   if (!PEERS_SYM.test(symbol)) return peersJson({ error: 'missing or invalid symbol' }, 400);
+  const rawView = (url.searchParams.get('view') ?? '').trim().toLowerCase();
+  const view: 'consolidated' | 'standalone' = rawView === 'standalone' ? 'standalone' : 'consolidated';
 
-  const hit = ratiosCache.get(symbol);
+  const cacheKey = `${symbol}:${view}`;
+  const hit = ratiosCache.get(cacheKey);
   if (hit && Date.now() - hit.at < RATIOS_TTL) return peersJson(hit.body);
 
   const artifact = await artifactRatios(request, symbol);
+  const artifactMatches = Boolean(artifact && artifact.view === view);
   const artifactAge = artifact ? Date.now() - Date.parse(artifact.fetchedAt) : Number.POSITIVE_INFINITY;
-  // Version 2 rows were scraped from Finology's standalone page; force a live
-  // consolidated read until the artifact refresher upgrades them.
+  // Only a same-view, v3+ artifact may answer. A consolidated artifact is
+  // ignored on the standalone request (and vice versa).
   if (
     artifact &&
+    artifactMatches &&
     artifact.cards.length &&
     artifact.essentials?.length &&
     (artifact.version ?? 0) >= 3 &&
     Number.isFinite(artifactAge) &&
     artifactAge < RATIOS_ARTIFACT_FRESH
   ) {
-    const ttm = await screenerTtmFor(symbol);
+    const ttm = await screenerTtmFor(symbol, view);
     const body: RatiosBody = {
       symbol,
       asOf: artifact.asOf,
@@ -5113,14 +5131,15 @@ async function ratiosResponse(request: Request): Promise<Response> {
       essentials: artifact.essentials ?? [],
       fetchedAt: artifact.fetchedAt,
       source: 'artifact',
+      view,
     };
-    ratiosCache.set(symbol, { at: Date.now(), body });
+    ratiosCache.set(cacheKey, { at: Date.now(), body });
     capCache(ratiosCache, PAGE_CACHE_MAX);
     return peersJson(body);
   }
 
   try {
-    const [parsed, ttm] = await Promise.all([fetchConsolidatedFinologyRatios(symbol), screenerTtmFor(symbol)]);
+    const [parsed, ttm] = await Promise.all([fetchFinologyRatiosForView(symbol, view), screenerTtmFor(symbol, view)]);
     if (!parsed) throw new Error('ratio section unavailable');
     const body: RatiosBody = {
       symbol,
@@ -5129,13 +5148,14 @@ async function ratiosResponse(request: Request): Promise<Response> {
       essentials: parsed.essentials,
       fetchedAt: new Date().toISOString(),
       source: 'live',
+      view,
     };
-    ratiosCache.set(symbol, { at: Date.now(), body });
+    ratiosCache.set(cacheKey, { at: Date.now(), body });
     capCache(ratiosCache, PAGE_CACHE_MAX);
     return peersJson(body);
   } catch (err) {
-    if (artifact && artifact.cards.length) {
-      const ttm = await screenerTtmFor(symbol);
+    if (artifact && artifactMatches && artifact.cards.length) {
+      const ttm = await screenerTtmFor(symbol, view);
       const body: RatiosBody = {
         symbol,
         asOf: artifact.asOf,
@@ -5143,8 +5163,9 @@ async function ratiosResponse(request: Request): Promise<Response> {
         essentials: artifact.essentials ?? [],
         fetchedAt: artifact.fetchedAt,
         source: 'artifact',
+        view,
       };
-      ratiosCache.set(symbol, { at: Date.now(), body });
+      ratiosCache.set(cacheKey, { at: Date.now(), body });
       capCache(ratiosCache, PAGE_CACHE_MAX);
       return peersJson(body);
     }

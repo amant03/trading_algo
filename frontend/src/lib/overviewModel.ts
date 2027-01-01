@@ -57,10 +57,13 @@ function at(series: { years: string[]; values: (number | null)[] } | null, key: 
   return i >= 0 ? num(series.values[i]) : null;
 }
 
-export function overviewModel(analysis: StockAnalysis | null | undefined): OverviewModel | null {
+export function overviewModel(
+  analysis: StockAnalysis | null | undefined,
+  basisView?: 'consolidated' | 'standalone',
+): OverviewModel | null {
   if (!analysis) return null;
   const f = analysis.financials;
-  const view = f ? f.views[f.defaultView] : undefined;
+  const view = f ? (f.views[basisView ?? f.defaultView] ?? f.views[f.defaultView]) : undefined;
   const byYear = (view?.derived?.byYear ?? []).filter((y) => yearKey(y.year));
   const recent = byYear.slice(-5);
   if (!recent.length && analysis.metrics.pe == null && analysis.marketCap == null) return null;
@@ -122,9 +125,9 @@ export function overviewModel(analysis: StockAnalysis | null | undefined): Overv
   const marketCapCr = mcap == null ? null : mcap / 1e7;
   const ttmYear = (view?.derived?.byYear ?? []).find((y) => /ttm/i.test(y.year));
   const ttmSales = num(ttmYear?.sales) ?? num(view?.derived?.sales) ?? (years.length ? years[years.length - 1].sales : null);
-  const pe = num(analysis.metrics.pe) ?? num(view?.snapshot.pe);
-  const ps = num(analysis.metrics.ps) ?? (marketCapCr != null && ttmSales != null && ttmSales > 0 ? marketCapCr / ttmSales : null);
-  const yieldPct = num(analysis.metrics.dividendYield) ?? num(view?.snapshot.dividendYield);
+  const pe = num(view?.snapshot.pe) ?? num(analysis.metrics.pe);
+  const ps = marketCapCr != null && ttmSales != null && ttmSales > 0 ? marketCapCr / ttmSales : num(analysis.metrics.ps);
+  const yieldPct = num(view?.snapshot.dividendYield) ?? num(analysis.metrics.dividendYield);
 
   return { marketCapCr, pe, ps, yieldPct, years, flow };
 }

@@ -15,11 +15,8 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import {
-  hasUsableFinologyCharts,
-  mergeFinologyChartFallback,
-  parseFinologyRatios,
-} from '../../frontend/api/macro.ts';
+import { parseFinologyRatios } from '../../frontend/api/macro.ts';
+import { resolveBasisView, sectorBasisPolicy, type ConsolidationView } from '../../frontend/src/lib/funda.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -218,7 +215,37 @@ function readJson<T>(path: string): T | null {
 }
 
 interface AnalysisLike {
-  stocks?: Record<string, { symbol?: string; marketCap?: number | null }>;
+  stocks?: Record<
+    string,
+    {
+      symbol?: string;
+      sector?: string | null;
+      industry?: string | null;
+      marketCap?: number | null;
+      financials?: {
+        broadSector?: string | null;
+        sector?: string | null;
+        industry?: string | null;
+        sectorKind?: 'bank' | 'nbfc' | 'insurance' | 'realty' | 'amc' | 'generic';
+        defaultView?: ConsolidationView;
+        views?: Partial<Record<ConsolidationView, unknown>>;
+      } | null;
+    }
+  >;
+}
+
+function preferredViewFor(
+  stock: NonNullable<AnalysisLike['stocks']>[string] | undefined,
+): ConsolidationView {
+  const fin = stock?.financials;
+  const available = (['consolidated', 'standalone'] as ConsolidationView[]).filter((view) => Boolean(fin?.views?.[view]));
+  if (!available.length) return fin?.defaultView === 'standalone' ? 'standalone' : 'consolidated';
+  const policy = sectorBasisPolicy(
+    fin?.broadSector ?? fin?.sector ?? stock?.sector ?? null,
+    fin?.industry ?? stock?.industry ?? null,
+    fin?.sectorKind ?? null,
+  );
+  return resolveBasisView(available, policy).selected;
 }
 
 interface UniverseLike {
@@ -267,6 +294,12 @@ async function main(): Promise<void> {
   const outPath = join(publicDir, 'finology-ratios.json');
   const artifact = readArtifact(outPath);
   const symbols = selectSymbols(artifact);
+  const analysis = readJson<AnalysisLike>(join(publicDir, 'analysis.json'));
+  const preferredViews = new Map<string, ConsolidationView>();
+  for (const symbol of symbols) {
+    const stock = analysis?.stocks?.[symbol];
+    preferredViews.set(symbol, preferredViewFor(stock));
+  }
 
   if (!symbols.length) {
     console.log('finology-ratios: nothing to refresh');
@@ -283,27 +316,25 @@ async function main(): Promise<void> {
 
   await mapLimit(symbols, concurrency, async (symbol) => {
     try {
-      let view: 'consolidated' | 'standalone' = 'consolidated';
-      let html = await fetchRatiosPage(symbol, true);
+      // Fetch the SAME statement basis the stock page defaults to. Never
+      // publish a consolidated artifact for a standalone-default lender/AMC.
+      const preferred = preferredViews.get(symbol) ?? 'consolidated';
+      const fin = analysis?.stocks?.[symbol]?.financials;
+      const available = (['consolidated', 'standalone'] as ConsolidationView[]).filter((v) => Boolean(fin?.views?.[v]));
+      let view: ConsolidationView = preferred;
+      let html = await fetchRatiosPage(symbol, view === 'consolidated');
       let parsed = html ? parseFinologyRatios(html) : null;
-      if (parsed && hasUsableRatios(parsed) && !hasUsableFinologyCharts(parsed)) {
-        // Consolidated page has only a stub chart (e.g. GVT&D's single 2010
-        // point): borrow the real multi-year charts from the default page.
-        const chartHtml = await fetchRatiosPage(symbol, false);
-        const chartParsed = chartHtml ? parseFinologyRatios(chartHtml) : null;
-        if (chartParsed && hasUsableFinologyCharts(chartParsed)) {
-          parsed = mergeFinologyChartFallback(parsed, chartParsed);
-        }
-      }
       if (!parsed || !hasUsableRatios(parsed)) {
-        // Some companies publish only standalone accounts; keep the real
-        // standalone numbers rather than zeros, and label the view.
-        const bare = await fetchRatiosPage(symbol, false);
-        const bareParsed = bare ? parseFinologyRatios(bare) : null;
-        if (bareParsed && (!parsed || hasUsableRatios(bareParsed))) {
-          html = bare;
-          parsed = bareParsed;
-          view = 'standalone';
+        const other: ConsolidationView = view === 'consolidated' ? 'standalone' : 'consolidated';
+        // Only borrow the other view when the company publishes ONLY that view.
+        if (available.length === 1 && available[0] === other) {
+          const altHtml = await fetchRatiosPage(symbol, other === 'consolidated');
+          const altParsed = altHtml ? parseFinologyRatios(altHtml) : null;
+          if (altParsed && hasUsableRatios(altParsed)) {
+            html = altHtml;
+            parsed = altParsed;
+            view = other;
+          }
         }
       }
       if (!html) throw new Error('ratio section not found');

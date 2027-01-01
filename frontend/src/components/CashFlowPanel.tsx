@@ -8,6 +8,7 @@ import {
   type CashflowArtifact,
   type CashflowStatement,
 } from '../lib/cashflow';
+import { useBasis } from '../lib/basisContext';
 
 const BLUE = 'var(--accent)';
 const AMBER = 'var(--amber)';
@@ -189,6 +190,8 @@ export default function CashFlowPanel({
   symbol: string;
   analysis?: StockAnalysis | null;
 }) {
+  const basis = useBasis();
+  const basisView = basis.resolution.available.length > 0 ? basis.view : (analysis?.financials?.defaultView ?? 'consolidated');
   const [artifact, setArtifact] = useState<CashflowArtifact | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -212,8 +215,8 @@ export default function CashFlowPanel({
   }, []);
 
   const statement = useMemo(
-    () => cashflowForSymbol(artifact, analysis, symbol),
-    [artifact, analysis, symbol],
+    () => cashflowForSymbol(artifact, analysis, symbol, basisView),
+    [artifact, analysis, symbol, basisView],
   );
 
   const latestIndex = statement ? statement.years.length - 1 : -1;

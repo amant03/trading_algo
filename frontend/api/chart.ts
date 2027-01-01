@@ -819,6 +819,8 @@ async function fundamentalChart(url: URL): Promise<Response> {
   const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
   const chart = (url.searchParams.get('fundamental') ?? '').trim();
   const days = Number(url.searchParams.get('days') ?? 1825);
+  const rawView = (url.searchParams.get('view') ?? '').trim().toLowerCase();
+  const requestedView = rawView === 'standalone' ? 'standalone' : rawView === 'consolidated' ? 'consolidated' : null;
   if (!/^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(symbol)) {
     return new Response(JSON.stringify({ error: 'missing or invalid symbol' }), {
       status: 400,
@@ -838,7 +840,7 @@ async function fundamentalChart(url: URL): Promise<Response> {
     });
   }
 
-  const cacheKey = `${symbol}:${chart}:${days}`;
+  const cacheKey = `${symbol}:${chart}:${days}:${requestedView ?? 'default'}`;
   const hit = fundamentalCache.get(cacheKey);
   if (hit && Date.now() - hit.at < FUNDAMENTAL_TTL_MS) {
     return new Response(hit.body, { status: 200, headers: jsonHeaders() });
@@ -853,7 +855,8 @@ async function fundamentalChart(url: URL): Promise<Response> {
   }
 
   const params = new URLSearchParams({ q: SCREENER_CHARTS[chart as ScreenerChartId].query, days: String(days) });
-  if (company.consolidated) params.set('consolidated', 'true');
+  const useConsolidated = requestedView ? requestedView === 'consolidated' : company.consolidated;
+  if (useConsolidated) params.set('consolidated', 'true');
   const raw = await screenerText(`https://www.screener.in/api/company/${company.id}/chart/?${params.toString()}`);
   if (!raw) {
     return new Response(JSON.stringify({ error: 'screener chart unavailable', symbol }), {
@@ -880,7 +883,8 @@ async function fundamentalChart(url: URL): Promise<Response> {
     fetchedAt: new Date().toISOString(),
     confidence: 'high',
     companyId: company.id,
-    consolidated: company.consolidated,
+    consolidated: useConsolidated,
+    view: useConsolidated ? 'consolidated' : 'standalone',
     series: orderSeries(parseScreenerDatasets(datasets), SCREENER_CHARTS[chart as ScreenerChartId].query),
   });
   fundamentalCache.set(cacheKey, { at: Date.now(), body });

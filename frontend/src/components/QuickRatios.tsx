@@ -4,6 +4,8 @@ import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } fro
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { deriveKeyRatios, type RsiSource } from '../lib/keyRatios';
 import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
+import { useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
 import {
   formatRatioCrore,
   formatRatioNumber,
@@ -142,6 +144,11 @@ export default function QuickRatios({
   analysis?: StockAnalysis;
   tech?: RsiSource | null;
 }) {
+  const basis = useBasis();
+  const basisView: 'consolidated' | 'standalone' =
+    basis.resolution.available.length > 0
+      ? basis.view
+      : (analysis?.financials?.defaultView ?? 'consolidated');
   const [ratios, setRatios] = useState<RatiosSnapshot | null>(null);
   const [ownership, setOwnership] = useState<OwnershipSnapshot | null>(null);
   const [revenueGeo, setRevenueGeo] = useState<RevenueGeographyEntry | null>(null);
@@ -151,7 +158,7 @@ export default function QuickRatios({
     setRatios(null);
     setOwnership(null);
     setRevenueGeo(null);
-    loadRatios(symbol)
+    loadRatios(symbol, basisView)
       .then((data) => {
         if (live) setRatios(data);
       })
@@ -175,32 +182,38 @@ export default function QuickRatios({
     return () => {
       live = false;
     };
-  }, [symbol]);
+  }, [symbol, basisView]);
 
-  if (!analysis && !ratios) return null;
-  const view = analysis?.financials?.views[analysis.financials.defaultView] ?? null;
+  const scoped = analysis ? analysisForView(analysis, basisView) ?? analysis : undefined;
+  if (!scoped && !ratios) return null;
+  const ratiosMatch = !ratios?.view || ratios.view === basisView;
+  const activeRatios = ratiosMatch ? ratios : null;
+  const view =
+    scoped?.financials?.views[basisView] ??
+    scoped?.financials?.views[scoped.financials?.defaultView ?? 'consolidated'] ??
+    null;
   const snap = view?.snapshot ?? null;
-  const m = analysis?.metrics;
+  const m = scoped?.metrics;
   const pick = (a: number | null | undefined, b: number | null | undefined = null): number | null =>
     a ?? b ?? null;
-  const ctx = analysis ? deriveKeyRatios(analysis, tech) : null;
+  const ctx = scoped ? deriveKeyRatios(scoped, tech, basisView) : null;
   const ranges = view?.ranges ?? [];
   const rangeTtm = (pattern: RegExp): number | null =>
     ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
-  const cardTtm = (key: string): number | null => ratios?.cards.find((card) => card.key === key)?.ttm ?? null;
-  // Screener's TTM row is the live trailing-twelve-month growth; older
-  // analysis rows may not carry it yet, so prefer the ratios endpoint card.
-  const salesGrowthTtm = cardTtm('sales growth') ?? rangeTtm(/sales growth/i);
-  const profitGrowthTtm = cardTtm('profit growth') ?? rangeTtm(/profit growth/i);
+  const cardTtm = (key: string): number | null => activeRatios?.cards.find((card) => card.key === key)?.ttm ?? null;
+  // One canonical growth number per view: Screener's TTM row wins, matching
+  // the value used by the screen scores.
+  const salesGrowthTtm = rangeTtm(/sales growth/i) ?? cardTtm('sales growth');
+  const profitGrowthTtm = rangeTtm(/profit growth/i) ?? cardTtm('profit growth');
   const ttmRow = view?.derived?.byYear?.find((row) => row.year === 'TTM') ?? null;
   const ttmEps = ttmRow?.eps ?? null;
-  const ratiosAsOfYear = ratios?.asOf?.match(/(?:19|20)\d{2}/)?.[0] ?? null;
+  const ratiosAsOfYear = activeRatios?.asOf?.match(/(?:19|20)\d{2}/)?.[0] ?? null;
   const finologyGrowthBasis = ratiosAsOfYear ? `FY${ratiosAsOfYear.slice(-2)} YoY` : '1Y YoY';
 
   const fallback: Row[] =
-    ctx && analysis
+    ctx && scoped
       ? [
-          { label: 'Market cap', basis: 'Current', value: cr(pick(snap?.marketCap, analysis.marketCap)) },
+          { label: 'Market cap', basis: 'Current', value: cr(pick(snap?.marketCap, scoped.marketCap)) },
           { label: 'Enterprise value', basis: 'Latest', value: '—' },
           { label: 'No. of shares', basis: 'Latest', value: '—' },
           { label: 'P/E', basis: 'TTM', value: num(pick(snap?.pe, m?.pe)) },
@@ -210,7 +223,7 @@ export default function QuickRatios({
           { label: 'Book value', basis: ctx.bookValueBasis, value: money(pick(snap?.bookValue, m?.bookValue)) },
           { label: 'Cash', basis: 'Latest FY', value: '—' },
           { label: 'Debt', basis: 'Latest FY', value: '—' },
-          { label: 'Promoter holding', basis: 'Latest quarter', value: pct(promoterHolding(ownership, m?.promoterHolding, Boolean(analysis.screener))) },
+          { label: 'Promoter holding', basis: 'Latest quarter', value: pct(promoterHolding(ownership, m?.promoterHolding, Boolean(scoped.screener))) },
           { label: 'EPS', basis: ttmEps != null ? 'TTM' : ctx.epsBasis, value: money(ttmEps ?? m?.eps) },
           {
             label: 'Sales growth',
@@ -227,51 +240,44 @@ export default function QuickRatios({
         ]
       : [];
 
-  const finologyRowsLive = finologyRows(
-    ratios?.essentials,
-    analysis?.financials?.finology?.essentials,
-    finologyGrowthBasis,
-  );
+  const storedFino = scoped?.financials?.finology?.view === basisView ? scoped.financials.finology : null;
+  const finologyRowsLive = activeRatios
+    ? finologyRows(activeRatios.essentials, storedFino?.essentials, finologyGrowthBasis)
+    : null;
   const baseRows =
     finologyRowsLive ??
     fallback.filter((row) => row.value !== '—');
 
-  // Finology consolidated (`?mode=C`) is the ratio source of truth. Only fill
-  // a row the Finology page left blank from the published analysis, and only
-  // use analysis values that are themselves on the consolidated view.
-  const hasFino = Boolean(finologyRowsLive?.length);
-  const consolidatedAnalysis = Boolean(analysis?.financials?.views?.consolidated);
-  const existingRow = (label: string) => baseRows.find((row) => sameMetric(row.label, label));
+  // Finology is a same-view gap filler only. A consolidated Finology card is
+  // never shown on the standalone view (and vice versa).
+  const selectedAnalysis = Boolean(scoped?.financials?.views?.[basisView]);
   const overrides: Record<string, { value: string; basis?: string }> = {};
   const offer = (label: string, value: string, basis?: string) => {
     if (!value || value === '—' || value === '-') return;
-    if (hasFino) {
-      const row = existingRow(label);
-      const numeric = (row?.value ?? '').replace(/,/g, '').replace(/[^0-9.+-]/g, '');
-      const zero = /^[+-]?0(?:\.0+)?$/.test(numeric);
-      const zeroIsPlaceholder = zero && /^(?:p\/e|p\/b|book value(?: \(ttm\))?|eps(?: \(ttm\))?|sales growth|profit growth|roe|roce)$/i.test(label);
-      if (row && row.value && row.value !== '—' && row.value !== '-' && !zeroIsPlaceholder) return;
-      if (!consolidatedAnalysis && row) return;
-    }
+    // Canonical selected-view value always overrides the Finology card for
+    // core ratios so the tile and the screen score show the same number.
     overrides[metricKey(label)] = { value, ...(basis ? { basis } : {}) };
   };
-  offer('P/E', num(pick(snap?.pe, m?.pe)), 'TTM');
-  offer('P/B', num(pick(snap?.pb, m?.pb)));
+  offer('P/E', num(pick(m?.pe, snap?.pe)), 'TTM');
+  offer('P/B', num(pick(m?.pb, snap?.pb)), ctx?.bookValueBasis);
   offer('Face value', money(snap?.faceValue));
-  offer('Dividend yield', pct(pick(snap?.dividendYield, m?.dividendYield)), 'TTM');
-  offer('Book value', money(pick(snap?.bookValue, m?.bookValue)));
-  if (ttmEps != null && consolidatedAnalysis) offer('EPS', money(ttmEps), 'TTM');
-  if (salesGrowthTtm != null && consolidatedAnalysis) offer('Sales growth', signedPct(salesGrowthTtm), 'TTM');
-  if (profitGrowthTtm != null && consolidatedAnalysis) offer('Profit growth', signedPct(profitGrowthTtm), 'TTM');
-  offer('ROE', pct(pick(snap?.roe, m?.roe)), 'TTM');
-  offer('ROCE', pct(pick(snap?.roce, m?.roce)), 'TTM');
+  offer('Dividend yield', pct(pick(m?.dividendYield, snap?.dividendYield)), 'TTM');
+  offer('Book value', money(pick(m?.bookValue, snap?.bookValue)), ctx?.bookValueBasis);
+  if (ttmEps != null && selectedAnalysis) offer('EPS', money(ttmEps), 'TTM');
+  if (selectedAnalysis) {
+    offer('Sales growth', signedPct(m?.revenueGrowth ?? salesGrowthTtm), salesGrowthTtm != null ? 'TTM' : ctx?.growthBasis);
+    offer('Profit growth', signedPct(m?.earningsGrowth ?? profitGrowthTtm), profitGrowthTtm != null ? 'TTM' : ctx?.growthBasis);
+  }
+  offer('ROE', pct(pick(m?.roe, snap?.roe)), 'TTM');
+  offer('ROCE', pct(pick(m?.roce, snap?.roce)), 'TTM');
+  if (ctx?.debtToEquity != null) offer('Debt to equity', num(ctx.debtToEquity), ctx.debtToEquityBasis);
 
   // Finology Company Essentials can trail the latest filed quarter (CGCL
   // showed 59.92% there while the Dec shareholding pattern reported 51.42%).
   // Once the authoritative shareholding pattern is available, keep the row on
   // the same figure as the ownership panel; a nil bucket hides the row.
-  const effectivePromoter = promoterHolding(ownership, m?.promoterHolding, Boolean(analysis?.screener));
-  const authoritativePromoter = Boolean((ownership && ownership.rows.length) || analysis?.screener);
+  const effectivePromoter = promoterHolding(ownership, m?.promoterHolding, Boolean(scoped?.screener));
+  const authoritativePromoter = Boolean((ownership && ownership.rows.length) || scoped?.screener);
   if (authoritativePromoter && effectivePromoter != null) offer('Promoter holding', pct(effectivePromoter), 'Latest quarter');
 
   const rows = baseRows.map((row) => {
@@ -279,11 +285,19 @@ export default function QuickRatios({
     if (!override) return row;
     return { ...row, value: override.value, ...(override.basis ? { basis: override.basis } : {}) };
   });
-  if (salesGrowthTtm != null && consolidatedAnalysis && !rows.some((row) => metricKey(row.label) === 'sales growth')) {
-    rows.push({ label: 'Sales growth', basis: 'TTM', value: signedPct(salesGrowthTtm) });
+  if (selectedAnalysis && !rows.some((row) => metricKey(row.label) === 'sales growth')) {
+    rows.push({
+      label: 'Sales growth',
+      basis: salesGrowthTtm != null ? 'TTM' : ctx?.growthBasis,
+      value: signedPct(m?.revenueGrowth ?? salesGrowthTtm),
+    });
   }
-  if (profitGrowthTtm != null && consolidatedAnalysis && !rows.some((row) => metricKey(row.label) === 'profit growth')) {
-    rows.push({ label: 'Profit growth', basis: 'TTM', value: signedPct(profitGrowthTtm) });
+  if (selectedAnalysis && !rows.some((row) => metricKey(row.label) === 'profit growth')) {
+    rows.push({
+      label: 'Profit growth',
+      basis: profitGrowthTtm != null ? 'TTM' : ctx?.growthBasis,
+      value: signedPct(m?.earningsGrowth ?? profitGrowthTtm),
+    });
   }
   if (authoritativePromoter) {
     if (effectivePromoter == null) {
@@ -311,8 +325,8 @@ export default function QuickRatios({
   const finiteOrNull = (value: unknown): number | null =>
     typeof value === 'number' && Number.isFinite(value) ? value : null;
   const finoCardValue = (pattern: RegExp): number | null =>
-    finiteOrNull(ratios?.cards.find((card) => pattern.test(card.label))?.value) ??
-    finiteOrNull(analysis?.financials?.finology?.ratios?.find((card) => pattern.test(card.label))?.value);
+    finiteOrNull(activeRatios?.cards.find((card) => pattern.test(card.label))?.value) ??
+    finiteOrNull(storedFino?.ratios?.find((card) => pattern.test(card.label))?.value);
   const derived = view?.derived as Record<string, unknown> | null | undefined;
   const grossMargin =
     finiteOrNull(m?.grossMargin) ??

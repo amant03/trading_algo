@@ -81,6 +81,17 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     maxAgeHours: 30,
   },
   {
+    id: 'basis-audit',
+    name: 'Statement-basis audit (standalone vs consolidated consistency for every stock)',
+    category: 'Testing, validation & audits',
+    workflow: 'automation.yml',
+    frequency: 'Nightly 03:00 IST (after heal, fill-ratio-gaps and Screener reconcile) + ratio-gaps workflow',
+    ui: 'Stock + Overview/Fundamentals/Insights ratios and scores (basis toggle default)',
+    source: 'Local analysis.json + finology-ratios.json audit against sector basis policy (TTM growth, metrics, screens, verdict)',
+    artifact: 'analysis.json',
+    maxAgeHours: 30,
+  },
+  {
     id: 'shareholding-refresh',
     name: 'Shareholding pattern + promoter pledge refresh',
     category: 'Scraping & data refresh',

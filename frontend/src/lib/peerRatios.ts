@@ -4,6 +4,7 @@
 
 import type { StockAnalysis } from '../types';
 import type { PeerColumn } from './peerTable';
+import { analysisForView, resolveBasisForAnalysis } from './consolidation';
 
 export type RatioFormat = 'inr' | 'cr' | 'x' | 'pct' | 'num';
 
@@ -40,16 +41,24 @@ function pick(...vals: (number | null | undefined)[]): number | null {
   return null;
 }
 
-function derived(a: StockAnalysis) {
+function selectedView(a: StockAnalysis) {
   const f = a.financials;
   if (!f) return null;
-  return f.views[f.defaultView]?.derived ?? null;
+  const selected = resolveBasisForAnalysis(a).selected;
+  return f.views[selected] ?? f.views[f.defaultView] ?? null;
+}
+
+function scoped(a: StockAnalysis): StockAnalysis {
+  const selected = resolveBasisForAnalysis(a).selected;
+  return analysisForView(a, selected) ?? a;
+}
+
+function derived(a: StockAnalysis) {
+  return selectedView(a)?.derived ?? null;
 }
 
 function snap(a: StockAnalysis) {
-  const f = a.financials;
-  if (!f) return null;
-  return f.views[f.defaultView]?.snapshot ?? null;
+  return selectedView(a)?.snapshot ?? null;
 }
 
 /** Latest free-cash-flow figure, in rupees. Screener prints the cash-flow table
@@ -57,8 +66,7 @@ function snap(a: StockAnalysis) {
  *  value's magnitude; an unknown unit refuses to convert instead of guessing
  *  1e7× (C15). */
 function freeCashFlowRs(a: StockAnalysis): number | null {
-  const f = a.financials;
-  const cf = f ? f.views[f.defaultView]?.cf : null;
+  const cf = selectedView(a)?.cf ?? null;
   const row = cf?.rows.find((r) => /free cash flow/i.test(r.label));
   if (!row) return null;
   for (let i = row.values.length - 1; i >= 0; i -= 1) {
@@ -88,7 +96,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Price to earning',
     aliases: ['p e', 'pe', 'price to earning', 'price to earnings', 'stock p e'],
     format: 'x',
-    read: (a) => pick(a.metrics.pe, snap(a)?.pe),
+    read: (a) => pick(scoped(a).metrics.pe, snap(a)?.pe),
   },
   {
     id: 'peg',
@@ -97,7 +105,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'P/E divided by earnings growth',
     aliases: ['peg', 'peg ratio'],
     format: 'x',
-    read: (a) => pick(a.metrics.peg, derived(a)?.peg),
+    read: (a) => pick(scoped(a).metrics.peg, derived(a)?.peg),
   },
   {
     id: 'pb',
@@ -106,7 +114,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Price to book',
     aliases: ['cmp bv', 'p b', 'pb', 'price to book', 'price to book value', 'cmp book'],
     format: 'x',
-    read: (a) => pick(a.metrics.pb, snap(a)?.pb),
+    read: (a) => pick(scoped(a).metrics.pb, snap(a)?.pb),
   },
   {
     id: 'mcap',
@@ -131,7 +139,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Return on equity',
     aliases: ['roe', 'return on equity'],
     format: 'pct',
-    read: (a) => pick(a.metrics.roe, derived(a)?.roe, snap(a)?.roe),
+    read: (a) => pick(scoped(a).metrics.roe, derived(a)?.roe, snap(a)?.roe),
   },
   {
     id: 'roce',
@@ -140,7 +148,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Return on capital employed',
     aliases: ['roce', 'return on capital employed'],
     format: 'pct',
-    read: (a) => pick(a.metrics.roce, derived(a)?.roce, snap(a)?.roce),
+    read: (a) => pick(scoped(a).metrics.roce, derived(a)?.roce, snap(a)?.roce),
   },
   {
     id: 'roa',
@@ -149,7 +157,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Return on assets',
     aliases: ['roa', 'roa 12m', 'return on assets'],
     format: 'pct',
-    read: (a) => pick(a.metrics.roa, derived(a)?.roa),
+    read: (a) => pick(scoped(a).metrics.roa, derived(a)?.roa),
   },
   {
     id: 'eps',
@@ -158,7 +166,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Earnings per share',
     aliases: ['eps', 'eps 12m', 'earnings per share'],
     format: 'num',
-    read: (a) => pick(a.metrics.eps, derived(a)?.eps),
+    read: (a) => pick(scoped(a).metrics.eps, derived(a)?.eps),
   },
   {
     id: 'div',
@@ -167,7 +175,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Dividend yield',
     aliases: ['div yld', 'dividend yield', 'div yield', 'dividend'],
     format: 'pct',
-    read: (a) => pick(a.metrics.dividendYield, snap(a)?.dividendYield),
+    read: (a) => pick(scoped(a).metrics.dividendYield, snap(a)?.dividendYield),
   },
   {
     id: 'de',
@@ -176,7 +184,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Debt to equity',
     aliases: ['debt eq', 'debt to equity', 'd e', 'de ratio'],
     format: 'x',
-    read: (a) => pick(a.metrics.debtToEquity, derived(a)?.debtToEquity),
+    read: (a) => pick(scoped(a).metrics.debtToEquity, derived(a)?.debtToEquity),
   },
   {
     id: 'sales',
@@ -185,7 +193,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Revenue growth',
     aliases: ['sales growth', 'revenue growth', 'sales var'],
     format: 'pct',
-    read: (a) => pick(a.metrics.revenueGrowth, derived(a)?.revenueGrowth),
+    read: (a) => pick(scoped(a).metrics.revenueGrowth, derived(a)?.revenueGrowth),
   },
   {
     id: 'profit',
@@ -194,7 +202,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Earnings growth',
     aliases: ['profit growth', 'earnings growth', 'profit var', 'pat growth'],
     format: 'pct',
-    read: (a) => pick(a.metrics.earningsGrowth, derived(a)?.earningsGrowth, a.metrics.growth),
+    read: (a) => pick(scoped(a).metrics.earningsGrowth, derived(a)?.earningsGrowth, scoped(a).metrics.growth),
   },
   {
     id: 'fcf',
@@ -217,7 +225,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Net profit margin',
     aliases: ['net margin', 'npm', 'pat margin', 'net profit margin'],
     format: 'pct',
-    read: (a) => pick(a.metrics.netMargin, derived(a)?.netMargin),
+    read: (a) => pick(scoped(a).metrics.netMargin, derived(a)?.netMargin),
   },
   {
     id: 'opm',
@@ -226,7 +234,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Operating margin',
     aliases: ['opm', 'operating margin', 'operating profit margin'],
     format: 'pct',
-    read: (a) => pick(a.metrics.operatingMargin, derived(a)?.operatingMargin),
+    read: (a) => pick(scoped(a).metrics.operatingMargin, derived(a)?.operatingMargin),
   },
   {
     id: 'current',
@@ -235,7 +243,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Current assets to current liabilities',
     aliases: ['current ratio'],
     format: 'x',
-    read: (a) => pick(a.metrics.currentRatio, derived(a)?.currentRatio),
+    read: (a) => pick(scoped(a).metrics.currentRatio, derived(a)?.currentRatio),
   },
   {
     id: 'quick',
@@ -244,7 +252,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Quick ratio',
     aliases: ['quick ratio'],
     format: 'x',
-    read: (a) => pick(a.metrics.quickRatio, derived(a)?.quickRatio),
+    read: (a) => pick(scoped(a).metrics.quickRatio, derived(a)?.quickRatio),
   },
   {
     id: 'book',
@@ -253,7 +261,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Book value per share',
     aliases: ['book value', 'bv', 'book value per share'],
     format: 'num',
-    read: (a) => pick(a.metrics.bookValue, snap(a)?.bookValue),
+    read: (a) => pick(scoped(a).metrics.bookValue, snap(a)?.bookValue),
   },
   {
     id: 'promoter',
@@ -267,7 +275,7 @@ export const RATIO_DEFS: RatioDef[] = [
     // A zero from either source is "not reported", never a fabricated 0% —
     // same convention as buildEntry and the FII row below.
     read: (a, holdings) => {
-      const v = pick(holdings?.promoter, a.metrics.promoterHolding);
+      const v = pick(holdings?.promoter, scoped(a).metrics.promoterHolding);
       return v != null && v > 0 ? v : null;
     },
   },
@@ -279,7 +287,7 @@ export const RATIO_DEFS: RatioDef[] = [
     aliases: ['fii holding', 'fii', 'fii hold', 'foreign institutional'],
     format: 'pct',
     read: (a, holdings) => {
-      const v = pick(holdings?.fii, a.metrics.fiiHolding);
+      const v = pick(holdings?.fii, scoped(a).metrics.fiiHolding);
       return v != null && v > 0 ? v : null;
     },
   },
@@ -299,7 +307,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Beta',
     aliases: ['beta'],
     format: 'x',
-    read: (a) => pick(a.metrics.beta),
+    read: (a) => pick(scoped(a).metrics.beta),
   },
   {
     id: 'ps',
@@ -308,7 +316,7 @@ export const RATIO_DEFS: RatioDef[] = [
     hint: 'Price to sales',
     aliases: ['p s', 'ps', 'price to sales'],
     format: 'x',
-    read: (a) => pick(a.metrics.ps),
+    read: (a) => pick(scoped(a).metrics.ps),
   },
 ];
 
