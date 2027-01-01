@@ -1041,10 +1041,10 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
           ];
           if (shouldPollLiveToday(new Date(), publishedDays)) {
             try {
-              // No cache-buster here: Vercel's CDN caches the replay for ~30s
+              // No cache-buster here: Vercel's CDN caches this replay for ~30s
               // so many viewers share one Yahoo fetch/replay.
               const res = await fetchWithTimeout(
-                '/api/paper-live',
+                '/api/live?paper=today',
                 { cache: 'no-store' },
                 25_000,
               );
