@@ -205,13 +205,13 @@ export default function QuickRatios({
           { label: 'No. of shares', basis: 'Latest', value: '—' },
           { label: 'P/E', basis: 'TTM', value: num(pick(snap?.pe, m?.pe)) },
           { label: 'P/B', basis: ctx.bookValueBasis, value: num(pick(snap?.pb, m?.pb)) },
-          { label: 'Face value', basis: 'Latest', value: num(snap?.faceValue) },
+          { label: 'Face value', basis: 'Latest', value: money(snap?.faceValue) },
           { label: 'Dividend yield', basis: 'TTM', value: pct(pick(snap?.dividendYield, m?.dividendYield)) },
-          { label: 'Book value', basis: ctx.bookValueBasis, value: num(pick(snap?.bookValue, m?.bookValue)) },
+          { label: 'Book value', basis: ctx.bookValueBasis, value: money(pick(snap?.bookValue, m?.bookValue)) },
           { label: 'Cash', basis: 'Latest FY', value: '—' },
           { label: 'Debt', basis: 'Latest FY', value: '—' },
           { label: 'Promoter holding', basis: 'Latest quarter', value: pct(promoterHolding(ownership, m?.promoterHolding, Boolean(analysis.screener))) },
-          { label: 'EPS', basis: ttmEps != null ? 'TTM' : ctx.epsBasis, value: num(ttmEps ?? m?.eps) },
+          { label: 'EPS', basis: ttmEps != null ? 'TTM' : ctx.epsBasis, value: money(ttmEps ?? m?.eps) },
           {
             label: 'Sales growth',
             basis: salesGrowthTtm != null ? 'TTM' : ctx.growthBasis,
@@ -257,10 +257,10 @@ export default function QuickRatios({
   };
   offer('P/E', num(pick(snap?.pe, m?.pe)), 'TTM');
   offer('P/B', num(pick(snap?.pb, m?.pb)));
-  offer('Face value', num(snap?.faceValue));
+  offer('Face value', money(snap?.faceValue));
   offer('Dividend yield', pct(pick(snap?.dividendYield, m?.dividendYield)), 'TTM');
-  offer('Book value', num(pick(snap?.bookValue, m?.bookValue)));
-  if (ttmEps != null && consolidatedAnalysis) offer('EPS', num(ttmEps), 'TTM');
+  offer('Book value', money(pick(snap?.bookValue, m?.bookValue)));
+  if (ttmEps != null && consolidatedAnalysis) offer('EPS', money(ttmEps), 'TTM');
   if (salesGrowthTtm != null && consolidatedAnalysis) offer('Sales growth', signedPct(salesGrowthTtm), 'TTM');
   if (profitGrowthTtm != null && consolidatedAnalysis) offer('Profit growth', signedPct(profitGrowthTtm), 'TTM');
   offer('ROE', pct(pick(snap?.roe, m?.roe)), 'TTM');
