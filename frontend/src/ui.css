@@ -11328,7 +11328,7 @@ body .stock-search .search-empty {
   text-align: left;
 }
 
-@media (max-width: 1320px) {
+@media (max-width: 1360px) {
   body .topbar:not(.topbar-home) .search-kbd {
     display: none;
   }

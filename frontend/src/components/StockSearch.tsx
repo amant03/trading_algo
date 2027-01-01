@@ -231,7 +231,7 @@ export default function StockSearch({ variant = 'bar' }: { variant?: 'bar' | 'he
         aria-activedescendant={activeDescendant}
         autoComplete="off"
         spellCheck={false}
-        placeholder={variant === 'hero' ? 'Search a company, ticker or brand' : 'Search stocks or company'}
+        placeholder={variant === 'hero' ? 'Search a company, ticker or brand' : 'Search stocks & more'}
         value={q}
         onChange={(e) => {
           setQ(e.target.value);

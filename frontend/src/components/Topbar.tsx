@@ -341,6 +341,7 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
           className="nav-more-item"
           onClick={() => {
             closeMenu(false);
+            triggerRef.current?.focus();
             onOpenBuyZone();
           }}
         >
