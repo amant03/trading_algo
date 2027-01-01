@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { askSite, parseInline, safeAskPath, type AskMessage, type AskSegment, type AskSource } from '../lib/askChat';
+import { askPanelHeight } from '../lib/askPanelSize';
 import { isStockPath } from '../lib/stockNav';
 
 const STORAGE_KEY = 'ask-chat:v1';
@@ -240,6 +241,7 @@ export default function AskChat() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fabRef = useRef<HTMLButtonElement | null>(null);
   const requestRef = useRef(0);
@@ -248,6 +250,38 @@ export default function AskChat() {
     setOpen(false);
     if (restoreFocus) window.setTimeout(() => fabRef.current?.focus(), 0);
   }, []);
+
+  // Fit the fixed panel in unzoomed layout pixels. The site scales desktop by
+  // 110% on <html>, so a raw 100dvh height can push the header off-screen.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const fit = () => {
+      const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const bar = document.querySelector<HTMLElement>('.topbar');
+      const bottom = Number.parseFloat(getComputedStyle(panel).bottom) || 82;
+      const height = askPanelHeight({
+        viewportHeight: window.innerHeight,
+        zoom,
+        bottom,
+        topbarBottom: bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0,
+      });
+      panel.style.height = `${height}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    const bar = document.querySelector<HTMLElement>('.topbar');
+    let observer: ResizeObserver | null = null;
+    if (bar && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(fit);
+      observer.observe(bar);
+    }
+    return () => {
+      window.removeEventListener('resize', fit);
+      observer?.disconnect();
+    };
+  }, [open]);
 
   useEffect(() => {
     try {
@@ -357,7 +391,7 @@ export default function AskChat() {
       </button>
       {open &&
         createPortal(
-          <div className="ask-panel" role="dialog" aria-labelledby={titleId}>
+          <div className="ask-panel" ref={panelRef} role="dialog" aria-labelledby={titleId}>
             <header className="ask-head">
               <div className="ask-head-id">
                 <span className="ask-mark" aria-hidden="true">{MARK_ICON}</span>
