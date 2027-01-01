@@ -17,7 +17,7 @@
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "functions": {
-    "api/live.ts": { "maxDuration": 30 },
+    "api/live.ts": { "maxDuration": 60 },
     "api/chart.ts": { "maxDuration": 45 },
     "api/search.ts": { "maxDuration": 15 },
     "api/news.ts": { "maxDuration": 15 },

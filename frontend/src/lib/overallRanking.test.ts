@@ -137,4 +137,46 @@ assert.equal(rated.oscillators[0]?.signal, 'neutral');
 assert.equal(rated.movingAverages[0]?.signal, 'buy');
 assert(Math.abs(rated.score - 0.64) < 1e-9);
 
+// Published agency ratings take precedence over the balance-sheet proxy for
+// the credit input, and flow identically into the ranking row.
+const agencyRatings = {
+  AUBANK: {
+    score: 0.5,
+    confidence: 'high' as const,
+    items: [
+      { agency: 'CARE', rating: 'AA', outlook: 'Positive', action: 'Reaffirmed' },
+      { agency: 'CRISIL', rating: null, outlook: null, action: 'Assigned' },
+    ],
+  },
+};
+const aubank = analysis('AUBANK', 76, {
+  metrics: { debtToEquity: null, currentRatio: null },
+  management: { score: 78, grade: 'A' },
+});
+const bankBreakdown = buildOverallBreakdown({
+  symbol: 'AUBANK',
+  analysis: aubank,
+  techRow: tech('AUBANK', 70),
+  sectorAnalysis: {
+    sectors: [{ slug: 'private-banks', rotationScore: 30 }],
+    symbolSectors: { AUBANK: 'private-banks' },
+  } as unknown as SectorAnalysis,
+  newsArticles: [],
+  creditRating: agencyRatings.AUBANK,
+});
+assert.equal(bankBreakdown.credit, 75, 'positive agency rating maps to 50 + 0.5 * 50');
+assert.match(bankBreakdown.creditNote, /CARE AA · Positive/);
+const bankRanking = buildOverallRanking({
+  fundamentals: { AUBANK: aubank },
+  techRows: [tech('AUBANK', 70)],
+  sectorAnalysis: {
+    sectors: [{ slug: 'private-banks', rotationScore: 30 }],
+    symbolSectors: { AUBANK: 'private-banks' },
+  } as unknown as SectorAnalysis,
+  newsBySymbol: {},
+  creditRatings: agencyRatings,
+});
+assert.equal(bankRanking[0]?.credit, bankBreakdown.credit, 'ranking and stock page use the same agency credit score');
+assert.equal(bankRanking[0]?.overall, bankBreakdown.overall);
+
 console.log('overall-ranking: ok');

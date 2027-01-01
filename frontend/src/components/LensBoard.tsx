@@ -19,6 +19,7 @@ import { loadTech } from '../lib/screenData';
 import { techInfoFor } from '../lib/techInfo';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { buildOverallRanking } from '../lib/overallRanking';
+import { useCreditRatings } from '../lib/creditRatings';
 import { OVERALL_WEIGHTS } from '../lib/insightScore';
 import InfoTip from './InfoTip';
 import CapFilter from './CapFilter';
@@ -218,9 +219,17 @@ export default function LensBoard() {
   const techBySym = useMemo(() => new Map(techRows.map((r) => [r.symbol.toUpperCase(), r])), [techRows]);
   const capBySymbol = useMemo(() => buildCapMap(universeList), [universeList]);
 
+  const creditRatings = useCreditRatings();
   const overallRows = useMemo(
-    () => buildOverallRanking({ fundamentals, techRows, sectorAnalysis, newsBySymbol }),
-    [fundamentals, techRows, sectorAnalysis, newsBySymbol],
+    () =>
+      buildOverallRanking({
+        fundamentals,
+        techRows,
+        sectorAnalysis,
+        newsBySymbol,
+        creditRatings: creditRatings?.ratings ?? null,
+      }),
+    [fundamentals, techRows, sectorAnalysis, newsBySymbol, creditRatings],
   );
 
   const techChart = useMemo(

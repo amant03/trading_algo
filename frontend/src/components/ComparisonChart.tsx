@@ -140,9 +140,9 @@ export default function ComparisonChart({
 
   const geometry = useMemo(() => {
     if (!view || view.points.length < 2 || view.points[0].values.length !== subjects.length) return null;
-    const w = compact ? 720 : 700;
-    const h = compact ? 170 : 250;
-    const pad = { l: 42, r: 14, t: 14, b: 24 };
+    const w = compact ? 360 : 700;
+    const h = compact ? 190 : 250;
+    const pad = compact ? { l: 34, r: 10, t: 12, b: 22 } : { l: 42, r: 14, t: 14, b: 24 };
     const values = view.points.flatMap((point) => point.values);
     const minValue = Math.min(...values);
     const maxValue = Math.max(...values);

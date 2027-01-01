@@ -2202,6 +2202,7 @@ function ratingAction(text: string): string | null {
   if (/\bdowngrad/i.test(text)) return 'Downgraded';
   if (/\bupgrad/i.test(text)) return 'Upgraded';
   if (/\bre-?affirm/i.test(text)) return 'Reaffirmed';
+  if (/\baffirm(?:s|ed|ing)?\b/i.test(text)) return 'Affirmed';
   if (/\bassign/i.test(text)) return 'Assigned';
   if (/\bwithdraw/i.test(text)) return 'Withdrawn';
   if (/\brevis/i.test(text)) return 'Revised';
@@ -2307,6 +2308,19 @@ function ratingPageText(html: string): string {
   return decode(out).replace(/\s+/g, ' ').trim();
 }
 
+async function ratingReaderText(url: string): Promise<string> {
+  try {
+    const res = await fetch(`https://r.jina.ai/${url}`, {
+      headers: { 'User-Agent': PEERS_UA, Accept: 'text/plain' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) return '';
+    return (await res.text()).replace(/\s+/g, ' ').trim();
+  } catch {
+    return '';
+  }
+}
+
 async function ratingText(url: string): Promise<string> {
   try {
     const icra = /icra\.in\/Rationale\/ShowRationaleReport\/?\?Id=(\d+)/i.exec(url);
@@ -2324,7 +2338,15 @@ async function ratingText(url: string): Promise<string> {
       const parsed = await pdfParse(buf);
       return (parsed.text ?? '').replace(/\s+/g, ' ').trim();
     }
-    return ratingPageText(await res.text());
+    let text = ratingPageText(await res.text());
+    // India Ratings (and some agency portals) render via JavaScript: the raw
+    // HTML is a 70-char shell. Read the rendered Markdown through the text
+    // proxy before treating the rationale as unreadable.
+    if (text.length < 200 || !/(?:AAA|AA[+-]?|A[+-]?|BBB[+-]?|BB[+-]?|B[+-]?|C|D)\b/.test(text)) {
+      const rendered = await ratingReaderText(url);
+      if (rendered.length > text.length) text = rendered;
+    }
+    return text;
   } catch {
     return '';
   }
@@ -3382,34 +3404,54 @@ function peersJson(body: unknown, status = 200): Response {
   });
 }
 
+// Screener renamed a few NSE tickers (ICICI Pru Life -> ICICILIFE, Maharashtra
+// Scooters -> BAJAJNIV, HEG -> HEGRAPHITE, Tata Motors -> TMCV, Novartis India
+// -> EVONILE, Shukra Pharma -> SHUKRAMED). Keep the symbol lookup working for
+// the ratings/documents readers. Keep in sync with scripts/ci/score-inputs.ts.
+const SCREENER_SYMBOL_ALIASES: Record<string, string> = {
+  ICICIPRULI: 'ICICILIFE',
+  MAHSCOOTER: 'BAJAJNIV',
+  HEG: 'HEGRAPHITE',
+  TATAMOTORS: 'TMCV',
+  NOVARTIND: 'EVONILE',
+  SHUKRAPHAR: 'SHUKRAMED',
+};
+
 async function companyHtml(
   symbol: string,
   view: 'consolidated' | 'standalone' = 'consolidated',
 ): Promise<string | null> {
-  const encoded = encodeURIComponent(symbol);
-  const urls =
-    view === 'standalone'
-      ? [`https://www.screener.in/company/${encoded}/`, `https://www.screener.in/company/${encoded}/consolidated/`]
-      : [`https://www.screener.in/company/${encoded}/consolidated/`, `https://www.screener.in/company/${encoded}/`];
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!res.ok) continue;
-      const html = await res.text();
-      // The About section and the peer table come from the same page, but
-      // either can be missing on its own. Take the page when it has either.
-      if (
-        html.includes('id="peers"') ||
-        html.includes('class="company-profile"') ||
-        html.includes('id="quarterly-shp"')
-      ) {
-        return html;
+  const key = symbol.trim().toUpperCase();
+  const alias = SCREENER_SYMBOL_ALIASES[key];
+  const candidates = alias ? [key, alias] : [key];
+  const views =
+    view === 'standalone' ? ['standalone', 'consolidated'] : ['consolidated', 'standalone'];
+  for (const candidate of candidates) {
+    const encoded = encodeURIComponent(candidate);
+    for (const targetView of views) {
+      const url =
+        targetView === 'consolidated'
+          ? `https://www.screener.in/company/${encoded}/consolidated/`
+          : `https://www.screener.in/company/${encoded}/`;
+      try {
+        const res = await fetch(url, {
+          headers: { 'User-Agent': PEERS_UA, Accept: 'text/html' },
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!res.ok) continue;
+        const html = await res.text();
+        // The About section and the peer table come from the same page, but
+        // either can be missing on its own. Take the page when it has either.
+        if (
+          html.includes('id="peers"') ||
+          html.includes('class="company-profile"') ||
+          html.includes('id="quarterly-shp"')
+        ) {
+          return html;
+        }
+      } catch {
+        // try the other consolidation view
       }
-    } catch {
-      // try the other consolidation view
     }
   }
   return null;
@@ -5432,9 +5474,13 @@ const CHAT_SYSTEM = [
   'You are Ask, the assistant inside TradeAlgo, a research terminal for Indian equities.',
   'Reply with JSON only, no markdown fences: {"answer":"...","sources":[{"label":"...","path":"..."}]}.',
   'Facts must come only from SITE DATA. Never invent numbers, dates, names or URLs.',
+  'Answer the user\'s exact question in the first sentence with the concrete fact, figure, rank or name requested.',
   'Answer the question completely inside the chat using the concrete facts, figures and explanation from SITE DATA.',
   'Never tell the user to open a page, tab, section, chart or website to see the answer. Links are supporting citations only, never a substitute for answering in chat.',
+  'For a narrow metric question, lead with that metric, its value, its period and its basis (consolidated or standalone); add prior year or TTM when SITE DATA has it. Do not replace it with a generic definition or a full company profile.',
+  'For a ranking or shortlist question, name the #1 stock/sector first, then list the top names with their scores or metric values, and state the ranking rule.',
   'For a company question, cover the business, verdict/rating, valuation, key ratios, financials, model checks, management, peers, latest concall highlights and risks when present in SITE DATA.',
+  'When the question names a company or sector, use that company/sector data. Do not return a Learn chapter instead of company or market data.',
   'For market mood questions, copy the exact Market read score and label from MARKET DATA; never recompute, estimate or change that score.',
   'If SITE DATA is missing or partial, say plainly what is not on file instead of guessing or redirecting.',
   'Use only paths from LINK MAP, copied exactly. Cite facts inline like [Earnings calls](/stock/LUPIN?tab=explore&section=concalls).',
@@ -5507,7 +5553,7 @@ export const CHAT_LEARN_TOPICS: { match: RegExp; label: string; path: string }[]
   { match: /\bvolume\b|\bvwap\b|relative volume/i, label: 'Volume, relative volume and VWAP', path: '/learn/charts/volume' },
   { match: /cash flow/i, label: 'Cash flow', path: '/learn/business/cash-flow' },
   { match: /annual report/i, label: 'Reading an annual report', path: '/learn/business/annual-report-reading' },
-  { match: /balance sheet|three statements|p&l|profit and loss|income statement/i, label: 'Three statements, one company', path: '/learn/business/three-statements' },
+  { match: /balance sheet|three statements|p&l|profit and loss|income statement|net profit|revenue/i, label: 'Three statements, one company', path: '/learn/business/three-statements' },
   { match: /pe ratio|p\/e|\broe\b|\broce\b|ratios?|margin/i, label: 'Ratio families', path: '/learn/business/ratios' },
   { match: /valuation|intrinsic|fair value/i, label: 'Value is a range', path: '/learn/business/value-is-a-range' },
   { match: /peer|competitor/i, label: 'Peers', path: '/learn/business/peers' },
@@ -5597,10 +5643,72 @@ function normalizeChatName(value: string): string {
     .trim();
 }
 
+const CHAT_NAME_NOISE = new Set(['of', 'the', 'and', 'for', 'de', 'da']);
+
 /**
- * Resolve tickers from the current question using the page context, explicit
- * caps tokens, lowercase symbols and the on-file company names. This is what
- * lets "summarise lupin" work from any page, not only /stock/LUPIN.
+ * Everyday names people use for listed companies. Keys are normalised through
+ * normalizeChatName, so "L&T" is "l and t" and "M&M" is "m and m".
+ */
+const CHAT_SYMBOL_ALIASES: Record<string, string> = {
+  sbi: 'SBIN',
+  'state bank': 'SBIN',
+  'state bank of india': 'SBIN',
+  hdfc: 'HDFCBANK',
+  'hdfc bank': 'HDFCBANK',
+  'hdfc amc': 'HDFCAMC',
+  'hdfc life': 'HDFCLIFE',
+  icici: 'ICICIBANK',
+  'icici bank': 'ICICIBANK',
+  'icici prudential': 'ICICIPRULI',
+  kotak: 'KOTAKBANK',
+  'kotak bank': 'KOTAKBANK',
+  axis: 'AXISBANK',
+  'axis bank': 'AXISBANK',
+  pnb: 'PNB',
+  'punjab national bank': 'PNB',
+  'bank of baroda': 'BANKBARODA',
+  lic: 'LICI',
+  'life insurance corporation': 'LICI',
+  'sbi life': 'SBILIFE',
+  'l and t': 'LT',
+  'larsen and toubro': 'LT',
+  'm and m': 'M&M',
+  'mahindra and mahindra': 'M&M',
+};
+
+function chatEditDistance(a: string, b: string, limit = 2): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const row = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(row[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+      row.push(value);
+      if (value < rowMin) rowMin = value;
+    }
+    if (rowMin > limit) return limit + 1;
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+/** 0 = no match, 1 = exact token, 2 = one/two-letter typo match. */
+function chatNameTokenMatch(nameToken: string, queryToken: string): number {
+  if (nameToken === queryToken) return 1;
+  if (nameToken.length < 5 || queryToken.length < 5) return 0;
+  const maxDist = nameToken.length >= 9 ? 2 : 1;
+  if (Math.abs(nameToken.length - queryToken.length) > maxDist) return 0;
+  return chatEditDistance(nameToken, queryToken, maxDist) <= maxDist ? 2 : 0;
+}
+
+/**
+ * Resolve tickers from the current question using explicit tickers, common
+ * aliases, lowercase symbols and exact/fuzzy company names. A named company
+ * wins over the page-context symbol, so asking about Bank of Maharashtra from
+ * another stock page does not silently answer for the page's stock.
  */
 export function resolveChatSymbols(
   text: string,
@@ -5616,20 +5724,25 @@ export function resolveChatSymbols(
     out.push(sym);
   };
 
-  if (contextSymbol) push(contextSymbol);
   const known = stocks && typeof stocks === 'object' ? stocks : null;
   const explicit = chatSymbolsIn(text, null);
   if (!known) {
+    if (contextSymbol) push(contextSymbol);
     for (const sym of explicit) push(sym);
     return out;
   }
 
-  const qNorm = ` ${normalizeChatName(text)} `;
-  const qTokens = new Set(qNorm.trim().split(/\s+/).filter(Boolean));
+  const qWords = normalizeChatName(text).split(/\s+/).filter(Boolean);
+  const qNorm = ` ${qWords.join(' ')} `;
+  const qTokens = new Set(qWords);
+  const firstPos = new Map<string, number>();
+  qWords.forEach((word, index) => {
+    if (!firstPos.has(word)) firstPos.set(word, index);
+  });
   const hits: { sym: string; score: number; pos: number }[] = [];
   const consider = (symRaw: string, score: number, pos: number) => {
     const sym = symRaw.toUpperCase();
-    if (seen.has(sym)) return;
+    if (seen.has(sym) || !Object.prototype.hasOwnProperty.call(known, sym)) return;
     const existing = hits.find((hit) => hit.sym === sym);
     if (existing) {
       existing.score = Math.max(existing.score, score);
@@ -5640,31 +5753,104 @@ export function resolveChatSymbols(
   };
 
   for (const sym of explicit) {
-    if (!Object.prototype.hasOwnProperty.call(known, sym)) continue;
-    const at = qNorm.indexOf(` ${sym.toLowerCase()} `);
-    consider(sym, 200 + sym.length, at >= 0 ? at : Number.MAX_SAFE_INTEGER);
+    const at = firstPos.get(sym.toLowerCase());
+    consider(sym, 300 + sym.length, at ?? Number.MAX_SAFE_INTEGER);
   }
+
   for (const [symRaw, rawRow] of Object.entries(known)) {
     const sym = symRaw.toUpperCase();
-    if (seen.has(sym)) continue;
+    if (seen.has(sym) || hits.some((hit) => hit.sym === sym && hit.score >= 200)) continue;
     const row = rawRow && typeof rawRow === 'object' ? rawRow as Record<string, unknown> : {};
     const name = typeof row.name === 'string' ? row.name : '';
     const base = normalizeChatName(name);
-    if (base.length >= 4) {
-      const match = qNorm.match(new RegExp(`(?:^| )${escapeChatRegex(base)}(?: |$)`));
-      if (match && match.index != null) consider(sym, 100 + base.length, match.index);
+    if (!base) continue;
+
+    const exact = qNorm.match(new RegExp(`(?:^| )${escapeChatRegex(base)}(?: |$)`));
+    if (exact && exact.index != null) {
+      const pos = qNorm.slice(0, exact.index).trim().split(/\s+/).filter(Boolean).length;
+      consider(sym, 220 + base.length, pos);
+      continue;
     }
-    const lower = sym.toLowerCase();
-    if (lower.length >= 3 && !CHAT_AMBIGUOUS_SYMBOLS.has(sym) && qTokens.has(lower)) {
-      const at = qNorm.indexOf(` ${lower} `);
-      consider(sym, 60 + lower.length, at >= 0 ? at : Number.MAX_SAFE_INTEGER);
+
+    const nameTokens = [...new Set(base.split(/\s+/).filter((token) => token && !CHAT_NAME_NOISE.has(token)))];
+    if (!nameTokens.length) continue;
+    if (nameTokens.length === 1 && CHAT_AMBIGUOUS_SYMBOLS.has(sym)) continue;
+
+    let exactCount = 0;
+    let fuzzyCount = 0;
+    let minPos = Number.MAX_SAFE_INTEGER;
+    let matchedAll = true;
+    for (const nameToken of nameTokens) {
+      let best = 0;
+      let bestPos = Number.MAX_SAFE_INTEGER;
+      for (const qToken of qWords) {
+        const kind = chatNameTokenMatch(nameToken, qToken);
+        if (!kind) continue;
+        const pos = firstPos.get(qToken) ?? Number.MAX_SAFE_INTEGER;
+        if (kind === 1) {
+          best = 1;
+          bestPos = pos;
+          break;
+        }
+        if (best < 2) {
+          best = 2;
+          bestPos = Math.min(bestPos, pos);
+        }
+      }
+      if (!best) {
+        matchedAll = false;
+        break;
+      }
+      if (best === 1) exactCount += 1;
+      else fuzzyCount += 1;
+      minPos = Math.min(minPos, bestPos);
     }
+    if (!matchedAll) continue;
+    if (nameTokens.length > 1 && exactCount === 0) continue;
+    if (exactCount === 0 && fuzzyCount === 0) continue;
+    const score = 160 + exactCount * 12 - fuzzyCount * 8 + base.length;
+    consider(sym, score, minPos);
   }
+
+  for (const [alias, symRaw] of Object.entries(CHAT_SYMBOL_ALIASES)) {
+    if (!qNorm.includes(` ${alias} `)) continue;
+    const at = qNorm.indexOf(` ${alias} `);
+    const pos = qNorm.slice(0, at).trim().split(/\s+/).filter(Boolean).length;
+    // A full-name match at the same position wins, keeping HDFC AMC separate
+    // from the HDFC Bank alias when the whole company name is in the question.
+    if (hits.some((hit) => hit.score >= 220 && hit.pos === pos)) continue;
+    // A longer alias starting with this one ("hdfc amc" over "hdfc") wins.
+    const shadowed = Object.entries(CHAT_SYMBOL_ALIASES).some(([other, otherSym]) =>
+      other !== alias
+      && other.length > alias.length
+      && other.startsWith(`${alias} `)
+      && qNorm.includes(` ${other} `)
+      && Object.prototype.hasOwnProperty.call(known, otherSym),
+    );
+    if (shadowed) continue;
+    consider(symRaw, 170 + alias.length, pos);
+  }
+
+  for (const [symRaw] of Object.entries(known)) {
+    const sym = symRaw.toUpperCase();
+    const lower = sym.toLowerCase();
+    if (lower.length < 3 || CHAT_AMBIGUOUS_SYMBOLS.has(sym) || !qTokens.has(lower)) continue;
+    const at = firstPos.get(lower);
+    consider(sym, 140 + lower.length, at ?? Number.MAX_SAFE_INTEGER);
+  }
+
   // Mention order reads better than score order ("compare TCS and INFY").
   hits.sort((a, b) => a.pos - b.pos || b.score - a.score);
   for (const hit of hits) {
     if (out.length >= 4) break;
     push(hit.sym);
+  }
+
+  // Only fall back to whichever stock page the user is on when the question
+  // did not name a company itself.
+  if (!out.length && contextSymbol) {
+    const ctx = String(contextSymbol).trim().toUpperCase();
+    if (PEERS_SYM.test(ctx)) push(ctx);
   }
   return out;
 }
@@ -6155,8 +6341,817 @@ export function buildStockFallbackAnswer(
   const asksCompare = comparison
     || (rows.length > 1 && /\b(compare|vs|versus|better|which)\b/i.test(question));
   if (asksCompare && rows.length > 1) return buildComparisonFallback(rows);
+  const metricAnswer = buildStockMetricAnswer(question, stocks);
+  if (metricAnswer) return metricAnswer;
   if (rows.length === 1) return buildSingleStockFallback(question, rows[0], extraDigest);
   return rows.map((row) => buildSingleStockFallback(question, row, extraDigest)).join('\n\n');
+}
+
+/* ---------- Focused answers: company metrics and ranked lists ---------- */
+
+function chatFinite(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function chatInrCr(value: unknown): string | null {
+  const n = chatFinite(value);
+  if (n == null) return null;
+  return `₹${n < 0 ? '-' : ''}${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+}
+
+function chatRupee(value: unknown, digits = 2): string | null {
+  const n = chatFinite(value);
+  if (n == null) return null;
+  return `₹${n < 0 ? '-' : ''}${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: digits })}`;
+}
+
+function chatStockFinancialView(analysis: unknown): {
+  view: Record<string, any>;
+  derived: Record<string, any>;
+  snapshot: Record<string, any>;
+  years: Record<string, any>[];
+  latest: Record<string, any> | null;
+  ttm: Record<string, any> | null;
+  kind: string;
+} {
+  const a = chatObj(analysis);
+  const fin = chatObj(a.financials);
+  const views = chatObj(fin.views);
+  const requested = String(fin.defaultView ?? '').trim();
+  const view = chatObj(
+    views[requested]
+    || views.consolidated
+    || views.standalone,
+  );
+  const derived = chatObj(view.derived);
+  const snapshot = chatObj(view.snapshot);
+  const years = (Array.isArray(derived.byYear) ? derived.byYear : []).map(chatObj);
+  const annual = years.filter((row) => /^\d{4}/.test(String(row.year ?? '')));
+  const latest = annual.length ? annual[annual.length - 1] : null;
+  const ttm = years.find((row) => String(row.year ?? '').toUpperCase() === 'TTM') ?? null;
+  const kind = String(view.kind ?? requested ?? '').trim();
+  return { view, derived, snapshot, years, latest, ttm, kind };
+}
+
+export interface ChatMetricAsk {
+  key: string;
+  label: string;
+}
+
+/** Financial metrics explicitly requested by a question, in reading order. */
+export function chatMetricAsks(text: string): ChatMetricAsk[] {
+  const q = String(text ?? '');
+  const asks: ChatMetricAsk[] = [];
+  const add = (key: string, label: string) => {
+    if (!asks.some((ask) => ask.key === key)) asks.push({ key, label });
+  };
+  const has = (re: RegExp) => re.test(q);
+
+  if (has(/\b(?:profit|earnings|net profit)\s+growth\b|\bgrowth\s+in\s+(?:profit|earnings)\b/i)) add('earningsGrowth', 'Profit growth');
+  if (has(/\b(?:sales|revenue|turnover|income)\s+growth\b|\bgrowth\s+in\s+(?:sales|revenue|turnover)\b/i)) add('revenueGrowth', 'Revenue growth');
+  if (has(/\b(?:net|profit)\s+margin\b|\bnet margin\b/i)) add('netMargin', 'Net margin');
+  if (has(/\b(?:operating|opm)\s+margin\b|\bopm\b/i)) add('operatingMargin', 'Operating margin');
+  if (has(/\b(?:fair\s+value|intrinsic\s+value|valuation|target\s+price|margin\s+of\s+safety|upside)\b/i)) add('fairValue', 'Fair value');
+  if (has(/\bp\/e\b|\bpe\s+ratio\b|\bprice\s*(?:to|\/)\s*earnings\b|\bpe\b/i)) add('pe', 'PE ratio');
+  if (has(/\bp\/b\b|\bpb\s+ratio\b|\bprice\s*(?:to|\/)\s*book\b|\bpb\b/i)) add('pb', 'P/B ratio');
+  if (has(/\bpeg\b/i)) add('peg', 'PEG');
+  if (has(/\broe\b|return on equity/i)) add('roe', 'ROE');
+  if (has(/\broce\b|return on capital employed/i)) add('roce', 'ROCE');
+  if (has(/\broa\b|return on assets/i)) add('roa', 'ROA');
+  if (!asks.some((ask) => ask.key === 'earningsGrowth')
+    && has(/\b(?:net\s+profit|profit\s+after\s+tax|\bpat\b|net\s+earnings|net\s+income|profit|earnings)\b/i)) {
+    add('netProfit', 'Net profit');
+  }
+  if (!asks.some((ask) => ask.key === 'revenueGrowth')
+    && has(/\b(?:sales|revenue|turnover|total\s+income|top\s+line)\b/i)) {
+    add('sales', 'Revenue');
+  }
+  if (has(/\b(?:market\s+cap|market\s+capitali[sz]ation|mcap)\b/i)) add('marketCap', 'Market cap');
+  if (!asks.some((ask) => ask.key === 'fairValue' || ask.key === 'pe' || ask.key === 'pb')
+    && has(/\b(?:share\s+price|stock\s+price|current\s+price|price|cmp|trading\s+at)\b/i)) {
+    add('price', 'Share price');
+  }
+  if (has(/\bdividend(?:\s+yield)?\b/i)) add('dividendYield', 'Dividend yield');
+  if (has(/\beps\b|earnings\s+per\s+share/i)) add('eps', 'EPS');
+  if (has(/\bbook\s+value\b/i)) add('bookValue', 'Book value');
+  if (has(/\b(?:debt\s*(?:to|\/)\s*equity|debt\/equity|d\/e)\b/i)) add('debtToEquity', 'Debt/Equity');
+  else if (has(/\b(?:total\s+debt|debt)\b/i)) add('totalDebt', 'Total debt');
+  if (has(/\bpromoter(?:\s+holding|\s+stake|\s+ownership)?\b/i)) add('promoterHolding', 'Promoter holding');
+  if (has(/\bfii(?:\s+holding|\s+stake|\s+ownership)?\b/i)) add('fiiHolding', 'FII holding');
+  if (has(/\b52[-\s]?week\b|\b52w\b/i)) add('fiftyTwoWeek', '52-week range');
+  if (has(/\bbeta\b/i)) add('beta', 'Beta');
+  if (has(/\bnet\s+worth\b/i)) add('netWorth', 'Net worth');
+  if (has(/\bface\s+value\b/i)) add('faceValue', 'Face value');
+  return asks;
+}
+
+function chatFiscalYear(value: unknown): string {
+  const year = String(value ?? '').match(/^(\d{4})/);
+  return year ? `FY ${year[1]}` : '';
+}
+
+function chatGrowthText(current: number | null, prior: number | null): string | null {
+  if (current == null || prior == null || prior === 0) return null;
+  const change = ((current - prior) / Math.abs(prior)) * 100;
+  const direction = change >= 0 ? 'up' : 'down';
+  return `${direction} ${Math.abs(change).toFixed(1).replace(/\.0$/, '')}%`;
+}
+
+interface ChatMetricFact {
+  label: string;
+  value: string | null;
+  period?: string;
+  notes: string[];
+}
+
+function chatMetricFact(analysis: unknown, key: string): ChatMetricFact {
+  const a = chatObj(analysis);
+  const m = chatObj(a.metrics);
+  const verdict = chatObj(a.verdict);
+  const fin = chatStockFinancialView(a);
+  const { derived, snapshot, latest, ttm, kind } = fin;
+  const basis = kind ? `, ${kind}` : '';
+  const missing = (label: string): ChatMetricFact => ({ label, value: null, notes: [] });
+
+  if (key === 'netProfit' || key === 'sales') {
+    const isProfit = key === 'netProfit';
+    const label = isProfit ? 'Net profit' : 'Revenue';
+    const current = chatFinite(isProfit ? latest?.netProfit ?? derived.netProfit : latest?.sales ?? derived.sales);
+    if (current == null) return missing(label);
+    const latestYear = latest?.year ?? derived.latestYear;
+    const priorYearRow = fin.years.filter((row) => /^\d{4}/.test(String(row.year ?? ''))).slice(-2)[0];
+    const prior = chatFinite(isProfit ? priorYearRow?.netProfit : priorYearRow?.sales);
+    const priorYear = priorYearRow?.year;
+    const ttmValue = chatFinite(isProfit ? ttm?.netProfit : ttm?.sales);
+    const growth = chatGrowthText(current, prior);
+    const notes: string[] = [];
+    if (prior != null && priorYear) {
+      notes.push(`${chatFiscalYear(priorYear)} ${isProfit ? 'net profit' : 'revenue'} was ${chatInrCr(prior)}${growth ? `; ${chatFiscalYear(latestYear)} is ${growth}` : ''}.`);
+    }
+    if (ttmValue != null) {
+      notes.push(`TTM ${isProfit ? 'net profit' : 'revenue'} is ${chatInrCr(ttmValue)}.`);
+    }
+    return { label, value: chatInrCr(current), period: `${chatFiscalYear(latestYear)}${basis}`, notes };
+  }
+
+  if (key === 'netWorth' || key === 'totalDebt') {
+    const isWorth = key === 'netWorth';
+    const value = chatFinite(isWorth ? derived.netWorth : derived.totalDebt);
+    if (value == null) return missing(isWorth ? 'Net worth' : 'Total debt');
+    return {
+      label: isWorth ? 'Net worth' : 'Total debt',
+      value: chatInrCr(value),
+      period: `${chatFiscalYear(derived.latestYear)}${basis}`,
+      notes: [],
+    };
+  }
+
+  if (key === 'fairValue') {
+    const fair = chatFinite(verdict.fairValueMid);
+    if (fair == null) return missing('Fair value');
+    const low = chatFinite(verdict.fairValueLow);
+    const high = chatFinite(verdict.fairValueHigh);
+    const mos = chatFinite(verdict.marginOfSafety);
+    const price = chatFinite(a.price);
+    const notes: string[] = [];
+    if (low != null && high != null) notes.push(`Fair-value range: ${chatRupee(low, 0)}–${chatRupee(high, 0)}.`);
+    if (mos != null) notes.push(`Margin of safety: ${mos >= 0 ? '+' : ''}${mos.toFixed(0)}%${price != null ? ` vs current price ${chatRupee(price, 0)}` : ''}.`);
+    return { label: 'Fair value', value: chatRupee(fair, 0), period: 'site valuation model', notes };
+  }
+
+  if (key === 'fiftyTwoWeek') {
+    const low = chatFinite(m.fiftyTwoWeekLow);
+    const high = chatFinite(m.fiftyTwoWeekHigh);
+    if (low == null || high == null) return missing('52-week range');
+    return { label: '52-week range', value: `${chatRupee(low, 0)}–${chatRupee(high, 0)}`, notes: [] };
+  }
+
+  if (key === 'faceValue') {
+    const value = chatFinite(snapshot.faceValue);
+    if (value == null) return missing('Face value');
+    return { label: 'Face value', value: chatRupee(value), notes: [] };
+  }
+
+  if (key === 'marketCap') {
+    const value = chatFinite(a.marketCap);
+    if (value == null) return missing('Market cap');
+    return { label: 'Market cap', value: chatInrCr(value / 1e7), notes: [] };
+  }
+
+  if (key === 'price') {
+    const value = chatFinite(a.price);
+    if (value == null) return missing('Share price');
+    return { label: 'Share price', value: chatRupee(value), notes: [] };
+  }
+
+  if (key === 'eps' || key === 'bookValue') {
+    const value = chatFinite(m[key]);
+    if (value == null) return missing(key === 'eps' ? 'EPS' : 'Book value');
+    return {
+      label: key === 'eps' ? 'EPS' : 'Book value',
+      value: chatRupee(value),
+      ...(derived.latestYear ? { period: chatFiscalYear(derived.latestYear) } : {}),
+      notes: [],
+    };
+  }
+
+  const percentLabels: Record<string, string> = {
+    roe: 'ROE',
+    roce: 'ROCE',
+    roa: 'ROA',
+    netMargin: 'Net margin',
+    operatingMargin: 'Operating margin',
+    revenueGrowth: 'Revenue growth',
+    earningsGrowth: 'Profit growth',
+    dividendYield: 'Dividend yield',
+    promoterHolding: 'Promoter holding',
+    fiiHolding: 'FII holding',
+  };
+  if (key in percentLabels) {
+    const value = chatFinite(m[key]);
+    if (value == null) return missing(percentLabels[key]);
+    return { label: percentLabels[key], value: `${value.toFixed(1).replace(/\.0$/, '')}%`, notes: [] };
+  }
+
+  const numberLabels: Record<string, string> = {
+    pe: 'PE ratio',
+    pb: 'P/B ratio',
+    peg: 'PEG',
+    beta: 'Beta',
+    debtToEquity: 'Debt/Equity',
+  };
+  if (key in numberLabels) {
+    const value = chatFinite(m[key]);
+    if (value == null) return missing(numberLabels[key]);
+    return { label: numberLabels[key], value: value.toFixed(2).replace(/\.?0+$/, '') || '0', notes: [] };
+  }
+
+  return missing(key);
+}
+
+/** Direct, focused answer for a company metric question. */
+export function buildStockMetricAnswer(question: string, stocks: ChatStockRow[]): string | null {
+  const asks = chatMetricAsks(question);
+  if (!asks.length) return null;
+  const rows = (Array.isArray(stocks) ? stocks : [])
+    .map(parseChatStockRow)
+    .filter((row) => Boolean(row.sym || row.name));
+  if (!rows.length) return null;
+
+  if (rows.length === 1) {
+    const r = rows[0];
+    const facts = asks.map((ask) => ({ ask, fact: chatMetricFact(r.a, ask.key) }));
+    const lines: string[] = [];
+    if (facts.length === 1) {
+      const { ask, fact } = facts[0];
+      if (!fact.value) {
+        lines.push(`**${r.name} (${r.sym}) — ${ask.label.toLowerCase()} is not on file.**`);
+        lines.push('', `The site's published data does not carry ${ask.label.toLowerCase()} for ${r.name}. Try a broader company question for the figures that are available.`);
+        return lines.join('\n');
+      }
+      const period = fact.period ? ` in ${fact.period}` : '';
+      lines.push(`**${r.name} (${r.sym}) ${ask.label.toLowerCase()}: ${fact.value}${period}.**`);
+      for (const note of fact.notes) lines.push(`- ${note}`);
+      const rating = typeof r.verdict.rating === 'string' ? r.verdict.rating.trim() : '';
+      const score = chatFinite(r.verdict.score);
+      if (rating || score != null) {
+        lines.push('', `Site verdict for context: **${rating || 'n/a'}**${score != null ? ` (${score}/100${r.verdict.grade ? `, ${r.verdict.grade}` : ''})` : ''}.`);
+      }
+      return lines.join('\n');
+    }
+    lines.push(`**${r.name} (${r.sym}) — key figures**`);
+    for (const { ask, fact } of facts) {
+      if (!fact.value) {
+        lines.push(`- **${ask.label}:** not on file for this company`);
+      } else {
+        const period = fact.period ? ` (${fact.period})` : '';
+        lines.push(`- **${ask.label}:** ${fact.value}${period}`);
+        for (const note of fact.notes) lines.push(`  - ${note}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  const lines = [`**${asks.map((ask) => ask.label).join(', ')} by company**`];
+  for (const r of rows) {
+    const parts = asks.map((ask) => {
+      const fact = chatMetricFact(r.a, ask.key);
+      return `${ask.label} ${fact.value ?? 'not on file'}`;
+    });
+    lines.push(`- **${r.name} (${r.sym})**: ${parts.join(' · ')}`);
+  }
+  return lines.join('\n');
+}
+
+/** True when the question asks for a ranked list of stocks, not one company. */
+export function isChatRankingQuestion(question: string): boolean {
+  const q = String(question ?? '');
+  if (/\bwhich\s+(?:stock|company|share|bank)\b/i.test(q)) return true;
+  if (/\b(?:best|top|highest|lowest|cheapest|largest|biggest|leading)\b[^?]{0,45}\b(?:stock|stocks|company|companies|shares?|banks?|ideas?)\b/i.test(q)) return true;
+  if (/\b(?:top\s+ideas?|top\s+picks?|rank(?:ed|ing)?|according\s+to\s+insights?|insights?\s+(?:ranking|top|best))\b/i.test(q)) return true;
+  return false;
+}
+
+interface ChatRankCandidate {
+  sym: string;
+  name: string;
+  sector: string;
+  industry: string;
+  a: Record<string, any>;
+  metrics: Record<string, any>;
+  verdict: Record<string, any>;
+  derived: Record<string, any>;
+  snapshot: Record<string, any>;
+  funda: number | null;
+  tech: number | null;
+  blended: number | null;
+}
+
+export function chatTechScores(techFile: unknown): Map<string, number> {
+  const rows = chatObj(techFile).rows;
+  const out = new Map<string, number>();
+  if (!Array.isArray(rows)) return out;
+  for (const raw of rows) {
+    const row = chatObj(raw);
+    const sym = typeof row.symbol === 'string' ? row.symbol.trim().toUpperCase() : '';
+    const score = chatFinite(row.techScore);
+    if (sym && score != null) out.set(sym, score);
+  }
+  return out;
+}
+
+function buildChatRankCandidates(stocks: Record<string, unknown> | null | undefined, techFile?: unknown): ChatRankCandidate[] {
+  if (!stocks || typeof stocks !== 'object') return [];
+  const tech = chatTechScores(techFile);
+  const out: ChatRankCandidate[] = [];
+  for (const [symRaw, rawRow] of Object.entries(stocks)) {
+    const sym = symRaw.trim().toUpperCase();
+    const a = chatObj(rawRow);
+    const verdict = chatObj(a.verdict);
+    const metrics = chatObj(a.metrics);
+    const fin = chatStockFinancialView(a);
+    const funda = chatFinite(verdict.score);
+    const techScore = tech.get(sym) ?? null;
+    const blended = funda != null && techScore != null
+      ? Math.round(techScore * 0.5 + funda * 0.5)
+      : null;
+    out.push({
+      sym,
+      name: typeof a.name === 'string' && a.name.trim() ? a.name.trim() : sym,
+      sector: typeof a.sector === 'string' ? a.sector.trim() : '',
+      industry: typeof a.industry === 'string' ? a.industry.trim() : '',
+      a,
+      metrics,
+      verdict,
+      derived: fin.derived,
+      snapshot: fin.snapshot,
+      funda,
+      tech: techScore,
+      blended,
+    });
+  }
+  return out;
+}
+
+const CHAT_SECTOR_ALIASES: { re: RegExp; label: string; test: (text: string, sector: string, industry: string) => boolean }[] = [
+  {
+    re: /\b(?:it\s+(?:sector|stocks?|companies|services|space)|information\s+technology|software\s+(?:stocks?|companies|sector)|tech\s+(?:stocks?|companies|sector))\b/i,
+    label: 'IT',
+    test: (text, sector) => /\bIT\b/i.test(text) || /software|information technology/i.test(text) || /^(?:it|technology)/i.test(sector),
+  },
+  {
+    re: /\b(?:pharma|pharmaceuticals?|drug\s+(?:stocks?|companies|makers?))\b/i,
+    label: 'pharma',
+    test: (text) => /pharma|healthcare|drug/i.test(text),
+  },
+  {
+    re: /\b(?:hospitals?|healthcare\s+services?)\b/i,
+    label: 'hospitals',
+    test: (text) => /hospital|healthcare services|medical facilities/i.test(text),
+  },
+  {
+    re: /\b(?:auto\s+ancillary|auto\s+parts?|auto\s+components?)\b/i,
+    label: 'auto ancillary',
+    test: (text) => /auto ancillary|auto parts|auto components/i.test(text),
+  },
+  {
+    re: /\b(?:auto|automobile|automotive|car\s+(?:stocks?|makers?|companies))\b/i,
+    label: 'auto',
+    test: (_text, sector, industry) => /^auto/i.test(sector) || /automobile|auto|vehicle/i.test(industry),
+  },
+  {
+    re: /\b(?:fmcg|consumer\s+staples|consumer\s+goods)\b/i,
+    label: 'FMCG',
+    test: (_text, sector, industry) => /fmcg|consumer staples|consumer goods|personal care|packaged foods|food products/i.test(`${sector} ${industry}`),
+  },
+  {
+    re: /\b(?:metals?|steel|mining)\b/i,
+    label: 'metals',
+    test: (text) => /metal|steel|mining|mineral/i.test(text),
+  },
+  {
+    re: /\b(?:oil|gas|energy|petroleum|refiner(?:y|ies)|refining)\b/i,
+    label: 'oil, gas and energy',
+    test: (text) => /oil|gas|energy|petroleum|refin|coal/i.test(text),
+  },
+  {
+    re: /\bpower\b/i,
+    label: 'power',
+    test: (text) => /power|electric|utilit/i.test(text),
+  },
+  {
+    re: /\bcement\b/i,
+    label: 'cement',
+    test: (text) => /cement/i.test(text),
+  },
+  {
+    re: /\b(?:chemicals?|specialty\s+chemicals?|speciality\s+chemicals?)\b/i,
+    label: 'chemicals',
+    test: (text) => /chemical/i.test(text),
+  },
+  {
+    re: /\bdefen[cs]e\b/i,
+    label: 'defence',
+    test: (text) => /defen[cs]e|aerospace/i.test(text),
+  },
+  {
+    re: /\b(?:real\s+estate|realty|property)\b/i,
+    label: 'real estate',
+    test: (text) => /real estate|realty|construction/i.test(text),
+  },
+  {
+    re: /\b(?:infrastructure|capital\s+goods)\b/i,
+    label: 'capital goods and infrastructure',
+    test: (text) => /capital goods|infrastructure|engineering|construction|electrical equipment|industrial/i.test(text),
+  },
+  {
+    re: /\brailways?\b/i,
+    label: 'railways',
+    test: (text) => /railway|rail/i.test(text),
+  },
+  {
+    re: /\b(?:telecom|telecommunication)\b/i,
+    label: 'telecom',
+    test: (text) => /telecom|communication/i.test(text),
+  },
+  {
+    re: /\binsurance\b/i,
+    label: 'insurance',
+    test: (text) => /insurance/i.test(text),
+  },
+  {
+    re: /\b(?:finance|financial\s+services|nbfcs?)\b/i,
+    label: 'financials',
+    test: (text) => /financ|bank|nbfc/i.test(text),
+  },
+  {
+    re: /\bretail(?:ing|ers?)?\b/i,
+    label: 'retail',
+    test: (text) => /retail/i.test(text),
+  },
+  {
+    re: /\bhotels?\b/i,
+    label: 'hotels',
+    test: (text) => /hotel|hospitality|resort/i.test(text),
+  },
+  {
+    re: /\btextiles?\b/i,
+    label: 'textiles',
+    test: (text) => /textile|apparel|garment/i.test(text),
+  },
+  {
+    re: /\blogistics\b/i,
+    label: 'logistics',
+    test: (text) => /logistic|shipping|transport|freight|courier/i.test(text),
+  },
+  {
+    re: /\b(?:renewables?|solar|wind\s+energy)\b/i,
+    label: 'renewables',
+    test: (text) => /renewable|solar|wind|green energy/i.test(text),
+  },
+  {
+    re: /\b(?:jewellery|jewelry|gold\s+retail)\b/i,
+    label: 'jewellery',
+    test: (text) => /jewel/i.test(text),
+  },
+  {
+    re: /\b(?:media|entertainment|broadcast)\b/i,
+    label: 'media',
+    test: (text) => /media|entertainment|broadcast|publishing/i.test(text),
+  },
+  {
+    re: /\b(?:agro\s+chemicals?|agrochemicals?|fertilizers?|fertilisers?|pesticides?)\b/i,
+    label: 'agro chemicals',
+    test: (text) => /agro|fertil|pesticide|agricultur/i.test(text),
+  },
+  {
+    re: /\b(?:consumer\s+durables?|electronics|ems)\b/i,
+    label: 'consumer durables and electronics',
+    test: (text) => /consumer durables|electronic|ems|equipment/i.test(text),
+  },
+];
+
+function chatQuestionSector(question: string, sectorAnalysis: unknown): { label: string; slug?: string; test: (row: ChatRankCandidate) => boolean } | null {
+  const q = String(question ?? '');
+  const sa = chatObj(sectorAnalysis);
+  const symbolSectors = chatObj(sa.symbolSectors);
+  const sectorRows = (Array.isArray(sa.sectors) ? sa.sectors : []).map(chatObj);
+  const slugOf = (sym: string): string => String(symbolSectors[sym] ?? '').trim();
+  const slugLabel = (slug: string): string => {
+    const row = sectorRows.find((item: Record<string, any>) => item.slug === slug);
+    return typeof row?.name === 'string' && row.name.trim() ? row.name.trim() : slug;
+  };
+
+  const psuMatch = q.match(/\b(?:psu|public[- ]sector|government)\s+banks?\b/i);
+  if (psuMatch) {
+    const label = slugLabel('psu-banks');
+    return {
+      label: psuMatch[0].toLowerCase().includes('public') ? 'PSU banks' : 'PSU banks',
+      slug: 'psu-banks',
+      test: (row) => slugOf(row.sym) === 'psu-banks'
+        || /public sector bank/i.test(row.industry)
+        || (sectorRows.length > 0 && /psu banks/i.test(label) && slugOf(row.sym) === 'psu-banks'),
+    };
+  }
+  if (/\bprivate(?:\s+sector)?\s+banks?\b/i.test(q)) {
+    return {
+      label: 'private banks',
+      slug: 'private-banks',
+      test: (row) => slugOf(row.sym) === 'private-banks'
+        || (sectorRows.length === 0 && /banks - regional/i.test(row.industry) && !/public sector bank/i.test(row.industry)),
+    };
+  }
+  if (/\b(?:nbfcs?|non[- ]banking\s+financial|shadow\s+banks?)\b/i.test(q)) {
+    return {
+      label: 'NBFCs',
+      slug: 'nbfc',
+      test: (row) => slugOf(row.sym) === 'nbfc' || /nbfc|non[- ]?banking/i.test(`${row.sector} ${row.industry}`),
+    };
+  }
+  if (/\b(?:banking|banks?|bank\s+(?:stocks?|shares?|companies))\b/i.test(q)) {
+    return {
+      label: 'banking',
+      test: (row) => {
+        const text = `${row.sector} ${row.industry}`;
+        if (/non[- ]?banking|nbfc/i.test(text)) return false;
+        const slug = slugOf(row.sym);
+        if (slug === 'psu-banks' || slug === 'private-banks') return true;
+        return /\bbanks?\b/i.test(text);
+      },
+    };
+  }
+
+  for (const alias of CHAT_SECTOR_ALIASES) {
+    if (!alias.re.test(q)) continue;
+    return {
+      label: alias.label,
+      test: (row) => alias.test(`${row.sector} ${row.industry}`, row.sector, row.industry),
+    };
+  }
+
+  const qNorm = ` ${normalizeChatName(q)} `;
+  for (const sector of sectorRows) {
+    const slug = typeof sector.slug === 'string' ? sector.slug.trim() : '';
+    const name = typeof sector.name === 'string' ? normalizeChatName(sector.name) : '';
+    if (!slug || name.length < 4 || slug === 'psu-banks' || slug === 'private-banks' || slug === 'nbfc') continue;
+    if (!qNorm.includes(` ${name} `)) continue;
+    return {
+      label: typeof sector.name === 'string' ? sector.name.trim() : slug,
+      slug,
+      test: (row) => slugOf(row.sym) === slug,
+    };
+  }
+  return null;
+}
+
+interface ChatRankSpec {
+  key: string;
+  label: string;
+  direction: 'asc' | 'desc';
+  unit: 'cr' | 'rupee' | 'pct' | 'number' | 'mcap';
+}
+
+function chatRankingSpec(question: string): ChatRankSpec | null {
+  const q = String(question ?? '');
+  const asks = chatMetricAsks(q);
+  const low = /\b(?:lowest|smallest|least|cheapest|minimum|min)\b/i.test(q)
+    && !/\b(?:highest|largest|biggest|maximum|max|most|best|top)\b/i.test(q);
+  const pick = (key: string, label: string, unit: ChatRankSpec['unit'], defaultDirection: 'asc' | 'desc' = 'desc'): ChatRankSpec => ({
+    key,
+    label,
+    unit,
+    direction: key === 'pe' || key === 'pb' || key === 'peg' || key === 'debtToEquity'
+      ? (/\b(?:highest|largest|biggest|maximum|max|most)\b/i.test(q) ? 'desc' : 'asc')
+      : (low ? 'asc' : defaultDirection),
+  });
+
+  if (/\bcheapest\b/i.test(q) && !asks.length) return pick('pe', 'PE ratio', 'number', 'asc');
+  for (const ask of asks) {
+    switch (ask.key) {
+      case 'netProfit': return pick('netProfit', 'net profit', 'cr');
+      case 'sales': return pick('sales', 'revenue', 'cr');
+      case 'netWorth': return pick('netWorth', 'net worth', 'cr');
+      case 'marketCap': return pick('marketCap', 'market cap', 'mcap');
+      case 'pe': return pick('pe', 'PE ratio', 'number', 'asc');
+      case 'pb': return pick('pb', 'P/B ratio', 'number', 'asc');
+      case 'peg': return pick('peg', 'PEG', 'number', 'asc');
+      case 'roe': return pick('roe', 'ROE', 'pct');
+      case 'roce': return pick('roce', 'ROCE', 'pct');
+      case 'roa': return pick('roa', 'ROA', 'pct');
+      case 'revenueGrowth': return pick('revenueGrowth', 'revenue growth', 'pct');
+      case 'earningsGrowth': return pick('earningsGrowth', 'profit growth', 'pct');
+      case 'netMargin': return pick('netMargin', 'net margin', 'pct');
+      case 'operatingMargin': return pick('operatingMargin', 'operating margin', 'pct');
+      case 'dividendYield': return pick('dividendYield', 'dividend yield', 'pct');
+      case 'eps': return pick('eps', 'EPS', 'rupee');
+      case 'bookValue': return pick('bookValue', 'book value', 'rupee');
+      case 'price': return pick('price', 'share price', 'rupee');
+      case 'debtToEquity': return pick('debtToEquity', 'debt-to-equity', 'number', 'asc');
+      case 'totalDebt': return pick('totalDebt', 'total debt', 'cr', 'asc');
+      case 'fiftyTwoWeek': return null;
+      case 'fairValue': return null;
+      case 'promoterHolding': return pick('promoterHolding', 'promoter holding', 'pct');
+      case 'fiiHolding': return pick('fiiHolding', 'FII holding', 'pct');
+      case 'beta': return pick('beta', 'beta', 'number');
+      default: break;
+    }
+  }
+  return null;
+}
+
+function chatRankValue(row: ChatRankCandidate, key: string): number | null {
+  if (key === 'funda') return row.funda;
+  if (key === 'tech') return row.tech;
+  if (key === 'blended') return row.blended;
+  if (key === 'netProfit') return chatFinite(row.derived.netProfit);
+  if (key === 'sales') return chatFinite(row.derived.sales);
+  if (key === 'netWorth') return chatFinite(row.derived.netWorth);
+  if (key === 'totalDebt') return chatFinite(row.derived.totalDebt);
+  if (key === 'marketCap') return chatFinite(row.a.marketCap);
+  if (key === 'price') return chatFinite(row.a.price);
+  if (key === 'faceValue') return chatFinite(row.snapshot.faceValue);
+  return chatFinite(row.metrics[key]);
+}
+
+function chatRankValueText(value: number, spec: ChatRankSpec): string {
+  if (spec.unit === 'cr') return chatInrCr(value) ?? '';
+  if (spec.unit === 'mcap') return chatInrCr(value / 1e7) ?? '';
+  if (spec.unit === 'rupee') return chatRupee(value) ?? '';
+  if (spec.unit === 'pct') return `${value.toFixed(1).replace(/\.0$/, '')}%`;
+  return value.toFixed(2).replace(/\.?0+$/, '') || '0';
+}
+
+export interface ChatRankingResult {
+  answer: string;
+  sources: ChatSource[];
+  symbols: string[];
+}
+
+/** Deterministic ranking answer from site artifacts: sector, metric or Top ideas. */
+export function buildChatRankingAnswer(
+  question: string,
+  stocks: Record<string, unknown> | null | undefined,
+  techFile?: unknown,
+  sectorAnalysis?: unknown,
+): ChatRankingResult | null {
+  if (!isChatRankingQuestion(question)) return null;
+  const all = buildChatRankCandidates(stocks, techFile);
+  if (!all.length) return null;
+  const sector = chatQuestionSector(question, sectorAnalysis);
+  const scoped = sector ? all.filter((row) => sector.test(row)) : all;
+  const scopeLabel = sector ? sector.label : 'stocks';
+  if (!scoped.length) {
+    return {
+      answer: `No ${scopeLabel} stocks are on file in the published site data right now.`,
+      sources: [{ label: 'Screener', path: '/screener' }],
+      symbols: [],
+    };
+  }
+
+  const spec = chatRankingSpec(question);
+  const wantsFundamentalOnly = /\b(?:fundamental|verdict|rating|business\s+score)\b/i.test(question)
+    && !/\b(?:technical|chart|blended|combined|insights?|top\s+ideas?)\b/i.test(question);
+  const wantsTechnical = /\b(?:technical|chart)\b/i.test(question)
+    && !/\b(?:fundamental|verdict|blended|combined|insights?)\b/i.test(question);
+  const techAvailable = all.some((row) => row.tech != null);
+
+  let key = 'blended';
+  let basis = 'combined';
+  if (spec) {
+    key = spec.key;
+    basis = spec.label;
+  } else if (wantsFundamentalOnly || !techAvailable) {
+    key = 'funda';
+    basis = 'site verdict score';
+  } else if (wantsTechnical) {
+    key = 'tech';
+    basis = 'technical score';
+  }
+  const direction: 'asc' | 'desc' = spec
+    ? spec.direction
+    : 'desc';
+
+  const ranked = scoped
+    .map((row) => ({ row, value: chatRankValue(row, key) }))
+    .filter((item): item is { row: ChatRankCandidate; value: number } => item.value != null && Number.isFinite(item.value))
+    .filter((item) => !(['pe', 'pb', 'peg', 'debtToEquity'].includes(key) && item.value <= 0))
+    .sort((a, b) => (direction === 'asc' ? a.value - b.value : b.value - a.value)
+      || (b.row.tech ?? -1) - (a.row.tech ?? -1)
+      || (b.row.funda ?? -1) - (a.row.funda ?? -1)
+      || a.row.sym.localeCompare(b.row.sym));
+
+  if (!ranked.length) {
+    return {
+      answer: `No ${scopeLabel} on file publish ${spec ? spec.label : basis} in the site data right now.`,
+      sources: [{ label: 'Screener', path: '/screener' }],
+      symbols: [],
+    };
+  }
+
+  const topMatch = question.match(/\b(?:top|best|first)\s+(\d{1,2})\b/i);
+  const limit = Math.min(10, Math.max(1, Number(topMatch?.[1] ?? 5)));
+  const picked = ranked.slice(0, limit);
+  const top = picked[0];
+  const ratingOf = (row: ChatRankCandidate): string => {
+    const rating = typeof row.verdict.rating === 'string' ? row.verdict.rating.trim() : '';
+    const grade = typeof row.verdict.grade === 'string' ? row.verdict.grade.trim() : '';
+    return rating ? `${rating}${grade ? `, ${grade}` : ''}` : '';
+  };
+  const stockLink = (row: ChatRankCandidate): string => `[${row.name} (${row.sym})](/stock/${row.sym}?tab=insights)`;
+  const scoreText = (row: ChatRankCandidate): string => {
+    if (key === 'blended') {
+      return `**${row.blended ?? 'n/a'}/100** combined (technical ${row.tech ?? 'n/a'}, fundamental ${row.funda ?? 'n/a'}${ratingOf(row) ? `, ${ratingOf(row)}` : ''})`;
+    }
+    if (key === 'funda') return `**${row.funda ?? 'n/a'}/100** site verdict${ratingOf(row) ? ` (${ratingOf(row)})` : ''}`;
+    if (key === 'tech') return `**${row.tech ?? 'n/a'}/100** technical`;
+    const text = chatRankValueText(ranked.find((item) => item.row.sym === row.sym)?.value ?? 0, spec as ChatRankSpec);
+    return `**${text}** ${spec?.label ?? basis}${ratingOf(row) ? ` (${ratingOf(row)})` : ''}`;
+  };
+
+  const lines: string[] = [];
+  if (sector) {
+    if (spec) {
+      const word = direction === 'asc' ? 'lowest' : 'highest';
+      lines.push(`**${top.row.name} (${top.row.sym}) has the ${word} ${spec.label} among ${scopeLabel} stocks** — ${scoreText(top.row)}.`);
+    } else if (key === 'blended') {
+      lines.push(`**${top.row.name} (${top.row.sym}) is the top ${scopeLabel} stock on the site's Insights ranking** — ${scoreText(top.row)}.`);
+    } else if (key === 'funda') {
+      lines.push(`**${top.row.name} (${top.row.sym}) is the top ${scopeLabel} stock by site verdict score** — ${scoreText(top.row)}.`);
+    } else {
+      lines.push(`**${top.row.name} (${top.row.sym}) is the top ${scopeLabel} stock by technical score** — ${scoreText(top.row)}.`);
+    }
+  } else if (spec) {
+    const word = direction === 'asc' ? 'lowest' : 'highest';
+    lines.push(`**${top.row.name} (${top.row.sym}) has the ${word} ${spec.label} across the site universe** — ${scoreText(top.row)}.`);
+  } else if (key === 'blended') {
+    lines.push(`**${top.row.name} (${top.row.sym}) is the #1 stock on the site's Insights Top ideas ranking** — ${scoreText(top.row)}.`);
+  } else if (key === 'funda') {
+    lines.push(`**${top.row.name} (${top.row.sym}) ranks #1 by site verdict score** — ${scoreText(top.row)}.`);
+  } else {
+    lines.push(`**${top.row.name} (${top.row.sym}) ranks #1 by technical score** — ${scoreText(top.row)}.`);
+  }
+
+  lines.push('');
+  lines.push(`**Top ${picked.length} ${scopeLabel}${spec ? ` by ${spec.label}` : ''}**`);
+  for (const item of picked) {
+    lines.push(`- ${stockLink(item.row)} — ${scoreText(item.row)}`);
+  }
+
+  if (sector && !spec && key === 'blended') {
+    const fundamentalLeader = scoped
+      .filter((row) => row.funda != null)
+      .sort((a, b) => (b.funda ?? -1) - (a.funda ?? -1) || a.sym.localeCompare(b.sym))[0];
+    if (fundamentalLeader && fundamentalLeader.sym !== top.row.sym) {
+      lines.push('', `On the fundamental verdict alone, **${fundamentalLeader.name} (${fundamentalLeader.sym})** leads ${scopeLabel} at **${fundamentalLeader.funda}/100** (${ratingOf(fundamentalLeader) || 'rated'}).`);
+    }
+  }
+
+  lines.push('');
+  if (spec) {
+    lines.push(`Ranked across ${ranked.length} ${scopeLabel} that publish ${spec.label.toLowerCase()} in the site data.`);
+  } else if (key === 'blended') {
+    lines.push('Ranking rule: 50% technical (chart) + 50% fundamental (business) score, rounded — the same combined score behind Top ideas on Insights.');
+  } else if (key === 'funda') {
+    lines.push('Ranking rule: site fundamental verdict score out of 100 (Buffett 45% + Lynch 35% + Graham 20%).');
+  } else {
+    lines.push('Ranking rule: latest published technical score out of 100.');
+  }
+
+  const sources: ChatSource[] = [];
+  const addSource = (label: string, path: string) => {
+    if (sources.some((source) => source.path === path) || sources.length >= 4) return;
+    sources.push({ label, path });
+  };
+  if (sector?.slug) addSource(`Sector: ${sector.label}`, `/sector/${sector.slug}`);
+  addSource(`${top.row.sym} Stock Insights`, `/stock/${top.row.sym}?tab=insights`);
+  if (spec || key === 'funda') addSource(`${top.row.sym} Fundamentals`, `/stock/${top.row.sym}?tab=explore&section=fundamentals`);
+  if (key === 'blended') addSource('Top ideas', '/insights#insights');
+  addSource('Screener', '/screener');
+
+  const symbols = picked.map((item) => item.row.sym);
+  return { answer: lines.join('\n'), sources, symbols };
 }
 
 /* ---------- Market and Learn digests ---------- */
@@ -6410,7 +7405,7 @@ export function digestTopIdeasForChat(stocks: unknown): string | null {
     .sort((a, b) => (b.score as number) - (a.score as number))
     .slice(0, 6);
   if (!rows.length) return null;
-  return `Top ideas by site verdict score (from analysis.json): ${rows.map((r) => `${r.sym} ${r.name} (${r.rating ?? 'n/a'}, ${r.score}/100, ${r.grade ?? 'n/a'})`).join('; ')}.`;
+  return `Top stocks by site fundamental verdict score (from analysis.json): ${rows.map((r) => `${r.sym} ${r.name} (${r.rating ?? 'n/a'}, ${r.score}/100, ${r.grade ?? 'n/a'})`).join('; ')}.`;
 }
 
 export function digestMentionedSectorsForChat(sectorAnalysis: unknown, question: string): { digest: string | null; links: ChatSource[] } {
@@ -6945,6 +7940,9 @@ async function chatAsk(request: Request): Promise<Response> {
   const origin = (() => { try { return new URL(request.url).origin; } catch { return undefined; } })();
   const learnTopicHits = chatLearnMatches(question);
   const conceptIntent = /\b(what is|what are|what about|explain|define|meaning of|how (?:do|does|to)|why (?:does|do|is|are)|difference between|should i)\b/i.test(question);
+  const metricAsks = chatMetricAsks(question);
+  const rankingQuestion = isChatRankingQuestion(question);
+  const rankingMetric = rankingQuestion ? chatRankingSpec(question) : null;
   const marketNeeds = {
     mood: /\b(market mood|market read|market today|market now|market doing|market outlook|market update|breadth|nifty|sensex|how is the market|what(?:'s| is) happening in the market)\b/i.test(question),
     sectors: /\b(sector|sectors|sector rotation|industry rotation|leading sector|lagging sector)\b/i.test(question),
@@ -6952,18 +7950,23 @@ async function chatAsk(request: Request): Promise<Response> {
       || (!contextSymbol && !chatSymbolsIn(question, null).length && /\b(fii|dii|foreign institutional|domestic institutional)\b/i.test(question)),
     global: /\b(global|vix|crude|gold|silver|rupee|usd\/inr|bond yields?|commodit)/i.test(question),
     news: /\b(market news|today'?s news|news today|top headlines|market headlines)\b/i.test(question),
-    ideas: /\b(top ideas?|top picks?|best stocks?|best ideas?|strong on both|attractive stocks?|screener|rank(?:ed|ing)? stocks?)\b/i.test(question),
+    ideas: /\b(top ideas?|top picks?|top stocks?|best stocks?|best ideas?|strong on both|attractive stocks?|screener|rank(?:ed|ing)? stocks?|according to insights?|insights? (?:top|ranking|best))\b/i.test(question),
   };
   const marketAny = Object.values(marketNeeds).some(Boolean);
-  const rawSeeds = chatSymbolsIn(question, contextSymbol);
-  const followUpHint = messages.length > 1 && /\b(it|its|they|them|their|this company|that company|the stock|the company|compare|vs|versus|peer|peers)\b/i.test(question);
-  const pureConcept = !contextSymbol && rawSeeds.length === 0 && !followUpHint && !marketAny
-    && learnTopicHits.length > 0 && conceptIntent;
-  const skipStocks = pureConcept;
+  const rawSeeds = chatSymbolsIn(question, null);
+  const asksAboutStock = rawSeeds.length > 0
+    || /\b(?:this company|the company|this stock|the stock|its|their|latest\s+(?:concall|results?|quarter|earnings)|share\s+price|stock\s+price|verdict|valuation|fundamentals?|financials?|peers?|holding|shareholding|promoter|supply\s+chain)\b/i.test(question);
+  const conceptTopic = conceptIntent && learnTopicHits.length > 0 && !marketAny && !rankingQuestion && !asksAboutStock;
+  const pureConcept = conceptTopic && rawSeeds.length === 0 && (!contextSymbol || !asksAboutStock);
+  // A concept that names a metric ("what is ROE?") may still name a company
+  // ("ROE of Bank of Maharashtra"), so load the company file unless the
+  // question has no metric vocabulary at all.
+  const skipStocks = pureConcept && metricAsks.length === 0;
 
   const stocks = skipStocks ? null : await siteAnalysisStocks(origin);
   let candidates = resolveChatSymbols(question, contextSymbol, stocks);
-  if (!candidates.length && messages.length > 1) {
+  const inheritPrior = !rankingQuestion || /\b(?:among|between)\s+(?:them|these|those|the)\b/i.test(question);
+  if (!candidates.length && messages.length > 1 && inheritPrior) {
     const priorUsers = messages.filter((m) => m.role === 'user').slice(0, -1).slice(-3).reverse();
     for (const prior of priorUsers) {
       const prev = resolveChatSymbols(prior.content, null, stocks);
@@ -6980,15 +7983,12 @@ async function chatAsk(request: Request): Promise<Response> {
   const ownershipAsk = candidateSlice.length > 0 && (detailAsk || /\b(holding|holdings|shareholding|promoter|pledge|ownership|institutional)\b/i.test(question));
   const depsAsk = candidateSlice.length > 0 && (detailAsk || /\bsupply chain|\bdependenc|\bsupplier|\bcustomer|\bvendor|\bbuyer/i.test(question));
   const stockNewsAsk = candidateSlice.length > 0 && (detailAsk || /\bnews\b|\bheadline|\bannouncement|\barticle/i.test(question)) && !marketNeeds.news;
-  const wantLearn = conceptIntent && (
-    candidates.length === 0
-    || learnTopicHits.length > 0
-    || /\b(meaning|define|definition|difference|how do i|how to|why does|why do|explain)\b/i.test(question)
-  );
+  const wantLearn = pureConcept || (conceptTopic && candidates.length === 0 && !contextSymbol);
 
-  const needSectorsFile = marketNeeds.sectors || marketNeeds.flows;
+  const needSectorsFile = marketNeeds.sectors || marketNeeds.flows || rankingQuestion;
+  const needTechFile = rankingQuestion && !rankingMetric;
   const needMarketLive = marketNeeds.mood || marketNeeds.news;
-  const [ccRows, shareFile, depFile, newsFile, snapshot, sectorAnalysis, sectorFlows, globalCtx, learnIndex, liveMarket] = await Promise.all([
+  const [ccRows, shareFile, depFile, newsFile, snapshot, sectorAnalysis, sectorFlows, globalCtx, learnIndex, liveMarket, techFile] = await Promise.all([
     Promise.all(candidateSlice.map((sym) => siteCc(sym, origin))),
     ownershipAsk ? siteJson('shareholding.json', origin, 'artifact') : Promise.resolve(null),
     depsAsk ? siteJson('dependencies.json', origin, 'artifact') : Promise.resolve(null),
@@ -6999,7 +7999,51 @@ async function chatAsk(request: Request): Promise<Response> {
     marketNeeds.global ? siteJson('global-context.json', origin, 'artifact') : Promise.resolve(null),
     wantLearn ? siteJson('learn-index.json', origin, 'code') : Promise.resolve(null),
     needMarketLive ? chatLiveMarket(origin) : Promise.resolve(null),
+    needTechFile ? siteJson('tech-screen.json', origin, 'artifact') : Promise.resolve(null),
   ]);
+
+  // Ranked-list questions ("best banking stock", "top stock on Insights") are
+  // answered deterministically from the published score files so the #1 name
+  // and the ranking rule never depend on the model's arithmetic.
+  if (rankingQuestion && candidates.length <= 1) {
+    const ranked = buildChatRankingAnswer(question, stocks, techFile, sectorAnalysis);
+    if (ranked) {
+      const rankLinks = dedupeChatLinks([
+        ...ranked.symbols.flatMap((sym) => chatStockLinks(sym)),
+        ...ranked.sources,
+        ...CHAT_GENERIC_LINKS,
+      ]);
+      const rankAllowed = new Set(rankLinks.map((link) => link.path));
+      const answer = withChatDisclaimer(sanitizeChatAnswer(ranked.answer, rankAllowed));
+      const sources = ranked.sources.length
+        ? ranked.sources.slice(0, 4)
+        : pickChatSources(null, rankLinks, question, ranked.symbols, Math.min(3, rankLinks.length));
+      return aiJson({ answer: answer.slice(0, 3600), sources, via: 'site data' }, 200, false);
+    }
+  }
+
+  // Narrow company metric questions ("net profit of Bank of Maharashtra") get
+  // the figure, period and basis straight from the company artifact.
+  if (candidates.length > 0 && metricAsks.length > 0) {
+    const metricRows = candidateSlice.map((sym) => ({
+      symbol: sym,
+      analysis: stocks?.[sym] ?? null,
+      concall: null,
+    }));
+    const metricAnswer = buildStockMetricAnswer(question, metricRows);
+    if (metricAnswer) {
+      const metricLinks = dedupeChatLinks(candidateSlice.flatMap((sym) => chatStockLinks(sym)));
+      const metricAllowed = new Set(metricLinks.map((link) => link.path));
+      const metricSources = dedupeChatLinks(candidateSlice.flatMap((sym) => {
+        const links = chatStockLinks(sym);
+        const fundamentals = links.find((link) => link.path.includes('section=fundamentals'));
+        const insights = links.find((link) => link.path.includes('tab=insights'));
+        return [fundamentals, insights].filter((link): link is ChatSource => Boolean(link));
+      })).slice(0, 4);
+      const answer = withChatDisclaimer(sanitizeChatAnswer(metricAnswer, metricAllowed));
+      return aiJson({ answer: answer.slice(0, 3600), sources: metricSources, via: 'site data' }, 200, false);
+    }
+  }
 
   const ccBySymbol = new Map<string, Record<string, unknown> | null>();
   candidateSlice.forEach((sym, index) => ccBySymbol.set(sym, ccRows[index] ?? null));
@@ -7115,13 +8159,13 @@ async function chatAsk(request: Request): Promise<Response> {
   // Reader unavailable or returned nothing usable: answer from the same site
   // data, still with internal links only.
   const mentionsSymbol = symbols.some((sym) => new RegExp(`\\b${escapeChatRegex(sym)}\\b`, 'i').test(question));
-  const stockCue = /concall|verdict|peer|price|margin|dividend|ratios?|fundamental|quarter|result|swot|guidance|view on|opinion|company|stock|holding|shareholding|promoter|supply chain|supplier|customer|financial|balance sheet|cash flow|screen|valuation|risk|thesis|target|fair value|outlook|news|detail|profile|business|overview/i.test(question);
+  const stockCue = /concall|verdict|peer|price|margin|dividend|ratios?|fundamental|quarter|result|swot|guidance|view on|opinion|company|stock|holding|shareholding|promoter|supply chain|supplier|customer|financial|balance sheet|cash flow|screen|valuation|risk|thesis|target|fair value|outlook|news|detail|profile|business|overview|profit|revenue|sales|income|earnings|\broe\b|\broce\b|\bpe\b|debt/i.test(question);
   const conceptOnly = !mentionsSymbol && learnHits.length > 0 && conceptIntent && !/\b(price|verdict|concall|results?|quarter|holding|shareholding|supply chain|news|peers?)\b/i.test(question);
-  const preferStock = stockDigests.length > 0 && (mentionsSymbol || stockCue || detailAsk) && !conceptOnly;
+  const preferStock = stockDigests.length > 0 && (symbols.length > 0 || mentionsSymbol || stockCue || detailAsk) && !conceptOnly;
 
   let fallbackSources: ChatSource[];
   let answer: string;
-  const useLearnFallback = learnHits.length > 0 && (pureConcept || !marketParts.length);
+  const useLearnFallback = learnHits.length > 0 && symbols.length === 0 && (pureConcept || !marketParts.length);
   if (preferStock) {
     fallbackSources = pickChatSources(null, links.filter((link) => link.path.startsWith('/stock/') || learnLinks.some((l) => l.path === link.path) || link.path === '/screener'), question, symbols, 3);
     const rows = symbols.map((sym) => ({

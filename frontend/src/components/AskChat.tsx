@@ -257,7 +257,19 @@ export default function AskChat() {
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const last = msgs[msgs.length - 1];
+    if (last?.role === 'assistant') {
+      const rows = el.querySelectorAll<HTMLElement>('.ask-row');
+      const row = rows[rows.length - 1];
+      if (row) {
+        const listTop = el.getBoundingClientRect().top;
+        const top = row.getBoundingClientRect().top - listTop + el.scrollTop - 12;
+        el.scrollTop = Math.max(0, top);
+        return;
+      }
+    }
+    el.scrollTop = el.scrollHeight;
   }, [msgs, busy, open]);
 
   useEffect(() => {
@@ -282,16 +294,16 @@ export default function AskChat() {
 
   const suggestions = symbol
     ? [
+        `What is the net profit of ${symbol}?`,
+        `What is the ROE and PE of ${symbol}?`,
         `Summarise the latest concall for ${symbol}`,
-        `What is the site view on ${symbol}?`,
         `Who are the closest peers of ${symbol}?`,
-        `What are the risks and strengths for ${symbol}?`,
       ]
     : [
         "What is today's market mood?",
-        'What is a concall?',
-        'Explain RSI simply',
-        'How do I read a cash flow statement?',
+        'Which stock is at the top on Insights?',
+        'Which is the best banking stock?',
+        'What is the net profit of Bank of Maharashtra?',
       ];
 
   async function ask(history: AskMessage[]) {
@@ -351,7 +363,7 @@ export default function AskChat() {
                 <span className="ask-mark" aria-hidden="true">{MARK_ICON}</span>
                 <div className="ask-head-copy">
                   <b id={titleId} className="ask-title">Ask TradeAlgo</b>
-                  <div className="ask-sub">Site data, concalls and Learn chapters</div>
+                  <div className="ask-sub">Stock, market and Learn data</div>
                 </div>
               </div>
               <div className="ask-head-actions">
@@ -370,7 +382,7 @@ export default function AskChat() {
               {msgs.length === 0 && (
                 <div className="ask-empty">
                   <h3>Ask about any stock, market read or concept</h3>
-                  <p>Answers stay in this chat and use this site's own data, concalls and Learn chapters.</p>
+                  <p>Answers use TradeAlgo's own company, market and Learn data.</p>
                   <Suggestions suggestions={suggestions} busy={busy} onPick={send} />
                 </div>
               )}
@@ -385,9 +397,8 @@ export default function AskChat() {
                 }
                 return (
                   <div key={index} className="ask-row ask-row-assistant">
-                    <span className="ask-avatar" aria-hidden="true">A</span>
                     <div className="ask-msg-card">
-                      <div className="ask-role">Ask</div>
+                      <div className="ask-role">TradeAlgo</div>
                       <AnswerBody content={message.content} onNavigate={() => close()} />
                       {message.sources && message.sources.length > 0 && (
                         <div className="ask-sources" aria-label="Sources">
@@ -412,12 +423,11 @@ export default function AskChat() {
 
               {busy && (
                 <div className="ask-row ask-row-assistant" role="status" aria-live="polite">
-                  <span className="ask-avatar" aria-hidden="true">A</span>
                   <div className="ask-msg-card">
-                    <div className="ask-role">Ask</div>
+                    <div className="ask-role">TradeAlgo</div>
                     <div className="ask-thinking">
                       <span className="ask-dots" aria-hidden="true"><i /><i /><i /></span>
-                      <span>Thinking...</span>
+                      <span>Reading site data...</span>
                     </div>
                   </div>
                 </div>
@@ -457,6 +467,7 @@ export default function AskChat() {
                   aria-label="Your question"
                   maxLength={2000}
                   enterKeyHint="send"
+                  autoComplete="off"
                 />
                 <button type="submit" className="ask-send" disabled={busy || !input.trim()} aria-label="Send question" title="Send">
                   {SEND_ICON}
@@ -464,7 +475,7 @@ export default function AskChat() {
               </form>
               <div className="ask-composer-hint">
                 <span>Enter to send · Shift + Enter for a new line</span>
-                <span>Educational research, not investment advice</span>
+                <span>Not investment advice</span>
               </div>
             </div>
           </div>,

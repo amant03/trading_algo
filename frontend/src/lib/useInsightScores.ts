@@ -3,6 +3,7 @@ import type { NewsArticle, StockAnalysis } from '../types';
 import type { TechRow } from './lenses';
 import { loadTech, peekTechRows } from './screenData';
 import { loadSectorAnalysis, peekSectorAnalysis, type SectorAnalysis } from './sectorAnalysis';
+import { loadCreditRatings, peekCreditRatings, type CreditRatingsFile } from './creditRatings';
 import { buildOverallBreakdown, type OverallBreakdown } from './overallRanking';
 import { technicalRatingFromRow, type TechnicalRating } from './ratings';
 
@@ -23,6 +24,7 @@ export function useInsightScores(
 ): InsightScores {
   const [techRows, setTechRows] = useState<TechRow[]>(() => peekTechRows() ?? []);
   const [sectorAnalysis, setSectorAnalysis] = useState<SectorAnalysis | null>(() => peekSectorAnalysis());
+  const [creditRatings, setCreditRatings] = useState<CreditRatingsFile | null>(() => peekCreditRatings());
   const [ready, setReady] = useState(
     () => peekTechRows() !== null && peekSectorAnalysis() !== null,
   );
@@ -35,6 +37,9 @@ export function useInsightScores(
       }),
       loadSectorAnalysis().then((data) => {
         if (live) setSectorAnalysis(data);
+      }),
+      loadCreditRatings().then((data) => {
+        if (live) setCreditRatings(data);
       }),
     ]).then(() => {
       // Render only once both published inputs have settled (or cached rows
@@ -61,9 +66,10 @@ export function useInsightScores(
         techRow,
         sectorAnalysis,
         newsArticles: headlines,
+        creditRating: creditRatings?.ratings?.[symbol.trim().toUpperCase()] ?? null,
         fallbackTechnicalScore,
       }),
-    [symbol, analysis, techRow, sectorAnalysis, headlines, fallbackTechnicalScore],
+    [symbol, analysis, techRow, sectorAnalysis, headlines, creditRatings, fallbackTechnicalScore],
   );
 
   return { ready, techRow, techRating, breakdown };

@@ -47,7 +47,71 @@ const analysis = {
       peers: [{ symbol: 'TCS' }],
       verdict: { score: 66, grade: 'A-', rating: 'Buy', fairValueMid: 1400, marginOfSafety: -12 },
     },
+    UNIONBANK: {
+      symbol: 'UNIONBANK',
+      name: 'Union Bank of India',
+      sector: 'Financial Services',
+      industry: 'Public Sector Bank',
+      price: 140,
+      metrics: { pe: 7.25, roe: 15.7 },
+      verdict: { score: 78, grade: 'A', rating: 'Strong Buy' },
+    },
+    MAHABANK: {
+      symbol: 'MAHABANK',
+      name: 'Bank of Maharashtra',
+      sector: 'Banks',
+      industry: 'Banks - Regional',
+      price: 84.56,
+      metrics: { pe: 9.61, roe: 22.6 },
+      financials: {
+        defaultView: 'consolidated',
+        views: {
+          consolidated: {
+            kind: 'consolidated',
+            derived: {
+              latestYear: '2026-03-31',
+              sales: 29282,
+              netProfit: 7017,
+              byYear: [
+                { year: '2025-03-31', sales: 24948, netProfit: 5542 },
+                { year: '2026-03-31', sales: 29282, netProfit: 7017 },
+                { year: 'TTM', sales: 31740, netProfit: 8004 },
+              ],
+            },
+          },
+        },
+      },
+      verdict: { score: 82, grade: 'A+', rating: 'Strong Buy' },
+    },
+    MUTHOOTFIN: {
+      symbol: 'MUTHOOTFIN',
+      name: 'Muthoot Finance Limited',
+      sector: 'Financial Services',
+      industry: 'Non Banking Financial Company (NBFC)',
+      price: 2100,
+      metrics: { pe: 8.18, roe: 30.9 },
+      verdict: { score: 82, grade: 'A+', rating: 'Strong Buy' },
+    },
   },
+};
+
+const techScreen = {
+  rows: [
+    { symbol: 'LUPIN', techScore: 79 },
+    { symbol: 'TCS', techScore: 70 },
+    { symbol: 'INFY', techScore: 65 },
+    { symbol: 'UNIONBANK', techScore: 57 },
+    { symbol: 'MAHABANK', techScore: 49 },
+    { symbol: 'MUTHOOTFIN', techScore: 80 },
+  ],
+};
+
+const sectorAnalysis = {
+  sectors: [
+    { slug: 'psu-banks', name: 'PSU Banks', quadrant: 'weakening', rotationScore: -10.27 },
+    { slug: 'private-banks', name: 'Private Banks', quadrant: 'weakening', rotationScore: -15.67 },
+  ],
+  symbolSectors: { UNIONBANK: 'psu-banks', MAHABANK: 'psu-banks' },
 };
 
 const ccLupin = {
@@ -159,6 +223,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promis
   }
   if (path === '/api/news') return jsonResponse({ hits: liveNewsHits });
   if (path === '/analysis.json') return jsonResponse(analysis);
+  if (path === '/tech-screen.json') return jsonResponse(techScreen);
+  if (path === '/sector-analysis.json') return jsonResponse(sectorAnalysis);
   if (path === '/cc/LUPIN.json') return jsonResponse(ccLupin);
   if (path === '/cc/TCS.json') return jsonResponse(ccTcs);
   if (path === '/learn-index.json') return jsonResponse(learnIndex);
@@ -297,6 +363,46 @@ assert.ok(details.json.answer.includes('ROE 28.7%') && details.json.answer.inclu
 assert.ok(details.json.answer.includes('24-25%'), 'detail answer includes the latest concall');
 assert.ok(!details.json.answer.includes('for the full read'), 'detail answer does not redirect to another page');
 assert.ok(!/\bopen\s+\[/i.test(details.json.answer), 'detail answer does not ask the user to open a section');
+
+// 9. "Best banking stock" resolves to a deterministic, sector-filtered ranking.
+aiMode = 'ok';
+aiPrompts.length = 0;
+const bestBank = await ask({ messages: [{ role: 'user', content: 'which is the best banking stock?' }] });
+assert.equal(bestBank.status, 200);
+assert.equal(bestBank.json.via, 'site data');
+assert.ok(bestBank.json.answer.startsWith('**Union Bank of India (UNIONBANK) is the top banking stock'), 'banking answer names the blended top bank');
+assert.ok(bestBank.json.answer.includes('Bank of Maharashtra (MAHABANK)'), 'banking answer includes the runner-up');
+assert.ok(bestBank.json.answer.includes('leads banking at **82/100**'), 'banking answer states the fundamental leader');
+assert.ok(!bestBank.json.answer.includes('MUTHOOTFIN'), 'banking ranking excludes NBFCs');
+assert.ok(bestBank.json.answer.includes('50% technical (chart) + 50% fundamental (business)'), 'banking answer explains the ranking rule');
+assert.ok(bestBank.json.answer.includes('educational purposes'), 'ranking answer carries the disclaimer');
+assert.equal(aiPrompts.length, 0, 'ranking answer does not call the model');
+
+// 10. A typo in a company name still resolves to its metric, even from another stock page's context.
+aiMode = 'ok';
+aiPrompts.length = 0;
+const netProfit = await ask({
+  messages: [{ role: 'user', content: 'What is the net profit of bank of maharastra?' }],
+  symbol: 'LUPIN',
+});
+assert.equal(netProfit.status, 200);
+assert.equal(netProfit.json.via, 'site data');
+assert.ok(netProfit.json.answer.includes('Bank of Maharashtra (MAHABANK) net profit: ₹7,017 Cr in FY 2026, consolidated'), 'metric answer leads with the figure and period');
+assert.ok(netProfit.json.answer.includes('₹5,542 Cr') && netProfit.json.answer.includes('TTM net profit is ₹8,004 Cr'), 'metric answer adds comparison and TTM');
+assert.ok(!netProfit.json.answer.toLowerCase().includes('cash flow'), 'metric answer is not replaced by a Learn chapter');
+assert.ok(netProfit.json.sources.some((s: { path: string }) => s.path === '/stock/MAHABANK?tab=explore&section=fundamentals'), 'metric answer cites the company fundamentals');
+assert.equal(aiPrompts.length, 0, 'metric answer does not call the model');
+
+// 11. "Top according to Insights" uses the same blended score as Top ideas.
+aiMode = 'ok';
+aiPrompts.length = 0;
+const topInsights = await ask({ messages: [{ role: 'user', content: 'which stock is at the top according to insights?' }] });
+assert.equal(topInsights.status, 200);
+assert.equal(topInsights.json.via, 'site data');
+assert.ok(topInsights.json.answer.startsWith('**Lupin Limited (LUPIN) is the #1 stock on the site\'s Insights Top ideas ranking**'), 'Insights top-stock answer names the #1 blended stock');
+assert.ok(topInsights.json.answer.includes('**83/100** combined'), 'Insights top-stock answer carries the blended score');
+assert.ok(topInsights.json.answer.includes('/stock/LUPIN?tab=insights'), 'Insights top-stock answer links the stock');
+assert.equal(aiPrompts.length, 0, 'Insights top-stock answer does not call the model');
 
 globalThis.fetch = realFetch;
 console.log('chat-endpoint: ok');

@@ -202,6 +202,17 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     maxAgeHours: 30,
   },
   {
+    id: 'score-inputs',
+    name: 'Overall-score input audit + gap fill (credit ratings, sector mapping)',
+    category: 'Scraping & data refresh',
+    workflow: 'automation.yml',
+    frequency: 'Nightly 03:00 IST (full mode, batch 150 symbols) + on-demand audit',
+    ui: 'Stock + Overview/Insights overall score (Credit ratings, Sector trend)',
+    source: 'Sector baskets + Screener.in credit-rating rationales via /api/macro?ratings=',
+    artifact: 'credit-ratings.json',
+    maxAgeHours: 36,
+  },
+  {
     id: 'institutional-activity',
     name: 'Institutional stock/sector ownership activity',
     category: 'Scraping & data refresh',

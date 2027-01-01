@@ -1,5 +1,42 @@
 import assert from 'node:assert/strict';
-import { carryPatternLiveResults, patternBandOk, retainHistory, type DayFile } from './paper-agents.ts';
+import {
+  carryPatternLiveResults,
+  dayIntradayTotal,
+  intradayAgentPnl,
+  intradayAgentRecord,
+  isFrozenPublishedDay,
+  patternBandOk,
+  retainHistory,
+  type DayFile,
+} from './paper-agents.ts';
+
+// Frozen history: once a session is published closed it never gets rewritten
+// by a later replay, so its P&L is stable when rechecked days later.
+assert.equal(isFrozenPublishedDay({ status: 'closed' }, '2026-12-10', '2026-12-15'), true);
+assert.equal(isFrozenPublishedDay({ status: 'closed' }, '2026-12-15', '2026-12-15'), false);
+assert.equal(isFrozenPublishedDay({ status: 'open' }, '2026-12-14', '2026-12-15'), false);
+assert.equal(isFrozenPublishedDay(undefined, '2026-12-14', '2026-12-15'), false);
+
+// Old archived sessions stored all books in top-level dayPnl; derive intraday
+// from the intraday book so the leaderboard/brain stay intraday-only.
+const combinedOld = {
+  dayPnl: 160,
+  wins: 3,
+  losses: 2,
+  roundTrips: 5,
+  trades: [],
+  open: [],
+  books: [
+    { horizon: 'intraday', allocated: 5000, cash: 5120, equity: 5120, realizedPnl: 120, dayPnl: 120, wins: 2, losses: 1, roundTrips: 3 },
+    { horizon: 'swing', allocated: 3000, cash: 4000, equity: 4000, realizedPnl: 40, dayPnl: 40, wins: 1, losses: 1, roundTrips: 2 },
+  ],
+} as unknown as DayFile['agents'][number];
+assert.equal(intradayAgentPnl(combinedOld), 120);
+assert.deepEqual(intradayAgentRecord(combinedOld), { wins: 2, losses: 1, roundTrips: 3 });
+assert.equal(dayIntradayTotal({ totalPnl: 160, agents: [combinedOld] }), 120);
+const splitNew = { ...combinedOld, longTerm: { dayPnl: 40 } } as unknown as DayFile['agents'][number];
+splitNew.dayPnl = 120;
+assert.equal(intradayAgentPnl(splitNew), 120);
 
 const archived = retainHistory(
   [

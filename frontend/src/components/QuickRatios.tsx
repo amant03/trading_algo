@@ -3,32 +3,28 @@ import type { SectorRatioCard, StockAnalysis } from '../types';
 import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } from '../lib/ratios';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { deriveKeyRatios, type RsiSource } from '../lib/keyRatios';
+import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
 import { useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
-import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
+import {
+  formatRatioCrore,
+  formatRatioNumber,
+  formatRatioPercent,
+  formatRatioRupee,
+  normalizeBasisText,
+  normalizeEssentialRow,
+  ratioMetricKey,
+} from '../lib/keyRatioText';
 
-function num(value: number | null | undefined, digits = 2): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return value.toLocaleString('en-IN', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-}
+const num = (value: number | null | undefined, digits = 2): string =>
+  formatRatioNumber(value, digits);
 
-function pct(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${num(value, 2)}%`;
-}
+const pct = (value: number | null | undefined): string => formatRatioPercent(value);
 
-function signedPct(value: number | null | undefined, digits = 1): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${value > 0 ? '+' : ''}${value.toFixed(digits)}%`;
-}
+const signedPct = (value: number | null | undefined): string =>
+  formatRatioPercent(value, { signed: true });
 
-function money(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+const money = (value: number | null | undefined): string => formatRatioRupee(value);
 
 /** Pattern promoter % wins over the quote-feed proxy (0/missing for Lupin
  *  while the pattern reports 46.84%). When the pattern has loaded, the latest
@@ -57,15 +53,13 @@ function cr(value: number | null | undefined): string {
   // Some entries carry market cap in rupees, others in crore. Normalise the
   // rupee form before printing.
   const crore = Math.abs(value) >= 1e7 ? value / 1e7 : value;
-  return `${crore.toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+  return formatRatioCrore(crore);
 }
 
 // Finology swaps these generic rows for sector rows on banks and NBFCs:
 // Enterprise Value / Cash / Debt become Advances, NII, CASA, CAR and so on.
 const MONEY_LABEL =
   /market cap|enterprise value|\bcash\b|\bdebt\b|advances|operating revenue|net profit|net interest income|no\.? of shares/i;
-const EMPTY_VALUE = /^(?:—|-|--|na|n\/a)$/i;
-const EXPLICIT_BASIS = /\([^)]*(?:ttm|fy\s*\d|yoy|quarter|annual|month|latest|avg)[^)]*\)/i;
 
 interface Row {
   label: string;
@@ -74,31 +68,7 @@ interface Row {
 }
 
 function metricKey(label: string): string {
-  return label
-    .toLowerCase()
-    .replace(/%/g, '')
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/** Period/source basis for Finology Company Essentials labels. */
-function finologyBasis(label: string): string | undefined {
-  const key = metricKey(label);
-  if (/^(sales|profit|income) growth$|^(revenue|earnings) growth$/.test(key)) return '1Y YoY';
-  if (/^eps growth$/.test(key)) return '1Y YoY';
-  if (/^p e$|^pe$|^price to earning/.test(key)) return 'TTM';
-  if (/^p b$|^pb$|^price to book/.test(key)) return 'TTM book value';
-  if (/dividend|div yield/.test(key)) return 'TTM';
-  if (/^eps$|earnings per share/.test(key)) return 'TTM';
-  if (/^(roe|roce|roa)$/.test(key)) return 'TTM';
-  if (/promoter/.test(key)) return 'Latest quarter';
-  if (/debt.*equity|\bd e\b/.test(key)) return 'Latest FY';
-  if (/^(debt|borrowings?)$/.test(key)) return 'Latest FY';
-  if (/market cap|current price/.test(key)) return 'Current';
-  if (/enterprise value|no of shares|face value/.test(key)) return 'Latest';
-  if (/^(cash|advances|operating revenue|net profit|net interest income)$/.test(key)) return 'Latest FY';
-  return undefined;
+  return ratioMetricKey(label);
 }
 
 function storedEssential(card: SectorRatioCard): Row {
@@ -116,18 +86,20 @@ function storedEssential(card: SectorRatioCard): Row {
 /** Prefer the live Company Essentials; fall back to the same block stored in
  *  the analysis. Rows are rendered in source order, so a bank shows its own
  *  metrics instead of three permanently empty generic cells. */
-function finologyRows(live?: RatioEssential[], stored?: SectorRatioCard[]): Row[] | null {
+function finologyRows(
+  live?: RatioEssential[],
+  stored?: SectorRatioCard[],
+  growthBasis = '1Y YoY',
+): Row[] | null {
   const rows: Row[] = [];
   const seen = new Set<string>();
   const add = (label: string, value: string): void => {
-    const cleanLabel = label.replace(/\s+/g, ' ').trim();
-    const cleanValue = value.replace(/\s+/g, ' ').trim();
-    if (!cleanLabel || !cleanValue || EMPTY_VALUE.test(cleanValue)) return;
-    const key = cleanLabel.toLowerCase();
+    const normalized = normalizeEssentialRow(label, value, growthBasis);
+    if (!normalized) return;
+    const key = metricKey(normalized.label);
     if (seen.has(key)) return;
     seen.add(key);
-    const basis = EXPLICIT_BASIS.test(cleanLabel) ? undefined : finologyBasis(cleanLabel);
-    rows.push({ label: cleanLabel, value: cleanValue, basis });
+    rows.push(normalized);
   };
 
   if (live?.length) {
@@ -155,7 +127,7 @@ function mergeExtra(rows: Row[], extra: Row): void {
     rows.push(extra);
     return;
   }
-  if (!existing.basis && !EXPLICIT_BASIS.test(existing.label)) existing.basis = extra.basis;
+  if (!existing.basis) existing.basis = extra.basis;
   if (existing.value === '—' && extra.value !== '—') existing.value = extra.value;
 }
 
@@ -173,7 +145,7 @@ export default function QuickRatios({
   tech?: RsiSource | null;
 }) {
   const basis = useBasis();
-  const basisView =
+  const basisView: 'consolidated' | 'standalone' =
     basis.resolution.available.length > 0
       ? basis.view
       : (analysis?.financials?.defaultView ?? 'consolidated');
@@ -230,37 +202,38 @@ export default function QuickRatios({
     ranges.find((range) => pattern.test(range.label))?.ttm ?? null;
   const cardTtm = (key: string): number | null => activeRatios?.cards.find((card) => card.key === key)?.ttm ?? null;
   // One canonical growth number per view: Screener's TTM row wins, matching
-  // the value used by the screen scores. Finology/Screener card TTM and the
-  // annual derived fallback only apply when the view has no TTM row.
+  // the value used by the screen scores.
   const salesGrowthTtm = rangeTtm(/sales growth/i) ?? cardTtm('sales growth');
   const profitGrowthTtm = rangeTtm(/profit growth/i) ?? cardTtm('profit growth');
   const ttmRow = view?.derived?.byYear?.find((row) => row.year === 'TTM') ?? null;
   const ttmEps = ttmRow?.eps ?? null;
+  const ratiosAsOfYear = activeRatios?.asOf?.match(/(?:19|20)\d{2}/)?.[0] ?? null;
+  const finologyGrowthBasis = ratiosAsOfYear ? `FY${ratiosAsOfYear.slice(-2)} YoY` : '1Y YoY';
 
   const fallback: Row[] =
     ctx && scoped
       ? [
-          { label: 'Market Cap', basis: 'Current', value: cr(pick(snap?.marketCap, scoped.marketCap)) },
-          { label: 'Enterprise Value', basis: 'Latest FY', value: '—' },
-          { label: 'No. of Shares', basis: 'Latest', value: '—' },
+          { label: 'Market cap', basis: 'Current', value: cr(pick(snap?.marketCap, scoped.marketCap)) },
+          { label: 'Enterprise value', basis: 'Latest', value: '—' },
+          { label: 'No. of shares', basis: 'Latest', value: '—' },
           { label: 'P/E', basis: 'TTM', value: num(pick(snap?.pe, m?.pe)) },
           { label: 'P/B', basis: ctx.bookValueBasis, value: num(pick(snap?.pb, m?.pb)) },
-          { label: 'Face Value', basis: 'Latest', value: num(snap?.faceValue) },
-          { label: 'Div. Yield', basis: 'TTM', value: pct(pick(snap?.dividendYield, m?.dividendYield)) },
-          { label: 'Book Value', basis: ctx.bookValueBasis, value: num(pick(snap?.bookValue, m?.bookValue)) },
-          { label: 'CASH', basis: 'Latest FY', value: '—' },
-          { label: 'DEBT', basis: 'Latest FY', value: '—' },
-          { label: 'Promoter Holding', basis: 'Latest quarter', value: pct(promoterHolding(ownership, m?.promoterHolding, Boolean(scoped.screener))) },
-          { label: 'EPS', basis: ttmEps != null ? 'TTM' : ctx.epsBasis, value: num(ttmEps ?? m?.eps) },
+          { label: 'Face value', basis: 'Latest', value: money(snap?.faceValue) },
+          { label: 'Dividend yield', basis: 'TTM', value: pct(pick(snap?.dividendYield, m?.dividendYield)) },
+          { label: 'Book value', basis: ctx.bookValueBasis, value: money(pick(snap?.bookValue, m?.bookValue)) },
+          { label: 'Cash', basis: 'Latest FY', value: '—' },
+          { label: 'Debt', basis: 'Latest FY', value: '—' },
+          { label: 'Promoter holding', basis: 'Latest quarter', value: pct(promoterHolding(ownership, m?.promoterHolding, Boolean(scoped.screener))) },
+          { label: 'EPS', basis: ttmEps != null ? 'TTM' : ctx.epsBasis, value: money(ttmEps ?? m?.eps) },
           {
-            label: 'Sales Growth',
+            label: 'Sales growth',
             basis: salesGrowthTtm != null ? 'TTM' : ctx.growthBasis,
             value: signedPct(salesGrowthTtm ?? m?.revenueGrowth),
           },
           { label: 'ROE', basis: ctx.returnBasis, value: pct(pick(snap?.roe, m?.roe)) },
           { label: 'ROCE', basis: ctx.returnBasis, value: pct(pick(snap?.roce, m?.roce)) },
           {
-            label: 'Profit Growth',
+            label: 'Profit growth',
             basis: profitGrowthTtm != null ? 'TTM' : ctx.growthBasis,
             value: signedPct(profitGrowthTtm ?? m?.earningsGrowth),
           },
@@ -268,7 +241,9 @@ export default function QuickRatios({
       : [];
 
   const storedFino = scoped?.financials?.finology?.view === basisView ? scoped.financials.finology : null;
-  const finologyRowsLive = activeRatios ? finologyRows(activeRatios.essentials, storedFino?.essentials) : null;
+  const finologyRowsLive = activeRatios
+    ? finologyRows(activeRatios.essentials, storedFino?.essentials, finologyGrowthBasis)
+    : null;
   const baseRows =
     finologyRowsLive ??
     fallback.filter((row) => row.value !== '—');
@@ -285,19 +260,17 @@ export default function QuickRatios({
   };
   offer('P/E', num(pick(m?.pe, snap?.pe)), 'TTM');
   offer('P/B', num(pick(m?.pb, snap?.pb)), ctx?.bookValueBasis);
-  offer('Face Value', num(snap?.faceValue));
-  offer('Div. Yield', pct(pick(m?.dividendYield, snap?.dividendYield)), 'TTM');
-  offer('Book Value (TTM)', num(pick(m?.bookValue, snap?.bookValue)), ctx?.bookValueBasis);
-  offer('Book Value', num(pick(m?.bookValue, snap?.bookValue)), ctx?.bookValueBasis);
-  if (ttmEps != null && selectedAnalysis) offer('EPS (TTM)', num(ttmEps), 'TTM');
-  if (ttmEps != null && selectedAnalysis) offer('EPS', num(ttmEps), 'TTM');
+  offer('Face value', money(snap?.faceValue));
+  offer('Dividend yield', pct(pick(m?.dividendYield, snap?.dividendYield)), 'TTM');
+  offer('Book value', money(pick(m?.bookValue, snap?.bookValue)), ctx?.bookValueBasis);
+  if (ttmEps != null && selectedAnalysis) offer('EPS', money(ttmEps), 'TTM');
   if (selectedAnalysis) {
-    offer('Sales Growth', signedPct(m?.revenueGrowth ?? salesGrowthTtm), salesGrowthTtm != null ? 'TTM' : ctx?.growthBasis);
-    offer('Profit Growth', signedPct(m?.earningsGrowth ?? profitGrowthTtm), profitGrowthTtm != null ? 'TTM' : ctx?.growthBasis);
+    offer('Sales growth', signedPct(m?.revenueGrowth ?? salesGrowthTtm), salesGrowthTtm != null ? 'TTM' : ctx?.growthBasis);
+    offer('Profit growth', signedPct(m?.earningsGrowth ?? profitGrowthTtm), profitGrowthTtm != null ? 'TTM' : ctx?.growthBasis);
   }
   offer('ROE', pct(pick(m?.roe, snap?.roe)), 'TTM');
   offer('ROCE', pct(pick(m?.roce, snap?.roce)), 'TTM');
-  if (ctx?.debtToEquity != null) offer('Debt to Equity', num(ctx.debtToEquity), ctx.debtToEquityBasis);
+  if (ctx?.debtToEquity != null) offer('Debt to equity', num(ctx.debtToEquity), ctx.debtToEquityBasis);
 
   // Finology Company Essentials can trail the latest filed quarter (CGCL
   // showed 59.92% there while the Dec shareholding pattern reported 51.42%).
@@ -305,7 +278,7 @@ export default function QuickRatios({
   // the same figure as the ownership panel; a nil bucket hides the row.
   const effectivePromoter = promoterHolding(ownership, m?.promoterHolding, Boolean(scoped?.screener));
   const authoritativePromoter = Boolean((ownership && ownership.rows.length) || scoped?.screener);
-  if (authoritativePromoter && effectivePromoter != null) offer('Promoter Holding', pct(effectivePromoter), 'Latest quarter');
+  if (authoritativePromoter && effectivePromoter != null) offer('Promoter holding', pct(effectivePromoter), 'Latest quarter');
 
   const rows = baseRows.map((row) => {
     const override = overrides[metricKey(row.label)];
@@ -314,14 +287,14 @@ export default function QuickRatios({
   });
   if (selectedAnalysis && !rows.some((row) => metricKey(row.label) === 'sales growth')) {
     rows.push({
-      label: 'Sales Growth',
+      label: 'Sales growth',
       basis: salesGrowthTtm != null ? 'TTM' : ctx?.growthBasis,
       value: signedPct(m?.revenueGrowth ?? salesGrowthTtm),
     });
   }
   if (selectedAnalysis && !rows.some((row) => metricKey(row.label) === 'profit growth')) {
     rows.push({
-      label: 'Profit Growth',
+      label: 'Profit growth',
       basis: profitGrowthTtm != null ? 'TTM' : ctx?.growthBasis,
       value: signedPct(m?.earningsGrowth ?? profitGrowthTtm),
     });
@@ -332,7 +305,7 @@ export default function QuickRatios({
         if (/promoter/i.test(rows[i].label)) rows.splice(i, 1);
       }
     } else if (!rows.some((row) => /promoter/i.test(row.label))) {
-      rows.push({ label: 'Promoter Holding', basis: 'Latest quarter', value: pct(effectivePromoter) });
+      rows.push({ label: 'Promoter holding', basis: 'Latest quarter', value: pct(effectivePromoter) });
     }
   }
 
@@ -340,11 +313,11 @@ export default function QuickRatios({
     const revenueBasis = revenueGeo?.indiaPct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed';
     const extras: Row[] = [
       { label: 'Revenue in India', basis: revenueBasis, value: pct(revenueGeo?.indiaPct) },
-      { label: 'Revenue Outside India', basis: revenueBasis, value: pct(revenueGeo?.outsidePct) },
-      { label: 'EPS Growth', basis: ctx.epsGrowthBasis, value: signedPct(ctx.epsGrowth) },
-      { label: 'Graham Number', basis: ctx.grahamBasis, value: money(ctx.grahamNumber) },
-      { label: 'Debt to Equity', basis: ctx.debtToEquityBasis, value: num(ctx.debtToEquity) },
-      { label: 'RSI', basis: ctx.rsiBasis, value: ctx.rsi14 != null ? ctx.rsi14.toFixed(1) : '—' },
+      { label: 'Revenue outside India', basis: revenueBasis, value: pct(revenueGeo?.outsidePct) },
+      { label: 'EPS growth', basis: ctx.epsGrowthBasis, value: signedPct(ctx.epsGrowth) },
+      { label: 'Graham number', basis: ctx.grahamBasis, value: money(ctx.grahamNumber) },
+      { label: 'Debt to equity', basis: ctx.debtToEquityBasis, value: num(ctx.debtToEquity) },
+      { label: 'RSI', basis: ctx.rsiBasis, value: num(ctx.rsi14) },
     ];
     for (const extra of extras) mergeExtra(rows, extra);
   }
@@ -365,17 +338,21 @@ export default function QuickRatios({
     finoCardValue(/net\s*(?:profit\s*)?margin|pat\s*margin|npm/i);
   const marginRows: Row[] = [
     {
-      label: 'Gross Profit Margin',
+      label: 'Gross profit margin',
       basis: grossMargin != null ? 'Latest reported' : undefined,
-      value: grossMargin != null ? `${grossMargin.toFixed(1)}%` : '—',
+      value: pct(grossMargin),
     },
     {
-      label: 'Net Profit Margin',
+      label: 'Net profit margin',
       basis: netMargin != null ? 'Latest reported' : undefined,
-      value: netMargin != null ? `${netMargin.toFixed(1)}%` : '—',
+      value: pct(netMargin),
     },
   ];
-  const ordinaryRows = rows.filter(
+  const normalizedRows = rows.map((row) => ({
+    ...row,
+    basis: normalizeBasisText(row.basis),
+  }));
+  const ordinaryRows = normalizedRows.filter(
     (row) => !/^(gross|net)\s+profit\s+margin$/i.test(row.label.trim()),
   );
 
