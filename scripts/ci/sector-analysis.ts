@@ -24,7 +24,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { buildBaskets, type AnalysisStock } from './sector-baskets.ts';
+import { buildBaskets, type AnalysisStock, type BasketMember } from './sector-baskets.ts';
 
 const PUB = join(process.cwd(), 'frontend', 'public');
 const OUT = join(PUB, 'sector-analysis.json');
@@ -46,6 +46,67 @@ interface TechRow {
   rating?: string;
   changePct?: number;
   points?: { label: string; value: string }[];
+}
+
+interface MemberDetail {
+  symbol: string;
+  name: string;
+  price: number;
+  marketCap: number;
+  weightPct: number;
+  dayReturn: number | null;
+  weeklyReturn: number | null;
+  monthlyReturn: number | null;
+  threeMonthReturn: number | null;
+  yearReturn: number | null;
+  rsi: number | null;
+  adx: number | null;
+  techScore: number;
+  rating: string | null;
+  score: number;
+  rsScore: number;
+  momentumPct: number | null;
+  high52: number | null;
+  fromHigh: number | null;
+  ema20: boolean;
+  ema50: boolean;
+  ema200: boolean;
+  trend: 'Strong uptrend' | 'Uptrend' | 'Sideways' | 'Downtrend';
+  spark: number[];
+  scoreSource: 'tradingview' | 'model';
+}
+
+interface SectorRow {
+  slug: string;
+  name: string;
+  rsScore: number;
+  momentumScore: number;
+  rotationScore: number;
+  quadrant: 'leading' | 'improving' | 'weakening' | 'lagging';
+  weeklyReturn: number | null;
+  monthlyReturn: number | null;
+  threeMonthReturn: number | null;
+  yearReturn: number | null;
+  rsi: number | null;
+  avgRsi: number | null;
+  avgAdx: number | null;
+  breadth: number;
+  breadth200: number;
+  positive1M: number;
+  median1M: number | null;
+  members: number;
+  topStock: { symbol: string; name: string; return: number | null } | null;
+  bestStock: { symbol: string; name: string; return: number | null } | null;
+  worstStock: { symbol: string; name: string; return: number | null } | null;
+  largest: { symbol: string; name: string; marketCap: number }[];
+  spark: number[];
+}
+
+interface SnapshotSector {
+  rs: number;
+  mom: number;
+  rot: number;
+  q: string;
 }
 
 function loadJson<T>(name: string): T | null {

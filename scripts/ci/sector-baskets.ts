@@ -11,8 +11,8 @@
 export interface AnalysisStock {
   symbol: string;
   name?: string;
-  sector?: string;
-  industry?: string;
+  sector?: string | null;
+  industry?: string | null;
   marketCap?: number | string | null;
   price?: number;
 }
