@@ -6,6 +6,7 @@ import WeekDuel from '../components/WeekDuel';
 import BotBrain from '../components/BotBrain';
 import AgentLeague from '../components/AgentLeague';
 import BotsOverview from '../components/BotsOverview';
+import LongTermBots from '../components/LongTermBots';
 import LongTermPaper from '../components/LongTermPaper';
 
 interface PosRow {
@@ -590,12 +591,12 @@ export default function Paper() {
 
   // Each tab is a different job — say which one you're on in plain English.
   const TAB_PURPOSE: Record<string, string> = {
-    trades: 'Earlier sessions — pick a date or the overall book, read every bot’s P&L, open its trades',
+    trades: 'Intraday sessions — pick a date or the overall intraday book; swing and trend trades are shown separately under the same day',
     week: 'A historical backtest: the last 5 sessions re-run, not a live account',
-    today: 'Today’s book — every bot’s P&L, with the fills one click away',
+    today: 'Today’s intraday book — every bot’s P&L, with fills and separate swing/trend trades one click away',
     brain: 'What the agents learned, and which ones earned more trust',
-    bots: 'Every bot side by side — 7/15-day P&L, why idle bots are idle, every trade',
-    longterm: 'Chart-pattern setups from Technical Charts — triggered, monitored and settled across sessions',
+    bots: 'Every bot side by side — 7/15-day intraday P&L, why idle bots are idle, every trade',
+    longterm: 'Long-term books — bot swing/trend positions plus chart-pattern setups, separate from intraday Paper Trades',
     legacy: 'Older single-account books (daily intraday + multi-day swing)',
   };
 
@@ -661,7 +662,12 @@ export default function Paper() {
 
       {tab === 'bots' && <BotsOverview />}
 
-      {tab === 'longterm' && <LongTermPaper />}
+      {tab === 'longterm' && (
+        <>
+          <LongTermBots />
+          <LongTermPaper />
+        </>
+      )}
 
       {tab === 'legacy' && (
       <>

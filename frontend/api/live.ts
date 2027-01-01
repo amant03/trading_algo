@@ -1011,12 +1011,10 @@ export function classifySentiment(title: string): SentLabel {
 
 
 // ---- constants + replay helpers ---------------------------------------------
-const PAPER_ENV: Record<string, string | undefined> =
-  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-export const CAPITAL_PER_AGENT = Number(PAPER_ENV.PAPER_AGENT_CAPITAL ?? 10_000);
+export const CAPITAL_PER_AGENT = Number(process.env.PAPER_AGENT_CAPITAL ?? 10_000);
 export const SLIPPAGE = 0.0005;
-export const SL_PCT = Number(PAPER_ENV.PAPER_AGENT_SL_PCT ?? 0.02); // 2% hard stop — the owner's line
-export const TP_PCT = Number(PAPER_ENV.PAPER_AGENT_TP_PCT ?? 0.025); // bank +2.5%
+export const SL_PCT = Number(process.env.PAPER_AGENT_SL_PCT ?? 0.02); // 2% hard stop — the owner's line
+export const TP_PCT = Number(process.env.PAPER_AGENT_TP_PCT ?? 0.025); // bank +2.5%
 export const TRAIL_ARM_PCT = 0.015; // arm the ratchet at +1.5%
 export const TRAIL_GIVEBACK_PCT = 0.0075; // then give back at most 0.75% from the high
 export const ENTRY_CUTOFF_MIN = 14 * 60 + 15; // no new longs after 14:15
@@ -1034,11 +1032,24 @@ export const ALLOC_SWING = 0.3;
 export const ALLOC_TREND = 0.2;
 export type Horizon = 'intraday' | 'swing' | 'trend';
 export const NEWS_FRESH_MS = 18 * 60 * 60_000;
-export const SESSIONS = Number(PAPER_ENV.PAPER_AGENT_SESSIONS ?? 5);
+export const SESSIONS = Number(process.env.PAPER_AGENT_SESSIONS ?? 5);
 /** Leaderboard/brain always score the last SCORE_WINDOW sessions, even when the nightly replay/archive window (SESSIONS) is wider. */
 export const SCORE_WINDOW = 6;
 /** Published history kept after each run. The replay window stays SESSIONS; older days are not thrown away. */
-export const HISTORY_KEEP = Number(PAPER_ENV.PAPER_AGENT_HISTORY ?? 120);
+export const HISTORY_KEEP = Number(process.env.PAPER_AGENT_HISTORY ?? 120);
+
+/**
+ * A published closed session is frozen forever. Replaying it later used to
+ * rewrite its marked-to-market swing/trend P&L every night as the replay window
+ * slid, so the same date showed a different number after a few days.
+ */
+export function isFrozenPublishedDay(
+  previous: { status: string } | undefined,
+  date: string,
+  calendarToday: string,
+): boolean {
+  return Boolean(previous && previous.status === 'closed' && date !== calendarToday);
+}
 
 /** Newest first. A fresh replay replaces the same date; older published days stay, capped at `keep`. */
 export function retainHistory<T extends { date: string }>(previous: T[] | undefined, fresh: T[], keep: number): T[] {
@@ -1299,6 +1310,52 @@ export interface Trade {
   horizon: Horizon;
 }
 
+export interface OpenPosition {
+  symbol: string;
+  qty: number;
+  entryPrice: number;
+  lastPrice: number;
+  unrealized: number;
+  entryTime: string;
+  entryReason: string;
+  lastTs: number | null;
+  dayChange: number;
+  dayChangePct: number;
+  dayVolume: number;
+  dir: 1 | -1;
+  horizon: Horizon;
+}
+
+export interface BookSnapshot {
+  horizon: Horizon;
+  allocated: number;
+  cash: number;
+  equity: number;
+  realizedPnl: number;
+  dayPnl: number;
+  wins: number;
+  losses: number;
+  roundTrips: number;
+}
+
+/** Long-term (swing + trend) books, kept separate from the Paper Trades intraday P&L. */
+export interface LongTermDay {
+  dayPnl: number;
+  dayPnlPct: number;
+  cash: number;
+  equity: number;
+  allocated: number;
+  realizedPnl: number;
+  wins: number;
+  losses: number;
+  roundTrips: number;
+  winRate: number | null;
+  biggestWin: number;
+  biggestLoss: number;
+  trades: Trade[];
+  open: OpenPosition[];
+}
+
 export interface AgentDay {
   id: string;
   num: number;
@@ -1309,6 +1366,11 @@ export interface AgentDay {
   logic: string;
   rules: string[];
   params?: Record<string, number>;
+  /**
+   * Top-level P&L and trade fields are the **intraday book only**. Swing and
+   * trend books live under `longTerm` and `books` so the Paper Trades P&L is
+   * never polluted by positions carried across sessions.
+   */
   startCapital: number;
   cash: number;
   equity: number;
@@ -1326,34 +1388,13 @@ export interface AgentDay {
   trades: Trade[];
   riskNote?: string;
   /** Per-horizon sub-books inside this bot (intraday / swing / trend). */
-  books?: {
-    horizon: Horizon;
-    allocated: number;
-    cash: number;
-    equity: number;
-    realizedPnl: number;
-    dayPnl: number;
-    wins: number;
-    losses: number;
-    roundTrips: number;
-  }[];
+  books?: BookSnapshot[];
+  /** Swing/trend aggregate for the Long term tab. */
+  longTerm?: LongTermDay;
   /** Pattern agents only: why entries did/did not fire (gate funnel counts). */
   patternStats?: { feedSymbols: number; bandSymbols: number; signals: number };
-  open: {
-    symbol: string;
-    qty: number;
-    entryPrice: number;
-    lastPrice: number;
-    unrealized: number;
-    entryTime: string;
-    entryReason: string;
-    lastTs: number | null;
-    dayChange: number;
-    dayChangePct: number;
-    dayVolume: number;
-    dir: 1 | -1;
-    horizon: Horizon;
-  }[];
+  /** Intraday open positions only (live session). */
+  open: OpenPosition[];
 }
 
 export interface DayFile {
@@ -1361,7 +1402,10 @@ export interface DayFile {
   weekday: string;
   status: 'open' | 'closed' | 'holiday';
   bars: number;
+  /** Intraday P&L only. */
   totalPnl: number;
+  /** Swing + trend mark-to-market for the session (separate from totalPnl). */
+  longTermPnl?: number;
   riskMode?: 'normal' | 'defensive' | 'cooloff';
   agents: AgentDay[];
   repeats?: { date: string; agentId: string; symbol: string; kind: 'same-agent' | 'duplicate-symbol' | 'late-eod' }[];
@@ -1548,6 +1592,10 @@ export interface Store {
   config: {
     capitalPerAgent: number;
     totalCapital: number;
+    /** Capital across every bot's intraday book alone. */
+    intradayCapital: number;
+    /** Capital across every bot's swing + trend books. */
+    longTermCapital: number;
     stopLossPct: number;
     takeProfitPct: number;
     trailArmPct: number;
@@ -3235,7 +3283,7 @@ export function stepDailyBook(
     for (const dirSign of [1, -1] as const) {
       if (dirSign > 0 ? !longGateOk : !shortGateOk) continue;
       const cand = evalDailySignal({ agent, horizon, dirSign, sym, slice, ctx, rt, shared, lastTs: lastBar.ts });
-      if (PAPER_ENV.PAPER_DEBUG_BOOKS === '1') {
+      if (process.env.PAPER_DEBUG_BOOKS === '1') {
         console.log(`  [dbg] ${agent.id} ${horizon} ${sym} dir=${dirSign} slice=${slice.length} drift=${driftD.toFixed(2)} rsi=${rsiD.toFixed(1)} regime=${regime} cand=${cand ? 'Y' : 'N'}`);
       }
       if (!cand) continue;
@@ -3243,7 +3291,7 @@ export function stepDailyBook(
       if (estPrice > CAPITAL_PER_AGENT * ENTRY_BUDGET) continue;
       const feats = setupFeatures(dailySetupBase(slice, rt, lastBar.ts), cand.strength, cand.newsDriven, dirSign, horizon);
       const edge = learnedEdge(rt, feats, agent.id);
-      if (PAPER_ENV.PAPER_DEBUG_BOOKS === '1') {
+      if (process.env.PAPER_DEBUG_BOOKS === '1') {
         console.log(`  [dbg] ${agent.id} ${horizon} ${sym} dir=${dirSign} edgeSkip=${edge.skip} mult=${edge.multiplier.toFixed(2)} cash=${book.cash.toFixed(0)} est=${estPrice.toFixed(0)}`);
       }
       if (edge.skip) continue;
@@ -3293,16 +3341,61 @@ export function stepAgentDay(
     return bars?.length ? bars[bars.length - 1].c : undefined;
   };
 
-  const bookSnaps: NonNullable<AgentDay['books']> = [];
-  let equity = 0;
-  let cash = 0;
-  let dayPnl = 0;
-  let realized = 0;
-  let wins = 0;
-  let losses = 0;
-  let biggestWin = 0;
-  let biggestLoss = 0;
-  const open: AgentDay['open'] = [];
+  const bookSnaps: BookSnapshot[] = [];
+  const openByHorizon: Record<Horizon, OpenPosition[]> = { intraday: [], swing: [], trend: [] };
+
+  const buildOpen = (horizon: Horizon, book: BookState, ctx: DayCtx): OpenPosition | null => {
+    const pos = book.position;
+    if (!pos) return null;
+    const bars = ctx.today.get(pos.symbol) ?? [];
+    const last = bars[bars.length - 1];
+    const lastPrice = last?.c ?? pos.entryPrice;
+    const firstOpen = bars[0]?.o ?? pos.entryPrice;
+    const unrealized =
+      pos.dir > 0
+        ? pos.qty * lastPrice * (1 - SLIPPAGE) - pos.qty * pos.entryPrice
+        : pos.qty * pos.entryPrice - pos.qty * lastPrice * (1 + SLIPPAGE);
+    return {
+      symbol: pos.symbol,
+      qty: pos.qty,
+      entryPrice: r2(pos.entryPrice),
+      lastPrice: r2(lastPrice),
+      unrealized: r2(unrealized),
+      entryTime: pos.entryTime,
+      entryReason: pos.entryReason,
+      lastTs: last?.ts ?? null,
+      dayChange: r2(lastPrice - firstOpen),
+      dayChangePct: r2(firstOpen > 0 ? ((lastPrice / firstOpen) - 1) * 100 : 0),
+      dayVolume: bars.reduce((s, b) => s + b.v, 0),
+      dir: pos.dir,
+      horizon,
+    };
+  };
+
+  type Bucket = {
+    equity: number;
+    cash: number;
+    allocated: number;
+    realized: number;
+    dayPnl: number;
+    wins: number;
+    losses: number;
+    biggestWin: number;
+    biggestLoss: number;
+  };
+  const emptyBucket = (): Bucket => ({
+    equity: 0,
+    cash: 0,
+    allocated: 0,
+    realized: 0,
+    dayPnl: 0,
+    wins: 0,
+    losses: 0,
+    biggestWin: 0,
+    biggestLoss: 0,
+  });
+  const intraday = emptyBucket();
+  const longTerm = emptyBucket();
 
   for (const horizon of ['intraday', 'swing', 'trend'] as Horizon[]) {
     const book = books[horizon];
@@ -3310,14 +3403,16 @@ export function stepAgentDay(
     const bookDayPnl = eq - book.prevEquity;
     book.prevEquity = eq;
     const st = statsByBook[horizon];
-    equity += eq;
-    cash += book.cash;
-    realized += book.realized;
-    dayPnl += bookDayPnl;
-    wins += st.wins;
-    losses += st.losses;
-    biggestWin = Math.max(biggestWin, st.biggestWin);
-    biggestLoss = Math.min(biggestLoss, st.biggestLoss);
+    const bucket = horizon === 'intraday' ? intraday : longTerm;
+    bucket.equity += eq;
+    bucket.cash += book.cash;
+    bucket.allocated += book.allocated;
+    bucket.realized += book.realized;
+    bucket.dayPnl += bookDayPnl;
+    bucket.wins += st.wins;
+    bucket.losses += st.losses;
+    bucket.biggestWin = Math.max(bucket.biggestWin, st.biggestWin);
+    bucket.biggestLoss = Math.min(bucket.biggestLoss, st.biggestLoss);
     if (book.allocated > 0) {
       bookSnaps.push({
         horizon,
@@ -3331,35 +3426,19 @@ export function stepAgentDay(
         roundTrips: st.wins + st.losses,
       });
     }
-    const pos = book.position;
-    if (pos) {
-      const bars = ctx.today.get(pos.symbol) ?? [];
-      const last = bars[bars.length - 1];
-      const lastPrice = last?.c ?? pos.entryPrice;
-      const firstOpen = bars[0]?.o ?? pos.entryPrice;
-      const unrealized =
-        pos.dir > 0
-          ? pos.qty * lastPrice * (1 - SLIPPAGE) - pos.qty * pos.entryPrice
-          : pos.qty * pos.entryPrice - pos.qty * lastPrice * (1 + SLIPPAGE);
-      open.push({
-        symbol: pos.symbol,
-        qty: pos.qty,
-        entryPrice: r2(pos.entryPrice),
-        lastPrice: r2(lastPrice),
-        unrealized: r2(unrealized),
-        entryTime: pos.entryTime,
-        entryReason: pos.entryReason,
-        lastTs: last?.ts ?? null,
-        dayChange: r2(lastPrice - firstOpen),
-        dayChangePct: r2(firstOpen > 0 ? ((lastPrice / firstOpen) - 1) * 100 : 0),
-        dayVolume: bars.reduce((s, b) => s + b.v, 0),
-        dir: pos.dir,
-        horizon: pos.horizon,
-      });
-    }
+    const opened = buildOpen(horizon, book, ctx);
+    if (opened) openByHorizon[horizon].push(opened);
   }
 
-  const roundTrips = wins + losses;
+  const sortTrades = (rows: Trade[]): Trade[] =>
+    rows.sort((a, b) => (b.time < a.time ? -1 : b.time > a.time ? 1 : a.side === b.side ? 0 : a.side === 'SELL' ? -1 : 1));
+  const intradayTrades = sortTrades(dayTrades.filter((t) => t.horizon === 'intraday'));
+  const longTermTrades = sortTrades(dayTrades.filter((t) => t.horizon !== 'intraday'));
+  const intradayOpen = openByHorizon.intraday;
+  const longTermOpen = [...openByHorizon.swing, ...openByHorizon.trend];
+
+  const intradayRoundTrips = intraday.wins + intraday.losses;
+  const longTermRoundTrips = longTerm.wins + longTerm.losses;
   return {
     id: agent.id,
     num: agent.num,
@@ -3371,26 +3450,42 @@ export function stepAgentDay(
     rules: agent.rules,
     ...(agent.params ? { params: agent.params } : {}),
     startCapital: CAPITAL_PER_AGENT,
-    cash: r2(cash),
-    equity: r2(equity),
-    realizedPnl: r2(realized),
-    dayPnl: r2(dayPnl),
-    dayPnlPct: r2((dayPnl / CAPITAL_PER_AGENT) * 100),
-    wins,
-    losses,
-    roundTrips,
-    winRate: roundTrips > 0 ? Math.round((wins / roundTrips) * 100) : null,
-    biggestWin: r2(biggestWin),
-    biggestLoss: r2(biggestLoss),
+    cash: r2(intraday.cash),
+    equity: r2(intraday.equity),
+    realizedPnl: r2(intraday.realized),
+    dayPnl: r2(intraday.dayPnl),
+    dayPnlPct: r2((intraday.dayPnl / Math.max(intraday.allocated, 1)) * 100),
+    wins: intraday.wins,
+    losses: intraday.losses,
+    roundTrips: intradayRoundTrips,
+    winRate: intradayRoundTrips > 0 ? Math.round((intraday.wins / intradayRoundTrips) * 100) : null,
+    biggestWin: r2(intraday.biggestWin),
+    biggestLoss: r2(intraday.biggestLoss),
     stopLossPct: SL_PCT,
     maxLossCap: r2(CAPITAL_PER_AGENT * SL_PCT),
-    trades: dayTrades.sort((a, b) => (b.time < a.time ? -1 : b.time > a.time ? 1 : a.side === b.side ? 0 : a.side === 'SELL' ? -1 : 1)),
+    trades: intradayTrades,
     ...(opts.note ? { riskNote: opts.note } : {}),
     books: bookSnaps,
+    longTerm: {
+      dayPnl: r2(longTerm.dayPnl),
+      dayPnlPct: r2((longTerm.dayPnl / Math.max(longTerm.allocated, 1)) * 100),
+      cash: r2(longTerm.cash),
+      equity: r2(longTerm.equity),
+      allocated: r2(longTerm.allocated),
+      realizedPnl: r2(longTerm.realized),
+      wins: longTerm.wins,
+      losses: longTerm.losses,
+      roundTrips: longTermRoundTrips,
+      winRate: longTermRoundTrips > 0 ? Math.round((longTerm.wins / longTermRoundTrips) * 100) : null,
+      biggestWin: r2(longTerm.biggestWin),
+      biggestLoss: r2(longTerm.biggestLoss),
+      trades: longTermTrades,
+      open: longTermOpen,
+    },
     ...(agent.family === 'pattern' && opts.patternStats
       ? { patternStats: { feedSymbols: opts.patternStats.feed.size, bandSymbols: opts.patternStats.band.size, signals: opts.patternStats.signals } }
       : {}),
-    open,
+    open: intradayOpen,
   };
 }
 
@@ -3409,7 +3504,8 @@ export function seedBooks(agent: AgentCfg, prevDayAgent: AgentDay | undefined): 
       book.prevEquity = horizon === 'intraday' ? prevBook.cash : prevBook.equity;
     }
     if (horizon === 'intraday') continue;
-    const prevOpen = prevDayAgent.open.find((o) => o.horizon === horizon);
+    const storedOpen = prevDayAgent.longTerm?.open ?? prevDayAgent.open;
+    const prevOpen = storedOpen.find((o) => o.horizon === horizon);
     if (prevOpen) {
       const dirSign = prevOpen.dir ?? 1;
       book.position = {
@@ -3428,6 +3524,31 @@ export function seedBooks(agent: AgentCfg, prevDayAgent: AgentDay | undefined): 
     }
   }
   return books;
+}
+
+/** Intraday-only day P&L for an archived agent (handles pre-split sessions). */
+export function intradayAgentPnl(agent: Pick<AgentDay, 'dayPnl' | 'longTerm' | 'books'>): number {
+  if (agent.longTerm) return agent.dayPnl;
+  const book = agent.books?.find((b) => b.horizon === 'intraday');
+  return book ? book.dayPnl : agent.dayPnl;
+}
+
+export function intradayAgentRecord(
+  agent: Pick<AgentDay, 'wins' | 'losses' | 'roundTrips' | 'longTerm' | 'books'>,
+): { wins: number; losses: number; roundTrips: number } {
+  if (agent.longTerm) return { wins: agent.wins, losses: agent.losses, roundTrips: agent.roundTrips };
+  const book = agent.books?.find((b) => b.horizon === 'intraday');
+  if (!book) return { wins: agent.wins, losses: agent.losses, roundTrips: agent.roundTrips };
+  return {
+    wins: book.wins,
+    losses: book.losses,
+    roundTrips: book.roundTrips ?? book.wins + book.losses,
+  };
+}
+
+export function dayIntradayTotal(day: Pick<DayFile, 'agents' | 'totalPnl'>): number {
+  const split = day.agents.some((a) => Boolean(a.longTerm) || Boolean(a.books?.length));
+  return split ? r2(day.agents.reduce((s, a) => s + intradayAgentPnl(a), 0)) : day.totalPnl;
 }
 
 // ---- aggregate + brain ------------------------------------------------------
@@ -3457,19 +3578,22 @@ export function leaderboard(days: DayFile[]): Store['leaderboard'] {
         avgPnl: 0,
         spark: [],
       };
-      cur.totalPnl = r2(cur.totalPnl + a.dayPnl);
-      const capitalBase =
-        chrono.length * allocFor(a, 'intraday') + allocFor(a, 'swing') + allocFor(a, 'trend');
+      const pnl = intradayAgentPnl(a);
+      const rec = intradayAgentRecord(a);
+      cur.totalPnl = r2(cur.totalPnl + pnl);
+      const capitalBase = chrono.length * allocFor(a, 'intraday');
       cur.totalRetPct = r2((cur.totalPnl / Math.max(capitalBase, 1)) * 100);
-      if (a.dayPnl > 0) cur.dayWins += 1;
-      else if (a.dayPnl < 0) cur.dayLosses += 1;
-      cur.trades += a.roundTrips;
-      cur.wins += a.wins;
-      cur.losses += a.losses;
-      cur.stoppedOut += a.trades.filter((t) => t.exitClass === 'stop-loss').length;
-      cur.bestDay = Math.max(cur.bestDay, a.dayPnl);
-      cur.worstDay = Math.min(cur.worstDay, a.dayPnl);
-      cur.spark.push(a.dayPnl);
+      if (pnl > 0) cur.dayWins += 1;
+      else if (pnl < 0) cur.dayLosses += 1;
+      cur.trades += rec.roundTrips;
+      cur.wins += rec.wins;
+      cur.losses += rec.losses;
+      cur.stoppedOut += a.trades.filter(
+        (t) => (t.horizon ?? 'intraday') === 'intraday' && t.exitClass === 'stop-loss',
+      ).length;
+      cur.bestDay = Math.max(cur.bestDay, pnl);
+      cur.worstDay = Math.min(cur.worstDay, pnl);
+      cur.spark.push(pnl);
       cur.winRate = cur.trades > 0 ? Math.round((cur.wins / cur.trades) * 100) : null;
       cur.avgPnl = cur.trades > 0 ? r2(cur.totalPnl / cur.trades) : 0;
       byAgent.set(a.id, cur);
@@ -3978,9 +4102,12 @@ export function runLeagueReplay(args: LeagueReplayArgs): LeagueReplayResult {
       (brainLog.agents[b.id]?.lastPnl ?? 0) - (brainLog.agents[a.id]?.lastPnl ?? 0),
   );
   const shared: ReplayShared = { rt, dailySeries, dailyCache: new Map(), patterns: args.patterns };
-  const previousForSeed = liveOnly ? args.previousStore : null;
-  const seedPrevDay = previousForSeed
-    ? [...previousForSeed.days].filter((d) => d.date < dates[0]).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+  // Both live and full runs seed from the previously published day so carried
+  // swing/trend positions and the intraday cash balance stay continuous.
+  const previous = args.previousStore;
+  const previousByDate = new Map((previous?.days ?? []).map((d) => [d.date, d]));
+  const seedPrevDay = previous
+    ? [...previous.days].filter((d) => d.date < dates[0]).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
     : undefined;
   const bookStates = new Map<string, AgentBooks>(
     AGENTS.map((a) => {
@@ -3988,6 +4115,22 @@ export function runLeagueReplay(args: LeagueReplayArgs): LeagueReplayResult {
       return [a.id, seedBooks(a, prevAgent)];
     }),
   );
+
+  const bumpBrainWeights = (agents: AgentDay[]): void => {
+    for (const [agentId, method] of Object.entries(AGENT_METHOD)) {
+      const a = agents.find((x) => x.id === agentId);
+      if (!a) continue;
+      const exits = a.trades.filter((t) => (t.horizon ?? 'intraday') === 'intraday' && t.exitClass !== 'entry');
+      if (!exits.length) continue;
+      const realizedToday = exits.reduce((s, t) => s + t.pnl, 0);
+      const expectancy = realizedToday / exits.length;
+      const factor = Math.max(0.6, Math.min(1.2, 0.8 + expectancy / 250));
+      const prev = rt.weights[method] ?? 1;
+      rt.weights[method] = Math.max(0.25, Math.min(2, prev * factor));
+    }
+  };
+
+  const calendarNow = dayOf(now);
   for (const date of dates) {
     const today = new Map<string, Bar[]>();
     for (const [sym, bars] of series) {
@@ -3995,19 +4138,45 @@ export function runLeagueReplay(args: LeagueReplayArgs): LeagueReplayResult {
       if (todays.length) today.set(sym, todays);
     }
     if (!today.size) continue;
-    const dayComplete =
-      date !== dayOf(now) ||
-      now >= Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) + (9 * 60 + 45) * 60_000 ||
-      minutesOf(now) >= SESSION_END_MIN;
     const ctx = makeDayCtx(date, series, today);
     contexts.push(ctx);
+
+    // Published closed sessions are frozen. A full replay used to rebuild the
+    // last 15 sessions from fresh books, so an old day's marked-to-market
+    // swing/trend P&L changed every night. Keep the existing closed day and
+    // only seed the next session from its book state.
+    const prevDay = previousByDate.get(date);
+    if (prevDay && isFrozenPublishedDay(prevDay, date, calendarNow)) {
+      for (const a of AGENTS) {
+        const prevAgent = prevDay.agents.find((x) => x.id === a.id);
+        bookStates.set(a.id, seedBooks(a, prevAgent));
+      }
+      bumpBrainWeights(prevDay.agents);
+      continue;
+    }
+
+    const dayComplete =
+      date !== calendarNow ||
+      now >= Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) + (9 * 60 + 45) * 60_000 ||
+      minutesOf(now) >= SESSION_END_MIN;
     const leagueUses = new Map<string, number>();
     const league = makeLeagueRuntime();
     const useAvoid = liveOnly || date === dates[dates.length - 1];
 
     const history = brainLog.metrics.filter((m) => m.date < date).sort((a, b) => (a.date < b.date ? -1 : 1));
-    const priorPnl = days.length ? days[days.length - 1].totalPnl : history[history.length - 1]?.pnl ?? 0;
-    const prior2Pnl = days.length > 1 ? days[days.length - 2].totalPnl : history[history.length - 2]?.pnl ?? 0;
+    const archivedBefore = [...(previous?.days ?? [])]
+      .filter((d) => d.date < date)
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
+    const priorPnl = days.length
+      ? days[days.length - 1].totalPnl
+      : archivedBefore.at(-1)
+        ? dayIntradayTotal(archivedBefore.at(-1)!)
+        : history.at(-1)?.pnl ?? 0;
+    const prior2Pnl = days.length > 1
+      ? days[days.length - 2].totalPnl
+      : archivedBefore.at(-2)
+        ? dayIntradayTotal(archivedBefore.at(-2)!)
+        : history.at(-2)?.pnl ?? 0;
     const consecutive = priorPnl < 0 && prior2Pnl < 0;
     const riskMode: 'normal' | 'defensive' | 'cooloff' =
       consecutive ? 'cooloff' : priorPnl < 0 ? 'defensive' : 'normal';
@@ -4022,7 +4191,7 @@ export function runLeagueReplay(args: LeagueReplayArgs): LeagueReplayResult {
       riskMode === 'normal'
         ? ''
         : `Benched by ${riskMode} risk mode — prior session ${inr(priorPnl)}${consecutive ? ` and ${inr(prior2Pnl)}` : ''}.`;
-    const patternLive = liveOnly && date === dayOf(now);
+    const patternLive = liveOnly && date === calendarNow;
     const agents = replayOrder.map((a) => {
       const isPattern = a.family === 'pattern';
       const allowEntries = allowed.has(a.id) && (!isPattern || patternLive);
@@ -4042,27 +4211,18 @@ export function runLeagueReplay(args: LeagueReplayArgs): LeagueReplayResult {
       });
     });
     agents.sort((a, b) => a.num - b.num);
-
-    for (const [agentId, method] of Object.entries(AGENT_METHOD)) {
-      const a = agents.find((x) => x.id === agentId);
-      if (!a) continue;
-      const exits = a.trades.filter((t) => t.exitClass !== 'entry');
-      if (!exits.length) continue;
-      const realizedToday = exits.reduce((s, t) => s + t.pnl, 0);
-      const expectancy = realizedToday / exits.length;
-      const factor = Math.max(0.6, Math.min(1.2, 0.8 + expectancy / 250));
-      const prev = rt.weights[method] ?? 1;
-      rt.weights[method] = Math.max(0.25, Math.min(2, prev * factor));
-    }
+    bumpBrainWeights(agents);
 
     const totalPnl = r2(agents.reduce((s, a) => s + a.dayPnl, 0));
+    const longTermPnl = r2(agents.reduce((s, a) => s + (a.longTerm?.dayPnl ?? 0), 0));
     const first = [...today.values()].find((b) => b.length)![0];
     days.push({
       date,
       weekday: first ? weekdayOf(first.ts) : '',
-      status: date === dayOf(now) && !dayComplete ? 'open' : 'closed',
+      status: date === calendarNow && !dayComplete ? 'open' : 'closed',
       bars: [...today.values()].reduce((s, b) => s + b.length, 0),
       totalPnl,
+      longTermPnl,
       riskMode,
       agents,
       repeats: league.repeats,
