@@ -51,7 +51,7 @@ export default function BasisToggle() {
       </div>
       {isOverride ? (
         <p className="basis-notice basis-notice-warn" role="status">
-          You are viewing <b>{LABEL[view]}</b> accounts. According to our analysis, {policy.group}
+          You are viewing <b>{LABEL[view]}</b> accounts. According to our analysis, {policy.group}{' '}
           are read on <b>{defaultLabel}</b> accounts: {policy.reason}
         </p>
       ) : fallbackUsed ? (
