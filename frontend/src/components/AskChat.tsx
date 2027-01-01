@@ -236,6 +236,7 @@ export default function AskChat() {
   const symbol = symbolFromPath(location.pathname);
   const titleId = useId();
   const [open, setOpen] = useState(false);
+  const [launcherSlot, setLauncherSlot] = useState<HTMLElement | null>(null);
   const [msgs, setMsgs] = useState<AskMessage[]>(loadStored);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -307,6 +308,10 @@ export default function AskChat() {
   }, [msgs, busy, open]);
 
   useEffect(() => {
+    setLauncherSlot(document.querySelector<HTMLElement>('.topbar-ask-slot'));
+  }, []);
+
+  useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
 
@@ -375,22 +380,25 @@ export default function AskChat() {
     setInput('');
   }
 
+  const launcher = (
+    <button
+      ref={fabRef}
+      type="button"
+      className="ask-fab"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={open ? 'Close Ask TradeAlgo' : 'Open Ask TradeAlgo'}
+      title="Ask TradeAlgo"
+      onClick={() => (open ? close(true) : setOpen(true))}
+    >
+      {open ? CLOSE_ICON : FAB_ICON}
+      <span>Ask</span>
+    </button>
+  );
+
   return (
     <>
-      <button
-        ref={fabRef}
-        type="button"
-        className="ask-fab"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label="Open Ask TradeAlgo"
-        title="Ask TradeAlgo"
-        hidden={open}
-        onClick={() => setOpen(true)}
-      >
-        {FAB_ICON}
-        <span>Ask</span>
-      </button>
+      {launcherSlot ? createPortal(launcher, launcherSlot) : launcher}
       {open &&
         createPortal(
           <div className="ask-panel" ref={panelRef} role="dialog" aria-labelledby={titleId}>

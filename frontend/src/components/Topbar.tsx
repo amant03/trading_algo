@@ -380,6 +380,7 @@ export default function Topbar() {
         </nav>
         {!home && <StockSearch />}
         <div className="topbar-right">
+          <div className="topbar-ask-slot" />
           <ProfileMenu />
         </div>
       </header>
