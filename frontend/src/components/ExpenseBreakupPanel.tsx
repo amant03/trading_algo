@@ -3,6 +3,7 @@ import type { StockAnalysis } from '../types';
 import { overviewModel } from '../lib/overviewModel';
 import { buildExpenseStory, profitBridgeContext } from '../lib/costStory';
 import { useStockCostProfile } from '../lib/useStockCostProfile';
+import { useBasis } from '../lib/basisContext';
 
 const LINE_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--muted)', 'var(--dim)'];
 const PROFIT_COLOR = 'var(--up)';
@@ -19,8 +20,10 @@ export default function ExpenseBreakupPanel({
   symbol: string;
   analysis: StockAnalysis | null | undefined;
 }) {
+  const basis = useBasis();
+  const basisView = basis.resolution.available.length > 0 ? basis.view : (analysis?.financials?.defaultView ?? 'consolidated');
   const profile = useStockCostProfile(symbol);
-  const model = useMemo(() => overviewModel(analysis), [analysis]);
+  const model = useMemo(() => overviewModel(analysis, basisView), [analysis, basisView]);
   const context = useMemo(() => profitBridgeContext(model?.flow), [model]);
   const latest = model?.years[model.years.length - 1];
   const costLink = profile.links.find((link) => link.role === 'cost' || link.role === 'input') ?? null;

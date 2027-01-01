@@ -329,10 +329,13 @@ export function buildEarningsImpact(
 }
 
 /** Annual reported operating margin series from the Screener statements. */
-export function marginHistory(analysis: StockAnalysis | null | undefined): { label: string; opm: number }[] {
+export function marginHistory(
+  analysis: StockAnalysis | null | undefined,
+  basisView?: 'consolidated' | 'standalone',
+): { label: string; opm: number }[] {
   const f = analysis?.financials;
   if (!f) return [];
-  const view = f.views[f.defaultView];
+  const view = f.views[basisView ?? f.defaultView] ?? f.views[f.defaultView];
   const byYear = view?.derived?.byYear ?? [];
   const out: { label: string; opm: number }[] = [];
   for (const row of byYear) {

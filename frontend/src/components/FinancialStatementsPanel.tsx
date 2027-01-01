@@ -8,6 +8,7 @@ import {
   type StatementsEntry,
   type StatementsView,
 } from '../lib/statements';
+import { useBasis } from '../lib/basisContext';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -134,6 +135,8 @@ export default function FinancialStatementsPanel({
   symbol: string;
   analysis?: StockAnalysis | null;
 }) {
+  const basis = useBasis();
+  const basisActive = basis.resolution.available.length > 0;
   const [artifact, setArtifact] = useState<StatementsEntry | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [viewKey, setViewKey] = useState<ConsolidationView>('consolidated');
@@ -169,7 +172,12 @@ export default function FinancialStatementsPanel({
     if (views.length && !views.includes(viewKey)) setViewKey(entry.defaultView);
   }, [entry, views, viewKey]);
 
-  const activeView = views.includes(viewKey) ? viewKey : entry?.defaultView ?? 'consolidated';
+  const activeView =
+    basisActive && views.includes(basis.view)
+      ? basis.view
+      : views.includes(viewKey)
+        ? viewKey
+        : entry?.defaultView ?? 'consolidated';
   const view = statementsViewFor(entry, activeView);
   const hasAny = Boolean(view?.pl?.rows?.length || view?.cf?.rows?.length || view?.quarters?.rows?.length);
 
@@ -197,7 +205,7 @@ export default function FinancialStatementsPanel({
                 role="tab"
                 aria-selected={key === activeView}
                 className={key === activeView ? 'active' : ''}
-                onClick={() => setViewKey(key)}
+                onClick={() => (basisActive ? basis.setView(key) : setViewKey(key))}
               >
                 {key === 'consolidated' ? 'Consolidated' : 'Standalone'}
               </button>

@@ -86,7 +86,7 @@ export default function OverviewScores({
   const shortTerm = scoreReadout(breakdown.technical);
   const longTerm = scoreReadout(breakdown.fundamental);
   const graham = grahamNumberFrom(analysis.metrics);
-  const financialView = analysis.financials?.views?.[analysis.financials.defaultView];
+  const financialView = analysis.financials?.views?.[basisView] ?? analysis.financials?.views?.[analysis.financials.defaultView];
   const rawNetMargin =
     typeof analysis.metrics?.netMargin === 'number' && Number.isFinite(analysis.metrics.netMargin)
       ? analysis.metrics.netMargin
