@@ -290,21 +290,23 @@ const followUp = await ask({
   ],
 });
 assert.equal(followUp.status, 200);
-assert.ok(aiPrompts[0]?.includes('Lupin Limited'), 'follow-up carries the prior company forward');
-assert.ok(aiPrompts[0]?.includes('SUNPHARMA'), 'follow-up carries peer names');
+assert.equal(followUp.json.via, 'site data');
+assert.ok(followUp.json.answer.includes('Lupin Limited (LUPIN) — peers on file'), 'follow-up carries the prior company forward');
+assert.ok(followUp.json.answer.includes('SUNPHARMA'), 'follow-up lists the prior company peers');
+assert.equal(aiPrompts.length, 0, 'focused peer answer does not need the model');
 
-// 4. Concept questions are grounded in the Learn index and fall back to its excerpt.
+// 4. Beginner concepts are answered deterministically without touching the company artifact or model.
 aiMode = 'fail';
 urls.length = 0;
 aiPrompts.length = 0;
 const concept = await ask({ messages: [{ role: 'user', content: 'Explain RSI simply' }] });
 assert.equal(concept.status, 200);
 assert.equal(concept.json.via, 'site data');
-assert.ok(concept.json.answer.includes('RSI compares recent up closes'), 'Learn excerpt answers the concept');
+assert.ok(concept.json.answer.includes('RSI compares recent up closes'), 'concept answer explains RSI');
 assert.equal(concept.json.sources[0].path, '/learn/charts/rsi', 'the Learn chapter is the first source');
 assert.ok(concept.json.answer.includes('[RSI without the superstition](/learn/charts/rsi)'), 'answer links to the Learn chapter');
 assert.ok(!urls.some((u) => u.endsWith('/analysis.json')), 'concept question skips the company artifact');
-assert.ok(aiPrompts[0]?.includes('LEARN EXCERPTS') && aiPrompts[0]?.includes('RSI compares recent up closes'), 'Learn excerpts are sent to the model');
+assert.equal(aiPrompts.length, 0, 'concept answer does not depend on the free model');
 
 // 5. Market questions use the live tape and cite the Insights page. The score
 // must match the Insights mood formula, not a stale snapshot or model guess.

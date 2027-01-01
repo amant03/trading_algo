@@ -5573,6 +5573,841 @@ export function chatLearnLinks(text: string): ChatSource[] {
   return out;
 }
 
+export interface ChatConceptAnswer {
+  answer: string;
+  links: ChatSource[];
+}
+
+/**
+ * Curated plain-language answers to the basic questions beginners actually
+ * ask. Each pattern is anchored to a definition-style question, so a company
+ * or live-data question ("What is the ROE of Infosys?") never lands here.
+ */
+const CHAT_CONCEPTS: { match: RegExp; answer: string; links: ChatSource[] }[] = [
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?stock market\??$/i,
+    answer: 'The stock market is a regulated marketplace where investors buy and sell shares of listed companies. In India, the main exchanges are the NSE and BSE, and SEBI regulates them. Companies raise money in the primary market through an IPO; after listing, investors trade those shares with each other in the secondary market.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?(?:stock|share|equity share)\??$/i,
+    answer: 'A share (or stock) is part-ownership of a company. As a shareholder you have a residual claim on the company\'s profits and assets, can receive dividends if declared, and usually get voting rights. Share prices can rise or fall, so your investment is at risk.',
+    links: [{ label: 'A share is a claim on what is left', path: '/learn/business/a-share-is-a-claim' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|explain|define)\s+(?:the\s+)?difference between nse and bse\??$/i,
+    answer: 'NSE (National Stock Exchange) is India\'s largest exchange by trading volume and its benchmark index is the Nifty 50. BSE (Bombay Stock Exchange) is Asia\'s oldest exchange and its benchmark is the Sensex. Both are SEBI-regulated, most large companies list on both, and prices stay close because of arbitrage; your broker routes orders to the exchange automatically.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|explain|define)\s+(?:the\s+)?nifty(?:\s*50)?\??$/i,
+    answer: 'Nifty 50 is the National Stock Exchange (NSE)\'s benchmark index of 50 large, liquid Indian companies across sectors. It is a free-float market-cap weighted index and is used as a scorecard for the Indian market. You cannot buy the index directly, but you can invest through Nifty 50 index funds or ETFs.',
+    links: [{ label: 'Read the mood without worshipping it', path: '/learn/terminal/insights' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|explain|define)\s+(?:the\s+)?sensex\??$/i,
+    answer: 'Sensex is the Bombay Stock Exchange (BSE)\'s benchmark index of 30 large, well-established Indian companies. It is a free-float market-cap weighted index and is one of India\'s oldest market barometers. You can invest in it through Sensex index funds or ETFs.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+sebi\??$/i,
+    answer: 'SEBI is the Securities and Exchange Board of India, the statutory regulator of Indian securities markets. It protects investors, regulates stock exchanges, brokers, mutual funds and intermediaries, and enforces disclosure and fair-market rules.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?demat account\??$/i,
+    answer: 'A demat account holds your shares and other securities in electronic form, like a locker for investments. It is maintained by a Depository Participant (DP) connected to NSDL or CDSL. Delivery-based share purchases in India need a demat account, and a linked trading account is used to place orders.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?trading account\??$/i,
+    answer: 'A trading account is opened with a SEBI-registered stock broker to place buy and sell orders on the NSE or BSE. It is linked to your bank account for funds and to your demat account for share delivery. The demat account holds the shares; the trading account executes the trades.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^do i need (?:a )?demat account (?:to buy|for buying) shares\??$/i,
+    answer: 'Yes. Delivery-based buying and selling of shares in India requires a demat account because shares are held electronically with NSDL or CDSL. You also need a linked trading account with a SEBI-registered broker to place the order. A demat account is not mandatory for regular mutual fund folios, though ETFs and demat-form mutual funds need one.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^how (?:do|can) i start investing in (?:stocks|the stock market|shares)\??$/i,
+    answer: 'Open a demat and trading account with a SEBI-registered broker and complete KYC with PAN, Aadhaar and bank details. Before buying, build an emergency fund and clear high-cost debt, decide your goal and horizon, and start small with diversified funds or a few well-researched large-cap stocks. Avoid tips and leverage, and remember equity can fall in the short term.',
+    links: [{ label: 'Money you can lose, in the right order', path: '/learn/money/money-you-can-lose' }, { label: 'Final checklist: before investing', path: '/learn/money/checklist' }],
+  },
+  {
+    match: /^how much money (?:do i need|is needed|should i have) to (?:start|begin) investing\??$/i,
+    answer: 'There is no fixed regulatory minimum. You can buy a single share of many companies for a few hundred rupees, or start a mutual fund SIP with as little as ₹100–₹500 per month depending on the scheme. What matters more is that the money is surplus, you have an emergency fund, and you invest consistently for the long term.',
+    links: [{ label: 'Money you can lose, in the right order', path: '/learn/money/money-you-can-lose' }],
+  },
+  {
+    match: /^what(?:'s| is) the difference between investing and trading\??$/i,
+    answer: 'Investing means buying ownership in a business or fund and holding for the long-term, relying on earnings growth, cash flows and compounding. Trading means buying and selling over short-term periods to profit from price moves, which needs active monitoring and has higher costs and risk. Many beginners mix the two and turn a losing trade into an accidental long-term investment.',
+    links: [{ label: 'Futures vs shares: same price, different animal', path: '/learn/futures/futures-vs-shares' }],
+  },
+  {
+    match: /^what are the (?:indian stock market )?trading hours(?: of the indian stock market)?\??$/i,
+    answer: 'The NSE and BSE equity cash market normally trades from 9:15 AM to 3:30 PM IST, Monday to Friday, excluding exchange holidays. The pre-open session runs from about 9:00 AM to 9:08 AM. Orders placed after 3:30 PM are queued as after-market orders for the next session.',
+    links: [{ label: 'A trading session on the exchanges', path: '/learn/market/a-session' }],
+  },
+  {
+    match: /^what(?:'s| is) t\+1 settlement\??$/i,
+    answer: 'T+1 settlement means a trade on day T is settled on the next working day: shares and funds are exchanged one working day after the trade. T is trade day and T+1 is the settlement day. Indian equity cash markets moved to a T+1 cycle, which reduces the time between trade and final settlement.',
+    links: [{ label: 'Settlement and ownership', path: '/learn/market/settlement-and-ownership' }],
+  },
+  {
+    match: /^can i trade after (?:the )?market hours\??$/i,
+    answer: 'No normal continuous trading happens after 3:30 PM IST. You can place an after-market order (AMO), which your broker sends to the exchange when the next session opens; it may fill at the next day\'s opening price. The order is not executed at that night\'s closing price.',
+    links: [{ label: 'A trading session on the exchanges', path: '/learn/market/a-session' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?stock exchange\??$/i,
+    answer: 'A stock exchange is a SEBI-regulated marketplace where buy and sell orders for listed securities are matched electronically. India\'s main exchanges are the NSE and BSE. The exchange matches trades; your broker routes your order, the clearing corporation settles it, and the depository records ownership.',
+    links: [{ label: 'Exchanges, brokers and depositories', path: '/learn/market/exchanges-and-brokers' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?market order\??$/i,
+    answer: 'A market order is an instruction to buy or sell immediately at the best available price. It prioritises execution over price, so the fill can be slightly different from the last traded price, especially in illiquid stocks. Use a limit order when controlling price matters more than certainty of execution.',
+    links: [{ label: 'Order types: market, limit, stop and validity', path: '/learn/market/order-types' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?limit order\??$/i,
+    answer: 'A limit order tells the broker to buy or sell only at your specified price or better: a buy limit executes at or below your price, and a sell limit at or above it. It may not execute if the market never reaches your price. It controls price but not certainty of execution.',
+    links: [{ label: 'Order types: market, limit, stop and validity', path: '/learn/market/order-types' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?stop[- ]loss order\??$/i,
+    answer: 'A stop-loss order (SL) waits for a trigger price and then sends a buy or sell order to exit a position and limit further loss. A stop-loss market (SL-M) order becomes a market order at the trigger, while a stop-loss limit order sets a limit price and may not fill in a gap. A stop is an instruction to attempt an exit, not a guaranteed floor price.',
+    links: [{ label: 'A stop is an instruction, not a floor', path: '/learn/risk/stops' }, { label: 'Order types: market, limit, stop and validity', path: '/learn/market/order-types' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+intraday trading\??$/i,
+    answer: 'Intraday trading means buying and selling the same stock within the same trading day, with the position squared off before the market closes. Brokers offer intraday product types such as MIS with leverage. It is short-term, volatile and leveraged, so beginners should master cash-market delivery investing first.',
+    links: [{ label: 'Futures vs shares: same price, different animal', path: '/learn/futures/futures-vs-shares' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+delivery trading\??$/i,
+    answer: 'Delivery trading means buying shares and taking them into your demat account (CNC product type), so you own them and can hold as long as you like. There is no same-day square-off; you pay the full value and your risk is limited to the price move in the shares you own.',
+    links: [{ label: 'Settlement and ownership', path: '/learn/market/settlement-and-ownership' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?contract note\??$/i,
+    answer: 'A contract note is the broker\'s legal confirmation of a trade, showing the security, quantity, price, order time, brokerage, statutory charges such as STT and GST, and the net settlement obligation. Check it against your order and keep it for tax and reconciliation.',
+    links: [{ label: 'Charges and costs: read the contract note', path: '/learn/money/charges-and-costs' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+stt\??$/i,
+    answer: 'STT is Securities Transaction Tax, a tax levied by the government on specified securities transactions such as buying and selling listed equity shares and equity derivatives. It is collected through your broker and appears in the contract note; rates differ by segment.',
+    links: [{ label: 'Charges and costs: read the contract note', path: '/learn/money/charges-and-costs' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+brokerage\??$/i,
+    answer: 'Brokerage is the fee your stock broker charges for executing trades, usually a flat fee per order or a percentage, and often zero for delivery trades at discount brokers. It is only one cost: STT, exchange and SEBI charges, stamp duty, GST and DP charges also apply.',
+    links: [{ label: 'Charges and costs: read the contract note', path: '/learn/money/charges-and-costs' }],
+  },
+  {
+    match: /^(?:what are|what(?:'s| is)|explain|define)\s+stcg and ltcg\??$/i,
+    answer: 'STCG is short-term capital gain and LTCG is long-term capital gain. For listed equity shares and equity-oriented mutual funds, a holding period of up to 12 months is short-term and more than 12 months is long-term. Under current Indian rules (post July 2024), STCG is taxed at 20% and LTCG at 12.5% above the ₹1.25 lakh annual exemption, plus surcharge and cess; verify current law or ask a tax adviser.',
+    links: [{ label: 'Tax shape: buckets, holding periods, losses', path: '/learn/money/tax-shape' }],
+  },
+  {
+    match: /^how (?:are|is) (?:long[- ]term capital gains|ltcg) taxed on shares\??$/i,
+    answer: 'For listed equity shares and equity-oriented mutual funds held for more than 12 months, LTCG is taxed at 12.5% on gains above ₹1.25 lakh per financial year under the current post-July-2024 rules. Surcharge and cess may apply, and the rules can change, so confirm with your tax adviser.',
+    links: [{ label: 'Tax shape: buckets, holding periods, losses', path: '/learn/money/tax-shape' }],
+  },
+  {
+    match: /^how (?:are|is) dividends taxed in india\??$/i,
+    answer: 'Since April 2020, dividends from Indian companies are taxable in the shareholder\'s hands at their income-tax slab rate. The company may deduct TDS if dividends from it exceed ₹5,000 in a financial year, and the dividend must be reported in your income-tax return. Form 15G/15H may apply if your income is below the taxable limit.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^what(?:'s| is) tds on dividends\??$/i,
+    answer: 'A company must deduct TDS at 10% on dividends paid to a resident individual if the total dividend from that company exceeds ₹5,000 in a financial year. TDS is a prepaid tax credit, not an extra tax; you claim it while filing your return. Form 15G/15H can avoid TDS if you have no taxable income.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?stock split\??$/i,
+    answer: 'A stock split divides each existing share into more shares and lowers the face value proportionally. For example, a 1:2 split turns one ₹10 share into two ₹5 shares, and the market price adjusts roughly in half. The company\'s value and your total holding value do not change just because of the split.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?bonus issue\??$/i,
+    answer: 'A bonus issue gives existing shareholders free additional shares from the company\'s reserves, in a fixed ratio such as 1:1. It increases the number of shares and reduces reserves; the share price adjusts proportionally, so total value does not rise just because of the bonus. No cash is paid by the shareholder.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?rights issue\??$/i,
+    answer: 'A rights issue offers existing shareholders the right to buy new shares in proportion to their holding, usually at a discount to the market price. You can subscribe, renounce or ignore the entitlement; if you do not subscribe, your ownership percentage can be diluted.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?buyback\??$/i,
+    answer: 'A buyback is when a company repurchases its own shares from existing shareholders, either through a tender offer or the open market. It returns cash to shareholders and reduces the number of shares outstanding; it can support earnings per share but also signals that the company may lack better growth opportunities. Tax treatment differs from dividends.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?(?:ex[- ]dividend date|ex[- ]date)\??$/i,
+    answer: 'The ex-dividend date is the first trading day on which a buyer does not get the upcoming dividend. To be eligible you must buy on or before the day before the ex-date; shares bought on or after it trade without the dividend. The record date is used by the company to fix the list of eligible shareholders.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?record date\??$/i,
+    answer: 'A record date is the date a company uses to determine which shareholders are entitled to a corporate action such as a dividend, bonus issue, split or rights issue. You need the shares settled in your demat account by that date; exchanges announce the ex-date and record date together.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?(?:qip|qualified institutional placement)\??$/i,
+    answer: 'A QIP (Qualified Institutional Placement) is a way for a listed company to raise money by issuing new shares to qualified institutional buyers such as mutual funds, insurers and foreign institutional investors. It is faster than a public issue but increases the share count and can dilute existing shareholders.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?(?:ofs|offer for sale)\??$/i,
+    answer: 'An OFS (Offer for Sale) is an exchange mechanism where a promoter or large shareholder sells existing shares to the public, usually through a floor-price window. The company does not receive the money; the selling shareholder does, and the total number of listed shares stays the same.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?(?:stock buyback vs dividend|buyback vs dividend)\??$/i,
+    answer: 'Both a buyback and a dividend return cash to shareholders, but differently. A dividend pays cash per share and is taxed in your hands at your slab rate. A buyback repurchases shares, reducing the outstanding share count and typically supporting EPS; the tax treatment is different and can change with the budget. Companies choose based on cash needs, valuation and shareholder tax considerations.',
+    links: [{ label: 'Corporate actions: dividends, splits, bonus and more', path: '/learn/market/corporate-actions' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?market capitali[sz]ation\??$/i,
+    answer: 'Market capitalisation is the total market value of a company\'s shares: current share price multiplied by the total number of outstanding shares. It is used to classify companies as large, mid or small cap and changes every day with the share price.',
+    links: [{ label: 'A share is a claim on what is left', path: '/learn/business/a-share-is-a-claim' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?large[- ]cap stock\??$/i,
+    answer: 'A large-cap stock is a company with a large market capitalisation, typically among the top 100 listed Indian companies by market cap. These are usually established businesses with more stable cash flows and liquidity, although they can still fall in a downturn and grow more slowly than smaller companies.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?mid[- ]cap stock\??$/i,
+    answer: 'A mid-cap stock is a company in the middle of the market-cap range, broadly the 101st to 250th largest listed Indian companies. Mid-caps can offer higher growth than large caps but usually come with more volatility, lower liquidity and higher business risk.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?small[- ]cap stock\??$/i,
+    answer: 'A small-cap stock is a company below the top 250 listed Indian companies by market capitalisation. Small-caps can offer high growth but carry higher risk: thinner liquidity, more volatile prices, weaker disclosure and greater chance of business failure. Position size should be smaller and research deeper.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?blue[- ]?chip stock\??$/i,
+    answer: 'A blue-chip stock is a large, well-established, financially strong company with a long operating record, reputable management and usually good liquidity. Blue chips are generally more stable than small-caps, but they are not risk-free and can be expensive or slow-growing.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?penny stock\??$/i,
+    answer: 'A penny stock is a very low-priced share of a small, thinly traded or poorly disclosed company, often quoted in paise or a few rupees. A low price does not make it cheap: penny stocks are highly speculative, can be manipulated and may be hard to sell.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?bull market\??$/i,
+    answer: 'A bull market is a sustained period of rising share prices and optimistic investor sentiment, usually defined as a rise of 20% or more from recent lows. Earnings growth, liquidity and confidence often support it, but bull markets do not last forever and valuations can become stretched.',
+    links: [{ label: 'Why prices move', path: '/learn/market/why-prices-move' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?bear market\??$/i,
+    answer: 'A bear market is a sustained period of falling share prices and pessimistic sentiment, commonly defined as a decline of 20% or more from recent highs. Earnings downgrades, tight liquidity, recession fears or shocks can cause it. Bear markets are part of equity cycles and can create long-term opportunities for patient investors.',
+    links: [{ label: 'Why prices move', path: '/learn/market/why-prices-move' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?market correction\??$/i,
+    answer: 'A market correction is a decline of about 10% or more from a recent peak in an index or stock. It is a normal part of equity markets and is smaller than a bear market (usually 20%+). Corrections can reset valuations and test your risk tolerance and position sizing.',
+    links: [{ label: 'Drawdown: the hole is deeper on the way back', path: '/learn/risk/drawdown' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?circuit limit\??$/i,
+    answer: 'A circuit limit is the maximum percentage a stock or index is allowed to move in a trading session, set by the exchange as an upper and lower price band (for example 5%, 10% or 20%). It is a circuit breaker to limit extreme moves; when the band is hit, trading may be restricted or halted.',
+    links: [{ label: 'A stop is an instruction, not a floor', path: '/learn/risk/stops' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:an?\s+)?upper circuit\??$/i,
+    answer: 'An upper circuit is when a stock rises to the maximum permitted price for the day and buyers queue up with few sellers willing to sell. Trading may be restricted at that band. Hitting an upper circuit is not automatically bullish; it often reflects a sudden news-driven supply-demand mismatch and can reverse.',
+    links: [{ label: 'A stop is an instruction, not a floor', path: '/learn/risk/stops' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+sector rotation\??$/i,
+    answer: 'Sector rotation is the movement of money and leadership from one sector to another as the economic cycle, earnings and investor preferences change. Falling-rate or defensive phases may favour different sectors than a growth or commodity upcycle. It helps diversification and timing context, but chasing last month\'s leading sector is risky.',
+    links: [{ label: 'Read the mood without worshipping it', path: '/learn/terminal/insights' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:fii and dii|foreign institutional investors? and domestic institutional investors?)\??$/i,
+    answer: 'FIIs (Foreign Institutional Investors, now largely registered as FPIs) are foreign funds, hedge funds and institutions investing in Indian markets. DIIs are domestic institutional investors such as Indian mutual funds, insurers, banks and pension funds. Their net buying and selling affect liquidity and sentiment, but one day\'s flow is not a reliable prediction.',
+    links: [{ label: 'Read the mood without worshipping it', path: '/learn/terminal/insights' }],
+  },
+  {
+    match: /^what does fii buying mean\??$/i,
+    answer: 'FII buying means foreign institutional investors were net buyers of Indian equities during a period: their purchases exceeded their sales. It can support prices, liquidity and sentiment, but FII flows are volatile and should be read alongside valuations, earnings and domestic flows, not as a standalone buy signal.',
+    links: [{ label: 'Read the mood without worshipping it', path: '/learn/terminal/insights' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+market breadth\??$/i,
+    answer: 'Market breadth measures participation: how many stocks are advancing versus declining. If 1,500 stocks rise and 1,000 fall, breadth is positive even if the index is flat. Broad breadth confirms a rally; a rising index driven by a few heavyweights on weak breadth is narrower and more fragile.',
+    links: [{ label: 'Read the mood without worshipping it', path: '/learn/terminal/insights' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+volatility\??$/i,
+    answer: 'Volatility is how much an asset\'s price fluctuates over time, usually measured by the standard deviation of returns. High volatility means larger swings in both directions and more uncertainty over short periods. India VIX is a common gauge of expected Nifty volatility.',
+    links: [{ label: 'Volatility: realised movement vs the price of fear', path: '/learn/options/volatility-and-iv' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+beta(?: in stocks)?\??$/i,
+    answer: 'Beta measures how sensitive a stock is to moves in the broader market. A beta of 1 means it has historically moved roughly with the market, above 1 means more volatile (amplifies market moves), and below 1 means less volatile. Beta does not measure business quality or total risk.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+liquidity(?: in the stock market)?\??$/i,
+    answer: 'Liquidity is how easily you can buy or sell a stock without moving its price much. High-volume stocks with tight bid-ask spreads are liquid; illiquid stocks have wide spreads and a large order can cause slippage, making it harder to exit in a hurry.',
+    links: [{ label: 'The order book, spread and depth', path: '/learn/market/the-order-book' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+fundamental analysis\??$/i,
+    answer: 'Fundamental analysis studies the business behind the stock: revenue and profit growth, margins, return on equity and capital, debt, cash flows, management quality, competitive advantages, peers and valuation. The goal is to estimate what the business is worth and whether the current price offers a margin of safety.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+technical analysis\??$/i,
+    answer: 'Technical analysis studies price charts, volume, trends, support and resistance, candlestick patterns and indicators such as RSI and MACD to gauge supply and demand and possible short-term direction. It describes probabilities and risk levels, not certainties, and is mostly used for timing rather than deciding what a business is worth.',
+    links: [{ label: 'Trend, support and resistance and zones', path: '/learn/charts/trend-and-levels' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+eps\??$/i,
+    answer: 'EPS (Earnings Per Share) is the company\'s net profit divided by the number of outstanding shares. It shows how much profit was earned per share; a rising EPS over several years usually indicates growing profitability, but buybacks or accounting changes can also affect it.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?p\/e(?: ratio)?\??$/i,
+    answer: 'The P/E (price-to-earnings) ratio is the share price divided by earnings per share (or market cap divided by net profit). It shows how many rupees investors are paying for each rupee of annual earnings. A high P/E implies high growth expectations, while a low P/E can mean value or a troubled business; always compare with peers, history and growth.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is) a good p\/e ratio\??|how (?:do i|to) know if a p\/e ratio is good\??)$/i,
+    answer: 'There is no universal good P/E number. Compare a company\'s P/E with its own 5–10 year history, close peers in the same industry and its earnings growth. A low P/E can be cheap or a value trap if earnings are falling or debt is high; a high P/E can be justified by durable high growth. Loss-making companies have no meaningful P/E.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }, { label: 'Peers: compare like with like, or not at all', path: '/learn/business/peers' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?p\/b(?: ratio)?\??$/i,
+    answer: 'The P/B (price-to-book) ratio is the share price divided by book value per share. It compares what the market is paying with the company\'s net worth on the balance sheet. P/B is especially useful for banks and asset-heavy businesses; a high P/B can reflect high returns on equity, while below 1 can signal undervaluation or poor asset quality.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?peg(?: ratio)?\??$/i,
+    answer: 'The PEG ratio divides the P/E ratio by the expected or historical earnings growth rate. It tries to answer whether a high P/E is justified by growth: a PEG around or below 1 is often considered reasonable, while above 2 suggests high expectations. It is only a rough screen because growth estimates are uncertain.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:roe|return on equity)\??$/i,
+    answer: 'ROE (Return on Equity) is net profit divided by shareholders\' equity, expressed as a percentage. It measures how efficiently the company earns profit on shareholders\' money; a consistently high ROE (for example 15%+) is generally good, but check whether it is driven by heavy debt or a shrinking equity base. DuPont analysis splits ROE into margin, asset turnover and leverage.',
+    links: [{ label: 'Quality, growth and leverage: ROE, ROCE, ROA', path: '/learn/business/quality-growth-leverage' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:roce|return on capital employed)\??$/i,
+    answer: 'ROCE (Return on Capital Employed) is earnings before interest and tax (EBIT) divided by capital employed (roughly equity plus debt), expressed as a percentage. It measures how efficiently all capital — shareholders\' and borrowed — is used. It is often more comparable than ROE across companies with different debt levels; 15%+ is a common quality yardstick, depending on the sector.',
+    links: [{ label: 'Quality, growth and leverage: ROE, ROCE, ROA', path: '/learn/business/quality-growth-leverage' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:roa|return on assets)\??$/i,
+    answer: 'ROA (Return on Assets) is net profit divided by total assets, expressed as a percentage. It shows how much profit the company generates from all the assets it controls, regardless of how those assets are financed. Compare ROA within the same industry because asset intensity varies widely.',
+    links: [{ label: 'Quality, growth and leverage: ROE, ROCE, ROA', path: '/learn/business/quality-growth-leverage' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?debt[- ]to[- ]equity(?: ratio)?\??$/i,
+    answer: 'Debt-to-equity is total debt divided by shareholders\' equity. It measures leverage: how much the company relies on borrowed money versus owners\' capital. Higher D/E means more fixed interest obligations and risk in a downturn; what is acceptable depends on the sector (banks and NBFCs are structurally leveraged, while many manufacturers should stay low).',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?interest coverage ratio\??$/i,
+    answer: 'The interest coverage ratio is EBIT (operating profit before interest and tax) divided by interest expense. It shows how many times the company\'s operating earnings cover its interest bill. Higher is safer; a ratio around 3–4x or more is often comfortable, while below 2x warrants caution, depending on the sector.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?current ratio\??$/i,
+    answer: 'The current ratio is current assets divided by current liabilities. It checks short-term liquidity: whether the company has enough near-term assets to pay obligations due within a year. Around 2x is a common conservative yardstick, but the right level depends on the industry; a very high ratio may also mean idle cash or slow inventory.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?quick ratio\??$/i,
+    answer: 'The quick ratio is (current assets minus inventory) divided by current liabilities. It is a stricter liquidity test because inventory may not be easy to sell quickly. Around 1x or higher is generally comfortable, but compare with peers and the company\'s working-capital cycle.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+operating margin\??$/i,
+    answer: 'Operating margin is operating profit (EBIT) divided by revenue, expressed as a percentage. It shows how much of each rupee of sales remains after operating costs, before interest and tax. Compare it over time and against peers; a rising margin can signal pricing power or cost efficiency.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+net (?:profit )?margin\??$/i,
+    answer: 'Net profit margin is net profit divided by revenue, expressed as a percentage. It shows how much of each rupee of sales turns into final profit after all costs, interest and tax. Compare it with peers and the company\'s own history; low-margin businesses can still earn good returns if asset turnover is high.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+dividend yield\??$/i,
+    answer: 'Dividend yield is the annual dividend per share divided by the current share price, expressed as a percentage. A 3% yield means ₹3 of annual dividend for a ₹100 share. A high yield can be attractive income, but check whether the dividend is sustainable and not just a falling share price or a one-off payout.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+book value\??$/i,
+    answer: 'Book value is a company\'s net worth from its balance sheet: total assets minus total liabilities (and intangible adjustments), divided by the number of shares for book value per share. It is an accounting measure, not market value; asset-light companies can trade far above book value.',
+    links: [{ label: 'Ratio families: five questions, five gauges', path: '/learn/business/ratios' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?balance sheet\??$/i,
+    answer: 'The balance sheet is a snapshot of a company\'s financial position on a date. It lists assets (what the company owns), liabilities (what it owes) and shareholders\' equity, and follows the identity assets = liabilities + equity. Compare it across years to see debt, cash, inventory and net worth.',
+    links: [{ label: 'Three statements, one company', path: '/learn/business/three-statements' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?(?:profit and loss|p&l|income) statement\??$/i,
+    answer: 'The profit and loss (P&L) statement shows a company\'s revenue, expenses and profit over a period such as a quarter or financial year. It starts with sales, subtracts operating costs, depreciation, interest and tax, and ends with net profit. It measures performance over time; the balance sheet is a snapshot at one date.',
+    links: [{ label: 'Three statements, one company', path: '/learn/business/three-statements' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?cash flow statement\??$/i,
+    answer: 'The cash flow statement tracks actual cash moving in and out over a period in three buckets: operating (from customers and payments), investing (capex, acquisitions, investments) and financing (debt, equity, dividends). It reconciles accounting profit with real cash and helps spot profit that is not being collected.',
+    links: [{ label: 'Cash flow: where profit becomes money', path: '/learn/business/cash-flow' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+free cash flow\??$/i,
+    answer: 'Free cash flow (FCF) is operating cash flow minus capital expenditure needed to maintain and grow the business. It is the cash left for debt repayment, dividends, buybacks or reinvestment. Consistently positive FCF is a strong quality sign; reported profit without cash flow is a warning.',
+    links: [{ label: 'Cash flow: where profit becomes money', path: '/learn/business/cash-flow' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+working capital\??$/i,
+    answer: 'Working capital is current assets minus current liabilities. It measures the short-term funds tied up in day-to-day operations such as inventory and receivables, net of payables. A very high working-capital requirement can strain cash flow; negative working capital can be a strength for some business models and a warning for others.',
+    links: [{ label: 'Cash flow: where profit becomes money', path: '/learn/business/cash-flow' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+ebitda\??$/i,
+    answer: 'EBITDA is Earnings Before Interest, Tax, Depreciation and Amortisation. It is a rough proxy for operating cash generation before financing, tax and accounting non-cash charges. It is not the same as cash flow or free cash flow — it ignores working-capital changes and actual capex.',
+    links: [{ label: 'Three statements, one company', path: '/learn/business/three-statements' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+promoter holding\??$/i,
+    answer: 'Promoter holding is the percentage of shares owned by the company\'s founders/promoters. High promoter ownership can mean skin in the game, while a steady fall or very low holding may be a governance watch-out. Look at the trend over quarters, not just one number.',
+    links: [{ label: 'Quality, growth and leverage: ROE, ROCE, ROA', path: '/learn/business/quality-growth-leverage' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+promoter pledge\??$/i,
+    answer: 'Promoter pledge is the percentage of promoter-owned shares pledged as collateral for loans. A high pledge ratio is risky because a fall in the share price can trigger share sales or margin calls, and it may signal cash stress. Check the pledge trend and the reason behind it.',
+    links: [{ label: 'Quality, growth and leverage: ROE, ROCE, ROA', path: '/learn/business/quality-growth-leverage' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+shareholding pattern\??$/i,
+    answer: 'The shareholding pattern is the split of a company\'s shares among promoters, FIIs/FPIs, DIIs, mutual funds and the public, updated quarterly. It helps you see who owns the business and whether institutional or promoter ownership is rising or falling. Compare the trend over several quarters.',
+    links: [{ label: 'Fundamentals without the fairy tales', path: '/learn/terminal/fundamentals' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?(?:concall|earnings call|conference call)\??$/i,
+    answer: 'A concall (earnings call/conference call) is a call after quarterly results where management explains performance and answers analyst questions on growth, margins, demand, capex, risks and guidance. Transcripts and summaries help you judge management\'s tone and whether their promises are being kept.',
+    links: [{ label: 'Anatomy of a stock page, in reading order', path: '/learn/terminal/stock-page' }, { label: 'Evidence: grade the source before the story', path: '/learn/terminal/evidence' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:an?\s+)?annual report\??$/i,
+    answer: 'An annual report is a company\'s yearly disclosure to shareholders, containing audited financial statements, management discussion and analysis (MD&A), notes, auditor\'s report, governance and shareholding details. Read it in a fixed order: auditor opinion, financials, notes on debt/contingencies, management commentary and ownership.',
+    links: [{ label: 'Reading an annual report without drowning', path: '/learn/business/annual-report-reading' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+margin of safety\??$/i,
+    answer: 'Margin of safety is the discount between a company\'s estimated intrinsic/fair value and its current share price. If you estimate fair value at ₹100 and buy at ₹70, the margin of safety is about 30%. It protects you against estimation errors, bad luck and business surprises; it is not a promise that the price will rise.',
+    links: [{ label: 'Value is a range, not a number', path: '/learn/business/value-is-a-range' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?dcf(?: valuation| model)?\??$/i,
+    answer: 'DCF (Discounted Cash Flow) valuation estimates a company\'s value by projecting future free cash flows and discounting them back to present value using a required rate of return. It is sensitive to growth, margin and discount-rate assumptions, so the output is a range, not a precise number.',
+    links: [{ label: 'Value is a range, not a number', path: '/learn/business/value-is-a-range' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+enterprise value\??$/i,
+    answer: 'Enterprise value (EV) is the total value of the operating business: market capitalisation plus debt (and minority/preference capital) minus cash and equivalents. It is roughly what an acquirer would pay for the whole business. EV/EBITDA is often used to compare companies with different debt levels.',
+    links: [{ label: 'A share is a claim on what is left', path: '/learn/business/a-share-is-a-claim' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?stock screener\??$/i,
+    answer: 'A stock screener is a tool that filters the market universe by chosen criteria such as market cap, P/E, ROE, debt, growth, technical score or sector, and ranks the matches. TradeAlgo\'s Screener combines a technical lens, a fundamental verdict and an equal 50/50 blend; a screen is a research shortlist, not a buy list.',
+    links: [{ label: 'Three lenses, one honest blend', path: '/learn/terminal/screener' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?candlestick\??$/i,
+    answer: 'A candlestick shows four prices for a period: open, high, low and close. The body is the range between open and close, and the upper/lower wicks show the high and low. Colour and body size describe whether buyers or sellers dominated that period; patterns are probabilities, not guarantees.',
+    links: [{ label: 'How a candle is built', path: '/learn/charts/candles' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?doji(?: candle)?\??$/i,
+    answer: 'A doji is a candlestick where the open and close are equal or almost equal, so the body is tiny or nonexistent and the wicks show movement both ways. It signals indecision and uncertainty between buyers and sellers; wait for the next candle or a level break for confirmation rather than trading the doji alone.',
+    links: [{ label: 'How a candle is built', path: '/learn/charts/candles' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+support and resistance\??$/i,
+    answer: 'Support is a price zone where buying has previously appeared and declines have paused; resistance is a zone where selling has previously appeared and rallies have stalled. They are hypotheses drawn from prior price action, not guaranteed floors or ceilings, and levels can break or flip roles when revisited with volume.',
+    links: [{ label: 'Trend, support and resistance and zones', path: '/learn/charts/trend-and-levels' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?moving average\??$/i,
+    answer: 'A moving average averages the last N closing prices and updates each new candle, smoothing out short-term noise to show trend. The simple moving average (SMA) weights all days equally; the exponential moving average (EMA) gives more weight to recent prices. It is lagging, not a forecast.',
+    links: [{ label: 'Moving averages: SMA, EMA and lag', path: '/learn/charts/moving-averages' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|explain)?\s*(?:the\s+)?difference between sma and ema\??$/i,
+    answer: 'SMA (simple moving average) averages all closes in the window equally and is smoother; EMA (exponential moving average) gives more weight to recent closes and turns faster. EMA reacts sooner to price changes but can give more false signals in choppy markets; both are lagging summaries of price.',
+    links: [{ label: 'Moving averages: SMA, EMA and lag', path: '/learn/charts/moving-averages' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+rsi\??$/i,
+    answer: 'RSI compares recent up closes with recent down closes on a 0–100 scale. It is a momentum oscillator, usually over 14 periods: readings above 70 are often called overbought and below 30 oversold. RSI can stay overbought in a strong uptrend or oversold in a downtrend, so use it with trend and support/resistance, not as a standalone buy or sell signal. Learn more: [RSI without the superstition](/learn/charts/rsi).',
+    links: [{ label: 'RSI without the superstition', path: '/learn/charts/rsi' }],
+  },
+  {
+    match: /^(?:what does rsi below 30 mean|what is rsi below 30)\??$/i,
+    answer: 'RSI below 30 is commonly read as oversold: selling has been strong and price has fallen sharply. It does not guarantee an immediate rebound — in a strong downtrend, RSI can stay below 30 for a long time. Wait for price confirmation and a defined stop; use it as a caution/context signal, not a standalone buy call.',
+    links: [{ label: 'RSI without the superstition', path: '/learn/charts/rsi' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+macd\??$/i,
+    answer: 'MACD (Moving Average Convergence Divergence) is a momentum indicator built from the difference between a fast EMA (often 12) and a slow EMA (often 26), with a 9-period signal line and a histogram. MACD line crossing above the signal is read as improving momentum; it lags price and can whipsaw in sideways markets.',
+    links: [{ label: 'MACD and Bollinger Bands', path: '/learn/charts/macd-and-bands' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+bollinger bands\??$/i,
+    answer: 'Bollinger Bands are a middle moving average (usually 20-period) with upper and lower bands placed two standard deviations above and below it. They wrap price in a volatility envelope: bands widen when volatility rises and squeeze when it falls. Touching a band is not automatically a buy or sell signal.',
+    links: [{ label: 'MACD and Bollinger Bands', path: '/learn/charts/macd-and-bands' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+vwap\??$/i,
+    answer: 'VWAP (Volume-Weighted Average Price) is the average price of a stock over a period weighted by volume traded at each price, usually reset each trading day. It is a benchmark for whether current price is above or below the day\'s typical transaction price; it is not a forecast or a magic support line.',
+    links: [{ label: 'Volume, relative volume and VWAP', path: '/learn/charts/volume' }],
+  },
+  {
+    match: /^how (?:is|do you use) volume (?:used )?in technical analysis\??$/i,
+    answer: 'Volume counts how many shares changed hands. Rising volume shows participation and can confirm a breakout or trend; falling volume on a rally warns that fewer buyers are driving it. High volume does not tell direction by itself, and spikes can be news, index rebalancing or manipulation; compare with average volume.',
+    links: [{ label: 'Volume, relative volume and VWAP', path: '/learn/charts/volume' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?breakout\??$/i,
+    answer: 'A breakout is when price moves decisively above a resistance zone or below a support zone, often on higher volume, suggesting the prior range may be ending. Confirmation can come from a close beyond the level, volume expansion and a retest. Breakouts fail often, so plan an invalidation/stop before entering.',
+    links: [{ label: 'Patterns and false breakouts', path: '/learn/charts/patterns-and-false-breakouts' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?false breakout\??$/i,
+    answer: 'A false breakout is when price briefly crosses a support or resistance level, attracts breakout traders, then quickly reverses back into the range. It traps late entrants and can accelerate the opposite move. Waiting for a candle close, volume confirmation or a retest reduces — but does not eliminate — false-breakout risk.',
+    links: [{ label: 'Patterns and false breakouts', path: '/learn/charts/patterns-and-false-breakouts' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?trend\??$/i,
+    answer: 'A trend is the direction of price over time: an uptrend makes higher highs and higher lows, a downtrend makes lower highs and lower lows, and a sideways range moves between support and resistance. Trends are descriptions of past price action, not guarantees; every trend eventually pauses or reverses.',
+    links: [{ label: 'Trend, support and resistance and zones', path: '/learn/charts/trend-and-levels' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?stop[- ]loss\??$/i,
+    answer: 'A stop-loss is a pre-set exit rule: if price falls to (or below) a chosen level, you sell to cap the loss and prevent a small mistake from becoming a large one. Place it at a level that proves your entry thesis wrong, not at an arbitrary percentage. In gaps or circuits, the actual exit price can be worse than the stop; a stop is not a guaranteed floor.',
+    links: [{ label: 'A stop is an instruction, not a floor', path: '/learn/risk/stops' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+risk[- ]reward ratio\??$/i,
+    answer: 'The risk-reward ratio compares the amount you risk to the amount you aim to make. If you risk ₹1 to make ₹2, the ratio is 1:2. A 1:2 setup does not need to win every time to be profitable, but it only works if your stop and target are realistic and you actually follow them.',
+    links: [{ label: 'A stop is an instruction, not a floor', path: '/learn/risk/stops' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+position sizing\??$/i,
+    answer: 'Position sizing means choosing how many shares to buy from your risk budget rather than from how excited you are. Formula: quantity = (capital × risk % per trade) ÷ (entry price − stop price). If you risk 1% of ₹1,00,000 (₹1,000) and the stop is ₹20 below entry, buy about 50 shares.',
+    links: [{ label: 'Size from the loss, not from the lot you fancy', path: '/learn/risk/size' }],
+  },
+  {
+    match: /^what does (?:overbought|overbought mean)\??$/i,
+    answer: 'Overbought means price has risen quickly and momentum is stretched, often shown by RSI above 70 or price far above a moving average. It warns that a pullback or pause is possible, not that price must fall immediately — strong trends can stay overbought for a long time. Use it with trend, volume and a risk plan.',
+    links: [{ label: 'RSI without the superstition', path: '/learn/charts/rsi' }],
+  },
+  {
+    match: /^what does (?:oversold|oversold mean)\??$/i,
+    answer: 'Oversold means price has fallen sharply and momentum is stretched to the downside, often shown by RSI below 30. It suggests a bounce is possible, not guaranteed — stocks in strong downtrends can stay oversold and keep falling. Wait for price confirmation and respect your stop.',
+    links: [{ label: 'RSI without the superstition', path: '/learn/charts/rsi' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+divergence in technical analysis\??$/i,
+    answer: 'Divergence happens when price makes a new high or low but an indicator such as RSI or MACD fails to confirm it, moving in the opposite direction. Bearish divergence (price higher, momentum lower) hints that the uptrend is losing steam; bullish divergence is the mirror. It is a warning, not a guaranteed reversal — wait for price confirmation.',
+    links: [{ label: 'RSI without the superstition', path: '/learn/charts/rsi' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?golden (?:crossover|cross)\??$/i,
+    answer: 'A golden crossover is when the 50-day moving average crosses above the 200-day moving average, often read as a long-term bullish trend signal. It is lagging by design and can whipsaw in sideways markets; the opposite (50-day below 200-day) is called a death cross. Use it as context, not a standalone trade trigger.',
+    links: [{ label: 'Moving averages: SMA, EMA and lag', path: '/learn/charts/moving-averages' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?mutual fund\??$/i,
+    answer: 'A mutual fund pools money from many investors and invests it in a diversified portfolio of stocks, bonds or other securities under a stated mandate. A professional fund manager runs the portfolio, and each investor owns units whose value is the Net Asset Value (NAV). Mutual funds are regulated by SEBI and charge an expense ratio.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+sip\??$/i,
+    answer: 'SIP (Systematic Investment Plan) invests a fixed amount at regular intervals, usually monthly, into a mutual fund scheme. It builds discipline and averages your purchase price across market ups and downs (rupee-cost averaging), but it does not guarantee profits. You can start with small amounts such as ₹500 per month depending on the scheme.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+nav\??$/i,
+    answer: 'NAV (Net Asset Value) is the value per unit of a mutual fund scheme: total market value of its assets minus liabilities, divided by the number of outstanding units. It is calculated at the end of each business day and is the price at which you buy or redeem units (plus applicable charges).',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:an?\s+)?expense ratio\??$/i,
+    answer: 'The expense ratio is the annual fee a mutual fund or ETF charges to manage the fund, expressed as a percentage of assets. It covers fund management, administration and distribution costs and is deducted from the fund\'s NAV daily. Small differences compound over long periods; direct plans usually have lower expense ratios than regular plans.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:an?\s+)?index fund\??$/i,
+    answer: 'An index fund is a passive mutual fund or ETF that tries to mirror a market index such as the Nifty 50 or Sensex by holding its constituents in similar weights. It has no active stock-picking, usually low expense ratio and tracks the index minus costs and tracking error. It still falls when the index falls.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:an?\s+)?etf\??$/i,
+    answer: 'An ETF (Exchange-Traded Fund) is a basket of securities that trades on a stock exchange like a single share during market hours. It can track an index, sector, commodity or active strategy. Its market price may differ slightly from its NAV (premium/discount), and you need a demat/trading account to buy it.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|explain)?\s*sip vs\.? lump[- ]?sum(?: investment)?\??$/i,
+    answer: 'A SIP invests a fixed amount regularly (say monthly), spreading your buying across market levels and building discipline. A lump-sum investment puts the full amount in on one day, which can be better if markets rise but feels worse in a fall. SIP suits regular income and reduces timing stress; lump sum suits surplus cash and a long horizon. Neither guarantees returns.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is) the difference between direct and regular (?:mutual fund )?plans?\??|direct vs\.? regular (?:mutual fund )?plan\??)$/i,
+    answer: 'A direct plan is bought straight from the AMC or platform without a distributor commission, so its expense ratio is usually lower. A regular plan is bought through a distributor whose commission is built into a higher expense ratio, in exchange for advice and service. Over long periods, lower costs can add meaningfully to returns.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^do i need (?:a )?demat account for mutual funds\??$/i,
+    answer: 'No, a demat account is not mandatory for regular mutual fund plans: units can be held in a folio/statement with the AMC or registrar. A demat account is needed if you buy ETFs or specifically choose to hold mutual fund units in demat form. You do need KYC completed to invest in mutual funds.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+cagr\??$/i,
+    answer: 'CAGR (Compound Annual Growth Rate) is the smoothed annual rate at which an investment would have grown from its starting value to its ending value over a number of years, assuming steady compounding. It ignores the path in between and is useful to compare long-term returns; it is not the same as actual yearly returns.',
+    links: [{ label: 'Compounding, CAGR, XIRR and real returns', path: '/learn/money/compounding-and-returns' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+xirr\??$/i,
+    answer: 'XIRR (Extended Internal Rate of Return) calculates an annualised return when cash flows happen on irregular dates, such as monthly SIPs, top-ups or withdrawals. It accounts for the timing and size of each cash flow, so it is more accurate than simple point-to-point returns for SIP investments.',
+    links: [{ label: 'Compounding, CAGR, XIRR and real returns', path: '/learn/money/compounding-and-returns' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+asset allocation\??$/i,
+    answer: 'Asset allocation is how you divide money across asset classes such as equity, debt/bonds, gold and cash. The right mix depends on your goals, time horizon and ability to tolerate falls. Diversifying across assets reduces the impact of any one market falling, though it cannot remove risk entirely.',
+    links: [{ label: 'Asset allocation: goals, horizons and buckets', path: '/learn/money/asset-allocation' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?ipo\??$/i,
+    answer: 'An IPO (Initial Public Offering) is when a private company sells its shares to the public for the first time and lists on a stock exchange such as the NSE or BSE. Investors apply through ASBA/UPI during the issue window; allotment may be partial or none if oversubscribed. After listing, the shares trade in the secondary market.',
+    links: [{ label: 'IPOs and listings', path: '/learn/market/ipos-and-listings' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+asba\??$/i,
+    answer: 'ASBA stands for Application Supported by Blocked Amount. It is the SEBI-mandated way to apply for IPOs and rights issues: the application money stays in your bank account, is only blocked until allotment, and is debited only for shares allotted. Unblocked money is released automatically if you get no allotment.',
+    links: [{ label: 'IPOs and listings', path: '/learn/market/ipos-and-listings' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?price band in an ipo\??$/i,
+    answer: 'An IPO price band is the lower-to-upper price range within which investors can bid in a book-built issue. Bids above the upper end are rejected; bids at the cut-off accept whatever final price is discovered within the band. The band is set by the company and merchant bankers based on valuation and demand.',
+    links: [{ label: 'IPOs and listings', path: '/learn/market/ipos-and-listings' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+grey market premium\??$/i,
+    answer: 'Grey market premium is an unofficial price quoted for IPO shares before listing, in an unregulated over-the-counter market. It reflects speculative demand, not company fundamentals, and is not reliable or SEBI-regulated: premiums can vanish before listing and investors can lose money chasing them.',
+    links: [{ label: 'IPOs and listings', path: '/learn/market/ipos-and-listings' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?futures contract\??$/i,
+    answer: 'A futures contract is a standardised agreement to buy or sell an underlying asset (an index, stock or commodity) at a fixed price on a future date. Both parties have an obligation, and the exchange collects margin and settles profits/losses daily (mark-to-market). Futures have leverage, expiry and basis risk.',
+    links: [{ label: 'A future is a promise with a date', path: '/learn/futures/a-promise' }, { label: 'Margin is a deposit, not a discount', path: '/learn/futures/margin' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:an?\s+)?options contract\??$/i,
+    answer: 'An options contract gives the buyer a right — but not an obligation — to buy (call option) or sell (put option) the underlying at a fixed strike price on or before expiry. The buyer pays a non-refundable premium to the seller, who takes on the obligation. Options can be used for hedging or speculation and can lose 100% of the premium.',
+    links: [{ label: 'An option is a right, not a duty', path: '/learn/options/a-right' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?call option\??$/i,
+    answer: 'A call option gives its buyer the right to buy (not an obligation to buy) the underlying at the strike price before or at expiry. The buyer pays a premium to the seller. Calls gain value when the underlying rises above the strike plus premium, but the maximum loss for the buyer is the premium paid; sellers have much larger risk.',
+    links: [{ label: 'An option is a right, not a duty', path: '/learn/options/a-right' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:a\s+|an\s+|the\s+)?put option\??$/i,
+    answer: 'A put option gives its buyer the right to sell (not an obligation to sell) the underlying at the strike price before or at expiry, in exchange for a premium paid to the seller. Puts can profit when the underlying falls or act as insurance for a shareholding; a long put\'s maximum loss is the premium paid.',
+    links: [{ label: 'An option is a right, not a duty', path: '/learn/options/a-right' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?strike price\??$/i,
+    answer: 'The strike price (exercise price) is the fixed price at which an option buyer can buy (call) or sell (put) the underlying. Choosing a strike relative to the current market price determines whether the option is in-the-money, at-the-money or out-of-the-money, and affects its premium and risk.',
+    links: [{ label: 'Moneyness: where the strike sits', path: '/learn/options/moneyness' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+(?:the\s+)?option premium\??$/i,
+    answer: 'Option premium is the price the buyer pays the seller for the option right. It is made of intrinsic value (how far in-the-money the option is) plus time/extrinsic value, which reflects time to expiry, volatility, interest rates and expected dividends. Time value usually decays as expiry approaches.',
+    links: [{ label: 'Premium: intrinsic value plus the price of waiting', path: '/learn/options/premium' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+open interest\??$/i,
+    answer: 'Open interest is the total number of outstanding option or futures contracts that have not been closed or expired. It rises when new positions open and falls when positions close. Open interest shows how much money is committed, while volume counts how many contracts traded today; neither alone predicts direction.',
+    links: [{ label: 'The order book, spread and depth', path: '/learn/market/the-order-book' }, { label: 'An option is a right, not a duty', path: '/learn/options/a-right' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+expiry in (?:f&o|futures and options)\??$/i,
+    answer: 'Expiry is the day a futures or options contract ends and is settled. Indian index options and futures typically expire on scheduled weekly/monthly days and are cash-settled; individual stock derivatives usually expire monthly and are physically settled. Time value collapses into expiry, and positions must be closed, rolled or settled.',
+    links: [{ label: 'Expiry: the day the sketch becomes the settlement', path: '/learn/options/expiry' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+margin in futures(?: trading)?\??$/i,
+    answer: 'Margin in futures is the deposit the exchange and broker require to open and carry a leveraged position. Initial margin covers the position, and variation margin settles daily mark-to-market gains/losses. Margin is not a fee or a discount; leverage magnifies both gains and losses, and you can be asked for more margin or squared off if your buffer runs out.',
+    links: [{ label: 'Margin is a deposit, not a discount', path: '/learn/futures/margin' }],
+  },
+  {
+    match: /^why do most f&o traders lose money\??$/i,
+    answer: 'Most individual F&O traders lose because leverage magnifies small errors, transaction costs and bid-ask spreads add up, option time value decays, and many trade without a tested edge or strict stop/position-size rules. A SEBI study found about 9 in 10 individual F&O traders incurred net losses between FY22 and FY24. Treat F&O as advanced, not a shortcut.',
+    links: [{ label: 'Margin is a deposit, not a discount', path: '/learn/futures/margin' }, { label: 'Costs: the toll decides more trades than indicators do', path: '/learn/systems/costs' }],
+  },
+  {
+    match: /^(?:what(?:'s| is| are)|define|explain)\s+hedging\??$/i,
+    answer: 'Hedging means taking an offsetting position to reduce an existing risk. For example, an investor holding a stock portfolio can buy protective puts or sell index futures to cushion a fall. A hedge has a cost and basis risk; it is insurance for a risk you already hold, not a way to guarantee profits.',
+    links: [{ label: 'Hedging with futures: shrink a risk you already have', path: '/learn/futures/hedging' }, { label: 'Hedging with options: paying to change the shape of a portfolio', path: '/learn/option-strategies/hedging-with-options' }],
+  },
+  {
+    match: /^should beginners (?:trade|use) (?:in )?f&o\??$/i,
+    answer: 'No. Beginners should avoid futures and options until they understand cash-market investing, position sizing and stop-losses, and have a tested rule set. F&O is leveraged, high-risk, has expiry/time-decay and high failure rates for individual traders. Start with delivery equities or funds and practise on paper first.',
+    links: [{ label: 'Final checklist: before investing', path: '/learn/money/checklist' }, { label: 'Paper trading is the first honest test', path: '/learn/systems/paper-is-the-test' }],
+  },
+  {
+    match: /^how many stocks should i (?:own|hold|buy|have in my portfolio)\??$/i,
+    answer: 'For a beginner, roughly 8–15 well-researched stocks across sectors is a practical balance: enough to diversify company-specific risk without owning so many that you cannot track them. Five bank stocks are not diversification because they share the same sector risk. Position size (say no single stock above 10–15% of the portfolio) matters as much as the count.',
+    links: [{ label: 'Asset allocation: goals, horizons and buckets', path: '/learn/money/asset-allocation' }, { label: 'Portfolio heat: three small bets can be one big one', path: '/learn/risk/portfolio-heat' }],
+  },
+  {
+    match: /^how much (?:should i|money should i|capital should i) risk per trade\??$/i,
+    answer: 'A common risk-management rule is to risk no more than 1–2% of your total trading capital on a single trade. If you have ₹1,00,000 and risk 1%, the maximum loss you accept on that trade is ₹1,000. Size the quantity from the entry-to-stop distance, not from how confident you feel.',
+    links: [{ label: 'Size from the loss, not from the lot you fancy', path: '/learn/risk/size' }, { label: 'Your one-page risk sheet, filled in', path: '/learn/risk/a-sheet' }],
+  },
+  {
+    match: /^should i use a stop[- ]loss\??$/i,
+    answer: 'Yes for any trade or short-term position: decide your exit level before you buy, so a small loss does not become a large one. A stop-loss is an instruction to attempt an exit, not a guaranteed price — gaps and circuits can fill below it. Long-term investors may use position sizing and a thesis-breaker review instead of tight daily stops, but they still need a rule for when to sell.',
+    links: [{ label: 'A stop is an instruction, not a floor', path: '/learn/risk/stops' }],
+  },
+  {
+    match: /^should i buy stocks (?:based on|on|from) tips\??$/i,
+    answer: 'No. Unverified tips from friends, Telegram groups or social media are a classic way beginners lose money, and some are pump-and-dump schemes. Only SEBI-registered research analysts and investment advisers can give regulated recommendations; even then, verify the logic and risk yourself. Research the business and never invest based on a forwarded message.',
+    links: [{ label: 'Final checklist: before investing', path: '/learn/money/checklist' }, { label: 'Evidence: grade the source before the story', path: '/learn/terminal/evidence' }],
+  },
+  {
+    match: /^should i average down on a losing stock\??$/i,
+    answer: 'Only if your original thesis is still intact, the business fundamentals have not deteriorated, and the position still fits your risk limit. Averaging down blindly on a broken company increases exposure to a losing idea and can turn a small mistake into a large loss. Write down what new evidence justifies adding, and never average down just to lower your average price.',
+    links: [{ label: 'A stop is an instruction, not a floor', path: '/learn/risk/stops' }, { label: 'Journal every trade, review every week', path: '/learn/risk/journal-and-review' }],
+  },
+  {
+    match: /^how can i get rich quickly in (?:the )?stock market\??$/i,
+    answer: 'There is no reliable shortcut. Trying to get rich quickly usually means taking concentrated bets or leverage, which can wipe out capital; anyone promising guaranteed high returns is a red flag. Real wealth comes from earning more, saving consistently, owning good businesses or diversified funds for years, and letting compounding work. Expect volatility and never invest money you cannot afford to lose.',
+    links: [{ label: 'Compounding, CAGR, XIRR and real returns', path: '/learn/money/compounding-and-returns' }, { label: 'Money you can lose, in the right order', path: '/learn/money/money-you-can-lose' }],
+  },
+  {
+    match: /^is the stock market gambling\??$/i,
+    answer: 'Investing is not gambling when you own shares of real businesses and hold for the long term: you share in earnings and dividends, and the odds improve with research, diversification and time. Short-term leveraged trading without a plan can resemble gambling because it depends on luck and magnifies losses. Either way, equity carries real risk and returns are not guaranteed.',
+    links: [{ label: 'A share is a claim on what is left', path: '/learn/business/a-share-is-a-claim' }, { label: 'Revenge, FOMO and the other ways you trade yourself', path: '/learn/risk/the-person' }],
+  },
+  {
+    match: /^should i take a loan to invest in stocks\??$/i,
+    answer: 'No — avoid borrowing to invest in stocks, especially for beginners. Leverage magnifies losses as well as gains, and loan EMIs/interest must be paid regardless of market direction. Invest only surplus money you will not need for at least 3–5 years after maintaining an emergency fund, and never use credit-card debt or a personal loan for equities.',
+    links: [{ label: 'Money you can lose, in the right order', path: '/learn/money/money-you-can-lose' }],
+  },
+  {
+    match: /^is it a good time to buy stocks when the market is high\??$/i,
+    answer: 'Trying to time the market usually fails, even for professionals. What matters is your time horizon, asset allocation and whether you have a margin of safety; a high market can get higher, and a fall can get deeper. Invest regularly (SIP) or stagger purchases, keep a cash buffer, and avoid chasing hot stocks just because the market is rising.',
+    links: [{ label: 'Asset allocation: goals, horizons and buckets', path: '/learn/money/asset-allocation' }, { label: 'Value is a range, not a number', path: '/learn/business/value-is-a-range' }],
+  },
+  {
+    match: /^how (?:do i|to) (?:pick|choose|select|find) (?:a )?good (?:stock|company)(?: for beginners| as a beginner)?\??$/i,
+    answer: 'Start with the business: what it sells, who its customers are, and whether it has a durable advantage. Then check 3–5 years of revenue and profit growth, ROE/ROCE, debt-to-equity, interest coverage and free cash flow; compare valuation (P/E, P/B, EV/EBITDA) with close peers and history; and review promoter holding, governance and risks. Use a screener to shortlist and read the annual report/concall before buying. A good company at a bad price can still be a poor investment.',
+    links: [{ label: 'Final checklist: before investing', path: '/learn/money/checklist' }, { label: 'Three lenses, one honest blend', path: '/learn/terminal/screener' }],
+  },
+  {
+    match: /^how can i control (?:my )?emotions (?:while|during|in) trading\??$/i,
+    answer: 'Write a plan before the market opens: entry, exit, position size and maximum daily loss. Use stop-losses and risk only 1–2% per trade, keep a trading journal, and step away after a loss instead of revenge trading. Avoid screens when you feel FOMO, reduce size when emotional, and review mistakes weekly. Discipline is a system, not willpower.',
+    links: [{ label: 'Revenge, FOMO and the other ways you trade yourself', path: '/learn/risk/the-person' }, { label: 'Journal every trade, review every week', path: '/learn/risk/journal-and-review' }],
+  },
+  {
+    match: /^why is diversification important\??$/i,
+    answer: 'Diversification spreads your money across stocks, sectors and asset classes so that one bad company or sector does not sink your entire portfolio. It reduces company-specific risk (unsystematic risk) but not overall market risk — in a broad crash, most stocks can fall together. Spreading across unrelated sectors and keeping single-stock weights capped is the practical version.',
+    links: [{ label: 'Asset allocation: goals, horizons and buckets', path: '/learn/money/asset-allocation' }, { label: 'Portfolio heat: three small bets can be one big one', path: '/learn/risk/portfolio-heat' }],
+  },
+  {
+    match: /^should i invest all my money in one stock\??$/i,
+    answer: 'No. Putting all your money in one stock concentrates company-specific risk: a fraud, bad acquisition, regulatory shock or plain business decline can wipe out a large part of your savings. Diversify across sectors and market caps, cap single-stock exposure (often 5–15% depending on conviction), and never invest essential or borrowed money.',
+    links: [{ label: 'Asset allocation: goals, horizons and buckets', path: '/learn/money/asset-allocation' }, { label: 'Portfolio heat: three small bets can be one big one', path: '/learn/risk/portfolio-heat' }],
+  },
+  {
+    match: /^how often should i review my portfolio\??$/i,
+    answer: 'Review periodically rather than reacting to every price tick: a quick check monthly/quarterly, a deeper review around annual reports and results, and rebalancing when weights drift beyond your bands (or at least once a year). Check whether the original thesis still holds, not just whether the price moved.',
+    links: [{ label: 'Rebalancing and review: tending the mix', path: '/learn/money/rebalancing-and-review' }],
+  },
+  {
+    match: /^what(?:'s| is) the 1% risk rule\??$/i,
+    answer: 'The 1% risk rule says you risk no more than 1% of your trading capital on any single trade. With ₹1,00,000, your maximum loss on one trade is ₹1,000. If your entry is ₹100 and stop-loss ₹95 (₹5 risk per share), you buy 200 shares (₹1,000 ÷ ₹5), not all-in. Some traders use 1–2% as a ceiling.',
+    links: [{ label: 'Size from the loss, not from the lot you fancy', path: '/learn/risk/size' }],
+  },
+  {
+    match: /^(?:what(?:'s| is) fomo(?: in trading)?|what does fomo mean(?: in trading)?)\??$/i,
+    answer: 'FOMO is Fear Of Missing Out: the urge to buy an already-rising stock because others are making money and you do not want to feel left behind. It often leads to buying near peaks, ignoring valuation and position size. A written plan, predefined entry criteria and a cooling-off rule help you avoid FOMO trades.',
+    links: [{ label: 'Revenge, FOMO and the other ways you trade yourself', path: '/learn/risk/the-person' }],
+  },
+  {
+    match: /^(?:what(?:'s| is) revenge trading|what is revenge trading)\??$/i,
+    answer: 'Revenge trading is jumping back into a trade immediately after a loss to "win the money back", usually with larger size or no plan. It is driven by emotion, not a valid setup, and often turns one loss into a losing streak. Stop trading for the day, journal the loss and follow a maximum daily loss limit.',
+    links: [{ label: 'Revenge, FOMO and the other ways you trade yourself', path: '/learn/risk/the-person' }, { label: 'Journal every trade, review every week', path: '/learn/risk/journal-and-review' }],
+  },
+  {
+    match: /^how much return should i expect from (?:the )?stock(?:s| market)?\??$/i,
+    answer: 'There is no guaranteed return from stocks. Over long periods (10+ years), diversified Indian equity indices have historically delivered high-single to low-double-digit annualised nominal returns, but with large swings and flat or negative decades possible. Use a broad index fund/SIP for market-like returns, diversify, and match equity exposure to your horizon and risk capacity.',
+    links: [{ label: 'Compounding, CAGR, XIRR and real returns', path: '/learn/money/compounding-and-returns' }, { label: 'Asset allocation: goals, horizons and buckets', path: '/learn/money/asset-allocation' }],
+  },
+  {
+    match: /^is the stock market safe\??$/i,
+    answer: 'Not in the short term. Equity prices can be volatile and you can lose money, especially in individual stocks or over short periods. Risk can be managed — not removed — by diversifying across sectors/assets, holding a long horizon (3–5+ years for money you can spare), avoiding leverage and keeping an emergency fund. If you need the money soon, equity is not safe.',
+    links: [{ label: 'Money you can lose, in the right order', path: '/learn/money/money-you-can-lose' }, { label: 'Drawdown: the hole is deeper on the way back', path: '/learn/risk/drawdown' }],
+  },
+  {
+    match: /^can i (?:start|do|invest in) (?:a )?sip (?:with|of) ₹?500(?: per month| a month| monthly)?\??$/i,
+    answer: 'Yes. Many mutual fund schemes allow a SIP starting from ₹500 per month (some from ₹100), though the minimum varies by fund house and plan. Start with an amount you can sustain every month, complete KYC, choose a diversified/index fund matching your goal, and remember SIPs do not guarantee profits.',
+    links: [{ label: 'Funds: pooled, priced daily, and never magic', path: '/learn/money/funds' }],
+  },
+  {
+    match: /^(?:what(?:'s| is) (?:the )?power of compounding|how does compounding work)\??$/i,
+    answer: 'Compounding means your returns earn returns of their own: interest/gains are added to the principal, so the base grows every period. Over long periods, time matters more than the exact entry price; starting early and staying invested lets compounding do the heavy lifting. It works both ways — costs and losses also compound.',
+    links: [{ label: 'Compounding, CAGR, XIRR and real returns', path: '/learn/money/compounding-and-returns' }],
+  },
+  {
+    match: /^should i (?:follow|trust|use) (?:social media |telegram )?stock tips\??$/i,
+    answer: 'No. Social media and Telegram stock tips are often unverified, paid promotions or pump-and-dump schemes; SEBI has warned against unregistered advisers and has taken action against manipulation. Verify any adviser\'s SEBI registration, ask for the reasoning and risks, and do your own research. A tip that promises guaranteed multibagger returns is a red flag.',
+    links: [{ label: 'Final checklist: before investing', path: '/learn/money/checklist' }, { label: 'Evidence: grade the source before the story', path: '/learn/terminal/evidence' }],
+  },
+  {
+    match: /^(?:what(?:'s| is) a trading journal|how do i keep a trading journal)\??$/i,
+    answer: 'A trading journal records every trade before, during and after: date, instrument, setup/reason, entry, stop, size, exit, result, fees, and how you felt/obeyed rules. Review it weekly to find patterns such as ignoring stops, overtrading after losses or chasing FOMO. It turns experience into feedback instead of memory.',
+    links: [{ label: 'Journal every trade, review every week', path: '/learn/risk/journal-and-review' }],
+  },
+  {
+    match: /^why do (?:most )?traders fail\??$/i,
+    answer: 'Traders most often fail because they risk too much per trade, use leverage without understanding it, trade without a tested edge or plan, ignore stop-losses, overtrade, let revenge/FOMO drive decisions, and underestimate costs and slippage. Surviving long enough to learn requires small risk (1–2% per trade), a journal and a rulebook.',
+    links: [{ label: 'A system is a falsifiable bet', path: '/learn/systems/a-bet' }, { label: 'Costs: the toll decides more trades than indicators do', path: '/learn/systems/costs' }],
+  },
+];
+
+export function chatConceptAnswer(text: string): ChatConceptAnswer | null {
+  let q = String(text ?? '')
+    .replace(/[’‘]/g, "'")
+    .replace(/^(?:what do you mean by|what is meant by|tell me about|explain|define|meaning of)\s+/i, 'what is ')
+    .replace(/\b(?:please|simply|in simple words|in simple terms|in plain english|in easy words|for a beginner|for beginners)\b/gi, ' ')
+    .replace(/[?!.]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  q = q.replace(/^what is\s+(?:a\s+|an\s+|the\s+)?(?:definition of|meaning of)\s+/i, 'what is ');
+  if (!q || q.length > 240) return null;
+  for (const entry of CHAT_CONCEPTS) {
+    if (!entry.match.test(q)) continue;
+    return { answer: entry.answer, links: entry.links.map((link) => ({ ...link })) };
+  }
+  return null;
+}
+
 const CHAT_STOPWORDS = new Set([
   'PE', 'ROE', 'ROCE', 'EPS', 'FII', 'DII', 'NSE', 'BSE', 'IPO', 'RSI', 'MACD', 'EMA', 'SMA', 'WMA',
   'GDP', 'RBI', 'SEBI', 'USA', 'USD', 'INR', 'FY', 'Q1', 'Q2', 'Q3', 'Q4', 'PAT', 'EBITDA', 'EBIT',
@@ -5674,9 +6509,22 @@ function chatEditDistance(a: string, b: string, limit = 2): number {
   return prev[b.length];
 }
 
+/** Common finance/English words that must not fuzzy-match similar tickers or names. */
+const CHAT_FUZZY_SKIP = new Set([
+  'delivery', 'trend', 'price', 'trade', 'trading', 'market', 'margin', 'order', 'value', 'growth',
+  'split', 'bonus', 'dividend', 'option', 'options', 'futures', 'stock', 'stocks', 'share', 'shares',
+  'company', 'sector', 'index', 'nifty', 'sensex', 'bank', 'banks', 'banking', 'finance', 'financial',
+  'profit', 'revenue', 'sales', 'debt', 'equity', 'return', 'returns', 'risk', 'ratio', 'interest',
+  'capital', 'cash', 'flow', 'balance', 'sheet', 'credit', 'rating', 'call', 'put', 'strike', 'premium',
+  'expiry', 'volume', 'support', 'resistance', 'candle', 'pattern', 'breakout', 'moving', 'average',
+  'money', 'invest', 'investing', 'investment', 'fund', 'funds', 'mutual', 'broker', 'brokerage',
+  'tax', 'taxes', 'portfolio', 'circuit', 'upper', 'lower', 'bubble', 'crash', 'rally', 'correction',
+]);
+
 /** 0 = no match, 1 = exact token, 2 = one/two-letter typo match. */
 function chatNameTokenMatch(nameToken: string, queryToken: string): number {
   if (nameToken === queryToken) return 1;
+  if (CHAT_FUZZY_SKIP.has(queryToken)) return 0;
   if (nameToken.length < 5 || queryToken.length < 5) return 0;
   const maxDist = nameToken.length >= 9 ? 2 : 1;
   if (Math.abs(nameToken.length - queryToken.length) > maxDist) return 0;
@@ -6320,6 +7168,10 @@ export function buildStockFallbackAnswer(
   const asksCompare = comparison
     || (rows.length > 1 && /\b(compare|vs|versus|better|which)\b/i.test(question));
   if (asksCompare && rows.length > 1) return buildComparisonFallback(rows);
+  if (!asksCompare) {
+    const peerAnswer = buildStockPeersAnswer(question, stocks);
+    if (peerAnswer) return peerAnswer;
+  }
   const metricAnswer = buildStockMetricAnswer(question, stocks);
   if (metricAnswer) return metricAnswer;
   if (rows.length === 1) return buildSingleStockFallback(question, rows[0], extraDigest);
@@ -6570,6 +7422,38 @@ function chatMetricFact(analysis: unknown, key: string): ChatMetricFact {
   return missing(key);
 }
 
+function chatMetricInlineLabel(ask: ChatMetricAsk): string {
+  const names: Record<string, string> = {
+    netProfit: 'net profit',
+    sales: 'revenue',
+    netWorth: 'net worth',
+    totalDebt: 'total debt',
+    fairValue: 'fair value',
+    fiftyTwoWeek: '52-week range',
+    faceValue: 'face value',
+    marketCap: 'market cap',
+    price: 'share price',
+    eps: 'EPS',
+    bookValue: 'book value',
+    roe: 'ROE',
+    roce: 'ROCE',
+    roa: 'ROA',
+    netMargin: 'net margin',
+    operatingMargin: 'operating margin',
+    revenueGrowth: 'revenue growth',
+    earningsGrowth: 'profit growth',
+    dividendYield: 'dividend yield',
+    promoterHolding: 'promoter holding',
+    fiiHolding: 'FII holding',
+    pe: 'PE ratio',
+    pb: 'P/B ratio',
+    peg: 'PEG',
+    beta: 'beta',
+    debtToEquity: 'Debt/Equity',
+  };
+  return names[ask.key] ?? ask.label;
+}
+
 /** Direct, focused answer for a company metric question. */
 export function buildStockMetricAnswer(question: string, stocks: ChatStockRow[]): string | null {
   const asks = chatMetricAsks(question);
@@ -6585,13 +7469,14 @@ export function buildStockMetricAnswer(question: string, stocks: ChatStockRow[])
     const lines: string[] = [];
     if (facts.length === 1) {
       const { ask, fact } = facts[0];
+      const inlineLabel = chatMetricInlineLabel(ask);
       if (!fact.value) {
-        lines.push(`**${r.name} (${r.sym}) — ${ask.label.toLowerCase()} is not on file.**`);
-        lines.push('', `The site's published data does not carry ${ask.label.toLowerCase()} for ${r.name}. Try a broader company question for the figures that are available.`);
+        lines.push(`**${r.name} (${r.sym}) — ${inlineLabel} is not on file.**`);
+        lines.push('', `The site's published data does not carry ${inlineLabel} for ${r.name}. Try a broader company question for the figures that are available.`);
         return lines.join('\n');
       }
       const period = fact.period ? ` in ${fact.period}` : '';
-      lines.push(`**${r.name} (${r.sym}) ${ask.label.toLowerCase()}: ${fact.value}${period}.**`);
+      lines.push(`**${r.name} (${r.sym}) ${inlineLabel}: ${fact.value}${period}.**`);
       for (const note of fact.notes) lines.push(`- ${note}`);
       const rating = typeof r.verdict.rating === 'string' ? r.verdict.rating.trim() : '';
       const score = chatFinite(r.verdict.score);
@@ -6620,6 +7505,33 @@ export function buildStockMetricAnswer(question: string, stocks: ChatStockRow[])
       return `${ask.label} ${fact.value ?? 'not on file'}`;
     });
     lines.push(`- **${r.name} (${r.sym})**: ${parts.join(' · ')}`);
+  }
+  return lines.join('\n');
+}
+
+/** Focused list of the listed peers on file for a company. */
+export function buildStockPeersAnswer(question: string, stocks: ChatStockRow[]): string | null {
+  if (!/\b(?:peers?|competitors?)\b/i.test(question)) return null;
+  const rows = (Array.isArray(stocks) ? stocks : [])
+    .map(parseChatStockRow)
+    .filter((row) => Boolean(row.sym || row.name));
+  if (!rows.length) return null;
+  const lines: string[] = [];
+  for (const r of rows) {
+    const peers = Array.isArray(r.a.peers)
+      ? r.a.peers.map(chatObj).filter((peer) => typeof peer.symbol === 'string' && peer.symbol.trim())
+      : [];
+    if (!peers.length) {
+      lines.push(`**${r.name} (${r.sym}) — peers are not on file.**`);
+      continue;
+    }
+    lines.push(`**${r.name} (${r.sym}) — peers on file**`);
+    for (const peer of peers.slice(0, 10)) {
+      const name = typeof peer.name === 'string' && peer.name.trim() ? peer.name.trim() : String(peer.symbol);
+      const detail = [peer.industry, peer.sector].filter((value) => typeof value === 'string' && value.trim()).join(' · ');
+      lines.push(`- **${name} (${peer.symbol})**${detail ? ` — ${detail}` : ''}`);
+    }
+    lines.push('', 'These are the closest listed comparables in the site data; compare business mix, growth, margins, ROE/ROCE, debt and valuation before ranking them.');
   }
   return lines.join('\n');
 }
@@ -7908,6 +8820,18 @@ async function chatAsk(request: Request): Promise<Response> {
   if (!lastUser) return aiJson({ error: 'a question is required' }, 400);
   const question = lastUser.content;
 
+  // Curated beginner answers are deterministic and take priority over data
+  // routing: "what is ROE?" is a concept, not a request for today's Nifty
+  // mood, and it should not depend on whichever free model is reachable.
+  const conceptAnswer = chatConceptAnswer(question);
+  if (conceptAnswer) {
+    const conceptLinks = dedupeChatLinks([...conceptAnswer.links, ...CHAT_GENERIC_LINKS]);
+    const conceptAllowed = new Set(conceptLinks.map((link) => link.path));
+    const answer = withChatDisclaimer(sanitizeChatAnswer(conceptAnswer.answer, conceptAllowed));
+    const sources = conceptAnswer.links.slice(0, 4);
+    return aiJson({ answer: answer.slice(0, 3600), sources, via: 'site data' }, 200, false);
+  }
+
   let contextSymbol: string | null = null;
   const ctxRaw = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
   if (ctxRaw && PEERS_SYM.test(ctxRaw)) contextSymbol = ctxRaw;
@@ -8021,6 +8945,25 @@ async function chatAsk(request: Request): Promise<Response> {
       })).slice(0, 4);
       const answer = withChatDisclaimer(sanitizeChatAnswer(metricAnswer, metricAllowed));
       return aiJson({ answer: answer.slice(0, 3600), sources: metricSources, via: 'site data' }, 200, false);
+    }
+  }
+
+  const peersAsk = candidates.length > 0 && /\b(?:peers?|competitors?)\b/i.test(question) && !metricAsks.length;
+  if (peersAsk) {
+    const peerRows = candidateSlice.map((sym) => ({
+      symbol: sym,
+      analysis: stocks?.[sym] ?? null,
+      concall: null,
+    }));
+    const peerAnswer = buildStockPeersAnswer(question, peerRows);
+    if (peerAnswer) {
+      const peerLinks = dedupeChatLinks(candidateSlice.map((sym) => ({
+        label: `${sym} Stock Insights`,
+        path: `/stock/${sym}?tab=insights`,
+      })));
+      const peerAllowed = new Set(peerLinks.map((link) => link.path));
+      const answer = withChatDisclaimer(sanitizeChatAnswer(peerAnswer, peerAllowed));
+      return aiJson({ answer: answer.slice(0, 3600), sources: peerLinks.slice(0, 4), via: 'site data' }, 200, false);
     }
   }
 
