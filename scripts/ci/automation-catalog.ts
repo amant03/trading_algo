@@ -81,6 +81,17 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     maxAgeHours: 30,
   },
   {
+    id: 'basis-backfill',
+    name: 'Backfill missing standalone/consolidated statement views',
+    category: 'Scraping & data refresh',
+    workflow: 'ratio-gaps.yml',
+    frequency: 'Daily 07:00 IST (batch 400 symbols) + manual run',
+    ui: 'Stock + Consolidated / Standalone basis toggle for every covered stock',
+    source: 'Screener.in company pages (consolidated + standalone views) merged into analysis.json',
+    artifact: 'analysis.json',
+    maxAgeHours: 30,
+  },
+  {
     id: 'basis-audit',
     name: 'Statement-basis audit (standalone vs consolidated consistency for every stock)',
     category: 'Testing, validation & audits',
