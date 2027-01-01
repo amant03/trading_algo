@@ -3618,11 +3618,11 @@ body .cc-status {
 /* ---------- Ask: site assistant ---------- */
 .ask-fab {
   position: fixed;
-  right: 22px;
-  bottom: 22px;
+  right: 20px;
+  bottom: 20px;
   z-index: 96;
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -3652,10 +3652,10 @@ body .cc-status {
 .ask-panel {
   position: fixed;
   z-index: 95;
-  right: 22px;
-  bottom: 86px;
-  width: min(380px, calc(100vw - 32px));
-  height: min(560px, calc(100dvh - 140px));
+  right: 20px;
+  bottom: 82px;
+  width: min(420px, calc(100vw - 32px));
+  height: min(640px, calc(100dvh - 118px));
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -3676,20 +3676,21 @@ body .cc-status {
   justify-content: space-between;
   gap: 12px;
   flex: 0 0 auto;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--line);
+  background: var(--panel);
 }
 
 .ask-head-id {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
 }
 
 .ask-mark {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -3712,7 +3713,7 @@ body .cc-status {
 }
 
 .ask-sub {
-  margin-top: 2px;
+  margin-top: 1px;
   font-size: 11.5px;
   line-height: 1.35;
   color: var(--dim);
@@ -3721,7 +3722,7 @@ body .cc-status {
 .ask-head-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex: 0 0 auto;
 }
 
@@ -3743,21 +3744,20 @@ body .cc-status {
 }
 
 .ask-icon-btn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--panel);
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
 
 .ask-icon-btn:hover {
   color: var(--text);
-  border-color: var(--line2);
   background: var(--panel2);
 }
 
@@ -3767,15 +3767,16 @@ body .cc-status {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: 14px;
+  padding: 14px;
   background: var(--bg2);
   scrollbar-width: thin;
 }
 
 .ask-empty {
   width: 100%;
-  padding: 2px;
+  margin: auto 0;
+  padding: 4px 2px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -3784,15 +3785,15 @@ body .cc-status {
 
 .ask-empty h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.35;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
 }
 
 .ask-empty p {
   margin: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -3800,13 +3801,16 @@ body .cc-status {
 .ask-suggest {
   width: 100%;
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 6px;
-  margin-top: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .ask-suggestion {
-  padding: 8px 10px;
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--panel);
@@ -3820,7 +3824,7 @@ body .cc-status {
 }
 
 .ask-suggestion:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -3841,36 +3845,21 @@ body .cc-status {
 }
 
 .ask-bubble-user {
-  max-width: 86%;
-  padding: 8px 11px;
+  max-width: 88%;
+  padding: 9px 12px;
   border-radius: var(--radius) var(--radius) 2px var(--radius);
   background: var(--accent);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.ask-avatar {
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--panel);
-  color: var(--accent);
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1;
-}
-
 .ask-msg-card {
   flex: 1 1 auto;
   min-width: 0;
-  padding-top: 1px;
+  padding-top: 0;
 }
 
 .ask-role {
@@ -3878,6 +3867,7 @@ body .cc-status {
   font-size: 11px;
   font-weight: 600;
   color: var(--dim);
+  letter-spacing: 0.01em;
 }
 
 .ask-body {
@@ -3977,8 +3967,8 @@ body .cc-status {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 10px;
-  padding-top: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
@@ -3992,7 +3982,7 @@ body .cc-status {
 .ask-src {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 3px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--panel);
@@ -4004,7 +3994,7 @@ body .cc-status {
 
 .ask-src:hover {
   border-color: var(--accent);
-  text-decoration: underline;
+  background: var(--accent-soft);
 }
 
 .ask-disclaimer {
@@ -4052,7 +4042,7 @@ body .cc-status {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 8px 14px;
   border-top: 1px solid var(--line);
   background: var(--amber-soft);
   font-size: 12px;
@@ -4061,7 +4051,7 @@ body .cc-status {
 
 .ask-composer {
   flex: 0 0 auto;
-  padding: 10px 12px 8px;
+  padding: 12px 14px 10px;
   border-top: 1px solid var(--line);
   background: var(--panel);
 }
@@ -4069,11 +4059,12 @@ body .cc-status {
 .ask-inputrow {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
-  padding: 7px 7px 7px 12px;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
   border: 1px solid var(--line2);
   border-radius: var(--radius);
   background: var(--panel);
+  box-shadow: none;
   transition: border-color 0.14s ease;
 }
 
@@ -4083,43 +4074,55 @@ body .cc-status {
   outline-offset: 0;
 }
 
+body .ask-panel .ask-input,
 .ask-input {
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
-  min-height: 22px;
-  max-height: 112px;
-  padding: 5px 0;
-  border: 0;
-  outline: none;
+  min-height: 24px;
+  max-height: 120px;
+  margin: 0;
+  padding: 6px 0 5px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
   resize: none;
   overflow-y: auto;
-  background: transparent;
-  color: var(--text);
+  background: transparent !important;
+  color: var(--text) !important;
   font-family: inherit;
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.5;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
+body .ask-panel .ask-input::placeholder,
 .ask-input::placeholder {
   color: var(--dim);
+  opacity: 1;
 }
 
+body .ask-panel .ask-input:focus,
+body .ask-panel .ask-input:focus-visible,
 .ask-input:focus,
 .ask-input:focus-visible {
-  border: 0;
-  outline: none;
-  box-shadow: none;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
 }
 
 .ask-send {
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 1px solid var(--accent);
-  border-radius: 50%;
+  border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--ink);
   cursor: pointer;
@@ -4140,9 +4143,10 @@ body .cc-status {
 
 .ask-composer-hint {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 6px;
+  gap: 4px 12px;
+  margin-top: 7px;
   font-size: 10.5px;
   line-height: 1.4;
   color: var(--dim);
@@ -4168,18 +4172,21 @@ body .cc-status {
   .ask-panel {
     right: 8px;
     left: 8px;
-    bottom: 72px;
+    bottom: 70px;
     width: auto;
-    height: min(560px, calc(100dvh - 96px));
+    height: min(640px, calc(100dvh - 88px));
     animation: none;
   }
 
-  .ask-msgs { padding: 10px; }
-  .ask-head { padding: 10px; }
+  .ask-msgs { padding: 12px; }
+  .ask-head { padding: 10px 12px; }
   .ask-sub { display: none; }
-  .ask-composer { padding: 8px 10px 6px; }
+  .ask-suggest { grid-template-columns: 1fr; }
+  .ask-composer { padding: 10px 12px 8px; }
   .ask-composer-hint span:first-child { display: none; }
-  .ask-bubble-user { max-width: 90%; }
+  .ask-bubble-user { max-width: 92%; }
+  body .ask-panel .ask-input,
+  .ask-input { font-size: 16px; }
 }
 
 /* ---------- About: company facts (StockAnalysis) ---------- */

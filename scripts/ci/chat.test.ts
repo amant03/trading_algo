@@ -5,16 +5,20 @@ import { marketMood } from '../../frontend/src/lib/marketMood.ts';
 import {
   CHAT_LEARN_TOPICS,
   POST,
+  buildChatRankingAnswer,
   buildChatUserPrompt,
   buildStockFallbackAnswer,
+  buildStockMetricAnswer,
   chatLearnLinks,
   chatLearnMatches,
+  chatMetricAsks,
   chatStockLinks,
   chatSymbolsIn,
   computeChatMarketMood,
   digestMarketMoodForChat,
   digestSectorFlowsForChat,
   digestStockForChat,
+  isChatRankingQuestion,
   rankChatSources,
   resolveChatSymbols,
   sanitizeChatAnswer,
@@ -90,6 +94,104 @@ assert.deepEqual(resolveChatSymbols('what is a good stock', null, knownStocks), 
 assert.deepEqual(resolveChatSymbols('tell me about an idea', null, knownStocks), []);
 assert.deepEqual(resolveChatSymbols('explain RSI simply', null, knownStocks), []);
 assert.deepEqual(resolveChatSymbols('summarise the latest concall', 'LUPIN', knownStocks), ['LUPIN']);
+
+// Typos, everyday aliases and named-company-over-page-context resolution.
+const bankStocks: Record<string, { name: string }> = {
+  ...knownStocks,
+  MAHABANK: { name: 'Bank of Maharashtra' },
+  BANKBARODA: { name: 'Bank of Baroda' },
+  BANKINDIA: { name: 'Bank of India' },
+  SBIN: { name: 'State Bank of India' },
+  HDFCBANK: { name: 'HDFC Bank Ltd' },
+  HDFCAMC: { name: 'HDFC Asset Management Company Limited' },
+};
+assert.deepEqual(resolveChatSymbols('What is the net profit of bank of maharastra?', null, bankStocks), ['MAHABANK'], 'one-letter spelling typo still resolves the bank');
+assert.deepEqual(resolveChatSymbols('What is the ROE of Bank of Maharashtra?', 'LUPIN', bankStocks), ['MAHABANK'], 'a named company wins over the page context');
+assert.deepEqual(resolveChatSymbols('compare bank of india and bank of baroda', null, bankStocks), ['BANKINDIA', 'BANKBARODA'], 'multiple named banks keep mention order');
+assert.deepEqual(resolveChatSymbols('sbi share price', null, bankStocks), ['SBIN'], 'everyday alias resolves SBI');
+assert.deepEqual(resolveChatSymbols('hdfc amc pe ratio', null, bankStocks), ['HDFCAMC'], 'HDFC AMC does not get hijacked by the HDFC Bank alias');
+
+// Intent detection separates metric, concept and ranking questions.
+assert.equal(isChatRankingQuestion('which is the best banking stock?'), true);
+assert.equal(isChatRankingQuestion('which stock is at the top according to insights?'), true);
+assert.equal(isChatRankingQuestion('which stock has the highest ROE?'), true);
+assert.equal(isChatRankingQuestion('which is better stock TCS / INFY and why?'), false);
+assert.equal(isChatRankingQuestion('which sector is leading?'), false);
+assert.equal(isChatRankingQuestion('What is the net profit of bank of maharastra?'), false);
+assert.deepEqual(chatMetricAsks('What is the net profit of bank of maharastra?').map((ask) => ask.key), ['netProfit']);
+assert.deepEqual(chatMetricAsks('What is the ROE and PE of Bank of Maharashtra?').map((ask) => ask.key), ['pe', 'roe']);
+assert.deepEqual(chatMetricAsks('What is a cash flow statement?').map((ask) => ask.key), []);
+
+// Focused metric answer: direct figure, fiscal period, basis and comparison.
+const mahabankAnalysis = {
+  symbol: 'MAHABANK',
+  name: 'Bank of Maharashtra',
+  price: 84.56,
+  financials: {
+    defaultView: 'consolidated',
+    views: {
+      consolidated: {
+        kind: 'consolidated',
+        derived: {
+          latestYear: '2026-03-31',
+          sales: 29282,
+          netProfit: 7017,
+          byYear: [
+            { year: '2025-03-31', sales: 24948, netProfit: 5542 },
+            { year: '2026-03-31', sales: 29282, netProfit: 7017 },
+            { year: 'TTM', sales: 31740, netProfit: 8004 },
+          ],
+        },
+      },
+    },
+  },
+  metrics: { pe: 9.61, roe: 22.6 },
+  verdict: { rating: 'Strong Buy', score: 82, grade: 'A+' },
+};
+const metricAnswer = buildStockMetricAnswer(
+  'What is the net profit of bank of maharastra?',
+  [{ symbol: 'MAHABANK', analysis: mahabankAnalysis, concall: null }],
+);
+assert.ok(metricAnswer?.includes('Bank of Maharashtra (MAHABANK) net profit: ₹7,017 Cr in FY 2026, consolidated'), 'metric answer leads with value, year and basis');
+assert.ok(metricAnswer?.includes('₹5,542 Cr') && metricAnswer?.includes('up 26.6%'), 'metric answer adds prior-year comparison');
+assert.ok(metricAnswer?.includes('TTM net profit is ₹8,004 Cr'), 'metric answer adds TTM');
+assert.ok(!metricAnswer?.toLowerCase().includes('cash flow'), 'metric answer is not hijacked by a Learn chapter');
+
+// Deterministic ranking answers: banking filter excludes NBFCs, Top ideas uses blended score.
+const rankStocks = {
+  LUPIN: { symbol: 'LUPIN', name: 'Lupin Limited', sector: 'Healthcare', industry: 'Pharmaceuticals', metrics: { roe: 28.7 }, verdict: { score: 86, rating: 'Strong Buy', grade: 'A+' } },
+  TCS: { symbol: 'TCS', name: 'Tata Consultancy Services Limited', sector: 'Technology', industry: 'IT Services', metrics: { roe: 51.8 }, verdict: { score: 78, rating: 'Buy', grade: 'A' } },
+  UNIONBANK: { symbol: 'UNIONBANK', name: 'Union Bank of India', sector: 'Financial Services', industry: 'Public Sector Bank', verdict: { score: 78, rating: 'Strong Buy', grade: 'A' } },
+  MAHABANK: { symbol: 'MAHABANK', name: 'Bank of Maharashtra', sector: 'Banks', industry: 'Banks - Regional', verdict: { score: 82, rating: 'Strong Buy', grade: 'A+' } },
+  MUTHOOTFIN: { symbol: 'MUTHOOTFIN', name: 'Muthoot Finance Limited', sector: 'Financial Services', industry: 'Non Banking Financial Company (NBFC)', verdict: { score: 82, rating: 'Strong Buy', grade: 'A+' } },
+};
+const rankTech = {
+  rows: [
+    { symbol: 'LUPIN', techScore: 79 },
+    { symbol: 'TCS', techScore: 70 },
+    { symbol: 'UNIONBANK', techScore: 57 },
+    { symbol: 'MAHABANK', techScore: 49 },
+    { symbol: 'MUTHOOTFIN', techScore: 80 },
+  ],
+};
+const rankSectors = {
+  sectors: [{ slug: 'psu-banks', name: 'PSU Banks' }, { slug: 'private-banks', name: 'Private Banks' }],
+  symbolSectors: { UNIONBANK: 'psu-banks', MAHABANK: 'psu-banks' },
+};
+const bestBank = buildChatRankingAnswer('which is the best banking stock?', rankStocks, rankTech, rankSectors);
+assert.ok(bestBank?.answer.startsWith('**Union Bank of India (UNIONBANK) is the top banking stock'), 'banking shortlist leads with the blended winner');
+assert.ok(bestBank?.answer.includes('**Top 2 banking**'), 'banking shortlist is labelled');
+assert.ok(bestBank?.answer.includes('[Bank of Maharashtra (MAHABANK)](/stock/MAHABANK?tab=insights)'), 'banking shortlist links the runner-up');
+assert.ok(bestBank?.answer.includes('leads banking at **82/100**'), 'banking answer also names the fundamental leader');
+assert.ok(!bestBank?.answer.includes('MUTHOOTFIN'), 'NBFC is excluded from the banking shortlist');
+assert.ok(bestBank?.answer.includes('50% technical (chart) + 50% fundamental (business)'), 'ranking rule is stated');
+const topInsights = buildChatRankingAnswer('which stock is at the top according to insights?', rankStocks, rankTech, rankSectors);
+assert.ok(topInsights?.answer.startsWith('**Lupin Limited (LUPIN) is the #1 stock on the site\'s Insights Top ideas ranking**'), 'Insights question leads with the #1 blended stock');
+assert.ok(topInsights?.answer.includes('**83/100** combined (technical 79, fundamental 86'), 'blended score is the site formula');
+assert.ok(topInsights?.answer.includes('**Top 5 stocks**'), 'top stock answer lists the top five');
+const bestRoe = buildChatRankingAnswer('which stock has the highest ROE?', rankStocks, rankTech, rankSectors);
+assert.ok(bestRoe?.answer.startsWith('**Tata Consultancy Services Limited (TCS) has the highest ROE'), 'metric ranking uses the requested metric');
+assert.ok(bestRoe?.answer.includes('51.8%'), 'metric ranking shows the value');
 
 // The digest carries the verdict, ratios, peers and the latest call facts.
 const digest = digestStockForChat(
