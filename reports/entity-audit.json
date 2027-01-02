@@ -1,0 +1,11 @@
+{
+  "root": "published/frontend/public",
+  "files": 40,
+  "hits": [
+    {
+      "file": "tcs-analysis.json",
+      "path": "stocks.TCS.financials.industry",
+      "sample": "Computers - Software &amp; Consulting"
+    }
+  ]
+}
