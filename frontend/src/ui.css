@@ -12064,6 +12064,1490 @@ body .footer a:hover,
 /* === end human-ui slice: home-insights === */
 
 /* === human-ui slice: screener === */
+/* Flat, table-first research workspace. Scoped to .screener-page and kept at
+   body .main specificity so lazy custom-screener.css (loaded after ui.css)
+   cannot restore capsule presets, card cages or microcopy. */
+
+body .main .screener-page {
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-display);
+  color: var(--text);
+}
+
+body .main .screener-page .scr-head {
+  margin: 0 0 10px;
+}
+
+body .main .screener-page .scr-head h1 {
+  margin: 0 0 3px;
+  padding: 0;
+  border: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-transform: none;
+  color: var(--text);
+}
+
+body .main .screener-page .scr-subtitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+/* ---------- Mode tabs: one hairline, underline active rule, arrow keys ---------- */
+body .main .screener-page .scr-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 22px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 0 14px;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+}
+
+body .main .screener-page .scr-tabs > button[role='tab'] {
+  flex: 0 0 auto;
+  height: 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+
+body .main .screener-page .scr-tabs > button[role='tab']:hover {
+  background: transparent;
+  color: var(--text);
+  border-bottom-color: var(--line2);
+  box-shadow: none;
+}
+
+body .main .screener-page .scr-tabs > button[role='tab'][aria-selected='true'],
+body .main .screener-page .scr-tabs > button[role='tab'].active {
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+  box-shadow: none;
+}
+
+body .main .screener-page .scr-tabpanel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ---------- CustomScreener: flat controls band ---------- */
+body .main .screener-page .custom-screener {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-display);
+}
+
+body .main .screener-page .cs-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+body .main .screener-page .cs-presets-label {
+  margin: 0 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-presets-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+body .main .screener-page .cs-preset,
+body .main .screener-page .cs-preset:hover {
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out);
+}
+
+body .main .screener-page .cs-preset:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+body .main .screener-page .cs-preset[aria-pressed='true'],
+body .main .screener-page .cs-preset.is-active,
+body .main .screener-page .cs-preset[aria-pressed='true']:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+body .main .screener-page .cs-save-details {
+  position: relative;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+body .main .screener-page .cs-save-details > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  list-style: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+body .main .screener-page .cs-save-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+body .main .screener-page .cs-save-details > summary:hover {
+  background: var(--panel2);
+  color: var(--text);
+}
+
+body .main .screener-page .cs-save-details[open] > summary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+body .main .screener-page .cs-save-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 25;
+  width: 312px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+body .main .screener-page .cs-save,
+body .main .screener-page .cs-save-pop .cs-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+body .main .screener-page .cs-save input {
+  flex: 1 1 140px;
+  width: auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+
+body .main .screener-page .cs-save input::placeholder {
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-save-btn,
+body .main .screener-page .cs-save-btn:hover:not(:disabled) {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+body .main .screener-page .cs-save-btn:hover:not(:disabled) {
+  background: var(--panel2);
+}
+
+body .main .screener-page .cs-save-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+body .main .screener-page .cs-save-note {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-saved-chip {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+body .main .screener-page .cs-saved-chip button {
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+body .main .screener-page .cs-saved-chip button:hover {
+  background: var(--panel2);
+  color: var(--accent);
+}
+
+body .main .screener-page .cs-saved-chip button:last-child {
+  border-left: 1px solid var(--line);
+}
+
+/* ---------- Query editor: one compact flat bar, no card cage ---------- */
+body .main .screener-page .cs-builder {
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  min-width: 0;
+}
+
+body .main .screener-page .cs-builder-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+body .main .screener-page .cs-query-col {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+body .main .screener-page .cs-query-wrap {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0;
+}
+
+body .main .screener-page .cs-query {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 4px 8px;
+  min-height: 60px;
+  padding: 10px 36px 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  line-height: 1.35;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+
+body .main .screener-page .cs-query:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+body .main .screener-page .cs-token {
+  display: inline-block;
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .main .screener-page .cs-token-metric {
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+body .main .screener-page .cs-token-op,
+body .main .screener-page .cs-token-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+body .main .screener-page .cs-token-op {
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-token-value {
+  font-weight: 600;
+  color: var(--text);
+}
+
+body .main .screener-page .cs-token-unit {
+  margin-left: -4px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-token-join {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .main .screener-page .cs-q-input {
+  flex: 1 1 200px;
+  min-width: 140px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 28px;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+
+body .main .screener-page .cs-q-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+body .main .screener-page .cs-query-clear {
+  position: absolute;
+  top: 18px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+body .main .screener-page .cs-query-clear:hover {
+  background: var(--down-soft);
+  color: var(--down);
+}
+
+/* Floating suggestion list (the one element allowed a shadow here) */
+body .main .screener-page .cs-suggest {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  max-width: 100%;
+  max-height: 300px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+body .main .screener-page .cs-suggest-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .main .screener-page .cs-suggest-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+body .main .screener-page .cs-suggest-item:hover {
+  background: var(--panel2);
+}
+
+body .main .screener-page .cs-suggest-item[data-active='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+body .main .screener-page .cs-suggest-label {
+  font-family: var(--font-display);
+  color: var(--text);
+}
+
+body .main .screener-page .cs-suggest-label mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+body .main .screener-page .cs-suggest-symbol {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+body .main .screener-page .cs-suggest-meta {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-suggest-meta em {
+  margin-left: 8px;
+  font-style: normal;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-suggest-empty {
+  padding: 12px;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+body .main .screener-page .cs-query-hint {
+  margin: 5px 2px 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-query-error {
+  margin: 6px 2px 0;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  color: var(--down);
+}
+
+/* Run (only solid cobalt) and Reset (neutral secondary) beside the query bar */
+body .main .screener-page .cs-title-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+body .main .screener-page .cs-run,
+body .main .screener-page .cs-run:hover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+
+body .main .screener-page .cs-run:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--ink);
+}
+
+body .main .screener-page .cs-reset,
+body .main .screener-page .cs-reset:hover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+body .main .screener-page .cs-reset:hover {
+  background: var(--panel2);
+  color: var(--text);
+}
+
+/* ---------- Results: unboxed count + one toolbar row + ruled table ---------- */
+body .main .screener-page .cs-results,
+body .main .screener-page .cs-results.panel {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  min-width: 0;
+}
+
+body .main .screener-page .cs-results .cs-results-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding-top: 12px;
+  margin: 0 0 10px;
+  min-width: 0;
+}
+
+body .main .screener-page .cs-results-meta {
+  min-width: 0;
+}
+
+body .main .screener-page .cs-count,
+body .main .screener-page .cs-results-meta h2.cs-count {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  text-transform: none;
+  color: var(--text);
+}
+
+body .main .screener-page .cs-results .cs-summary {
+  margin: 3px 0 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-results .cs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+body .main .screener-page .cs-results .cs-toolbar input,
+body .main .screener-page .cs-results .cs-toolbar select,
+body .main .screener-page .cs-results .cs-toolbar > select {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow: none;
+}
+
+body .main .screener-page .cs-results .cs-toolbar input:focus,
+body .main .screener-page .cs-results .cs-toolbar select:focus {
+  border-color: var(--accent);
+}
+
+body .main .screener-page .cs-results .cs-toolbar input {
+  flex: 0 1 210px;
+  width: 210px;
+  min-width: 140px;
+  max-width: 100%;
+}
+
+body .main .screener-page .cs-results .cs-toolbar input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+body .main .screener-page .cs-results .cs-toolbar > select {
+  flex: 0 1 180px;
+  width: 180px;
+  min-width: 120px;
+  max-width: 100%;
+}
+
+body .main .screener-page .cs-results .cs-sort,
+body .main .screener-page .cs-results .cs-toolbar .cs-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+body .main .screener-page .cs-sort-label {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+body .main .screener-page .cs-results .cs-sort select,
+body .main .screener-page .cs-results .cs-toolbar .cs-sort select {
+  flex: 0 1 165px;
+  width: 165px;
+  min-width: 0;
+  max-width: 165px;
+  height: 34px;
+  min-height: 34px;
+}
+
+body .main .screener-page .cs-results .cs-sort-dir,
+body .main .screener-page .cs-results .cs-csv,
+body .main .screener-page .cs-results .cs-sort-dir:hover,
+body .main .screener-page .cs-results .cs-csv:hover:not(:disabled) {
+  height: 34px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  justify-self: auto;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+
+body .main .screener-page .cs-results .cs-sort-dir:hover,
+body .main .screener-page .cs-results .cs-csv:hover:not(:disabled) {
+  background: var(--panel2);
+  color: var(--text);
+  border-color: var(--line2);
+}
+
+body .main .screener-page .cs-results .cs-csv:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+body .main .screener-page .cs-results .cs-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body .main .screener-page .cs-results .cs-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+body .main .screener-page .cs-results .cs-table thead th,
+body .main .screener-page .cs-results .cs-table thead th.cs-col-num {
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--line2);
+  border-bottom: 1px solid var(--line2);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+body .main .screener-page .cs-results .cs-table thead th:first-child,
+body .main .screener-page .cs-results .cs-table thead th.cs-col-sym,
+body .main .screener-page .cs-results .cs-table thead th.cs-col-sector {
+  text-align: left;
+}
+
+body .main .screener-page .cs-results .cs-table tbody td {
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 13px;
+  line-height: 1.35;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+body .main .screener-page .cs-results .cs-table tbody tr,
+body .main .screener-page .cs-results .cs-table tbody tr:hover,
+body .main .screener-page .cs-results .cs-table tbody tr:focus-visible {
+  background: transparent;
+  box-shadow: none;
+}
+
+body .main .screener-page .cs-results .cs-table tbody tr {
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+body .main .screener-page .cs-results .cs-table tbody tr:hover td {
+  background: var(--panel);
+}
+
+body .main .screener-page .cs-results .cs-table tbody tr:last-child td {
+  border-bottom: 1px solid var(--line);
+}
+
+body .main .screener-page .cs-results .cs-table tbody td.cs-col-num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+body .main .screener-page .cs-results .cs-table tbody td.cs-col-num.up {
+  color: var(--up);
+}
+
+body .main .screener-page .cs-results .cs-table tbody td.cs-col-num.down {
+  color: var(--down);
+}
+
+body .main .screener-page .cs-results .cs-table tbody td.cs-col-num.cs-flat {
+  color: var(--muted);
+}
+
+body .main .screener-page .cs-results .cs-table .cs-cell-sym {
+  min-width: 150px;
+  text-align: left;
+}
+
+body .main .screener-page .cs-sym-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  max-width: 240px;
+  padding: 0;
+  border-radius: 2px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+body .main .screener-page .cs-sym-link .sym-cell,
+body .main .screener-page .cs-results .cs-table .cs-cell-sym .sym-cell {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+body .main .screener-page .cs-sym-link .name-cell,
+body .main .screener-page .cs-results .cs-table .cs-cell-sym .name-cell {
+  max-width: 230px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body .main .screener-page .cs-sym-link:hover .sym-cell {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+body .main .screener-page .cs-sym-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+body .main .screener-page .cs-results .cs-table .cs-cell-sector {
+  max-width: 170px;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 400;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body .main .screener-page .cs-results .cs-table .cs-th {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+body .main .screener-page .cs-results .cs-table .cs-th:hover {
+  color: var(--accent);
+}
+
+body .main .screener-page .cs-sort-arrow {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+body .main .screener-page .cs-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0 0;
+}
+
+body .main .screener-page .cs-showing {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+body .main .screener-page .ts-more.cs-more,
+body .main .screener-page .ts-more.cs-more:hover {
+  margin-top: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+body .main .screener-page .ts-more.cs-more:hover {
+  background: var(--panel2);
+}
+
+body .main .screener-page .cs-results .empty {
+  padding: 24px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+/* ---------- Other Screener modes: flat panels, underline segments, no pills ---------- */
+body .main .screener-page .scr-tabpanel > .panel,
+body .main .screener-page .scr-tabpanel .lens-board > .grid-3 > .panel,
+body .main .screener-page .scr-tabpanel .ts-panel,
+body .main .screener-page .scr-tabpanel .lts-page > .panel,
+body .main .screener-page .scr-tabpanel .cb-page > .panel {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 16px 0 0;
+  margin-bottom: 20px;
+}
+
+body .main .screener-page .scr-tabpanel > .panel:first-child,
+body .main .screener-page .scr-tabpanel .lts-page > .panel:first-child,
+body .main .screener-page .scr-tabpanel .cb-page > .panel:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+body .main .screener-page .scr-tabpanel .panel .panel,
+body .main .screener-page .scr-tabpanel .table-wrap,
+body .main .screener-page .scr-tabpanel .cb-table-wrap {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body .main .screener-page .scr-tabpanel .cb-summary > div {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 0;
+}
+
+body .main .screener-page .scr-tabpanel .seg {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 14px;
+  max-width: 100%;
+  padding: 0;
+  overflow-x: auto;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+body .main .screener-page .scr-tabpanel .seg button,
+body .main .screener-page .scr-tabpanel .cap-filter .seg button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+body .main .screener-page .scr-tabpanel .seg button.active,
+body .main .screener-page .scr-tabpanel .cap-filter .seg button.active {
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+body .main .screener-page .scr-tabpanel .ts-select,
+body .main .screener-page .scr-tabpanel .ts-search,
+body .main .screener-page .scr-tabpanel .input {
+  min-height: 34px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+
+body .main .screener-page .scr-tabpanel .ts-more {
+  border-radius: var(--radius-sm);
+  border-color: var(--line2);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+body .main .screener-page .scr-tabpanel .cb-stage,
+body .main .screener-page .scr-tabpanel .cb-rating,
+body .main .screener-page .scr-tabpanel .lts-impact,
+body .main .screener-page .scr-tabpanel .cap-filter-chip,
+body .main .screener-page .scr-tabpanel .lens-pick,
+body .main .screener-page .scr-tabpanel .lens-open {
+  border-radius: var(--radius-sm);
+}
+
+body .main .screener-page .scr-tabpanel .lens-track {
+  border-radius: 2px;
+  background: var(--line);
+}
+
+body .main .screener-page .scr-tabpanel .lens-track > span {
+  border-radius: 0;
+}
+
+body .main .screener-page .scr-tabpanel .lens-track > span.up {
+  background: var(--up);
+}
+
+body .main .screener-page .scr-tabpanel .lens-track > span.down {
+  background: var(--down);
+}
+
+body .main .screener-page .scr-tabpanel .lens-track > span.amber {
+  background: var(--amber);
+}
+
+/* ---------- Tablet & phone ---------- */
+@media (max-width: 960px) {
+  body .main .screener-page .cs-results .cs-results-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  body .main .screener-page .cs-results .cs-toolbar {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 760px) {
+  body .main .screener-page .scr-head {
+    margin-bottom: 8px;
+  }
+
+  body .main .screener-page .scr-head h1 {
+    font-size: 24px;
+    letter-spacing: -0.025em;
+  }
+
+  body .main .screener-page .scr-subtitle {
+    font-size: 12.5px;
+  }
+
+  body .main .screener-page .scr-tabs {
+    gap: 18px;
+    margin-bottom: 12px;
+  }
+
+  body .main .screener-page .scr-tabs > button[role='tab'] {
+    height: 36px;
+    min-height: 36px;
+    font-size: 13px;
+  }
+
+  body .main .screener-page .cs-presets {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  body .main .screener-page .cs-presets-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  body .main .screener-page .cs-presets-list {
+    display: contents;
+  }
+
+  body .main .screener-page .cs-preset {
+    height: 32px;
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  body .main .screener-page .cs-save-details {
+    margin-left: 0;
+  }
+
+  body .main .screener-page .cs-save-details > summary {
+    height: 32px;
+    min-height: 32px;
+  }
+
+  body .main .screener-page .cs-save-pop {
+    right: auto;
+    left: 0;
+    width: min(312px, calc(100vw - 32px));
+  }
+
+  body .main .screener-page .cs-builder-row {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  body .main .screener-page .cs-query-col,
+  body .main .screener-page .cs-query-wrap {
+    width: 100%;
+  }
+
+  body .main .screener-page .cs-query {
+    min-height: 56px;
+    padding: 8px 34px 8px 10px;
+  }
+
+  body .main .screener-page .cs-query-hint {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  body .main .screener-page .cs-title-actions {
+    width: 100%;
+    padding-top: 8px;
+    gap: 8px;
+  }
+
+  body .main .screener-page .cs-run {
+    flex: 1 1 auto;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  body .main .screener-page .cs-reset {
+    height: 38px;
+    min-height: 38px;
+  }
+
+  body .main .screener-page .cs-results,
+  body .main .screener-page .cs-results.panel {
+    margin-top: 12px;
+    padding: 0;
+  }
+
+  body .main .screener-page .cs-results .cs-results-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 10px;
+    margin-bottom: 8px;
+  }
+
+  body .main .screener-page .cs-results-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+  }
+
+  body .main .screener-page .cs-count,
+  body .main .screener-page .cs-results-meta h2.cs-count {
+    font-size: 16px;
+  }
+
+  body .main .screener-page .cs-results .cs-summary {
+    margin: 0;
+  }
+
+  body .main .screener-page .cs-results .cs-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+    margin: 0;
+  }
+
+  body .main .screener-page .cs-results .cs-toolbar input {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 0;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  body .main .screener-page .cs-results .cs-toolbar > select {
+    flex: 1 1 120px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  body .main .screener-page .cs-results .cs-sort,
+  body .main .screener-page .cs-results .cs-toolbar .cs-sort {
+    flex: 1 1 100px;
+    width: auto;
+    flex-wrap: nowrap;
+    margin: 0;
+  }
+
+  body .main .screener-page .cs-results .cs-sort-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  body .main .screener-page .cs-results .cs-sort select,
+  body .main .screener-page .cs-results .cs-toolbar .cs-sort select {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  body .main .screener-page .cs-results .cs-sort-dir,
+  body .main .screener-page .cs-results .cs-csv {
+    flex: 0 0 auto;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 9px;
+  }
+
+  body .main .screener-page .cs-results .cs-table {
+    min-width: 0;
+  }
+
+  body .main .screener-page .cs-results .cs-table thead th,
+  body .main .screener-page .cs-results .cs-table thead th.cs-col-num {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  body .main .screener-page .cs-results .cs-table tbody td {
+    padding: 7px 8px;
+  }
+
+  body .main .screener-page .cs-results .cs-table .cs-col-sector {
+    display: none;
+  }
+
+  body .main .screener-page .cs-results .cs-table .cs-cell-sym {
+    min-width: 0;
+    max-width: 150px;
+  }
+
+  body .main .screener-page .cs-sym-link {
+    max-width: 138px;
+  }
+
+  body .main .screener-page .cs-sym-link .name-cell {
+    max-width: 138px;
+  }
+}
 /* === end human-ui slice: screener === */
 
 /* === human-ui slice: stock === */

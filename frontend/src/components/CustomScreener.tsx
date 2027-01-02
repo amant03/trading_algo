@@ -31,6 +31,9 @@ import {
   type SampleScreen,
   type Suggestion,
 } from '../lib/screenerQuery';
+import { screenerQuoteFor } from '../lib/screenerQuote';
+import { queryKeyDecision } from '../lib/screenerAutocomplete';
+import StockLink from './StockLink';
 import './custom-screener.css';
 
 interface Row {
@@ -122,15 +125,17 @@ function QueryField({
   editor,
   onChange,
   onError,
+  onRun,
 }: {
   editor: EditorState;
   onChange: (next: EditorState) => void;
   onError: (message: string) => void;
+  onRun: (next?: EditorState) => void;
 }) {
   const listId = useId();
+  const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const blurTimer = useRef(0);
   const phaseRef = useRef(editor.phase);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -143,9 +148,9 @@ function QueryField({
   const unit = metric ? unitText(metric.unit) : '';
   const blank = tokens.length === 0 && !editor.fragment;
   const placeholder = blank
-    ? 'Eg: Market cap > 1000 AND ROE > 15'
+    ? 'Example: Market cap > 1000 AND ROE > 15'
     : editor.phase === 'op'
-      ? 'Type >  <  >=  or between'
+      ? 'Type >, <, >= or between'
       : editor.phase === 'value'
         ? unit
           ? `Number (${unit})`
@@ -179,7 +184,6 @@ function QueryField({
 
   const pick = (suggestion: Suggestion) => {
     onError('');
-    window.clearTimeout(blurTimer.current);
     const next = selectSuggestion(editor, suggestion, METRIC_DEFS);
     onChange(next);
     setOpen(wantsList(next.phase));
@@ -191,6 +195,7 @@ function QueryField({
   return (
     <div className="cs-query-wrap">
       <div
+        ref={wrapRef}
         className="cs-query"
         onMouseDown={(event) => {
           const target = event.target as HTMLElement;
@@ -210,7 +215,7 @@ function QueryField({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={showList}
-          aria-controls={listId}
+          aria-controls={showList ? listId : undefined}
           aria-activedescendant={showList && options[activeIndex] ? `${listId}-${activeIndex}` : undefined}
           aria-label="Screener query"
           value={editor.fragment}
@@ -221,18 +226,16 @@ function QueryField({
           autoComplete="off"
           inputMode={editor.phase === 'value' || editor.phase === 'value2' ? 'decimal' : 'text'}
           onMouseDown={() => {
-            window.clearTimeout(blurTimer.current);
             setOpen(wantsList(editor.phase));
           }}
           onFocus={() => {
-            window.clearTimeout(blurTimer.current);
             setOpen(wantsList(editor.phase));
           }}
-          onBlur={() => {
-            window.clearTimeout(blurTimer.current);
-            blurTimer.current = window.setTimeout(() => {
-              if (document.activeElement !== inputRef.current) setOpen(false);
-            }, 140);
+          onBlur={(event) => {
+            // Option mousedown prevents default, so mouse picks never blur here.
+            const nextFocus = event.relatedTarget as Node | null;
+            if (nextFocus && wrapRef.current?.contains(nextFocus)) return;
+            setOpen(false);
           }}
           onChange={(event) => {
             onError('');
@@ -254,37 +257,45 @@ function QueryField({
             setOpen(false);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' && showList && options.length) {
-              event.preventDefault();
-              setActive((index) => (Math.min(index, options.length - 1) + 1) % options.length);
-              return;
-            }
-            if (event.key === 'ArrowUp' && showList && options.length) {
-              event.preventDefault();
-              setActive((index) => (Math.min(index, options.length - 1) - 1 + options.length) % options.length);
-              return;
-            }
-            if ((event.key === 'Enter' || event.key === 'Tab') && showList && options[activeIndex]) {
-              event.preventDefault();
-              pick(options[activeIndex]);
-              return;
-            }
-            if (event.key === 'Enter' && (editor.phase === 'value' || editor.phase === 'value2')) {
-              event.preventDefault();
-              const next = commitValue(editor);
-              if (next !== editor) {
-                onChange(next);
-                setOpen(next.phase === 'join');
+            const decision = queryKeyDecision(event.key, {
+              open: showList,
+              optionCount: options.length,
+              activeIndex,
+              phase: editor.phase,
+              fragment: editor.fragment,
+            });
+            if (decision.preventDefault) event.preventDefault();
+            switch (decision.type) {
+              case 'highlight':
+                setActive(decision.index);
+                return;
+              case 'select':
+                pick(options[decision.index]);
+                return;
+              case 'close':
+                if (showList) event.stopPropagation();
+                setOpen(false);
+                return;
+              case 'commit-value': {
+                const next = commitValue(editor);
+                if (next !== editor) {
+                  onError('');
+                  setOpen(false);
+                  onRun(next);
+                }
+                return;
               }
-              return;
+              case 'backspace-token':
+                onChange(backspace(editor, METRIC_DEFS));
+                setOpen(true);
+                return;
+              case 'run':
+                setOpen(false);
+                onRun(editor);
+                return;
+              case 'none':
+                return;
             }
-            if (event.key === 'Backspace' && editor.fragment === '') {
-              event.preventDefault();
-              onChange(backspace(editor, METRIC_DEFS));
-              setOpen(true);
-              return;
-            }
-            if (event.key === 'Escape') setOpen(false);
           }}
         />
         {editorIsBlank(editor) ? null : (
@@ -312,12 +323,14 @@ function QueryField({
             onMouseDown={(event) => event.preventDefault()}
           >
             {editor.phase === 'metric' && editor.fragment.trim() && options.length > 0 ? (
-              <div className="cs-suggest-head">{options.length} matching</div>
+              <div className="cs-suggest-head" role="presentation">
+                {options.length} matching
+              </div>
             ) : null}
             {rows.map((row) => {
               if (row.kind === 'header') {
                 return (
-                  <div key={row.label} className="cs-suggest-head">
+                  <div key={row.label} className="cs-suggest-head" role="presentation">
                     {row.label}
                   </div>
                 );
@@ -331,6 +344,7 @@ function QueryField({
                   key={`${suggestion.kind}-${suggestion.value}`}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={index === activeIndex}
                   data-active={index === activeIndex ? 'true' : 'false'}
                   className="cs-suggest-item"
@@ -347,14 +361,15 @@ function QueryField({
                 </button>
               );
             })}
-            {options.length === 0 ? <div className="cs-suggest-empty">No matching ratio</div> : null}
+            {options.length === 0 ? (
+              <div className="cs-suggest-empty" role="presentation">
+                No matching ratio
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
-      <p className="cs-query-hint">
-        Type a ratio. <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Tab</kbd> or <kbd>Enter</kbd> selects. Keep picking from the
-        list that pops in.
-      </p>
+      <p className="cs-query-hint">Use ↑ and ↓ to choose a ratio, Enter to insert.</p>
     </div>
   );
 }
@@ -369,6 +384,7 @@ export default function CustomScreener() {
   // available as one-click presets above the builder.
   const [editor, setEditor] = useState<EditorState>(emptyEditor);
   const [applied, setApplied] = useState<Clause[]>([]);
+  const [activePreset, setActivePreset] = useState<string | null>(null);
   const [sortMetric, setSortMetric] = useState('marketCap');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [sector, setSector] = useState('all');
@@ -377,6 +393,7 @@ export default function CustomScreener() {
   const [saved, setSaved] = useState<SavedScreen[]>(readSaved);
   const [saveName, setSaveName] = useState('');
   const [queryError, setQueryError] = useState('');
+  const saveInputId = useId();
 
   useEffect(() => {
     let live = true;
@@ -461,16 +478,21 @@ export default function CustomScreener() {
     return [...new Set(ids)].map((id) => METRIC_BY_ID.get(id)).filter((metric) => metric != null);
   }, [applied, sortMetric]);
 
-  const run = () => {
-    const clauses = completeClauses(editor);
+  const runEditor = (source: EditorState) => {
+    const clauses = completeClauses(source);
     setApplied(clauses);
     setEditor(editorFromClauses(clauses));
     setQueryError('');
   };
 
+  const run = () => {
+    runEditor(editor);
+  };
+
   const reset = () => {
     setEditor(emptyEditor());
     setApplied([]);
+    setActivePreset(null);
     setSector('all');
     setQuery('');
     setSortMetric('marketCap');
@@ -483,6 +505,7 @@ export default function CustomScreener() {
     if (!parsed) return;
     setEditor(parsed);
     setApplied(parsed.clauses);
+    setActivePreset(preset.id);
     setSortMetric(preset.sort);
     setSortDir(preset.sortDir);
     setQueryError('');
@@ -491,6 +514,7 @@ export default function CustomScreener() {
   const applySaved = (screen: SavedScreen) => {
     setEditor(editorFromClauses(screen.clauses));
     setApplied(screen.clauses);
+    setActivePreset(null);
     setSortMetric(screen.sortMetric);
     setSortDir(screen.sortDir);
     setQueryError('');
@@ -523,17 +547,30 @@ export default function CustomScreener() {
   };
 
   const visible = results.slice(0, limit);
+  const sortLabel = METRIC_BY_ID.get(sortMetric)?.label ?? sortMetric;
+  const summaryParts: string[] = [];
+  if (applied.length) summaryParts.push(describeClauses(applied, METRIC_DEFS));
+  if (sector !== 'all') summaryParts.push(sector);
+  if (needle) summaryParts.push(query.trim());
+  const summaryText = summaryParts.length
+    ? summaryParts.join(' · ')
+    : `Sorted by ${sortLabel}, ${sortDir === 'desc' ? 'high to low' : 'low to high'}`;
 
   const downloadCsv = () => {
     const header = ['Symbol', 'Name', 'Sector', 'Price', 'Day %', ...displayMetrics.map((metric) => metric.label)];
     const lines = results.map((row) => {
-      const day = snapshots[row.a.symbol]?.changePct ?? row.tech?.changePct ?? null;
+      const quote = screenerQuoteFor(
+        row.a.price,
+        row.tech?.changePct ?? null,
+        snapshots[row.a.symbol]?.price,
+        snapshots[row.a.symbol]?.changePct,
+      );
       return [
         row.a.symbol,
         row.a.name ?? '',
         row.a.sector ?? '',
-        row.a.price ?? '',
-        day == null ? '' : day.toFixed(2),
+        quote.price ?? '',
+        quote.changePct == null ? '' : quote.changePct.toFixed(2),
         ...displayMetrics.map((metric) => row.values[metric.id] ?? ''),
       ]
         .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
@@ -549,19 +586,89 @@ export default function CustomScreener() {
   };
 
   return (
-    <section className="custom-screener">
-      <div className="cs-presets" aria-label="Sample screens">
-        <span className="cs-presets-label">Sample screens</span>
-        {SAMPLE_SCREENS.map((preset) => (
-          <button key={preset.id} type="button" className="cs-preset" title={preset.note} onClick={() => applyPreset(preset)}>
-            {preset.label}
-          </button>
-        ))}
+    <section className="custom-screener" aria-label="Stock table screener">
+      <div className="cs-presets">
+        <span className="cs-presets-label" id="cs-presets-label">
+          Presets
+        </span>
+        <div className="cs-presets-list" role="group" aria-labelledby="cs-presets-label">
+          {SAMPLE_SCREENS.map((preset) => {
+            const active = activePreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className={active ? 'cs-preset is-active' : 'cs-preset'}
+                aria-pressed={active}
+                title={preset.note}
+                onClick={() => applyPreset(preset)}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <details className="cs-save-details">
+          <summary>Save screen</summary>
+          <div className="cs-save-pop">
+            <div className="cs-save">
+              <label className="sr-only" htmlFor={saveInputId}>
+                Screen name
+              </label>
+              <input
+                id={saveInputId}
+                value={saveName}
+                onChange={(event) => setSaveName(event.target.value)}
+                placeholder="Name this screen"
+                aria-label="Screen name"
+              />
+              <button type="button" className="cs-save-btn" onClick={save} disabled={!saveName.trim() || !applied.length}>
+                Save screen
+              </button>
+            </div>
+            <p className="cs-save-note">
+              {applied.length
+                ? 'Saves the active conditions and sort order in this browser.'
+                : 'Apply at least one condition before saving a screen.'}
+            </p>
+          </div>
+        </details>
+
+        {saved.length ? (
+          <div className="cs-saved" aria-label="Saved screens">
+            {saved.map((screen) => (
+              <span key={screen.name} className="cs-saved-chip">
+                <button type="button" onClick={() => applySaved(screen)}>
+                  {screen.name}
+                </button>
+                <button type="button" aria-label={`Delete ${screen.name}`} onClick={() => removeSaved(screen.name)}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
 
-      <div className="panel cs-builder">
-        <div className="panel-title">
-          <h3>Query</h3>
+      <div className="cs-builder">
+        <div className="cs-builder-row">
+          <div className="cs-query-col">
+            <QueryField
+              editor={editor}
+              onChange={(next) => {
+                setEditor(next);
+                setActivePreset(null);
+              }}
+              onError={setQueryError}
+              onRun={(next) => runEditor(next ?? editor)}
+            />
+            {queryError ? (
+              <p className="cs-query-error" role="alert">
+                {queryError}
+              </p>
+            ) : null}
+          </div>
           <div className="cs-title-actions">
             <button type="button" className="cs-reset" onClick={reset}>
               Reset
@@ -571,117 +678,127 @@ export default function CustomScreener() {
             </button>
           </div>
         </div>
-        <QueryField editor={editor} onChange={setEditor} onError={setQueryError} />
-        {queryError ? <p className="cs-query-error">{queryError}</p> : null}
-        <div className="cs-save">
-          <input value={saveName} onChange={(event) => setSaveName(event.target.value)} placeholder="Name this screen" aria-label="Screen name" />
-          <button type="button" className="cs-save-btn" onClick={save} disabled={!saveName.trim() || !applied.length}>
-            Save screen
-          </button>
-          {saved.length ? (
-            <div className="cs-saved">
-              <span>My screens</span>
-              {saved.map((screen) => (
-                <span key={screen.name} className="cs-saved-chip">
-                  <button type="button" onClick={() => applySaved(screen)}>
-                    {screen.name}
-                  </button>
-                  <button type="button" aria-label={`Delete ${screen.name}`} onClick={() => removeSaved(screen.name)}>
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
       </div>
 
-      <div className="panel cs-results">
-        <div className="panel-title">
-          <div>
-            <h3>
-              {results.length} {results.length === 1 ? 'match' : 'matches'}
-            </h3>
-            <div className="cs-summary">{describeClauses(applied, METRIC_DEFS)}</div>
+      <div className="cs-results">
+        <div className="cs-results-top">
+          <div className="cs-results-meta">
+            <h2 className="cs-count">
+              {results.length.toLocaleString('en-IN')} {results.length === 1 ? 'company' : 'companies'}
+            </h2>
+            <p className="cs-summary">{summaryText}</p>
           </div>
-          <span className="hint">{rows.length} stocks</span>
-        </div>
-        <div className="cs-toolbar">
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter symbol or sector" aria-label="Filter results" />
-          <select value={sector} onChange={(event) => setSector(event.target.value)} aria-label="Sector">
-            <option value="all">All sectors</option>
-            {sectors.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-          <label className="cs-sort">
-            <span>Sort</span>
-            <select value={sortMetric} onChange={(event) => setSortMetric(event.target.value)}>
-              {METRIC_GROUPS.map((group) => (
-                <optgroup key={group} label={group}>
-                  {METRICS.filter((metric) => metric.group === group).map((metric) => (
-                    <option key={metric.id} value={metric.id}>
-                      {metric.label}
-                    </option>
-                  ))}
-                </optgroup>
+
+          <div className="cs-toolbar">
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter symbol or sector"
+              aria-label="Filter symbol or sector"
+            />
+            <select value={sector} onChange={(event) => setSector(event.target.value)} aria-label="Sector">
+              <option value="all">All sectors</option>
+              {sectors.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
               ))}
             </select>
-            <button type="button" onClick={() => setSortDir((dir) => (dir === 'desc' ? 'asc' : 'desc'))}>
-              {sortDir === 'desc' ? 'High → low' : 'Low → high'}
+            <label className="cs-sort">
+              <span className="cs-sort-label">Sort by</span>
+              <select value={sortMetric} onChange={(event) => setSortMetric(event.target.value)} aria-label="Sort by">
+                {METRIC_GROUPS.map((group) => (
+                  <optgroup key={group} label={group}>
+                    {METRICS.filter((metric) => metric.group === group).map((metric) => (
+                      <option key={metric.id} value={metric.id}>
+                        {metric.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="cs-sort-dir"
+              onClick={() => setSortDir((dir) => (dir === 'desc' ? 'asc' : 'desc'))}
+            >
+              {sortDir === 'desc' ? 'High to low' : 'Low to high'}
             </button>
-          </label>
-          <button type="button" className="cs-csv" onClick={downloadCsv} disabled={!visible.length}>
-            Download CSV
-          </button>
+            <button type="button" className="cs-csv" onClick={downloadCsv} disabled={!results.length}>
+              Download CSV
+            </button>
+          </div>
         </div>
+
         {visible.length ? (
-          <div className="table-wrap cs-table-wrap">
+          <div className="cs-table-wrap">
             <table className="cs-table">
               <thead>
                 <tr>
-                  <th>Symbol</th>
-                  <th>Sector</th>
+                  <th className="cs-col-sym">Symbol</th>
+                  <th className="cs-col-sector">Sector</th>
                   <th className="cs-col-num">Last</th>
                   <th className="cs-col-num">Day</th>
-                  {displayMetrics.map((metric) => (
-                    <th key={metric.id} className="cs-col-num">
-                      <button type="button" className="cs-th" onClick={() => sortBy(metric.id)}>
-                        {metric.label}
-                        {sortMetric === metric.id ? (sortDir === 'desc' ? ' ↓' : ' ↑') : ''}
-                      </button>
-                    </th>
-                  ))}
+                  {displayMetrics.map((metric) => {
+                    const isSorted = sortMetric === metric.id;
+                    return (
+                      <th
+                        key={metric.id}
+                        className="cs-col-num"
+                        aria-sort={isSorted ? (sortDir === 'desc' ? 'descending' : 'ascending') : undefined}
+                      >
+                        <button type="button" className="cs-th" onClick={() => sortBy(metric.id)}>
+                          <span>{metric.label}</span>
+                          {isSorted ? (
+                            <span className="cs-sort-arrow" aria-hidden="true">
+                              {sortDir === 'desc' ? '↓' : '↑'}
+                            </span>
+                          ) : null}
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
                 {visible.map((row) => {
-                  const day = snapshots[row.a.symbol]?.changePct ?? row.tech?.changePct ?? null;
+                  const quote = screenerQuoteFor(
+                    row.a.price,
+                    row.tech?.changePct ?? null,
+                    snapshots[row.a.symbol]?.price,
+                    snapshots[row.a.symbol]?.changePct,
+                  );
                   return (
                     <tr
                       key={row.a.symbol}
-                      onClick={() => openStock(row.a.symbol)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          openStock(row.a.symbol);
-                        }
+                      onClick={(event) => {
+                        const target = event.target as HTMLElement | null;
+                        if (target?.closest('a, button, input, select, textarea')) return;
+                        openStock(row.a.symbol);
                       }}
-                      tabIndex={0}
-                      role="link"
                     >
                       <td className="cs-cell-sym">
-                        <div className="sym-cell">{row.a.symbol}</div>
-                        <div className="name-cell">{row.a.name ?? ''}</div>
+                        <StockLink symbol={row.a.symbol} className="cs-sym-link">
+                          <span className="sym-cell">{row.a.symbol}</span>
+                          {row.a.name ? <span className="name-cell">{row.a.name}</span> : null}
+                        </StockLink>
                       </td>
                       <td className="cs-cell-sector" title={row.a.sector ?? undefined}>
                         {row.a.sector ?? '—'}
                       </td>
-                      <td className="cs-col-num">{row.a.price != null ? fmt(row.a.price) : '—'}</td>
-                      <td className={cls('cs-col-num', (day ?? 0) >= 0 ? 'up' : 'down')}>
-                        {day == null ? '—' : fmtPct(day)}
+                      <td className="cs-col-num cs-cell-last">{quote.price != null ? fmt(quote.price) : '—'}</td>
+                      <td
+                        className={cls(
+                          'cs-col-num',
+                          quote.changePct == null || quote.changePct === 0
+                            ? 'cs-flat'
+                            : quote.changePct > 0
+                              ? 'up'
+                              : 'down',
+                        )}
+                      >
+                        {quote.changePct == null ? '—' : fmtPct(quote.changePct)}
                       </td>
                       {displayMetrics.map((metric) => (
                         <td key={metric.id} className="cs-col-num">
@@ -701,10 +818,17 @@ export default function CustomScreener() {
               : 'No stocks match this query. Loosen a number, or join the next ratio with OR.'}
           </div>
         )}
-        {limit < results.length ? (
-          <button type="button" className="ts-more" onClick={() => setLimit((value) => value + 25)}>
-            Show {Math.min(25, results.length - limit)} more
-          </button>
+        {visible.length ? (
+          <div className="cs-foot">
+            <span className="cs-showing">
+              Showing {visible.length.toLocaleString('en-IN')} of {results.length.toLocaleString('en-IN')}
+            </span>
+            {limit < results.length ? (
+              <button type="button" className="ts-more cs-more" onClick={() => setLimit((value) => value + 25)}>
+                Show {Math.min(25, results.length - limit).toLocaleString('en-IN')} more
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </section>

@@ -1,3 +1,4 @@
+import { useRef, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import LensBoard from '../components/LensBoard';
 import InsightBoard from '../components/InsightBoard';
@@ -6,6 +7,7 @@ import CustomScreener from '../components/CustomScreener';
 import LongTermShifts from '../components/LongTermShifts';
 import CorrectionBreakout from '../components/CorrectionBreakout';
 import { openStock } from '../lib/stockNav';
+import { rovingIndex } from '../lib/menuKeyboard';
 
 /**
  * The product's front door: one filterable table over technical, fundamental
@@ -14,7 +16,15 @@ import { openStock } from '../lib/stockNav';
  * modal, the full stock analysis two clicks away.
  */
 type ScreenerView = 'scores' | 'insights' | 'shifts' | 'breakout' | 'live' | 'custom';
-const VIEW_IDS: ScreenerView[] = ['custom', 'scores', 'insights', 'shifts', 'breakout', 'live'];
+const VIEWS: { id: ScreenerView; label: string }[] = [
+  { id: 'custom', label: 'Stock table' },
+  { id: 'scores', label: 'Score boards' },
+  { id: 'insights', label: 'Insights' },
+  { id: 'shifts', label: 'Long term shifts' },
+  { id: 'breakout', label: 'Correction & breakout' },
+  { id: 'live', label: 'Live scan' },
+];
+const VIEW_IDS: ScreenerView[] = VIEWS.map((item) => item.id);
 
 export default function Screener() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -28,79 +38,75 @@ export default function Screener() {
     setSearchParams(params);
   };
   const navigate = useNavigate();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const currentIndex = VIEW_IDS.indexOf(view);
+    const nextIndex = rovingIndex(event.key, currentIndex, VIEW_IDS.length, 'horizontal');
+    if (nextIndex == null || nextIndex < 0) return;
+    event.preventDefault();
+    setView(VIEW_IDS[nextIndex]);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   return (
-    <div>
-      <h1 style={{ marginBottom: 4 }}>Stock screener</h1>
-      <p className="muted" style={{ marginBottom: 16, fontSize: 13 }}>
-        Rank NSE names by technical, fundamental, a blend of both, or the Insights scores. Sort by any column and
-        click any row to open its full stock analysis.
-      </p>
+    <div className="screener-page">
+      <header className="scr-head">
+        <h1>Stock screener</h1>
+        <p className="scr-subtitle">Rank NSE companies by ratios and scores.</p>
+      </header>
 
-      <div className="seg" role="tablist" aria-label="Screener view" style={{ marginBottom: 16 }}>
-        <button
-          type="button"
-          className={view === 'custom' ? 'active' : ''}
-          onClick={() => setView('custom')}
-        >
-          Stock table
-        </button>
-        <button
-          type="button"
-          className={view === 'scores' ? 'active' : ''}
-          onClick={() => setView('scores')}
-        >
-          Score boards
-        </button>
-        <button
-          type="button"
-          className={view === 'insights' ? 'active' : ''}
-          onClick={() => setView('insights')}
-        >
-          Insights
-        </button>
-        <button
-          type="button"
-          className={view === 'shifts' ? 'active' : ''}
-          onClick={() => setView('shifts')}
-        >
-          Long term shifts
-        </button>
-        <button
-          type="button"
-          className={view === 'breakout' ? 'active' : ''}
-          onClick={() => setView('breakout')}
-        >
-          Correction &amp; breakout
-        </button>
-        <button
-          type="button"
-          className={view === 'live' ? 'active' : ''}
-          onClick={() => setView('live')}
-        >
-          Live scan
-        </button>
+      <div
+        className="scr-tabs"
+        role="tablist"
+        aria-label="Screener view"
+        aria-orientation="horizontal"
+        onKeyDown={onTabListKeyDown}
+      >
+        {VIEWS.map((item, index) => {
+          const active = view === item.id;
+          return (
+            <button
+              key={item.id}
+              ref={(el) => {
+                tabRefs.current[index] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`screener-tab-${item.id}`}
+              aria-selected={active}
+              aria-controls="screener-tabpanel"
+              tabIndex={active ? 0 : -1}
+              className={active ? 'active' : undefined}
+              onClick={() => setView(item.id)}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
-      {view === 'scores' ? (
-        <LensBoard />
-      ) : view === 'insights' ? (
-        <InsightBoard />
-      ) : view === 'shifts' ? (
-        <LongTermShifts />
-      ) : view === 'breakout' ? (
-        <CorrectionBreakout />
-      ) : view === 'custom' ? (
-        <CustomScreener />
-      ) : (
-        <AttractiveScan
-          onPick={(sym, market) => {
-            // Only NSE symbols map to a stock page; US tickers go to the US screen.
-            if (market === 'in') openStock(sym);
-            else navigate('/us');
-          }}
-        />
-      )}
+      <div className="scr-tabpanel" role="tabpanel" id="screener-tabpanel" aria-labelledby={`screener-tab-${view}`}>
+        {view === 'scores' ? (
+          <LensBoard />
+        ) : view === 'insights' ? (
+          <InsightBoard />
+        ) : view === 'shifts' ? (
+          <LongTermShifts />
+        ) : view === 'breakout' ? (
+          <CorrectionBreakout />
+        ) : view === 'custom' ? (
+          <CustomScreener />
+        ) : (
+          <AttractiveScan
+            onPick={(sym, market) => {
+              // Only NSE symbols map to a stock page; US tickers go to the US screen.
+              if (market === 'in') openStock(sym);
+              else navigate('/us');
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }
