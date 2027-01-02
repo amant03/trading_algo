@@ -31,6 +31,7 @@ import {
   type Metrics,
   type ScreenerFundamentals,
 } from '../../frontend/src/lib/funda.ts';
+import { syncManagementPromoter, type MgmtAnalysis } from './management.ts';
 
 const PUB = join(process.cwd(), 'frontend', 'public');
 const ANALYSIS_FILE = process.env.BASIS_AUDIT_ANALYSIS || join(PUB, 'analysis.json');
@@ -384,6 +385,7 @@ export function healAnalysis(
       screens: stock.screens,
       verdict: stock.verdict,
       opinion: stock.opinion,
+      management: stock.management,
       finologyView: fin.finology?.view ?? null,
     });
     fin.defaultView = basis.selected;
@@ -404,12 +406,21 @@ export function healAnalysis(
     stock.screens = rebuilt.screens as StockLike['screens'];
     stock.verdict = { ...(stock.verdict ?? {}), ...rebuilt.verdict } as StockLike['verdict'];
     stock.opinion = rebuilt.opinion as StockLike['opinion'];
+    // Rebuilding must not leave a management promoter check behind when the
+    // authoritative metric is null (CRSL shipped "Promoter holding just 0.07%"
+    // with no promoterHolding and blocked validate-artifacts).
+    const promoterHolding = stock.metrics?.promoterHolding;
+    syncManagementPromoter(
+      stock.management as MgmtAnalysis | null | undefined,
+      typeof promoterHolding === 'number' && Number.isFinite(promoterHolding) ? promoterHolding : null,
+    );
     const after = JSON.stringify({
       view: fin.defaultView,
       metrics: stock.metrics,
       screens: stock.screens,
       verdict: stock.verdict,
       opinion: stock.opinion,
+      management: stock.management,
       finologyView: fin.finology?.view ?? null,
     });
     if (after !== before) changed.push(symbol);
