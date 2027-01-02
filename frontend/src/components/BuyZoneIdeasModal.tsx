@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLive } from '../ws';
+import { useLive, loadAnalysis } from '../ws';
 import { cls, fmt, fmtPct } from '../format';
 import Modal from './Modal';
 import { loadTech } from '../lib/screenData';
@@ -39,6 +39,7 @@ export default function BuyZoneIdeasModal({
     Promise.all([
       loadTech().catch(() => ({ rows: [] as TechRow[] })),
       loadChartPatterns().catch(() => null),
+      loadAnalysis().catch(() => false),
     ]).then(([tech, patternFile]) => {
       if (!live) return;
       setTechRows(tech.rows ?? []);
