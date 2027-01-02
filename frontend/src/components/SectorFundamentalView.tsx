@@ -4,6 +4,9 @@ import StockLink from './StockLink';
 import type { SectorFundamentalsArtifact, SectorPulse } from '../lib/sectorFundamentals';
 import { crSigned, flowTone, numOrDash, pct1, pctRaw, shortIsoDate } from '../lib/sectorDisplay';
 import { cls } from '../format';
+import SectorScatterChart from './SectorScatterChart';
+import SectorBarChart from './SectorBarChart';
+import SectorQuickNav from './SectorQuickNav';
 
 type SortKey = 'fundamental' | 'quality' | 'growth' | 'valuation' | 'demand' | 'pe';
 
@@ -105,6 +108,8 @@ export default function SectorFundamentalView({ pulse }: { pulse: SectorFundamen
         </div>
       </header>
 
+      <SectorQuickNav pulse={pulse} onSelect={(slug) => navigate(`/sector/${slug}`)} />
+
       <div className="secv-stats">
         <Stat
           label="Best fundamental sector"
@@ -140,6 +145,55 @@ export default function SectorFundamentalView({ pulse }: { pulse: SectorFundamen
           sub={topDemand ? `${topDemand.name}${topDemand.topTheme ? ` · ${topDemand.topTheme}` : ''}` : 'No demand data'}
         />
       </div>
+
+      <section className="panel secv-panel">
+        <header className="secv-head">
+          <div>
+            <h3>Growth, valuation and score maps</h3>
+            <p>
+              Left: growth score against valuation score, with higher and further right being better.
+              Right: the sectors with the strongest fundamental scores. Click any chart mark to open a sector.
+            </p>
+          </div>
+        </header>
+        <div className="secv-chart-grid">
+          <div className="secv-chart-card">
+            <h4>Growth vs valuation</h4>
+            <SectorScatterChart
+              points={pulse.sectors.map((row) => ({
+                slug: row.slug,
+                name: row.name,
+                x: row.fundamental.scores.valuation,
+                y: row.fundamental.scores.growth,
+                size: row.fundamentalScore,
+                quadrant: row.technical.quadrant,
+                detail: `Quality ${row.fundamental.scores.quality} ? P/E ${row.fundamental.metrics.pe ?? '-'}`,
+              }))}
+              xLabel="Valuation score (higher = cheaper)"
+              yLabel="Growth score"
+              hint="Top-right: growth with reasonable valuation. Bubble size = fundamental score."
+              onSelect={(slug) => navigate(`/sector/${slug}`)}
+            />
+          </div>
+          <div className="secv-chart-card">
+            <h4>Fundamental score leaders</h4>
+            <SectorBarChart
+              rows={[...pulse.sectors]
+                .sort((a, b) => b.fundamentalScore - a.fundamentalScore)
+                .slice(0, 12)
+                .map((row) => ({
+                  slug: row.slug,
+                  name: row.name,
+                  value: row.fundamentalScore,
+                  display: `${row.fundamentalScore}`,
+                  sub: `Quality ${row.fundamental.scores.quality} ? Growth ${row.fundamental.scores.growth} ? Value ${row.fundamental.scores.valuation}`,
+                  tone: 'accent' as const,
+                }))}
+              onSelect={(slug) => navigate(`/sector/${slug}`)}
+            />
+          </div>
+        </div>
+      </section>
 
       <section className="panel secv-panel">
         <header className="secv-head secv-head-controls">

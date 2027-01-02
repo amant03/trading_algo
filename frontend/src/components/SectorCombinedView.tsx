@@ -10,6 +10,10 @@ import {
   shortIsoDate,
 } from '../lib/sectorDisplay';
 import { cls } from '../format';
+import SectorCycleMap from './SectorCycleMap';
+import SectorScatterChart from './SectorScatterChart';
+import SectorBarChart from './SectorBarChart';
+import SectorQuickNav from './SectorQuickNav';
 
 type SortKey = 'combined' | 'technical' | 'flow' | 'fundamental' | 'demand';
 
@@ -101,6 +105,8 @@ export default function SectorCombinedView({
           </div>
         </div>
       </header>
+
+      <SectorQuickNav pulse={pulse} onSelect={(slug) => navigate(`/sector/${slug}`)} />
 
       {flowsDate && priceDate && flowsDate !== priceDate && (
         <p className="secv-note">
@@ -284,6 +290,82 @@ export default function SectorCombinedView({
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel secv-panel">
+        <header className="secv-head">
+          <div>
+            <h3>Sector cycle map</h3>
+            <p>
+              Every sector plotted on the price-cycle quadrants. Dot size is the combined score; hover or
+              focus a point for the full read and click to open the sector.
+            </p>
+          </div>
+        </header>
+        <SectorCycleMap analysis={analysis} pulse={pulse} mode="combined" onSelect={(slug) => navigate(`/sector/${slug}`)} />
+      </section>
+
+      <section className="panel secv-panel">
+        <header className="secv-head">
+          <div>
+            <h3>Money flow and future demand</h3>
+            <p>
+              Left: the 1M FII + DII net flow window. Right: each sector&apos;s fundamental score against
+              its demand score, sized by combined score. Click any row or point to open the sector.
+            </p>
+          </div>
+        </header>
+        <div className="secv-chart-grid">
+          <div className="secv-chart-card">
+            <h4>Money flowing in: largest 1M inflows</h4>
+            <SectorBarChart
+              rows={market.moneyIn.map((row) => ({
+                slug: row.slug,
+                name: row.name,
+                value: row.net1mCr,
+                display: crSigned(row.net1mCr),
+                sub: `FII ${crSigned(row.fii1mCr)} ? DII ${crSigned(row.dii1mCr)}`,
+                tone: row.net1mCr >= 0 ? 'up' : 'down',
+              }))}
+              onSelect={(slug) => navigate(`/sector/${slug}`)}
+            />
+            <h4 className="secv-chart-subhead">{market.moneyOutLabel}</h4>
+            <SectorBarChart
+              rows={market.moneyOut.map((row) => ({
+                slug: row.slug,
+                name: row.name,
+                value: row.net1mCr,
+                display: crSigned(row.net1mCr),
+                sub: `FII ${crSigned(row.fii1mCr)} ? DII ${crSigned(row.dii1mCr)}`,
+                tone: row.net1mCr >= 0 ? 'up' : 'down',
+              }))}
+              onSelect={(slug) => navigate(`/sector/${slug}`)}
+            />
+            <div className="secv-total-line">
+              <span>FII net 1M <b className={flowTone(market.fii1mCr)}>{crSigned(market.fii1mCr)}</b></span>
+              <span>DII net 1M <b className={flowTone(market.dii1mCr)}>{crSigned(market.dii1mCr)}</b></span>
+            </div>
+          </div>
+
+          <div className="secv-chart-card">
+            <h4>Demand vs fundamentals</h4>
+            <SectorScatterChart
+              points={pulse.sectors.map((row) => ({
+                slug: row.slug,
+                name: row.name,
+                x: row.fundamentalScore,
+                y: row.demandScore,
+                size: row.combinedScore,
+                quadrant: row.technical.quadrant,
+                detail: `Combined ${row.combinedScore} ? 1M flow ${crSigned(row.flows.net1mCr)}`,
+              }))}
+              xLabel="Fundamental score"
+              yLabel="Future demand score"
+              hint="Top-right: strong fundamentals and future demand. Bubble size = combined score."
+              onSelect={(slug) => navigate(`/sector/${slug}`)}
+            />
           </div>
         </div>
       </section>
