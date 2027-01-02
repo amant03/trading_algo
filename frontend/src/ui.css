@@ -25308,20 +25308,18 @@ body .portfolio-analysis-alt-note {
 }
 
 
-/* ---------- Portfolio: analysis button in holdings header + modal ---------- */
-body .portfolio-holdings-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px 12px;
+/* ---------- Portfolio: per-row analysis actions + modal ---------- */
+body .portfolio-link-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
-body .portfolio-analysis-btn {
-  min-height: 30px;
-  padding: 4px 12px;
-  font-size: 12px;
-  white-space: nowrap;
+body .portfolio-link-btn:disabled:hover {
+  text-decoration: none;
+}
+
+body .portfolio-row-actions .portfolio-link-btn + .portfolio-link-btn {
+  margin-left: 12px;
 }
 
 body .modal-panel.portfolio-analysis-modal {
@@ -25339,10 +25337,6 @@ body .portfolio-analysis-modal .portfolio-footnote {
 }
 
 @media (max-width: 600px) {
-  body .portfolio-holdings-tools {
-    width: 100%;
-    justify-content: space-between;
-  }
   body .modal-panel.portfolio-analysis-modal .modal-head {
     padding: 14px 14px 12px;
   }
