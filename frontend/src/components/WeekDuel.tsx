@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 
 interface WeekTrade {
   time: string;
@@ -87,6 +87,7 @@ const prettyDate = (date: string): string => {
 
 /** Cumulative week P&L sparkline (India). */
 function WeekSpark({ cards }: { cards: DayCard[] }) {
+  const gradId = `week-spark-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   if (cards.length < 2) return null;
   let s = 0;
   const vals = cards.map((c) => (s += c.dayPnl));
@@ -97,11 +98,22 @@ function WeekSpark({ cards }: { cards: DayCard[] }) {
   const span = Math.max(max - min, 1e-9);
   const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * w).toFixed(1)},${(h - 6 - ((v - min) / span) * (h - 12)).toFixed(1)}`).join(' ');
   const zeroY = (h - 6 - ((0 - min) / span) * (h - 12)).toFixed(1);
+  const up = vals[vals.length - 1] >= 0;
+  const color = up ? 'var(--up)' : 'var(--down)';
+  const last = pts.split(' ').pop()!.split(',');
   return (
     <div style={{ minWidth: 220 }}>
-      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: '100%', height: 64, display: 'block' }}>
-        <line x1="0" x2={w} y1={zeroY} y2={zeroY} stroke="rgba(148,163,184,0.25)" strokeWidth="1" strokeDasharray="3 3" />
-        <polyline points={pts} fill="none" stroke="#7aa2f7" strokeWidth="2" />
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="week-spark" style={{ width: '100%', height: 64, display: 'block' }}>
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity="0.20" />
+            <stop offset="100%" stopColor={color} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={`M${pts.replace(/ /g, ' L')} L${w},${h} L0,${h} Z`} fill={`url(#${gradId})`} />
+        <line x1="0" x2={w} y1={zeroY} y2={zeroY} stroke="var(--line)" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+        <polyline points={pts} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        <circle cx={Number(last[0])} cy={Number(last[1])} r="2.4" fill={color} />
       </svg>
       <div style={{ fontSize: 11 }} className="muted">
         <span style={{ color: '#7aa2f7' }}>━</span> India cumulative P&L

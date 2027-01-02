@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import StockLink from './StockLink';
 import { fetchWithTimeout } from '../api';
@@ -398,6 +398,7 @@ function EquityPath({
   height: number;
   labelled?: string;
 }) {
+  const gradId = `agent-eq-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   if (values.length < 2) return <span className="agent-chart-empty">—</span>;
   const pts = [0, ...cumulative(values)];
   const min = Math.min(...pts, 0);
@@ -411,6 +412,7 @@ function EquityPath({
   const area = `M${line.replace(/ /g, ' L')} L${xOf(pts.length - 1).toFixed(1)},${height} L${xOf(0).toFixed(1)},${height} Z`;
   const up = pts[pts.length - 1] >= 0;
   const zero = yOf(0);
+  const tone = up ? 'var(--up)' : 'var(--down)';
   return (
     <svg
       className="agent-equity"
@@ -421,10 +423,16 @@ function EquityPath({
       role="img"
       aria-label={labelled ?? (up ? 'Cumulative profit' : 'Cumulative loss')}
     >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={tone} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={tone} stopOpacity="0" />
+        </linearGradient>
+      </defs>
       <line className="agent-equity-zero" x1={padX} x2={width - padX} y1={zero} y2={zero} />
-      <path className={up ? 'agent-equity-area up' : 'agent-equity-area down'} d={area} />
+      <path className={up ? 'agent-equity-area up' : 'agent-equity-area down'} d={area} style={{ fill: `url(#${gradId})` }} />
       <polyline className={up ? 'agent-equity-line up' : 'agent-equity-line down'} points={line} fill="none" />
-      <circle className={up ? 'up' : 'down'} cx={xOf(pts.length - 1)} cy={yOf(pts[pts.length - 1])} r="2.4" />
+      <circle className={up ? 'up' : 'down'} cx={xOf(pts.length - 1)} cy={yOf(pts[pts.length - 1])} r="2.6" />
     </svg>
   );
 }

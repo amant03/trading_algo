@@ -155,6 +155,8 @@ test('sidebar auto-closes on stock pages, has a top gauge, and can be hidden or 
   await settle(page, '/screener');
   const sidebar = page.locator('.app-sidebar');
   await expect(sidebar).toBeVisible();
+  // When the sidebar is open, it owns the collapse control; no duplicate topbar toggle.
+  await expect(page.locator('.topbar-nav-toggle')).toBeHidden();
   // Opening a stock collapses the sidebar automatically.
   await settle(page, '/stock/RELIANCE');
   await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);

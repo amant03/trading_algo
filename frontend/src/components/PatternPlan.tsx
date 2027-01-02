@@ -1,9 +1,11 @@
+import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import StockLink from './StockLink';
 import { fmt, fmtSessionStamp } from '../format';
 import { planForMatch, useSymbolPatterns, type PatternMatch } from '../lib/chartPatterns';
 
 function Spark({ values, up }: { values: number[]; up: boolean }) {
+  const gradId = `pattern-spark-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   if (values.length < 2) return null;
   const w = 110;
   const h = 30;
@@ -11,9 +13,19 @@ function Spark({ values, up }: { values: number[]; up: boolean }) {
   const max = Math.max(...values);
   const span = Math.max(max - min, 1e-9);
   const pts = values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 3 - ((v - min) / span) * (h - 6)).toFixed(1)}`).join(' ');
+  const color = up ? 'var(--up)' : 'var(--down)';
+  const last = pts.split(' ').pop()!.split(',');
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="pattern-spark" aria-hidden="true">
-      <polyline points={pts} fill="none" stroke={up ? 'var(--up)' : 'var(--down)'} strokeWidth="1.8" />
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.20" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`M${pts.replace(/ /g, ' L')} L${w},${h} L0,${h} Z`} fill={`url(#${gradId})`} />
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={Number(last[0])} cy={Number(last[1])} r="2" fill={color} />
     </svg>
   );
 }

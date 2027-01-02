@@ -1,4 +1,4 @@
-import { useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useId, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { StockAnalysis } from '../types';
 import { overviewModel, type FlowStep, type YearBar } from '../lib/overviewModel';
 import { useBasis } from '../lib/basisContext';
@@ -132,6 +132,7 @@ function Ring({ parts, center }: { parts: { name: string; value: number; color: 
 
 function LineChart({ years, a, b }: { years: YearBar[]; a: { key: 'margin' | 'roe' | 'opm'; name: string; color: string }; b: { key: 'margin' | 'roe' | 'opm'; name: string; color: string } }) {
   const [hover, setHover] = useState<number | null>(null);
+  const gradId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const w = 420;
   const h = 184;
   const pad = { l: 36, r: 12, t: 14, b: 24 };
@@ -150,10 +151,26 @@ function LineChart({ years, a, b }: { years: YearBar[]; a: { key: 'margin' | 'ro
     .join(' ');
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => setHover(nearestIndex(e.clientX, e.currentTarget.getBoundingClientRect(), w, centers));
   const label = `${a.name} and ${b.name} by year, ${years[0]?.label ?? ''} to ${years[years.length - 1]?.label ?? ''}`;
+  const complete = (key: 'margin' | 'roe' | 'opm') => years.length > 1 && years.every((row) => row[key] != null);
+  const areaFor = (key: 'margin' | 'roe' | 'opm') => {
+    if (!complete(key)) return '';
+    const bottom = (h - pad.b).toFixed(1);
+    return `${path(key)} L${x(years.length - 1).toFixed(1)},${bottom} L${x(0).toFixed(1)},${bottom} Z`;
+  };
   return (
     <div className="ov-chart-wrap">
       <svg viewBox={`0 0 ${w} ${h}`} className="ov-chart" role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         <title>{label}</title>
+        <defs>
+          <linearGradient id={`${gradId}-a`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={a.color} stopOpacity="0.16" />
+            <stop offset="100%" stopColor={a.color} stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={`${gradId}-b`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={b.color} stopOpacity="0.12" />
+            <stop offset="100%" stopColor={b.color} stopOpacity="0" />
+          </linearGradient>
+        </defs>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} className="ov-grid" />
@@ -161,8 +178,10 @@ function LineChart({ years, a, b }: { years: YearBar[]; a: { key: 'margin' | 'ro
           </g>
         ))}
         <line x1={pad.l} x2={w - pad.r} y1={y(0)} y2={y(0)} className="ov-axis" />
-        <path d={path(a.key)} fill="none" stroke={a.color} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
-        <path d={path(b.key)} fill="none" stroke={b.color} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+        {areaFor(a.key) && <path d={areaFor(a.key)} fill={`url(#${gradId}-a)`} />}
+        {areaFor(b.key) && <path d={areaFor(b.key)} fill={`url(#${gradId}-b)`} />}
+        <path d={path(a.key)} fill="none" stroke={a.color} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+        <path d={path(b.key)} fill="none" stroke={b.color} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
         {years.map((row, i) => (
           <g key={row.label} opacity={hover == null || hover === i ? 1 : 0.45}>
             {row[a.key] != null && <circle cx={x(i)} cy={y(row[a.key] as number)} r="3" fill={a.color} stroke="var(--panel)" strokeWidth="1.2" />}
@@ -190,6 +209,7 @@ function LineChart({ years, a, b }: { years: YearBar[]; a: { key: 'margin' | 'ro
 
 function Performance({ years }: { years: YearBar[] }) {
   const [hover, setHover] = useState<number | null>(null);
+  const marginGradId = `ov-margin-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const w = 420;
   const h = 190;
   const pad = { l: 44, r: 38, t: 14, b: 24 };
@@ -221,6 +241,12 @@ function Performance({ years }: { years: YearBar[] }) {
     <div className="ov-chart-wrap">
       <svg viewBox={`0 0 ${w} ${h}`} className="ov-chart" role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         <title>{label}</title>
+        <defs>
+          <linearGradient id={marginGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={AMBER} stopOpacity="0.18" />
+            <stop offset="100%" stopColor={AMBER} stopOpacity="0" />
+          </linearGradient>
+        </defs>
         {ticksL.map((t) => (
           <g key={`l-${t}`}>
             <line x1={pad.l} x2={w - pad.r} y1={yBar(t)} y2={yBar(t)} className="ov-grid" />
@@ -242,7 +268,13 @@ function Performance({ years }: { years: YearBar[] }) {
             </g>
           );
         })}
-        {line && <path d={line} fill="none" stroke={AMBER} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />}
+        {line && marginVals.length === years.length && (
+          <path
+            d={`${line} L${centers[centers.length - 1].toFixed(1)},${(h - pad.b).toFixed(1)} L${centers[0].toFixed(1)},${(h - pad.b).toFixed(1)} Z`}
+            fill={`url(#${marginGradId})`}
+          />
+        )}
+        {line && <path d={line} fill="none" stroke={AMBER} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />}
         {hover != null && <line x1={centers[hover]} x2={centers[hover]} y1={pad.t} y2={h - pad.b} stroke={DIM} strokeWidth="1" strokeDasharray="3 3" />}
         {years.map((row, i) => (
           <text key={row.label} x={centers[i]} y={h - 6} textAnchor="middle" className="ov-tick">{row.label}</text>

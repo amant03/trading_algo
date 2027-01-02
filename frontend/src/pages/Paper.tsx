@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { rovingIndex } from '../lib/menuKeyboard';
 import StockLink from '../components/StockLink';
@@ -182,6 +182,7 @@ function fullDate(iso: string): string {
 }
 
 function Spark({ series }: { series: { equity: number }[] }) {
+  const gradId = `paper-eq-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   if (series.length < 2) return <div className="empty" style={{ minHeight: 120 }}>Equity curve builds after the first daily runs.</div>;
   const w = 640;
   const h = 150;
@@ -194,9 +195,16 @@ function Spark({ series }: { series: { equity: number }[] }) {
   const color = up ? 'var(--up)' : 'var(--down)';
   const lastY = pts.split(' ').pop()!.split(',')[1];
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: '100%', height: 150, display: 'block' }}>
-      <polyline points={pts} fill="none" stroke={color} strokeWidth="2" />
-      <circle cx={w - 2} cy={lastY} r="3.2" fill={color} />
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="paper-equity-chart" style={{ width: '100%', height: 150, display: 'block' }}>
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.20" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`M${pts.replace(/ /g, ' L')} L${w},${h} L0,${h} Z`} fill={`url(#${gradId})`} />
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={w - 2} cy={lastY} r="3.4" fill={color} />
     </svg>
   );
 }

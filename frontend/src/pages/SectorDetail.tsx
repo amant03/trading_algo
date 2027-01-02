@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import StockLink from '../components/StockLink';
 import { openStock } from '../lib/stockNav';
@@ -34,9 +34,11 @@ function MiniSpark({ points, up }: { points: number[]; up: boolean }) {
       return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
+  const color = up ? 'var(--up)' : 'var(--down)';
   return (
     <svg className="sd-spark" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-      <path d={d} fill="none" stroke={up ? 'var(--up)' : 'var(--down)'} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+      <path d={`${d} L${W},${H} L0,${H} Z`} fill={color} opacity="0.12" />
+      <path d={d} fill="none" stroke={color} strokeWidth="1.9" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
@@ -52,8 +54,10 @@ function LineChart({
   height?: number;
   fill?: boolean;
 }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const W = 980;
-  const pad = { l: 48, r: 18, t: 16, b: 30 };
+  const pad = { l: 48, r: 18, t: 18, b: 30 };
   const iw = W - pad.l - pad.r;
   const ih = height - pad.t - pad.b;
   const all = series.flatMap((s) => s.values.filter((v): v is number => v != null));
@@ -71,50 +75,117 @@ function LineChart({
   const y = (v: number): number => pad.t + ih - ((v - min) / (max - min)) * ih;
   const ticks = Array.from({ length: 5 }, (_, i) => min + ((max - min) / 4) * i);
   const labelIdx = [0, Math.floor((labels.length - 1) / 2), labels.length - 1];
+  const fmtValue = (v: number): string => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
+  const active = hover != null ? Math.max(0, Math.min(labels.length - 1, hover)) : null;
+  const onMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || labels.length < 2) return;
+    const vx = ((event.clientX - rect.left) / rect.width) * W;
+    const ratio = Math.max(0, Math.min(1, (vx - pad.l) / iw));
+    setHover(Math.round(ratio * (labels.length - 1)));
+  };
+  const tipLeft = active != null ? Math.min(84, Math.max(16, (x(active) / W) * 100)) : 0;
 
   return (
-    <svg className="sd-chart" viewBox={`0 0 ${W} ${height}`} role="img" aria-label="Sector history chart">
-      {ticks.map((tick) => (
-        <g key={tick}>
-          <line x1={pad.l} x2={W - pad.r} y1={y(tick)} y2={y(tick)} stroke="var(--line)" strokeWidth="0.8" />
-          <text x={pad.l - 8} y={y(tick) + 3} textAnchor="end" className="sd-chart-tick">
-            {Math.abs(tick) >= 100 ? tick.toFixed(0) : tick.toFixed(1)}
-          </text>
-        </g>
-      ))}
-      {labelIdx.map((i) => (
-        <text key={i} x={x(i)} y={height - 8} textAnchor={i === 0 ? 'start' : i === labels.length - 1 ? 'end' : 'middle'} className="sd-chart-tick">
-          {dateLabel(labels[i])}
-        </text>
-      ))}
-      {series.map((s) => {
-        let started = false;
-        let d = '';
-        s.values.forEach((v, i) => {
-          if (v == null) {
-            started = false;
-            return;
-          }
-          d += `${started ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-          started = true;
-        });
-        return (
-          <g key={s.label}>
-            {fill && (
-              <path
-                d={`${d} L${x(s.values.length - 1).toFixed(1)},${(pad.t + ih).toFixed(1)} L${pad.l},${(pad.t + ih).toFixed(1)} Z`}
-                fill={s.color}
-                opacity="0.06"
-              />
-            )}
-            <path d={d} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-            {s.values.length > 0 && s.values[s.values.length - 1] != null && (
-              <circle cx={x(s.values.length - 1)} cy={y(s.values[s.values.length - 1] as number)} r="3.2" fill={s.color} />
-            )}
+    <div className="sd-chart-wrap">
+      <svg
+        className="sd-chart"
+        viewBox={`0 0 ${W} ${height}`}
+        role="img"
+        aria-label="Sector history chart"
+        onPointerMove={onMove}
+        onPointerLeave={() => setHover(null)}
+        onPointerDown={onMove}
+      >
+        <defs>
+          {series.map((s, index) => (
+            <linearGradient key={s.label} id={`${uid}-${index}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={s.color} stopOpacity="0.18" />
+              <stop offset="62%" stopColor={s.color} stopOpacity="0.04" />
+              <stop offset="100%" stopColor={s.color} stopOpacity="0" />
+            </linearGradient>
+          ))}
+        </defs>
+        {ticks.map((tick) => (
+          <g key={tick}>
+            <line className="sd-chart-grid" x1={pad.l} x2={W - pad.r} y1={y(tick)} y2={y(tick)} />
+            <text x={pad.l - 8} y={y(tick) + 3} textAnchor="end" className="sd-chart-tick">
+              {fmtValue(tick)}
+            </text>
           </g>
-        );
-      })}
-    </svg>
+        ))}
+        {min < 0 && max > 0 && (
+          <line className="sd-chart-zero" x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} />
+        )}
+        {labelIdx.map((i) => (
+          <text key={i} x={x(i)} y={height - 8} textAnchor={i === 0 ? 'start' : i === labels.length - 1 ? 'end' : 'middle'} className="sd-chart-tick">
+            {dateLabel(labels[i])}
+          </text>
+        ))}
+        {series.map((s, index) => {
+          let started = false;
+          let d = '';
+          let lastIndex = -1;
+          s.values.forEach((v, i) => {
+            if (v == null) {
+              started = false;
+              return;
+            }
+            d += `${started ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+            started = true;
+            lastIndex = i;
+          });
+          const bottom = (pad.t + ih).toFixed(1);
+          return (
+            <g key={s.label}>
+              {fill && d && (
+                <path
+                  d={`${d} L${x(lastIndex).toFixed(1)},${bottom} L${x(Math.max(0, lastIndex - s.values.length + 1)).toFixed(1)},${bottom} Z`}
+                  fill={`url(#${uid}-${index})`}
+                />
+              )}
+              <path d={d} fill="none" stroke={s.color} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+              {lastIndex >= 0 && (
+                <g>
+                  <circle cx={x(lastIndex)} cy={y(s.values[lastIndex] as number)} r="7" fill={s.color} opacity="0.14" />
+                  <circle cx={x(lastIndex)} cy={y(s.values[lastIndex] as number)} r="3.4" fill={s.color} stroke="var(--panel)" strokeWidth="2" />
+                </g>
+              )}
+            </g>
+          );
+        })}
+        {active != null && (
+          <g>
+            <line className="sd-chart-cross" x1={x(active)} x2={x(active)} y1={pad.t} y2={pad.t + ih} />
+            {series.map((s) => {
+              const v = s.values[active];
+              if (v == null) return null;
+              return (
+                <g key={`dot-${s.label}`}>
+                  <circle cx={x(active)} cy={y(v)} r="8" fill={s.color} opacity="0.14" />
+                  <circle cx={x(active)} cy={y(v)} r="4" fill={s.color} stroke="var(--panel)" strokeWidth="2" />
+                </g>
+              );
+            })}
+          </g>
+        )}
+      </svg>
+      {active != null && (
+        <div className="sd-chart-tip" style={{ left: `${tipLeft}%` }}>
+          <b>{dateLabel(labels[active])}</b>
+          {series.map((s) => {
+            const v = s.values[active];
+            return (
+              <span key={s.label}>
+                <i style={{ background: s.color }} />
+                {s.label}
+                <strong>{v == null ? '—' : fmtValue(v)}</strong>
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

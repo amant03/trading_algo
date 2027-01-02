@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Modal from '../components/Modal';
 import MutualFundTrackerPanel from '../components/MutualFundTrackerPanel';
@@ -52,6 +52,7 @@ function holderStatus(holder: OwnershipInvestor): { label: string; tone: 'up' | 
 }
 
 function HolderHistoryChart({ holder }: { holder: OwnershipInvestor }) {
+  const gradId = `holder-hist-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const series = holder.series;
   if (series.length < 2) {
     return <p className="hint mh-empty">Only one disclosed quarter is on file for this holder.</p>;
@@ -77,13 +78,20 @@ function HolderHistoryChart({ holder }: { holder: OwnershipInvestor }) {
         role="img"
         aria-label={`${holder.name} quarterly holding history`}
       >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
         {ticks.map((tick) => (
           <g key={tick}>
             <line x1={pad.l} x2={w - pad.r} y1={y(tick)} y2={y(tick)} className="mh-grid" />
             <text x={pad.l - 6} y={y(tick) + 3} textAnchor="end" className="mh-tick">{tick.toFixed(2)}%</text>
           </g>
         ))}
-        <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round" />
+        <path d={`${path} L${x(series.length - 1).toFixed(1)},${(h - pad.b).toFixed(1)} L${x(0).toFixed(1)},${(h - pad.b).toFixed(1)} Z`} fill={`url(#${gradId})`} />
+        <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
         {series.map((point, index) => (
           <g key={`${point.label}-${index}`}>
             <circle cx={x(index)} cy={y(point.value)} r="3.2" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.2" />
@@ -222,6 +230,7 @@ function navDateLabel(iso: string): string {
 
 function FundNavChart({ nav }: { nav: FundNavHistory }) {
   const [hover, setHover] = useState<number | null>(null);
+  const gradId = `funds-nav-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const points = nav.points;
   if (points.length < 2) return null;
   const w = 600;
@@ -258,6 +267,13 @@ function FundNavChart({ nav }: { nav: FundNavHistory }) {
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
         >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.18" />
+              <stop offset="65%" stopColor="var(--accent)" stopOpacity="0.04" />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
           {ticks.map((tick) => (
             <g key={tick}>
               <line x1={pad.l} x2={w - pad.r} y1={y(tick)} y2={y(tick)} className="mh-grid" />
@@ -266,7 +282,8 @@ function FundNavChart({ nav }: { nav: FundNavHistory }) {
               </text>
             </g>
           ))}
-          <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          <path d={`${path} L${x(points.length - 1).toFixed(1)},${(h - pad.b).toFixed(1)} L${x(0).toFixed(1)},${(h - pad.b).toFixed(1)} Z`} fill={`url(#${gradId})`} />
+          <path d={path} fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
           {labelIndices.map((index) => (
             <text
               key={index}
@@ -692,8 +709,17 @@ export default function Funds() {
             </p>
           </div>
         </header>
-        <section className="mf-panel">
-          <p className="hint mf-empty">No company selected.</p>
+        <section className="mf-panel mf-empty-panel">
+          <h2>Choose a company first</h2>
+          <p>
+            Mutual-fund holdings are read from a company&apos;s quarterly shareholding filing. Search any stock in the
+            bar above, or open one of these starting points.
+          </p>
+          <div className="mf-empty-actions">
+            <Link className="btn primary" to="/stock/RELIANCE">Open Reliance Industries</Link>
+            <Link className="btn" to="/screener">Browse the screener</Link>
+            <Link className="btn" to="/insights">Market insights</Link>
+          </div>
         </section>
       </div>
     );

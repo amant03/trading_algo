@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -63,13 +64,14 @@ function swatchStyle(item: ChartSeries): CSSProperties {
 }
 
 function roundedBar(x: number, y: number, w: number, h: number): string {
-  const r = Math.min(2.5, w / 2, h / 2);
+  const r = Math.min(4, w / 2, h / 2);
   if (r <= 0.5) return `M${x},${y} h${w} v${h} h${-w} Z`;
   return `M${x},${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} H${x} Z`;
 }
 
 export default function ScreenerChartPlot({ series, showYear = false }: { series: ChartSeries[]; showYear?: boolean }) {
   const metricKey = series.map((item) => item.metric).join('|');
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [hover, setHover] = useState<{ t: number; x: number; y: number | null } | null>(null);
   const [plotWidth, setPlotWidth] = useState(0);
@@ -139,6 +141,9 @@ export default function ScreenerChartPlot({ series, showYear = false }: { series
   };
 
   const anchor = visible.find((item) => item.kind === 'line') ?? visible.find((item) => item.kind === 'bar') ?? null;
+  const lineItems = visible.filter((item) => item.kind === 'line');
+  const fillLines = lineItems.length === 1;
+  const gradientId = (item: ChartSeries): string => `sc-fill-${uid}-${item.metric.replace(/[^a-zA-Z0-9]+/g, '-')}`;
   const columns = hover ? tooltipColumns(visible, hover.t) : [];
   const maxTicks = Math.max(3, Math.min(7, Math.floor(inner / (compact ? 68 : 84))));
   const xTicks = bounds ? axisTicks(bounds.t0, bounds.t1, maxTicks, showYear) : [];
@@ -257,6 +262,20 @@ export default function ScreenerChartPlot({ series, showYear = false }: { series
             onBlur={() => setHover(null)}
             onKeyDown={onKeyDown}
           >
+            {fillLines && (
+              <defs>
+                {lineItems.map((item) => {
+                  const color = seriesColor(item);
+                  return (
+                    <linearGradient key={item.metric} id={gradientId(item)} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={color} stopOpacity="0.20" />
+                      <stop offset="60%" stopColor={color} stopOpacity="0.05" />
+                      <stop offset="100%" stopColor={color} stopOpacity="0" />
+                    </linearGradient>
+                  );
+                })}
+              </defs>
+            )}
             {grid?.ticks.map((tick) => {
               const y = yOf(tick, grid);
               return <line key={`g-${tick}`} x1={plotLeft} x2={plotRight} y1={y} y2={y} className="sc-grid" />;
@@ -324,17 +343,23 @@ export default function ScreenerChartPlot({ series, showYear = false }: { series
                       `${index === 0 ? 'M' : 'L'}${xOf(point.t).toFixed(1)},${yOf(point.v, scale).toFixed(1)}`,
                   )
                   .join(' ');
+                const area =
+                  fillLines && item.kind === 'line'
+                    ? `${d} L${xOf(item.points[item.points.length - 1].t).toFixed(1)},${plotBottom} L${xOf(item.points[0].t).toFixed(1)},${plotBottom} Z`
+                    : null;
                 return (
-                  <path
-                    key={item.metric}
-                    d={d}
-                    fill="none"
-                    stroke={seriesColor(item)}
-                    strokeWidth={item.kind === 'median' ? 1.25 : 2}
-                    strokeDasharray={item.kind === 'median' ? '5 4' : undefined}
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                  />
+                  <g key={item.metric}>
+                    {area && <path className="sc-area" d={area} fill={`url(#${gradientId(item)})`} />}
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={seriesColor(item)}
+                      strokeWidth={item.kind === 'median' ? 1.25 : 2.4}
+                      strokeDasharray={item.kind === 'median' ? '5 4' : undefined}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  </g>
                 );
               })}
             {visible
@@ -344,15 +369,17 @@ export default function ScreenerChartPlot({ series, showYear = false }: { series
                 const last = item.points[item.points.length - 1];
                 if (!scale) return null;
                 return (
-                  <circle
-                    key={`end-${item.metric}`}
-                    cx={xOf(last.t)}
-                    cy={yOf(last.v, scale)}
-                    r={2.5}
-                    fill={seriesColor(item)}
-                    stroke="var(--panel)"
-                    strokeWidth={1.5}
-                  />
+                  <g key={`end-${item.metric}`}>
+                    <circle cx={xOf(last.t)} cy={yOf(last.v, scale)} r="7" fill={seriesColor(item)} opacity="0.14" />
+                    <circle
+                      cx={xOf(last.t)}
+                      cy={yOf(last.v, scale)}
+                      r="3.4"
+                      fill={seriesColor(item)}
+                      stroke="var(--panel)"
+                      strokeWidth={2}
+                    />
+                  </g>
                 );
               })}
             {hover && <line x1={hover.x} x2={hover.x} y1={padT} y2={plotBottom} className="sc-cross" />}
@@ -363,15 +390,17 @@ export default function ScreenerChartPlot({ series, showYear = false }: { series
                 const point = pointAsOf(item.points, hover.t);
                 if (!scale || !point) return null;
                 return (
-                  <circle
-                    key={`dot-${item.metric}`}
-                    cx={xOf(point.t)}
-                    cy={yOf(point.v, scale)}
-                    r={3.5}
-                    fill={seriesColor(item)}
-                    stroke="var(--panel)"
-                    strokeWidth={1.5}
-                  />
+                  <g key={`dot-${item.metric}`}>
+                    <circle cx={xOf(point.t)} cy={yOf(point.v, scale)} r="8" fill={seriesColor(item)} opacity="0.14" />
+                    <circle
+                      cx={xOf(point.t)}
+                      cy={yOf(point.v, scale)}
+                      r="4"
+                      fill={seriesColor(item)}
+                      stroke="var(--panel)"
+                      strokeWidth={2}
+                    />
+                  </g>
                 );
               })}
           </svg>

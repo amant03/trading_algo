@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { fetchWithTimeout } from '../api';
 import { compareManySeries, correlationLabel, type MultiComparedSeries } from '../lib/chartCompare';
 import type { HistoryRow } from '../types';
@@ -104,6 +104,7 @@ export default function ComparisonChart({
   const [view, setView] = useState<MultiComparedSeries | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [hover, setHover] = useState<number | null>(null);
+  const areaGradId = `cmp-area-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   useEffect(() => {
     setRange(initialRange);
@@ -214,6 +215,13 @@ export default function ComparisonChart({
               onPointerMove={onMove}
               onPointerLeave={() => setHover(null)}
             >
+              <defs>
+                <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={SERIES_COLORS[0]} stopOpacity="0.16" />
+                  <stop offset="65%" stopColor={SERIES_COLORS[0]} stopOpacity="0.03" />
+                  <stop offset="100%" stopColor={SERIES_COLORS[0]} stopOpacity="0" />
+                </linearGradient>
+              </defs>
               {geometry.ticks.map((tick) => (
                 <g key={tick}>
                   <line x1={geometry.pad.l} x2={geometry.w - geometry.pad.r} y1={geometry.y(tick)} y2={geometry.y(tick)} className="cmp-grid" />
@@ -222,17 +230,31 @@ export default function ComparisonChart({
               ))}
               <line x1={geometry.pad.l} x2={geometry.pad.l} y1={geometry.pad.t} y2={geometry.h - geometry.pad.b} className="cmp-axis" />
               <line x1={geometry.pad.l} x2={geometry.w - geometry.pad.r} y1={geometry.h - geometry.pad.b} y2={geometry.h - geometry.pad.b} className="cmp-axis" />
+              <path
+                d={`${geometry.path(0)} L${geometry.x(view.points.length - 1).toFixed(1)},${(geometry.h - geometry.pad.b).toFixed(1)} L${geometry.x(0).toFixed(1)},${(geometry.h - geometry.pad.b).toFixed(1)} Z`}
+                fill={`url(#${areaGradId})`}
+                stroke="none"
+              />
               {[...subjects.keys()].reverse().map((index) => (
                 <path
                   key={`${subjects[index].symbol}-${index}`}
                   d={geometry.path(index)}
                   fill="none"
                   stroke={SERIES_COLORS[index % SERIES_COLORS.length]}
-                  strokeWidth={index === 0 ? '2.1' : '1.9'}
+                  strokeWidth={index === 0 ? '2.4' : '2.1'}
                   strokeLinejoin="round"
                   strokeLinecap="round"
                 />
               ))}
+              {view.points.length > 0 && subjects.map((subject, index) => {
+                const lastPoint = view.points[view.points.length - 1];
+                return (
+                  <g key={`end-${subject.symbol}-${index}`}>
+                    <circle cx={geometry.x(view.points.length - 1)} cy={geometry.y(lastPoint.values[index])} r="6" fill={SERIES_COLORS[index % SERIES_COLORS.length]} opacity="0.14" />
+                    <circle cx={geometry.x(view.points.length - 1)} cy={geometry.y(lastPoint.values[index])} r="3.2" fill={SERIES_COLORS[index % SERIES_COLORS.length]} stroke="var(--panel)" strokeWidth="1.6" />
+                  </g>
+                );
+              })}
               {geometry.labelIndices.map((index) => (
                 <text key={index} x={geometry.x(index)} y={geometry.h - 6} textAnchor={index === 0 ? 'start' : index === view.points.length - 1 ? 'end' : 'middle'} className="cmp-tick">
                   {axisDate(view.points[index].date)}
