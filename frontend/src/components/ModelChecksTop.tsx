@@ -97,6 +97,7 @@ export default function ModelChecksTop({
     shortTermScore: breakdown.technical,
     longTermScore: breakdown.fundamental,
   });
+  const horizonRows = rows.filter((row) => row.kind !== 'overall');
 
   const voteSource =
     techVotes && techVotes.buy + techVotes.neutral + techVotes.sell > 0
@@ -109,7 +110,7 @@ export default function ModelChecksTop({
     <div className="model-top-head">
       <div>
         <h2 id="stock-model-top-title">Model checks</h2>
-        <p>Rule-based checks on price, fundamentals, credit, news, guidance and sector trend. For research, not a recommendation.</p>
+        <p>Weighted checks on price, fundamentals, news, guidance and sector trend. Research only, not a recommendation.</p>
       </div>
       <InfoTip
         above="right"
@@ -169,6 +170,14 @@ export default function ModelChecksTop({
       <div className="model-top-grid">
         <div className="model-top-gauge-col">
           <ScoreGauge score={overall} label={overallLabel} caption="Overall model check" />
+          <button
+            type="button"
+            className="ov-why-link model-top-why model-top-why-overall"
+            aria-label="Why this score: Overall model check"
+            onClick={() => setWhy('overall')}
+          >
+            Why this score
+          </button>
           {voteSource && (
             <p className="model-top-votes">
               {indicatorVoteSummary(voteSource)} · <strong>{voteSource.label}</strong>
@@ -178,7 +187,7 @@ export default function ModelChecksTop({
 
         <div className="model-top-body">
           <ul className="model-top-horizons">
-            {rows.map((row) => (
+            {horizonRows.map((row) => (
               <li key={row.kind} className={cls('model-top-horizon', `tone-${scoreTone(row.score)}`)}>
                 <div className="model-top-h-head">
                   <span className="model-top-h-label">{row.label}</span>
