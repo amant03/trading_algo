@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLive } from '../ws';
 import LivePrice from '../components/LivePrice';
+import StockLink from '../components/StockLink';
 import { fmtPct, cls } from '../format';
-import type { Instrument, Snapshot } from '../types';
+import type { Snapshot } from '../types';
 import SignalFeed from '../components/SignalFeed';
 import NewsFeed from '../components/NewsFeed';
 import NewsSentimentSummary from '../components/NewsSentimentSummary';
@@ -17,51 +18,47 @@ import GlobalLens from '../components/GlobalLens';
 import { DASH_SECTIONS } from '../lib/dashSections';
 import { shortCompanyName } from '../lib/companyName';
 import { openStock } from '../lib/stockNav';
+import { topbarCssHeight } from '../lib/stickyTopbar';
+import { selectMovers } from '../lib/homeMarketSummary';
 
 function MoverTable({
   rows,
-  instruments,
-  onOpen,
+  names,
 }: {
   rows: Snapshot[];
-  instruments: Instrument[];
-  onOpen: (symbol: string) => void;
+  names: Map<string, string>;
 }) {
   return (
     <div className="table-wrap mover-table">
       <table>
         <thead>
           <tr>
-            <th>Company</th>
-            <th className="mover-num">Last</th>
-            <th className="mover-num">Change</th>
+            <th scope="col">Company</th>
+            <th scope="col" className="mover-num">Last</th>
+            <th scope="col" className="mover-num">Change</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((s) => {
-            const inst = instruments.find((i) => i.symbol === s.symbol);
-            const full = inst?.name ?? '';
-            const name = full ? shortCompanyName(full) : '';
+            const name = names.get(s.symbol) ?? '';
             return (
-              <tr
-                key={s.symbol}
-                onClick={() => onOpen(s.symbol)}
-                tabIndex={0}
-                role="link"
-                aria-label={`Open ${s.symbol}`}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onOpen(s.symbol);
-                  }
-                }}
-              >
+              <tr key={s.symbol}>
                 <td>
-                  <div className="sym-cell">{s.symbol}</div>
-                  <div className="name-cell" title={full}>{name}</div>
+                  <StockLink
+                    symbol={s.symbol}
+                    className="mover-stock-link"
+                    aria-label={`Open ${name ? `${name} (${s.symbol})` : s.symbol}`}
+                  >
+                    <span className="sym-cell mono">{s.symbol}</span>
+                    {name ? (
+                      <span className="name-cell" title={name}>
+                        {name}
+                      </span>
+                    ) : null}
+                  </StockLink>
                 </td>
                 <td className="mono mover-num">
-                  <LivePrice quoteKey={s.symbol} price={s.price} className={s.changePct >= 0 ? 'up' : 'down'} />
+                  <LivePrice quoteKey={s.symbol} price={s.price} className="mover-px" />
                 </td>
                 <td className="mono mover-num">
                   <span className={s.changePct >= 0 ? 'up' : 'down'}>{fmtPct(s.changePct)}</span>
@@ -71,7 +68,9 @@ function MoverTable({
           })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={3} className="dim">Waiting for market data.</td>
+              <td colSpan={3} className="mover-empty">
+                No tracked stocks on this side right now.
+              </td>
             </tr>
           )}
         </tbody>
@@ -117,7 +116,7 @@ function SectorBars({
         {sectors.length === 0 && <div className="empty">No sector data.</div>}
       </div>
       <div className="movers-foot">
-        <Link to="/sectors" className="btn slim">Open the sector rotation desk</Link>
+        <Link to="/sectors" className="dash-text-link">All sectors</Link>
       </div>
     </>
   );
@@ -128,18 +127,21 @@ function DashSection({
   id,
   title,
   note,
+  action,
   children,
 }: {
   id: string;
   title: string;
-  note: string;
+  note?: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <section id={id} className="dash-section">
       <header className="dash-head">
         <h2>{title}</h2>
-        <p>{note}</p>
+        {note ? <p>{note}</p> : null}
+        {action}
       </header>
       {children}
     </section>
@@ -154,16 +156,90 @@ export default function Dashboard() {
   const news = useLive((s) => s.news);
   const overview = useLive((s) => s.overview);
   const storeInstruments = useLive((s) => s.instruments);
-  const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<string>(DASH_SECTIONS[0].id);
+  const [moverSide, setMoverSide] = useState<'gainers' | 'losers'>('gainers');
+  const dashRef = useRef<HTMLDivElement>(null);
   const screen = useScreenData();
   // While a hash jump/restore is settling, the scroll spy must not rewrite the
   // URL with an intermediate section.
   const spySuppressUntil = useRef(0);
 
-  useEffect(() => {
-    setInstruments(storeInstruments);
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const inst of storeInstruments) {
+      if (!map.has(inst.symbol) && inst.name) map.set(inst.symbol, shortCompanyName(inst.name));
+    }
+    return map;
   }, [storeInstruments]);
+
+  // Bind sticky jump rail and anchor scroll margins to the real masthead height.
+  useEffect(() => {
+    const root = dashRef.current;
+    if (!root) return;
+    const bar = document.querySelector<HTMLElement>('.topbar');
+    const apply = () => {
+      const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      if (bar) {
+        const height = topbarCssHeight(bar.getBoundingClientRect().height, zoom);
+        if (height > 0) root.style.setProperty('--insights-topbar-h', `${height}px`);
+      }
+      const jumpEl = root.querySelector<HTMLElement>('.dash-jump');
+      if (jumpEl) {
+        const jumpHeight = topbarCssHeight(jumpEl.getBoundingClientRect().height, zoom);
+        if (jumpHeight > 0) root.style.setProperty('--insights-jump-h', `${jumpHeight}px`);
+      }
+    };
+    apply();
+    const timer = window.setTimeout(apply, 300);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null;
+    if (bar && observer) observer.observe(bar);
+    const jumpEl = root.querySelector<HTMLElement>('.dash-jump');
+    if (jumpEl && observer) observer.observe(jumpEl);
+    window.addEventListener('resize', apply);
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+      window.removeEventListener('resize', apply);
+    };
+  }, []);
+
+  // Active section indicator for the jump rail (aria-current="location").
+  useEffect(() => {
+    let frame = 0;
+    const compute = () => {
+      frame = 0;
+      if (window.location.pathname !== '/insights') return;
+      if (Date.now() < spySuppressUntil.current) return;
+      const root = dashRef.current;
+      const topbarBottom = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+      const jumpHeight = root?.querySelector('.dash-jump')?.getBoundingClientRect().height ?? 44;
+      const line = topbarBottom + jumpHeight + 24;
+      let current = '';
+      for (const section of DASH_SECTIONS) {
+        const el = document.getElementById(section.id);
+        if (el && el.getBoundingClientRect().top <= line) current = section.id;
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8) {
+        current = DASH_SECTIONS[DASH_SECTIONS.length - 1].id;
+      }
+      const next = current || DASH_SECTIONS[0].id;
+      setActiveSection((prev) => (prev === next ? prev : next));
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(compute);
+    };
+    schedule();
+    const timer = window.setTimeout(compute, 600);
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, []);
 
   useEffect(() => {
     if (location.hash.length > 1) spySuppressUntil.current = Date.now() + 4200;
@@ -209,13 +285,7 @@ export default function Dashboard() {
     };
   }, []);
 
-  const live = useMemo(() => {
-    const list = Object.values(snapshots).filter(Boolean) as Snapshot[];
-    return {
-      gainers: [...list].sort((a, b) => b.changePct - a.changePct).slice(0, 5),
-      losers: [...list].sort((a, b) => a.changePct - b.changePct).slice(0, 5),
-    };
-  }, [snapshots]);
+  const live = useMemo(() => selectMovers(Object.values(snapshots), 5), [snapshots]);
 
   const index = overview?.index;
 
@@ -223,133 +293,119 @@ export default function Dashboard() {
   const selectedSectorData = selectedSector
     ? sectors.find((sector) => sector.sector === selectedSector) ?? null
     : null;
-  const bothCount =
-    (screen.loading && !screen.combined.length) || (screen.err && !screen.combined.length)
-      ? null
-      : screen.bothCount;
 
   const jump = (id: string) => {
     spySuppressUntil.current = Date.now() + 4200;
+    setActiveSection(id);
     navigate({ pathname: location.pathname, search: location.search, hash: `#${id}` });
   };
-  const topPick = screen.combined[0] ?? null;
-  const latestSignal = signals[0] ? { symbol: signals[0].symbol, direction: signals[0].direction } : null;
 
   return (
-    <div className="dash">
-      <h1 className="sr-only">Market insights</h1>
-
-      <MarketToday
-        bothCount={bothCount}
-        topPick={topPick ? { symbol: topPick.symbol, combined: topPick.combined } : null}
-        signalCount={signals.length}
-        latestSignal={latestSignal}
-        onJump={jump}
-      />
+    <div className="dash" ref={dashRef}>
+      <MarketToday />
 
       <nav className="dash-jump" aria-label="On this page">
         {DASH_SECTIONS.map((s) => (
-          <button key={s.id} type="button" onClick={() => jump(s.id)}>{s.label}</button>
+          <a
+            key={s.id}
+            href={`#${s.id}`}
+            className={cls(activeSection === s.id && 'is-active')}
+            aria-current={activeSection === s.id ? 'location' : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              jump(s.id);
+            }}
+          >
+            {s.label}
+          </a>
         ))}
       </nav>
 
-      <DashSection
-        id="movers"
-        title="Movers & sectors"
-        note={`Top five gainers and losers plus ${sectors.length} tracked sectors from the live tape.`}
-      >
-        <div className="panel movers-panel">
+      <DashSection id="movers" title="Movers & sectors">
+        <div className="movers-panel">
+          <div className="movers-mobile-tabs" role="group" aria-label="Choose gainers or losers">
+            <button
+              type="button"
+              aria-pressed={moverSide === 'gainers'}
+              onClick={() => setMoverSide('gainers')}
+            >
+              Gainers
+            </button>
+            <button
+              type="button"
+              aria-pressed={moverSide === 'losers'}
+              onClick={() => setMoverSide('losers')}
+            >
+              Losers
+            </button>
+          </div>
           <div className="movers-split">
-            <div>
+            <div className={cls('movers-pane', moverSide !== 'gainers' && 'is-mobile-off')}>
               <div className="movers-subhead">
                 <h3>Gainers</h3>
-                <span>{live.gainers.length}</span>
               </div>
-              <MoverTable rows={live.gainers} instruments={instruments} onOpen={(s) => openStock(s)} />
+              <MoverTable rows={live.gainers} names={names} />
             </div>
-            <div>
+            <div className={cls('movers-pane', moverSide !== 'losers' && 'is-mobile-off')}>
               <div className="movers-subhead">
                 <h3>Losers</h3>
-                <span>{live.losers.length}</span>
               </div>
-              <MoverTable rows={live.losers} instruments={instruments} onOpen={(s) => openStock(s)} />
+              <MoverTable rows={live.losers} names={names} />
             </div>
           </div>
           <div className="movers-sectors">
             <div className="movers-subhead">
-              <h3>Sector performance today</h3>
-              <span>{sectors.length} sectors</span>
+              <h3>Sector performance</h3>
             </div>
             <SectorBars sectors={sectors} onSelect={setSelectedSector} />
           </div>
         </div>
       </DashSection>
 
-      <DashSection
-        id="flows"
-        title="What big investors did"
-        note="Daily FII/DII cash and sector flows, named large deals, and quarterly stock holding changes."
-      >
+      <DashSection id="flows" title="Institutional flows">
         <FiiDiiPanel />
       </DashSection>
 
-      <section id="insights" className="dash-section">
-        <header className="dash-head">
-          <h2>Top ideas</h2>
-          <p>Stocks where the chart and the business both score well. Open one for the full story.</p>
-        </header>
-        <div className="panel">
+      <DashSection
+        id="insights"
+        title="Top ideas"
+        action={<Link to="/screener" className="dash-head-link">Open screener</Link>}
+      >
+        <div className="dash-flat-block dash-picks">
           <TopPicks data={screen} limit={5} />
-          <div style={{ marginTop: 10 }}>
-            <Link to="/screener" className="btn">Open full screener</Link>
-          </div>
         </div>
-      </section>
+      </DashSection>
 
       <div className="dash-pair">
-        <DashSection
-          id="news"
-          title="Today's news"
-          note={news.length ? `${news.length} headlines and the overall mood of the feed.` : 'Headlines and the overall mood of the feed.'}
-        >
-          <div className="panel">
-            <NewsSentimentSummary />
+        <DashSection id="news" title="News">
+          <div className="dash-flat-block">
+            <div className="dash-news-meter">
+              <NewsSentimentSummary />
+            </div>
             <div className="dash-news-scroll">
               <NewsFeed items={news} limit={8} />
             </div>
           </div>
         </DashSection>
 
-        <DashSection
-          id="signals"
-          title="Strategy signals"
-          note={signals.length ? `${signals.length} recent signals from eight strategies.` : 'Latest signals from eight strategies.'}
-        >
-          <div className="panel dash-signals">
+        <DashSection id="signals" title="Strategy signals">
+          <div className="dash-signals dash-flat-block">
             <SignalFeed signals={signals} limit={6} />
           </div>
         </DashSection>
       </div>
 
-      <DashSection
-        id="global"
-        title="Global backdrop"
-        note="Market uncertainty and short/long-term reads. Read more for components, forecasts and global-bank headlines."
-      >
+      <DashSection id="global" title="Global backdrop">
         <GlobalLens />
       </DashSection>
 
-      <DashSection
-        id="macro"
-        title="Commodities & correlation"
-        note="Benchmark quotes and how they move India. Read more for every quote and the full driver rules."
-      >
+      <DashSection id="macro" title="Commodities & correlation">
         <MacroBoard niftyPct={index?.changePct ?? null} />
       </DashSection>
 
       <SectorPerformancePopup
         target={selectedSectorData}
-        instruments={instruments}
+        instruments={storeInstruments}
         snapshots={snapshots}
         onClose={() => setSelectedSector(null)}
         onOpenStock={(symbol) => {
