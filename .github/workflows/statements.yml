@@ -1,10 +1,11 @@
 name: Financial statements refresh (Screener.in)
 
-# Profit & loss, cash-flow and quarterly results for every covered stock,
-# shown in the Stock Overview tab. Seeds from Screener statements already in
-# analysis.json, refreshes Screener company pages in a paced batch, and fills
-# any remaining gaps from Yahoo Finance fundamentals timeseries. Runs every
-# 2 days; manual dispatch can force or target symbols.
+# Quarterly results, profit & loss and cash-flow statements for every covered
+# stock, shown in the Stock Overview tab. Seeds from Screener statements already
+# in analysis.json, refreshes Screener company pages and the "+" drill-down
+# schedules in a paced batch, and fills any remaining gaps from Yahoo Finance
+# fundamentals timeseries. Runs every 2 days; manual dispatch can force or
+# target symbols.
 
 on:
   schedule:
@@ -36,7 +37,7 @@ jobs:
   refresh:
     name: Fetch P&L, cash flow and quarterly results
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 330
     env:
       NODE_OPTIONS: '--dns-result-order=ipv4first'
     steps:
@@ -77,6 +78,10 @@ jobs:
           STATEMENTS_READER_GAP_MS: '3500'
           STATEMENTS_CONCURRENCY: '2'
           STATEMENTS_GAP_MS: '250'
+          STATEMENTS_SCHEDULES: '1'
+          STATEMENTS_SCHEDULE_DEPTH: '2'
+          STATEMENTS_SCHEDULE_GAP_MS: '700'
+          STATEMENTS_SCHEDULE_REFRESH_DAYS: '7'
           STATEMENTS_YAHOO: '1'
 
       - name: Validate artifacts

@@ -336,6 +336,12 @@ export interface ScreenerRow {
   key: string;
   unit: RatioUnit;
   values: (number | null)[];
+  /** Screener "+" drill-down rows (expense split, cash-flow build-up). */
+  children?: ScreenerRow[];
+  /** Exact Screener schedule key when this row opens further detail. */
+  detailKey?: string;
+  /** Subtotal row in Screener's schedule response. */
+  emphasis?: boolean;
 }
 
 export interface ScreenerTable {

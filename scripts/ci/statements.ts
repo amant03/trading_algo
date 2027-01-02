@@ -22,19 +22,33 @@
 //   STATEMENTS_READER=0        disable r.jina.ai fallback
 //   STATEMENTS_READER_GAP_MS   spacing between reader calls (default 3500)
 //   STATEMENTS_YAHOO=0         skip Yahoo fallback
+//   STATEMENTS_SCHEDULES=0     skip Screener "+" drill-down schedules
+//   STATEMENTS_SCHEDULE_DEPTH  levels of nested schedule drill-downs (default 2)
+//   STATEMENTS_SCHEDULE_GAP_MS global spacing between schedule calls (default 700)
+//   STATEMENTS_SCHEDULE_REFRESH_DAYS  reuse attached schedules younger than this (default 7)
 //   STATEMENTS_INCLUDE_UNIVERSE=1  also include universe symbols not in analysis
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  attachScreenerSchedule,
   classifyScreenerPage,
+  normRatioKey,
+  parseScreenerScheduleTargets,
   parseScreenerViewFromHtml,
+  screenerDetailTargets,
   screenerSymbolCandidates,
   unitFromLabel,
+  type ScreenerScheduleTarget,
 } from '../../frontend/src/lib/funda.ts';
 import type { ConsolidationView, RatioUnit, ScreenerRow, ScreenerTable } from '../../frontend/src/types.ts';
-import type { StatementsEntry, StatementsFile, StatementsView } from '../../frontend/src/lib/statementsModel.ts';
+import {
+  withDerivedGrowth,
+  type StatementsEntry,
+  type StatementsFile,
+  type StatementsView,
+} from '../../frontend/src/lib/statementsModel.ts';
 
 const PUB = join(process.cwd(), 'frontend', 'public');
 const OUT_DIR = process.env.STATEMENTS_OUT || join(PUB, 'statements');
@@ -161,17 +175,18 @@ function seedFromAnalysis(entry: StatementsEntry, stock: AnalysisStock | undefin
   for (const key of ['consolidated', 'standalone'] as ConsolidationView[]) {
     const view = fin.views[key];
     if (!view) continue;
-    const pl = normalizedTable(view.pl);
+    const pl = withDerivedGrowth(normalizedTable(view.pl), 1);
     const cf = normalizedTable(view.cf);
-    const quarters = normalizedTable(view.quarters);
+    const quarters = withDerivedGrowth(normalizedTable(view.quarters), 4);
     if (!pl && !cf && !quarters) continue;
     const existing = entry.views[key];
     entry.views[key] = {
-      pl: existing?.pl ?? pl,
+      pl: withDerivedGrowth(existing?.pl ?? pl, 1),
       cf: existing?.cf ?? cf,
-      quarters: existing?.quarters ?? quarters,
+      quarters: withDerivedGrowth(existing?.quarters ?? quarters, 4),
       annualSource: existing?.annualSource ?? (pl || cf ? 'Screener.in reported financials' : null),
       quarterlySource: existing?.quarterlySource ?? (quarters ? 'Screener.in reported financials' : null),
+      schedulesFetchedAt: existing?.schedulesFetchedAt ?? null,
     };
   }
   if (fin.defaultView && entry.views[fin.defaultView]) entry.defaultView = fin.defaultView;
@@ -187,6 +202,17 @@ function paceReader(gapMs: number): Promise<void> {
   return run;
 }
 
+let scheduleChain: Promise<void> = Promise.resolve();
+function paceSchedule(gapMs: number): Promise<void> {
+  const run = scheduleChain.then(() => sleep(gapMs));
+  scheduleChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+type ScheduleFetchStatus = 'ok' | 'missing' | 'blocked';
+
+const SCHEDULE_REFRESH_MS_DEFAULT = 7 * 24 * 3_600_000;
+
 class ScreenerStatementsClient {
   private readerMode = false;
   private consecutiveBlocks = 0;
@@ -196,6 +222,10 @@ class ScreenerStatementsClient {
     private readonly readerEnabled: boolean,
     private readonly readerGapMs: number,
     private readonly gapMs: number,
+    private readonly schedulesEnabled = true,
+    private readonly scheduleDepth = 2,
+    private readonly scheduleGapMs = 700,
+    private readonly scheduleRefreshMs = SCHEDULE_REFRESH_MS_DEFAULT,
   ) {}
 
   get usesReader(): boolean {
@@ -240,7 +270,99 @@ class ScreenerStatementsClient {
     return null;
   }
 
-  async fetch(symbol: string): Promise<{ kind: ConsolidationView; view: StatementsView; source: string } | null> {
+  private async fetchScheduleDirect(
+    companyId: string,
+    target: ScreenerScheduleTarget,
+    consolidated: boolean,
+    pageUrl: string,
+  ): Promise<{ status: ScheduleFetchStatus; text: string | null }> {
+    const params = new URLSearchParams({ parent: target.parent, section: target.section });
+    if (consolidated) params.set('consolidated', '');
+    const url = `${SCREENER}/api/company/${encodeURIComponent(companyId)}/schedules/?${params.toString()}`;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) await sleep(2000 * attempt);
+      await paceSchedule(this.scheduleGapMs);
+      try {
+        const res = await fetch(url, {
+          headers: {
+            'User-Agent': UA,
+            Accept: 'application/json, text/javascript, */*; q=0.01',
+            Referer: pageUrl,
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+        if (res.ok) {
+          const text = await res.text();
+          try {
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length) {
+              return { status: 'ok', text };
+            }
+            return { status: 'missing', text: null };
+          } catch {
+            return { status: 'blocked', text: null };
+          }
+        }
+        if (res.status === 403 || res.status === 429 || res.status === 503) continue;
+        return { status: 'missing', text: null };
+      } catch {
+        // retry once below
+      }
+    }
+    return { status: 'blocked', text: null };
+  }
+
+  private async attachSchedules(
+    html: string,
+    view: StatementsView,
+    pageUrl: string,
+  ): Promise<{ complete: boolean; count: number }> {
+    const info = parseScreenerScheduleTargets(html);
+    if (!info.companyId) return { complete: true, count: 0 };
+    const fieldFor = (section: ScreenerScheduleTarget['section']): 'pl' | 'cf' | 'quarters' =>
+      section === 'quarters' ? 'quarters' : section === 'profit-loss' ? 'pl' : 'cf';
+    const fetched = new Set<string>();
+    const queue: ScreenerScheduleTarget[] = [...info.targets];
+    let blocked = 0;
+    let count = 0;
+    let depth = 1;
+    while (queue.length && depth <= this.scheduleDepth) {
+      const next: ScreenerScheduleTarget[] = [];
+      for (const target of queue) {
+        const field = fieldFor(target.section);
+        const table = view[field];
+        if (!table) continue;
+        const id = `${target.section}:${normRatioKey(target.parent)}`;
+        if (fetched.has(id)) continue;
+        fetched.add(id);
+        const result = await this.fetchScheduleDirect(info.companyId, target, info.consolidated, pageUrl);
+        if (result.status === 'blocked') {
+          blocked += 1;
+          continue;
+        }
+        if (result.status !== 'ok' || !result.text) continue;
+        const updated = attachScreenerSchedule(table, target.parent, result.text);
+        if (!updated) continue;
+        view[field] = updated;
+        count += 1;
+        if (depth < this.scheduleDepth) {
+          for (const detail of screenerDetailTargets(updated)) {
+            next.push({ section: target.section, parent: detail });
+          }
+        }
+      }
+      queue.length = 0;
+      queue.push(...next);
+      depth += 1;
+    }
+    return { complete: blocked === 0, count };
+  }
+
+  async fetch(
+    symbol: string,
+    previousViews?: Partial<Record<ConsolidationView, StatementsView>>,
+  ): Promise<{ kind: ConsolidationView; view: StatementsView; source: string } | null> {
     const candidates = screenerSymbolCandidates(symbol).flatMap((name) => [
       { url: `${SCREENER}/company/${encodeURIComponent(name)}/consolidated/`, hint: 'consolidated' as ConsolidationView },
       { url: `${SCREENER}/company/${encodeURIComponent(name)}/`, hint: 'standalone' as ConsolidationView },
@@ -266,16 +388,70 @@ class ScreenerStatementsClient {
       const kind = classifyScreenerPage(html) ?? hint;
       const parsed = parseScreenerViewFromHtml(html, kind);
       const view: StatementsView = {
-        pl: normalizedTable(parsed.pl),
+        pl: withDerivedGrowth(normalizedTable(parsed.pl), 1),
         cf: normalizedTable(parsed.cf),
-        quarters: normalizedTable(parsed.quarters),
+        quarters: withDerivedGrowth(normalizedTable(parsed.quarters), 4),
         annualSource: url,
         quarterlySource: url,
+        schedulesFetchedAt: null,
       };
-      if (view.pl || view.cf || view.quarters) return { kind, view, source: url };
+      if (view.pl || view.cf || view.quarters) {
+        const previous = previousViews?.[kind] ?? previousViews?.[hint];
+        const reused = previous ? reusePreviousSchedules(view, previous, this.scheduleRefreshMs) : false;
+        if (!reused && this.schedulesEnabled && !this.readerMode) {
+          const attached = await this.attachSchedules(html, view, url);
+          if (attached.complete) view.schedulesFetchedAt = new Date().toISOString();
+          if (attached.count > 0) {
+            view.pl = withDerivedGrowth(view.pl, 1);
+            view.quarters = withDerivedGrowth(view.quarters, 4);
+          }
+        }
+        return { kind, view, source: url };
+      }
     }
     return null;
   }
+}
+
+function tableHasChildren(t: ScreenerTable | null | undefined): boolean {
+  if (!t?.rows?.length) return false;
+  const visit = (rows: ScreenerRow[]): boolean =>
+    rows.some((row) => Boolean(row.children?.length) || (row.children ? visit(row.children) : false));
+  return visit(t.rows);
+}
+
+function sameYears(a: ScreenerTable | null | undefined, b: ScreenerTable | null | undefined): boolean {
+  if (!a?.years?.length || !b?.years?.length) return true;
+  return a.years.length === b.years.length && a.years.every((year, index) => year === b.years?.[index]);
+}
+
+function mergePreviousChildren(next: ScreenerTable | null, previous: ScreenerTable | null): ScreenerTable | null {
+  if (!next || !previous || !sameYears(next, previous)) return next;
+  const byKey = new Map(previous.rows.map((row) => [row.key, row]));
+  const rows = next.rows.map((row) => {
+    const old = byKey.get(row.key);
+    if (!old?.children?.length) return row;
+    if (row.children?.length) return row;
+    return { ...row, children: old.children };
+  });
+  return { ...next, rows };
+}
+
+function reusePreviousSchedules(view: StatementsView, previous: StatementsView, refreshMs: number): boolean {
+  if (!sameYears(view.pl, previous.pl) || !sameYears(view.cf, previous.cf) || !sameYears(view.quarters, previous.quarters)) {
+    return false;
+  }
+  const hasAnyPrevious =
+    tableHasChildren(previous.pl) || tableHasChildren(previous.cf) || tableHasChildren(previous.quarters);
+  if (!hasAnyPrevious) return false;
+  // Keep the previous drill-down visible even if a fresh schedule fetch is blocked.
+  view.pl = mergePreviousChildren(view.pl, previous.pl);
+  view.cf = mergePreviousChildren(view.cf, previous.cf);
+  view.quarters = mergePreviousChildren(view.quarters, previous.quarters);
+  const at = previous.schedulesFetchedAt ? Date.parse(previous.schedulesFetchedAt) : NaN;
+  if (!Number.isFinite(at) || Date.now() - at > refreshMs) return false;
+  view.schedulesFetchedAt = previous.schedulesFetchedAt ?? null;
+  return true;
 }
 
 // ---- Yahoo Finance fundamentals timeseries fallback -------------------------
@@ -480,6 +656,19 @@ function buildPlRows(
 
   const growthLag = annual ? 1 : 4;
   const isBankLike = opProfit.every((v) => v == null) && sales.some((v) => v != null) && interest.some((v) => v != null);
+  const costOfRevenue = dates.map((d) =>
+    get(annual ? ['annualCostOfRevenue'] : ['quarterlyCostOfRevenue'], d),
+  );
+  const operatingExpense = dates.map((d) =>
+    get(annual ? ['annualOperatingExpense'] : ['quarterlyOperatingExpense'], d),
+  );
+  const expenseChildren: ScreenerRow[] = [];
+  if (costOfRevenue.some((v) => v != null)) {
+    expenseChildren.push(row('Cost of revenue', 'number', costOfRevenue));
+  }
+  if (operatingExpense.some((v) => v != null)) {
+    expenseChildren.push(row('Operating expenses', 'number', operatingExpense));
+  }
 
   const otherIncome = dates.map((_, i) => {
     if (opProfit[i] == null || pbt[i] == null) return null;
@@ -495,11 +684,13 @@ function buildPlRows(
       financingProfit[i] != null && pbt[i] != null ? round2(financingProfit[i]! - pbt[i]!) : null,
     );
     const eps = dates.map((_, i) => derivedEps(net[i], ctx));
+    const bankExpenses = row('Expenses', 'number', expenses);
+    if (expenseChildren.length) bankExpenses.children = expenseChildren;
     return [
       row(annual ? 'Revenue +' : 'Revenue +', 'number', sales),
       row('Revenue growth', 'pct', yoy(sales, growthLag)),
       row('Interest', 'number', interest),
-      row('Expenses', 'number', expenses),
+      bankExpenses,
       row('Financing Profit', 'number', financingProfit),
       row('Financing Margin %', 'pct', dates.map((_, i) => pctOf(financingProfit[i], sales[i]))),
       row('Depreciation', 'number', dep),
@@ -533,10 +724,12 @@ function buildPlRows(
     return round2((Math.abs(div) / net[i]!) * 100);
   });
 
+  const expensesRow = row('Expenses', 'number', expenses);
+  if (expenseChildren.length) expensesRow.children = expenseChildren;
   const rows: ScreenerRow[] = [
     row('Sales +', 'number', sales),
     row('Sales growth', 'pct', yoy(sales, growthLag)),
-    row('Expenses', 'number', expenses),
+    expensesRow,
     row('Operating Profit', 'number', opProfit),
     row('OPM %', 'pct', dates.map((_, i) => pctOf(opProfit[i], sales[i]))),
     row('Other Income', 'number', otherIncome),
@@ -574,10 +767,16 @@ function buildYahooAnnualCf(data: Map<string, Map<string, number>>): ScreenerTab
     if (cfo[i] != null || capex != null) return round2((cfo[i] ?? 0) + (capex ?? 0));
     return null;
   });
+  const cfiRow = row('Cash from Investing Activity', 'number', cfi);
+  const capex = dates.map((d) => get('annualCapitalExpenditure', d));
+  if (capex.some((v) => v != null)) cfiRow.children = [row('Capital expenditure', 'number', capex)];
+  const cffRow = row('Cash from Financing Activity', 'number', cff);
+  const dividends = dates.map((d) => get('annualCashDividendsPaid', d));
+  if (dividends.some((v) => v != null)) cffRow.children = [row('Dividends paid', 'number', dividends)];
   return table(dates, [
     row('Cash from Operating Activity', 'number', cfo),
-    row('Cash from Investing Activity', 'number', cfi),
-    row('Cash from Financing Activity', 'number', cff),
+    cfiRow,
+    cffRow,
     row('Net Cash Flow', 'number', net),
     row('Free Cash Flow', 'cr', fcf),
   ]);
@@ -624,12 +823,20 @@ function symbolScope(analysis: { stocks?: Record<string, AnalysisStock> } | null
   return { symbols: [...analysisSymbols, ...rest], stocks };
 }
 
-function entryIsFresh(entry: StatementsEntry | undefined, now: number, refreshMs: number, force: boolean): boolean {
+function entryIsFresh(
+  entry: StatementsEntry | undefined,
+  now: number,
+  refreshMs: number,
+  force: boolean,
+  requireSchedules = true,
+): boolean {
   if (force || !entry) return false;
   const hasPl = Object.values(entry.views).some((v) => tableHasData(v?.pl));
   const hasCf = Object.values(entry.views).some((v) => tableHasData(v?.cf));
   const hasQ = Object.values(entry.views).some((v) => tableHasData(v?.quarters));
   if (!hasPl || !hasCf || !hasQ) return false;
+  const defaultView = entry.views[entry.defaultView] ?? Object.values(entry.views)[0];
+  if (requireSchedules && !defaultView?.schedulesFetchedAt) return false;
   const fetched = Date.parse(entry.fetchedAt);
   return Number.isFinite(fetched) && now - fetched < refreshMs;
 }
@@ -650,6 +857,11 @@ async function main(): Promise<void> {
   const gapMs = numberEnv('STATEMENTS_GAP_MS', 250);
   const concurrency = Math.max(1, Math.floor(numberEnv('STATEMENTS_CONCURRENCY', 2)));
   const timeoutMs = Math.max(5_000, numberEnv('STATEMENTS_TIMEOUT_MS', 20_000));
+  const schedulesEnabled = process.env.STATEMENTS_SCHEDULES !== '0';
+  const scheduleDepth = Math.max(1, Math.floor(numberEnv('STATEMENTS_SCHEDULE_DEPTH', 2)));
+  const scheduleGapMs = numberEnv('STATEMENTS_SCHEDULE_GAP_MS', 700);
+  const scheduleRefreshDays = numberEnv('STATEMENTS_SCHEDULE_REFRESH_DAYS', 7);
+  const scheduleRefreshMs = Math.max(1, scheduleRefreshDays) * 24 * 3_600_000;
   const nowIso = new Date().toISOString();
 
   const analysis = readJson<{ generatedAt?: string; stocks?: Record<string, AnalysisStock> }>(ANALYSIS_FILE);
@@ -684,16 +896,28 @@ async function main(): Promise<void> {
   const targets = universeSymbols
     .filter((symbol) => {
       if (!symbol) return false;
-      return !entryIsFresh(data.get(symbol), Date.now(), refreshMs, force);
+      return !entryIsFresh(data.get(symbol), Date.now(), refreshMs, force, schedulesEnabled);
     })
     .slice(0, batch);
 
   console.log(
     `statements: coverage ${data.size} · targets ${targets.length}/${universeSymbols.length} · batch=${batch} ` +
-      `refresh=${refreshDays}d screener=${screenerEnabled ? 'on' : 'off'} yahoo=${yahooEnabled ? 'on' : 'off'}`,
+      `refresh=${refreshDays}d screener=${screenerEnabled ? 'on' : 'off'} yahoo=${yahooEnabled ? 'on' : 'off'} ` +
+      `schedules=${schedulesEnabled ? `on depth=${scheduleDepth} gap=${scheduleGapMs}ms` : 'off'}`,
   );
 
-  const screener = screenerEnabled ? new ScreenerStatementsClient(timeoutMs, readerEnabled, readerGapMs, gapMs) : null;
+  const screener = screenerEnabled
+    ? new ScreenerStatementsClient(
+        timeoutMs,
+        readerEnabled,
+        readerGapMs,
+        gapMs,
+        schedulesEnabled,
+        scheduleDepth,
+        scheduleGapMs,
+        scheduleRefreshMs,
+      )
+    : null;
   const yahoo = yahooEnabled ? new YahooStatementsClient() : null;
   let yahooReady = false;
   if (yahoo) yahooReady = await yahoo.init();
@@ -717,7 +941,7 @@ async function main(): Promise<void> {
 
       if (screener) {
         try {
-          const result = await screener.fetch(symbol);
+          const result = await screener.fetch(symbol, entry.views);
           if (result) {
             entry.views[result.kind] = result.view;
             entry.defaultView = result.kind;
@@ -751,15 +975,19 @@ async function main(): Promise<void> {
             };
             entry.views[kind] = {
               ...existingView,
-              pl: tableHasData(existingView.pl) ? existingView.pl : built.pl,
+              pl: withDerivedGrowth(tableHasData(existingView.pl) ? existingView.pl : built.pl, 1),
               cf: tableHasData(existingView.cf) ? existingView.cf : built.cf,
-              quarters: tableHasData(existingView.quarters) ? existingView.quarters : built.quarters,
+              quarters: withDerivedGrowth(
+                tableHasData(existingView.quarters) ? existingView.quarters : built.quarters,
+                4,
+              ),
               annualSource:
                 existingView.annualSource ??
                 (built.pl || built.cf ? 'Yahoo Finance fundamentals timeseries' : null),
               quarterlySource:
                 existingView.quarterlySource ??
                 (built.quarters ? 'Yahoo Finance fundamentals timeseries' : null),
+              schedulesFetchedAt: existingView.schedulesFetchedAt ?? new Date().toISOString(),
             };
             entry.defaultView = kind;
             entry.source = entry.source === 'Screener.in reported statements'
