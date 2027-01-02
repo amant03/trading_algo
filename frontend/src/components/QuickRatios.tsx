@@ -339,9 +339,26 @@ export default function QuickRatios({
     ...row,
     basis: normalizeBasisText(row.basis),
   }));
-  const ordinaryRows = normalizedRows.filter(
-    (row) => !/^(gross|net)\s+profit\s+margin$/i.test(row.label.trim()),
-  );
+  const peRow =
+    normalizedRows.find((row) => metricKey(row.label) === 'p e') ?? {
+      label: 'P/E',
+      basis: 'TTM',
+      value: num(pick(m?.pe, snap?.pe)),
+    };
+  const finoEpsGrowth =
+    finiteOrNull(activeRatios?.cards.find((card) => /eps\s*growth/i.test(card.label))?.value) ??
+    finiteOrNull(storedFino?.ratios?.find((card) => /eps\s*growth/i.test(card.label))?.value);
+  const epsGrowth1 = ctx?.epsGrowth1y ?? finoEpsGrowth;
+  const epsGrowth3 = ctx?.epsGrowth3y ?? null;
+  const epsGrowth5 = ctx?.epsGrowth5y ?? null;
+  const ordinaryRows = normalizedRows.filter((row) => {
+    const key = metricKey(row.label);
+    return (
+      !/^(gross|net)\s+profit\s+margin$/i.test(row.label.trim()) &&
+      key !== 'p e' &&
+      key !== 'eps growth'
+    );
+  });
 
   return (
     <div className="quick-ratios">
@@ -359,6 +376,24 @@ export default function QuickRatios({
             <dd>{row.value}</dd>
           </div>
         ))}
+        <div className="qr-margin-highlight qr-eps-growth">
+          <dt>
+            EPS Growth
+            <span className="ratio-basis"> (1 / 3 / 5 yrs)</span>
+          </dt>
+          <dd className="qr-eps-growth-values">
+            <span><em>1Y</em> {signedPct(epsGrowth1)}</span>
+            <span><em>3Y</em> {signedPct(epsGrowth3)}</span>
+            <span><em>5Y</em> {signedPct(epsGrowth5)}</span>
+          </dd>
+        </div>
+        <div className="qr-pe-tile">
+          <dt>
+            {peRow.label}
+            {peRow.basis && <span className="ratio-basis"> ({peRow.basis})</span>}
+          </dt>
+          <dd>{peRow.value}</dd>
+        </div>
         {ordinaryRows.map((row, index) => (
           <div key={`${row.label}-${index}`}>
             <dt>
