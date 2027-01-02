@@ -15,6 +15,9 @@ export interface KeyRatioContext {
   debtToEquityBasis: string;
   epsGrowth: number | null;
   epsGrowthBasis: string;
+  epsGrowth1y: number | null;
+  epsGrowth3y: number | null;
+  epsGrowth5y: number | null;
   grahamNumber: number | null;
   grahamBasis: string;
   debtToEquity: number | null;
@@ -73,6 +76,28 @@ function annualEpsGrowth(view: ScreenerView | null): number | null {
   return Number.isFinite(growth) ? growth : null;
 }
 
+/** Compounded annual EPS growth over N years, anchored on the latest filing
+ *  and the filing exactly N fiscal years earlier. 1Y is the plain YoY change;
+ *  3Y/5Y are CAGRs. Non-positive bases or negative endpoints have no
+ *  meaningful compounded growth, so leave them blank. */
+function annualEpsGrowthOverYears(
+  series: { year: string; eps: number }[],
+  years: number,
+): number | null {
+  if (series.length < 2) return null;
+  const latest = series[series.length - 1];
+  const latestYear = Number(latest.year.slice(0, 4));
+  const base = series.find((entry) => Number(entry.year.slice(0, 4)) === latestYear - years);
+  if (!base || !(base.eps > 0)) return null;
+  if (years === 1) {
+    const growth = ((latest.eps - base.eps) / base.eps) * 100;
+    return Number.isFinite(growth) ? growth : null;
+  }
+  if (!(latest.eps > 0)) return null;
+  const cagr = (Math.pow(latest.eps / base.eps, 1 / years) - 1) * 100;
+  return Number.isFinite(cagr) ? cagr : null;
+}
+
 /**
  * Key ratios shown on the Overview and Fundamentals tabs use different source
  * bases: Screener annual statements, Screener's TTM strip, Yahoo trailing /
@@ -97,9 +122,13 @@ export function deriveKeyRatios(
   const epsBasis = hasAnnualStatements ? latestFy ?? 'Latest FY' : 'TTM';
   const bookValueBasis = analysis.financials ? latestFy ?? 'Latest FY' : 'Latest quarter';
 
+  const epsSeries = annualEpsSeries(view);
   const epsGrowthFromStatements = annualEpsGrowth(view);
   const epsGrowth = epsGrowthFromStatements ?? finite(m.earningsGrowth);
   const epsGrowthBasis = growthBasis;
+  const epsGrowth1y = annualEpsGrowthOverYears(epsSeries, 1) ?? epsGrowth;
+  const epsGrowth3y = annualEpsGrowthOverYears(epsSeries, 3);
+  const epsGrowth5y = annualEpsGrowthOverYears(epsSeries, 5);
 
   const eps = finite(m.eps) ?? finite(derived?.eps);
   const bookValue = finite(m.bookValue) ?? finite(view?.snapshot.bookValue);
@@ -128,6 +157,9 @@ export function deriveKeyRatios(
     debtToEquityBasis,
     epsGrowth,
     epsGrowthBasis,
+    epsGrowth1y,
+    epsGrowth3y,
+    epsGrowth5y,
     grahamNumber,
     grahamBasis,
     debtToEquity,

@@ -51,6 +51,9 @@ assert.equal(ctx.bookValueBasis, 'FY26');
 assert.equal(ctx.debtToEquityBasis, 'FY26');
 assert.equal(ctx.epsGrowth, 10, 'FY26 EPS growth uses latest two annual filings');
 assert.equal(ctx.epsGrowthBasis, 'FY26 YoY');
+assert.equal(ctx.epsGrowth1y, 10);
+assert.equal(ctx.epsGrowth3y, null, '3Y growth needs a filing three years back');
+assert.equal(ctx.epsGrowth5y, null, '5Y growth needs a filing five years back');
 assert.equal(ctx.grahamNumber, Math.sqrt(22.5 * 110 * 500));
 assert.equal(ctx.grahamBasis, 'FY26 EPS × BV');
 assert.equal(ctx.debtToEquity, 0.4);
@@ -82,8 +85,52 @@ assert.equal(qctx.debtToEquityBasis, 'Latest quarter');
 assert.equal(deriveKeyRatios(annual, null).debtToEquityBasis, 'FY26');
 assert.equal(qctx.epsGrowth, 15);
 assert.equal(qctx.epsGrowthBasis, 'Quarterly YoY');
+assert.equal(qctx.epsGrowth1y, 15);
+assert.equal(qctx.epsGrowth3y, null);
+assert.equal(qctx.epsGrowth5y, null);
 assert.equal(qctx.grahamNumber, Math.sqrt(22.5 * 10 * 20));
 assert.equal(qctx.grahamBasis, 'TTM EPS × BV');
 assert.equal(qctx.rsi14, null);
+
+const multiYear = {
+  symbol: 'LONG',
+  price: 500,
+  marketCap: 5000000000,
+  metrics: { eps: 220, bookValue: 100, earningsGrowth: 9, revenueGrowth: 8 },
+  financials: {
+    defaultView: 'consolidated',
+    views: {
+      consolidated: {
+        kind: 'consolidated',
+        exists: true,
+        snapshot: { bookValue: 100 },
+        pl: {
+          years: [
+            '2020-03-31',
+            '2021-03-31',
+            '2022-03-31',
+            '2023-03-31',
+            '2024-03-31',
+            '2025-03-31',
+            '2026-03-31',
+          ],
+          rows: [
+            {
+              label: 'EPS in Rs',
+              key: 'eps',
+              unit: 'rs',
+              values: [100, 120, 140, 160, 180, 200, 220],
+            },
+          ],
+        },
+        derived: { latestYear: '2026-03-31', eps: 220, byYear: [] },
+      },
+    },
+  },
+} as unknown as StockAnalysis;
+const mctx = deriveKeyRatios(multiYear, null);
+assert.equal(mctx.epsGrowth1y, 10);
+assert.ok(Math.abs((mctx.epsGrowth3y ?? 0) - ((Math.pow(220 / 160, 1 / 3) - 1) * 100)) < 1e-9);
+assert.ok(Math.abs((mctx.epsGrowth5y ?? 0) - ((Math.pow(220 / 120, 1 / 5) - 1) * 100)) < 1e-9);
 
 console.log('key ratios: ok');
