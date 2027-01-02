@@ -24,6 +24,7 @@ const AssetDetail = lazy(() => import('./pages/Asset'));
 const Trading = lazy(() => import('./pages/Trading'));
 const Algorithms = lazy(() => import('./pages/Algorithms'));
 const Watchlist = lazy(() => import('./pages/Watchlist'));
+const Portfolio = lazy(() => import('./pages/Portfolio'));
 const Paper = lazy(() => import('./pages/Paper'));
 const TechnicalCharts = lazy(() => import('./pages/TechnicalCharts'));
 const DataHealthPage = lazy(() => import('./pages/DataHealth'));
@@ -113,6 +114,7 @@ export default function App() {
               <Route path="/trading" element={<RequireAuth><Trading /></RequireAuth>} />
               <Route path="/algorithms" element={<RequireAuth><Algorithms /></RequireAuth>} />
               <Route path="/watchlist" element={<Watchlist />} />
+              <Route path="/portfolio" element={<Portfolio />} />
               <Route path="/test" element={<Test />} />
               <Route path="/paper" element={<Paper />} />
               <Route path="/technical-charts" element={<TechnicalCharts />} />

@@ -25,11 +25,17 @@ import {
   applyScreener,
   resolveBasisView,
   sectorBasisPolicy,
+  sanitizeMargins,
+  sanitizeGrowth,
+  sanitizeValuation,
+  sanitizeMetricsForPublish,
   type Metrics,
   type ConsolidationView,
 } from '../../frontend/src/lib/funda.js';
 import { decodeEntities } from '../../frontend/src/format.ts';
 import { syncManagementPromoter } from './management.ts';
+
+export { sanitizeMargins, sanitizeGrowth, sanitizeValuation, sanitizeMetricsForPublish };
 
 /** Scraper HTML entities (e.g. `&amp;`) carried into stored labels must not
  *  reach the UI. Decode every string in a carried entry during the heal pass. */
@@ -44,41 +50,9 @@ function cleanDeep<T>(value: T): T {
   return value;
 }
 
-const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
-const GROWTH_KEYS = ['growth', 'earningsGrowth', 'revenueGrowth'] as const;
-const MAX_ABS_GROWTH = 10_000;
 const quarantine: string[] = [];
 const growthQuarantine: string[] = [];
-
-/** Null impossible margins instead of publishing them. A missing value is
- *  honest; a 2920% net margin is not. Returns the keys that were quarantined. */
-export function sanitizeMargins(metrics: Record<string, unknown>): string[] {
-  const removed: string[] = [];
-  for (const key of MARGIN_KEYS) {
-    const value = metrics[key];
-    if (typeof value === 'number' && Number.isFinite(value) && (value < -100 || value > 100)) {
-      metrics[key] = null;
-      removed.push(`${key}=${value}`);
-    }
-  }
-  return removed;
-}
-
-/** Null profit/sales growth artefacts above the validator's off-the-charts
- *  rail (e.g. a one-paisa base turning into +18,631%). Carried entries keep
- *  stale Finology spikes forever otherwise, and the nightly validator blocks
- *  the whole publish step over them. */
-export function sanitizeGrowth(metrics: Record<string, unknown>): string[] {
-  const removed: string[] = [];
-  for (const key of GROWTH_KEYS) {
-    const value = metrics[key];
-    if (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) > MAX_ABS_GROWTH) {
-      metrics[key] = null;
-      removed.push(`${key}=${value}`);
-    }
-  }
-  return removed;
-}
+const valuationQuarantine: string[] = [];
 
 const ANALYSIS_FILE = join(process.cwd(), 'frontend', 'public', 'analysis.json');
 
@@ -94,16 +68,7 @@ function metricsFromStored(e: any): Metrics | null {
   const met = e.metrics ?? {};
   for (const [k, v] of Object.entries(met)) {
     if (v != null && v !== '' && isFinite(Number(v))) {
-      const n = Number(v);
-      if ((MARGIN_KEYS as readonly string[]).includes(k) && (n < -100 || n > 100)) {
-        quarantine.push(`${e.symbol}.${k}=${n}`);
-        continue;
-      }
-      if ((GROWTH_KEYS as readonly string[]).includes(k) && Math.abs(n) > MAX_ABS_GROWTH) {
-        growthQuarantine.push(`${e.symbol}.${k}=${n}`);
-        continue;
-      }
-      (m as unknown as Record<string, unknown>)[k] = n;
+      (m as unknown as Record<string, unknown>)[k] = Number(v);
     }
   }
   if (typeof e.description === 'string' && e.description) m.description = e.description;
@@ -151,6 +116,12 @@ async function main(): Promise<void> {
       fin.defaultView = resolved.selected;
       applyScreener(m, fin);
     }
+    // Quarantine outliers before buildEntry derives screens/verdict/opinion
+    // from them; buildEntry applies the same rails idempotently.
+    const rawMetrics = m as unknown as Record<string, unknown>;
+    for (const removed of sanitizeMargins(rawMetrics)) quarantine.push(`${sym}.${removed}`);
+    for (const removed of sanitizeGrowth(rawMetrics)) growthQuarantine.push(`${sym}.${removed}`);
+    for (const removed of sanitizeValuation(rawMetrics)) valuationQuarantine.push(`${sym}.${removed}`);
     const rebuilt = buildEntry({
       symbol: sym,
       name: e.name ?? sym,
@@ -160,14 +131,6 @@ async function main(): Promise<void> {
       reports: e.reports ?? null,
       financials: e.financials ?? null,
     });
-    // buildEntry can reintroduce a bad margin from financials. Quarantine it
-    // after the rebuild as well, so the validator never sees an impossible value.
-    for (const removed of sanitizeMargins(rebuilt.metrics as unknown as Record<string, unknown>)) {
-      quarantine.push(`${sym}.${removed}`);
-    }
-    for (const removed of sanitizeGrowth(rebuilt.metrics as unknown as Record<string, unknown>)) {
-      growthQuarantine.push(`${sym}.${removed}`);
-    }
     // buildEntry nulls management — restore the management.ts product, then
     // align its promoter check with the authoritative metrics figure.
     (rebuilt as any).management = e.management ?? null;
@@ -185,10 +148,11 @@ async function main(): Promise<void> {
   raw.generatedAt = new Date().toISOString();
   writeFileSync(ANALYSIS_FILE, JSON.stringify(raw));
   console.log(
-    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged} · management promoter checks synced ${mgmtSynced} · margins quarantined ${quarantine.length} · growth quarantined ${growthQuarantine.length}`,
+    `heal-analysis: ${syms.length} entries recomputed · peg nulls healed ${healed} · peg values changed ${pegFixed} · lynch theses changed ${screensChanged} · management promoter checks synced ${mgmtSynced} · margins quarantined ${quarantine.length} · growth quarantined ${growthQuarantine.length} · valuations quarantined ${valuationQuarantine.length}`,
   );
   if (quarantine.length) console.log(`  quarantined margins: ${quarantine.slice(0, 20).join(', ')}`);
   if (growthQuarantine.length) console.log(`  quarantined growth: ${growthQuarantine.slice(0, 20).join(', ')}`);
+  if (valuationQuarantine.length) console.log(`  quarantined valuations: ${valuationQuarantine.slice(0, 20).join(', ')}`);
 }
 
 const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];

@@ -1362,6 +1362,9 @@ export default function Stock() {
                 <div id="overview-notable-movement">
                   <NotablePriceMovement symbol={upper} />
                 </div>
+                <div id="overview-key-issues">
+                  <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />
+                </div>
                 <div id="overview-about">
                   <CompanyBrief symbol={upper} />
                 </div>
@@ -1429,7 +1432,6 @@ export default function Stock() {
                 <CommodityLinkagePanel symbol={upper} analysis={analysis ?? null} />
               </div>
             )}
-            {!indexPage && <KeyIssues symbol={upper} analysis={analysis} headlines={stockNewsArt} />}
             </div>
           </div>
           {!indexPage && (

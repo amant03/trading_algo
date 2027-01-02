@@ -403,6 +403,24 @@ export type ConsolidationView = 'consolidated' | 'standalone';
 export type RatioUnit = 'pct' | 'days' | 'x' | 'cr' | 'rs' | 'number';
 export type SectorKind = 'bank' | 'nbfc' | 'insurance' | 'realty' | 'amc' | 'generic';
 
+/** Screener renamed a few NSE tickers. Keep old NSE symbols working by also
+ *  trying the new Screener slug when fetching company pages. Keep in sync
+ *  with frontend/api/macro.ts and scripts/ci/score-inputs.ts. */
+export const SCREENER_SYMBOL_ALIASES: Record<string, string> = {
+  ICICIPRULI: 'ICICILIFE',
+  MAHSCOOTER: 'BAJAJNIV',
+  HEG: 'HEGRAPHITE',
+  TATAMOTORS: 'TMCV',
+  NOVARTIND: 'EVONILE',
+  SHUKRAPHAR: 'SHUKRAMED',
+};
+
+export function screenerSymbolCandidates(symbol: string): string[] {
+  const key = symbol.trim().toUpperCase();
+  const alias = SCREENER_SYMBOL_ALIASES[key];
+  return alias ? [key, alias] : [key];
+}
+
 export interface SectorBasisPolicy {
   /** Preferred statement basis for this sector when both views are published. */
   view: ConsolidationView;
@@ -485,6 +503,83 @@ export function resolveBasisView(
   const preferred = policy.view;
   const selected = has(preferred) ? preferred : has('consolidated') ? 'consolidated' : 'standalone';
   return { preferred, selected, fallbackUsed: selected !== preferred };
+}
+
+const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
+const GROWTH_KEYS = ['growth', 'earningsGrowth', 'revenueGrowth'] as const;
+const MAX_ABS_GROWTH = 10_000;
+const MAX_PE = 10_000;
+const MAX_PB = 200;
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Null impossible margins instead of publishing them. A missing value is
+ *  honest; a 2920% net margin is not. Returns the keys that were quarantined. */
+export function sanitizeMargins(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of MARGIN_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && (value < -100 || value > 100)) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
+
+/** Null profit/sales growth artefacts above the validator's off-the-charts
+ *  rail (e.g. a one-paisa base turning into +18,631%). Carried entries keep
+ *  stale Finology spikes forever otherwise, and the nightly validator blocks
+ *  the whole publish step over them. */
+export function sanitizeGrowth(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of GROWTH_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) > MAX_ABS_GROWTH) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
+
+/** Null impossible valuation multiples: a negative P/B means negative net
+ *  worth, and a P/E above 10,000 is a rounding artefact rather than a signal. */
+export function sanitizeValuation(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  const pe = metrics.pe;
+  if (typeof pe === 'number' && Number.isFinite(pe) && (pe === 0 || pe > MAX_PE)) {
+    metrics.pe = null;
+    metrics.peg = null;
+    removed.push(`pe=${pe}`);
+  }
+  const pb = metrics.pb;
+  if (typeof pb === 'number' && Number.isFinite(pb) && (pb <= 0 || pb > MAX_PB)) {
+    metrics.pb = null;
+    removed.push(`pb=${pb}`);
+  }
+  return removed;
+}
+
+/** Apply every publish rail from validate-fundamentals and re-derive growth /
+ *  PEG exactly as buildEntry does, so screens, verdict, audit-basis and the
+ *  nightly validator all agree on the same numbers. */
+export function sanitizeMetricsForPublish(metrics: Record<string, unknown>): string[] {
+  const removed = [
+    ...sanitizeMargins(metrics),
+    ...sanitizeGrowth(metrics),
+    ...sanitizeValuation(metrics),
+  ];
+  const m = metrics as Partial<Metrics>;
+  const growth = finiteNumber(m.earningsGrowth) ?? finiteNumber(m.revenueGrowth) ?? finiteNumber(m.growth);
+  m.growth = growth;
+  const pe = finiteNumber(m.pe);
+  if (pe != null && pe > 0 && growth != null && growth > 0) {
+    m.peg = Math.round((pe / growth) * 100) / 100;
+  }
+  return removed;
 }
 
 /** PEG = P/E ÷ earnings-growth %. Screener does not publish a PEG field — we derive it from their PE + profit growth. */
@@ -1144,28 +1239,14 @@ function bankFromScreenerRows(view: ScreenerView | undefined): ScreenerBankRatio
   };
 }
 
-/** Full Screener fundamentals — consolidated (`/consolidated/`) + standalone (bare `/company/SYM/`). */
+/** Full Screener fundamentals - consolidated (`/consolidated/`) + standalone (bare `/company/SYM/`).
+ *  Fetches sequentially and retries once; also tries Screener's renamed-ticker
+ *  alias so renamed NSE symbols (TATAMOTORS, HEG, ...) still get both views. */
 export async function fetchScreenerFundamentals(
   symbol: string,
   timeoutMs = 15_000,
   consolidatedOnly = false,
 ): Promise<ScreenerFundamentals | null> {
-  const page = `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
-  let consH: string | null;
-  let bareH: string | null;
-  if (consolidatedOnly) {
-    // Gap-fill runs touch hundreds of names; one request per symbol keeps
-    // Screener's rate limit happy. Fall back to the bare page unless the
-    // consolidated response has a statement section.
-    consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
-    bareH = consH && /id="profit-loss"/i.test(consH) ? null : await screenerViewFetch(page, timeoutMs);
-  } else {
-    [consH, bareH] = await Promise.all([
-      screenerViewFetch(`${page}consolidated/`, timeoutMs),
-      screenerViewFetch(page, timeoutMs),
-    ]);
-  }
-
   const views: Partial<Record<ConsolidationView, ScreenerView>> = {};
   const ingest = (html: string | null, hint: ConsolidationView) => {
     if (!html) return;
@@ -1173,11 +1254,42 @@ export async function fetchScreenerFundamentals(
     if (views[kind]) return;
     views[kind] = parseScreenerView(html, kind);
   };
-  ingest(consH, 'consolidated');
-  ingest(bareH, 'standalone');
+  let sourceHtml = '';
+
+  for (const candidate of screenerSymbolCandidates(symbol)) {
+    const page = `https://www.screener.in/company/${encodeURIComponent(candidate)}/`;
+    let consH: string | null = null;
+    let bareH: string | null = null;
+    if (consolidatedOnly) {
+      // Gap-fill runs touch hundreds of names; one request per symbol keeps
+      // Screener's rate limit happy. Fall back to the bare page unless the
+      // consolidated response has a statement section.
+      consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+      bareH = consH && /id="profit-loss"/i.test(consH) ? null : await screenerViewFetch(page, timeoutMs);
+    } else {
+      // Sequential + short pause + one retry: parallel requests often hit
+      // Screener's rate limit, leaving standalone null and publishing a
+      // consolidated-only stock.
+      if (!views.consolidated) consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+      if (!consH && !views.consolidated) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+      }
+      if (consH) await new Promise((resolve) => setTimeout(resolve, 120));
+      if (!views.standalone) bareH = await screenerViewFetch(page, timeoutMs);
+      if (!bareH && !views.standalone) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        bareH = await screenerViewFetch(page, timeoutMs);
+      }
+    }
+    ingest(consH, 'consolidated');
+    ingest(bareH, 'standalone');
+    sourceHtml = sourceHtml || consH || bareH || '';
+    if (views.consolidated && views.standalone) break;
+  }
   if (!views.consolidated && !views.standalone) return null;
 
-  const src = (views.consolidated ? consH : bareH) ?? consH ?? bareH ?? '';
+  const src = sourceHtml;
   const sector = decodeLabel(src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
   const industry = decodeLabel(src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
   const broad =
@@ -1912,6 +2024,10 @@ export function buildEntry(opts: {
   financials?: ScreenerFundamentals | null;
 }): AnalysisEntry {
   const { symbol, name, m, price } = opts;
+  // Keep every computed entry inside the publish rails before scores/opinion
+  // are derived, so a carried extreme value cannot make the model disagree
+  // with the ratios shown on the page.
+  sanitizeMetricsForPublish(m as unknown as Record<string, unknown>);
   // Yahoo uses exactly 0 as a "P/E unavailable" sentinel (e.g. IDEA) — a
   // P/E of zero is never meaningful, so normalize it to null. Genuine
   // negative P/Es (loss-makers) are kept.

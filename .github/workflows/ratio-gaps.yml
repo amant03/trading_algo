@@ -60,7 +60,8 @@ jobs:
         env:
           BASIS_BACKFILL_BATCH: '800'
           BASIS_BACKFILL_CONCURRENCY: '2'
-          BASIS_BACKFILL_GAP_MS: '200'
+          BASIS_BACKFILL_GAP_MS: '250'
+          BASIS_BACKFILL_READER_GAP_MS: '3500'
 
       - name: Audit statement basis consistency (heal)
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/audit-basis.ts --fix

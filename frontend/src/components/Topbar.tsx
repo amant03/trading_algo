@@ -24,6 +24,7 @@ const PRIMARY: NavItem[] = [
 
 const SECONDARY: NavItem[] = [
   { to: '/watchlist', label: 'Watchlist' },
+  { to: '/portfolio', label: 'Portfolio' },
   { to: '/compare', label: 'Compare' },
   { to: '/technical-charts', label: 'Technical Charts' },
   { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
@@ -163,6 +164,9 @@ function ProfileMenu() {
             </div>
             <Link to="/profile" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
               Profile
+            </Link>
+            <Link to="/portfolio" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
+              Portfolio
             </Link>
             <Link to="/profile#profiles" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
               Switch profile

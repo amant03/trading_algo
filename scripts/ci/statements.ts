@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import {
   classifyScreenerPage,
   parseScreenerViewFromHtml,
+  screenerSymbolCandidates,
   unitFromLabel,
 } from '../../frontend/src/lib/funda.ts';
 import type { ConsolidationView, RatioUnit, ScreenerRow, ScreenerTable } from '../../frontend/src/types.ts';
@@ -240,10 +241,10 @@ class ScreenerStatementsClient {
   }
 
   async fetch(symbol: string): Promise<{ kind: ConsolidationView; view: StatementsView; source: string } | null> {
-    const candidates = [
-      { url: `${SCREENER}/company/${encodeURIComponent(symbol)}/consolidated/`, hint: 'consolidated' as ConsolidationView },
-      { url: `${SCREENER}/company/${encodeURIComponent(symbol)}/`, hint: 'standalone' as ConsolidationView },
-    ];
+    const candidates = screenerSymbolCandidates(symbol).flatMap((name) => [
+      { url: `${SCREENER}/company/${encodeURIComponent(name)}/consolidated/`, hint: 'consolidated' as ConsolidationView },
+      { url: `${SCREENER}/company/${encodeURIComponent(name)}/`, hint: 'standalone' as ConsolidationView },
+    ]);
     for (const { url, hint } of candidates) {
       let html: string | null = null;
       if (!this.readerMode) {
