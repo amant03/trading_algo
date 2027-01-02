@@ -26,6 +26,7 @@ import { SAMPLE_PORTFOLIOS } from '../lib/samplePortfolios';
 import { loadTech, peekTechRows } from '../lib/screenData';
 import { loadSectorAnalysis, peekSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { loadCreditRatings, peekCreditRatings, type CreditRatingsFile } from '../lib/creditRatings';
+import { loadLongTermShifts, type LongTermShiftStock } from '../lib/longTermShifts';
 import type { TechRow } from '../lib/lenses';
 import type { Instrument } from '../types';
 
@@ -83,6 +84,24 @@ export default function Portfolio() {
   const [scoreReady, setScoreReady] = useState(
     () => peekTechRows() !== null && peekSectorAnalysis() !== null,
   );
+  const [longTermBySymbol, setLongTermBySymbol] = useState<Record<string, LongTermShiftStock>>({});
+
+  useEffect(() => {
+    let live = true;
+    void loadLongTermShifts().then((data) => {
+      if (!live || !data) return;
+      const map: Record<string, LongTermShiftStock> = {};
+      for (const sector of data.sectors ?? []) {
+        for (const stock of sector.stocks ?? []) {
+          if (stock?.symbol) map[stock.symbol.trim().toUpperCase()] = stock;
+        }
+      }
+      setLongTermBySymbol(map);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -194,6 +213,7 @@ export default function Portfolio() {
             creditRatings: creditRatings?.ratings ?? null,
             instruments,
             universe,
+            longTermShifts: longTermBySymbol,
             ranking,
           })
         : null,
@@ -208,6 +228,7 @@ export default function Portfolio() {
       creditRatings,
       instruments,
       universe,
+      longTermBySymbol,
       ranking,
     ],
   );
