@@ -35308,3 +35308,926 @@ body .app .main .mf-empty-actions {
     display: none;
   }
 }
+
+
+/* ==========================================================================
+   COMPACT TOP SECTIONS — Market insights, stock header and model checks.
+   Goal: show the useful data and the first working surface without dumping
+   the same facts into multiple oversized cards.
+   ========================================================================== */
+
+/* ---------- Market insights: compact market pulse ---------- */
+body .app .main.insights-main .mks {
+  margin: 0 0 12px;
+  padding: 14px 18px;
+  border-radius: 18px;
+}
+
+body .app .main.insights-main .insights-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+
+body .app .main.insights-main .insights-title-copy {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+body .app .main.insights-main .mks h1 {
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+body .app .main.insights-main .mks-summary {
+  margin: 4px 0 0;
+  max-width: 96ch;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+body .app .main.insights-main .mks-stamp {
+  height: 26px;
+  margin-top: 2px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+body .app .main.insights-main .mks-band {
+  margin-top: 12px;
+}
+
+body .app .main.insights-main .mks-band-top {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+body .app .main.insights-main .mks-indices {
+  gap: 8px;
+}
+
+body .app .main.insights-main .mks-index {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 11px;
+  border-radius: 12px;
+}
+
+body .app .main.insights-main .mks-index-k {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+body .app .main.insights-main .mks-index-v {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  text-align: right;
+}
+
+body .app .main.insights-main .mks-index-v .live-quote-px,
+body .app .main.insights-main .mks-index-v > .mono {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+body .app .main.insights-main .mks-index-v small {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+body .app .main.insights-main .mks-breadth {
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+body .app .main.insights-main .mks-breadth-labels {
+  gap: 2px 6px;
+  font-size: 11.5px;
+}
+
+body .app .main.insights-main .mks-breadth-labels b,
+body .app .main.insights-main .mks-breadth-labels .mks-breadth-flat {
+  font-size: 11.5px;
+}
+
+body .app .main.insights-main .mks-breadth-bar {
+  height: 6px;
+}
+
+@media (max-width: 760px) {
+  body .app .main.insights-main .mks {
+    padding: 12px 12px 12px;
+    border-radius: 18px;
+    margin-bottom: 10px;
+  }
+
+  body .app .main.insights-main .insights-top-row {
+    gap: 6px;
+  }
+
+  body .app .main.insights-main .mks h1 {
+    font-size: 24px;
+  }
+
+  body .app .main.insights-main .mks-summary {
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  body .app .main.insights-main .mks-stamp {
+    height: 24px;
+    padding: 0 9px;
+    font-size: 10px;
+  }
+
+  body .app .main.insights-main .mks-band {
+    margin-top: 9px;
+  }
+
+  body .app .main.insights-main .mks-band-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  body .app .main.insights-main .mks-indices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  body .app .main.insights-main .mks-index {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 2px;
+    min-height: 0;
+    padding: 8px;
+    border-radius: 10px;
+  }
+
+  body .app .main.insights-main .mks-index:last-child {
+    grid-column: auto;
+  }
+
+  body .app .main.insights-main .mks-index-k {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  body .app .main.insights-main .mks-index-v {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 3px 5px;
+    text-align: left;
+  }
+
+  body .app .main.insights-main .mks-index-v .live-quote-px,
+  body .app .main.insights-main .mks-index-v > .mono {
+    font-size: 14.5px;
+  }
+
+  body .app .main.insights-main .mks-index-v small {
+    height: 17px;
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+
+  body .app .main.insights-main .mks-breadth {
+    padding: 7px 9px;
+    gap: 5px;
+    border-radius: 10px;
+  }
+
+  body .app .main.insights-main .mks-breadth-labels {
+    font-size: 10.5px;
+    gap: 2px 4px;
+  }
+
+  body .app .main.insights-main .mks-breadth-labels b,
+  body .app .main.insights-main .mks-breadth-labels .mks-breadth-flat {
+    font-size: 10.5px;
+  }
+
+  body .app .main.insights-main .dash-jump {
+    margin-bottom: 10px;
+  }
+}
+
+/* ---------- Stock page: compact identity and controls ---------- */
+body .app .main .stock-page .stock-topline {
+  margin: 0 0 6px;
+  gap: 4px 10px;
+  flex-wrap: nowrap;
+}
+
+body .app .main .stock-page .stock-crumb {
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.2;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+body .app .main .stock-page .stock-crumb [aria-current='page'] {
+  font-size: 11px;
+}
+
+body .app .main .stock-page .stock-basis-slot {
+  flex: none;
+}
+
+body .app .main .stock-page .stock-basis-slot .basis-inline {
+  gap: 6px;
+}
+
+body .app .main .stock-page .basis-inline-label {
+  font-size: 11px;
+}
+
+body .app .main .stock-page .basis-inline .basis-seg {
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+}
+
+body .app .main .stock-page .basis-inline .basis-seg button {
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+body .app .main .stock-page .stock-header {
+  margin: 0 0 8px;
+  padding: 12px 18px;
+  border-radius: 18px;
+  gap: 8px 18px;
+  align-items: center;
+}
+
+body .app .main .stock-page .stock-title {
+  gap: 2px;
+}
+
+body .app .main .stock-page .stock-heading-row {
+  gap: 4px 8px;
+  align-items: center;
+}
+
+body .app .main .stock-page .stock-name {
+  font-size: 25px;
+  line-height: 1.12;
+  letter-spacing: -0.028em;
+}
+
+body .app .main .stock-page .stock-ticker-inline {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 10px;
+  border-radius: 7px;
+}
+
+body .app .main .stock-page .stock-watch-btn {
+  min-height: 29px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+
+body .app .main .stock-page .stock-meta-line {
+  margin-top: 1px;
+  font-size: 12px;
+}
+
+body .app .main .stock-page .stock-price-block {
+  gap: 2px;
+}
+
+body .app .main .stock-page .stock-price {
+  font-size: 31px;
+}
+
+body .app .main .stock-page .stock-change {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+body .app .main .stock-page .stock-updated {
+  font-size: 11px;
+}
+
+body .app .main .stock-page .stock-main-tabs {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 10px;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #EDF2FA;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body .app .main .stock-page .stock-main-tabs > button {
+  flex: none;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #5B667A;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+body .app .main .stock-page .stock-main-tabs > button:hover {
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--text);
+}
+
+body .app .main .stock-page .stock-main-tabs > button[aria-selected='true'],
+body .app .main .stock-page .stock-main-tabs > button.active {
+  background: var(--panel);
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(37, 99, 235, 0.06);
+}
+
+body .app .main .stock-page .stock-overview {
+  gap: 12px;
+}
+
+/* ---------- Model checks: one compact gauge card, no duplicate overall tile ---------- */
+body .app .main .stock-page .stock-model-top {
+  padding: 13px 18px 11px;
+  border-radius: 20px;
+}
+
+body .app .main .stock-page .model-top-head {
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+body .app .main .stock-page .model-top-head h2 {
+  gap: 8px;
+  font-size: 16px;
+}
+
+body .app .main .stock-page .model-top-head h2::before {
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background-size: 14px 14px;
+}
+
+body .app .main .stock-page .model-top-head p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+body .app .main .stock-page .model-top-grid {
+  grid-template-columns: 182px minmax(0, 1fr);
+  gap: 10px 18px;
+  align-items: center;
+}
+
+body .app .main .stock-page .model-top-gauge-col {
+  gap: 1px;
+  padding: 7px 9px 7px;
+  border-radius: 15px;
+}
+
+body .app .main .stock-page .score-gauge {
+  max-width: 152px;
+}
+
+body .app .main .stock-page .score-gauge-readout {
+  margin-top: -2px;
+  gap: 3px;
+}
+
+body .app .main .stock-page .score-gauge-value b {
+  font-size: 26px;
+}
+
+body .app .main .stock-page .score-gauge-value small {
+  font-size: 10.5px;
+}
+
+body .app .main .stock-page .score-gauge-pill {
+  height: 21px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+body .app .main .stock-page .score-gauge-caption {
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+body .app .main .stock-page .model-top-why-overall {
+  min-height: 23px;
+  margin-top: 3px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+body .app .main .stock-page .model-top-votes {
+  margin: 2px 0 0;
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+body .app .main .stock-page .model-top-horizons {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+body .app .main .stock-page .model-top-horizon {
+  gap: 2px;
+  padding: 9px 11px 8px;
+  border-radius: 14px;
+}
+
+body .app .main .stock-page .model-top-h-label {
+  font-size: 11px;
+}
+
+body .app .main .stock-page .model-top-h-pill {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 10px;
+}
+
+body .app .main .stock-page .model-top-h-figure {
+  margin-top: 0;
+}
+
+body .app .main .stock-page .model-top-h-figure b {
+  font-size: 23px;
+}
+
+body .app .main .stock-page .model-top-h-figure small {
+  font-size: 10.5px;
+}
+
+body .app .main .stock-page .model-top-h-lens {
+  min-height: 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+body .app .main .stock-page .model-top-horizon .ov-why-link {
+  min-height: 23px;
+  margin-top: 2px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+body .app .main .stock-page .model-top-foot {
+  margin-top: 7px;
+  padding-top: 7px;
+  gap: 3px 12px;
+}
+
+body .app .main .stock-page .model-top-note {
+  font-size: 10px;
+  line-height: 1.35;
+  max-width: 74ch;
+}
+
+body .app .main .stock-page .model-top-actions .ov-text-btn {
+  min-height: 24px;
+  font-size: 11px;
+}
+
+body .app .main .stock-page .stock-model-top-pending .model-top-grid {
+  min-height: 132px;
+}
+
+/* ---------- Stock insights: compact summary header ---------- */
+body .app .main .stock-page .stock-insights-page,
+body .app .main .stock-page .stock-insights {
+  gap: 14px;
+}
+
+body .app .main .stock-page .stock-insights-hero {
+  padding: 14px 18px 14px;
+  border-radius: 18px;
+}
+
+body .app .main .stock-page .insight-hero-head h2 {
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+body .app .main .stock-page .insight-hero-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+body .app .main .stock-page .insight-stance-block {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 11px;
+}
+
+body .app .main .stock-page .insight-stance-label {
+  flex: none;
+  font-size: 12px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+body .app .main .stock-page .insight-stance-why {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+body .app .main .stock-page .insight-facts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+body .app .main .stock-page .insight-fact {
+  padding: 8px 10px;
+  border-radius: 11px;
+}
+
+body .app .main .stock-page .insight-fact dt {
+  font-size: 10.5px;
+  margin: 0;
+}
+
+body .app .main .stock-page .insight-fact-text,
+body .app .main .stock-page .insight-fact-num {
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+body .app .main .stock-page .insight-fact-sub {
+  font-size: 10.5px;
+}
+
+/* ---------- compact mobile header + cards ---------- */
+@media (max-width: 760px) {
+  body .app .main .stock-page .stock-topline {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  body .app .main .stock-page .stock-crumb {
+    font-size: 10.5px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  body .app .main .stock-page .stock-crumb a {
+    display: none;
+  }
+
+  body .app .main .stock-page .stock-crumb .crumb-sep {
+    display: none;
+  }
+
+  body .app .main .stock-page .stock-crumb [aria-current='page'] {
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  body .app .main .stock-page .basis-inline-label {
+    display: none;
+  }
+
+  body .app .main .stock-page .stock-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px 10px;
+    padding: 11px 12px;
+    border-radius: 16px;
+    margin-bottom: 8px;
+  }
+
+  body .app .main .stock-page .stock-title {
+    min-width: 0;
+  }
+
+  body .app .main .stock-page .stock-heading-row {
+    gap: 4px 6px;
+  }
+
+  body .app .main .stock-page .stock-name {
+    font-size: 20px;
+    line-height: 1.15;
+  }
+
+  body .app .main .stock-page .stock-ticker-inline {
+    height: 20px;
+    padding: 0 6px;
+    font-size: 9.5px;
+  }
+
+  body .app .main .stock-page .stock-watch-btn {
+    min-height: 27px;
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+
+  body .app .main .stock-page .stock-meta-line {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  body .app .main .stock-page .stock-price-block {
+    align-items: flex-end;
+    margin-left: 0;
+    text-align: right;
+    gap: 2px;
+  }
+
+  body .app .main .stock-page .stock-price {
+    font-size: 25px;
+  }
+
+  body .app .main .stock-page .stock-change-row {
+    justify-content: flex-end;
+    gap: 4px 6px;
+  }
+
+  body .app .main .stock-page .stock-change {
+    height: 20px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  body .app .main .stock-page .stock-updated {
+    font-size: 10px;
+  }
+
+  body .app .main .stock-page .stock-main-tabs {
+    margin-bottom: 8px;
+    padding: 3px;
+  }
+
+  body .app .main .stock-page .stock-main-tabs > button {
+    min-height: 31px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  body .app .main .stock-page .stock-model-top {
+    padding: 11px 11px 10px;
+    border-radius: 18px;
+  }
+
+  body .app .main .stock-page .model-top-head {
+    margin-bottom: 7px;
+    align-items: flex-start;
+  }
+
+  body .app .main .stock-page .model-top-head h2 {
+    font-size: 15px;
+  }
+
+  body .app .main .stock-page .model-top-head p {
+    display: none;
+  }
+
+  body .app .main .stock-page .model-top-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  body .app .main .stock-page .model-top-gauge-col {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 2px 10px;
+    padding: 8px 10px;
+  }
+
+  body .app .main .stock-page .model-top-gauge-col .score-gauge {
+    max-width: 130px;
+  }
+
+  body .app .main .stock-page .score-gauge-value b {
+    font-size: 23px;
+  }
+
+  body .app .main .stock-page .model-top-why-overall {
+    margin-top: 0;
+  }
+
+  body .app .main .stock-page .model-top-votes {
+    flex-basis: 100%;
+    margin-top: 1px;
+    text-align: center;
+  }
+
+  body .app .main .stock-page .model-top-horizons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  body .app .main .stock-page .model-top-horizon {
+    padding: 8px 9px 7px;
+    border-radius: 12px;
+  }
+
+  body .app .main .stock-page .model-top-h-figure b {
+    font-size: 21px;
+  }
+
+  body .app .main .stock-page .model-top-h-lens {
+    font-size: 10.5px;
+  }
+
+  body .app .main .stock-page .model-top-foot {
+    margin-top: 6px;
+    padding-top: 6px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  body .app .main .stock-page .model-top-note {
+    display: none;
+  }
+
+  body .app .main .stock-page .model-top-actions {
+    gap: 2px 10px;
+  }
+
+  body .app .main .stock-page .model-top-actions .ov-text-btn {
+    font-size: 10.5px;
+    min-height: 22px;
+  }
+
+  body .app .main .stock-page .stock-insights-hero {
+    padding: 12px 12px 12px;
+    border-radius: 16px;
+  }
+
+  body .app .main .stock-page .insight-hero-head h2 {
+    font-size: 18px;
+  }
+
+  body .app .main .stock-page .insight-hero-sub {
+    font-size: 11.5px;
+  }
+
+  body .app .main .stock-page .insight-stance-block {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 7px 9px;
+    margin-top: 7px;
+  }
+
+  body .app .main .stock-page .insight-stance-label {
+    font-size: 11.5px;
+  }
+
+  body .app .main .stock-page .insight-stance-why {
+    font-size: 11.5px;
+  }
+
+  body .app .main .stock-page .insight-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 7px;
+  }
+
+  body .app .main .stock-page .insight-fact {
+    padding: 7px 9px;
+  }
+
+  body .app .main .stock-page .insight-fact-text,
+  body .app .main .stock-page .insight-fact-num {
+    font-size: 16px;
+  }
+}
+
+
+/* ---------- compact top pass 2: tighten model card and mobile header ---------- */
+body .app .main .stock-page .model-top-head > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+body .app .main .stock-page .model-top-head p {
+  max-width: none;
+  margin: 0;
+  font-size: 11.5px;
+}
+
+body .app .main .stock-page .stock-model-top .score-gauge {
+  max-width: 138px;
+}
+
+body .app .main .stock-page .stock-model-top .score-gauge-value b {
+  font-size: 24px;
+}
+
+body .app .main .stock-page .stock-model-top .model-top-gauge-col {
+  gap: 0;
+  padding: 5px 8px 6px;
+}
+
+body .app .main .stock-page .stock-model-top .model-top-gauge-col .score-gauge-caption {
+  font-size: 9.5px;
+}
+
+body .app .main .stock-page .stock-model-top .model-top-why-overall {
+  min-height: 21px;
+  margin-top: 2px;
+  font-size: 10px;
+}
+
+body .app .main .stock-page .stock-model-top .model-top-votes {
+  margin-top: 1px;
+  font-size: 9.5px;
+  line-height: 1.25;
+}
+
+body .app .main .stock-page .stock-model-top .model-top-horizon {
+  padding: 9px 11px 8px;
+}
+
+body .app .main .stock-page .stock-model-top .model-top-horizon .ov-why-link {
+  min-height: 22px;
+  margin-top: 1px;
+}
+
+@media (max-width: 760px) {
+  body .app .main .stock-page .stock-name {
+    font-size: 18.5px;
+  }
+
+  body .app .main .stock-page .stock-model-top .model-top-grid {
+    gap: 8px;
+  }
+
+  body .app .main .stock-page .stock-model-top .model-top-gauge-col {
+    padding: 7px 9px;
+  }
+
+  body .app .main .stock-page .stock-model-top .score-gauge {
+    max-width: 120px;
+  }
+
+  body .app .main .stock-page .stock-model-top .score-gauge-value b {
+    font-size: 21px;
+  }
+
+  body .app .main .stock-page .stock-model-top .model-top-horizon {
+    padding: 7px 8px 6px;
+  }
+
+  body .app .main .stock-page .stock-insights-hero .insight-fact {
+    padding: 6px 8px;
+  }
+
+  body .app .main .stock-page .stock-insights-hero .insight-fact-text,
+  body .app .main .stock-page .stock-insights-hero .insight-fact-num {
+    font-size: 15px;
+  }
+
+  body .app .main .stock-page .stock-insights-hero .insight-fact-sub {
+    font-size: 10px;
+  }
+}
