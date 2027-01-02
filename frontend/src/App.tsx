@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Topbar from './components/Topbar';
+import Sidebar from './components/Sidebar';
 import Ticker from './components/Ticker';
 import StatusBanner from './components/StatusBanner';
 import Footer from './components/Footer';
@@ -77,28 +78,30 @@ export default function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <Seo />
       <RouteScroll />
-      <Topbar />
-      <StatusBanner />
-      {!home && <Ticker />}
-      <div
-        className={
-          home
-            ? 'main main-no-sidebar home-main'
-            : insights
-              ? 'main main-no-sidebar insights-main'
-              : learning
-                ? 'main main-no-sidebar learn-main'
-                : stock
-                  ? 'main main-stock'
-                  : globalAsset
+      <Sidebar />
+      <div className="app-body">
+        <Topbar />
+        <StatusBanner />
+        {!home && <Ticker />}
+        <div
+          className={
+            home
+              ? 'main main-no-sidebar home-main'
+              : insights
+                ? 'main main-no-sidebar insights-main'
+                : learning
+                  ? 'main main-no-sidebar learn-main'
+                  : stock
                     ? 'main main-stock'
-                    : 'main main-no-sidebar'
-        }
-      >
-        <main className="content" id="main">
-          <Suspense fallback={<RouteFallback />}>
-            <Routes>
-              <Route path="/" element={<Home />} />
+                    : globalAsset
+                      ? 'main main-stock'
+                      : 'main main-no-sidebar'
+          }
+        >
+          <main className="content" id="main">
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route path="/" element={<Home />} />
               <Route path="/insights" element={<DashInsights />} />
               <Route path="/screener" element={<Screener />} />
               <Route path="/sectors" element={<Sectors />} />
@@ -130,10 +133,11 @@ export default function App() {
               <Route path="/about" element={<About />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
-          </Suspense>
-        </main>
+            </Suspense>
+          </main>
+        </div>
+        <Footer />
       </div>
-      <Footer />
       <Toasts />
       <AskChat />
     </div>

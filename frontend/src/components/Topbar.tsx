@@ -6,6 +6,7 @@ import { cls } from '../format';
 import { rovingIndex } from '../lib/menuKeyboard';
 import StockSearch from './StockSearch';
 import BuyZoneIdeasModal from './BuyZoneIdeasModal';
+import Icon from './Icon';
 
 interface NavItem {
   to: string;
@@ -159,23 +160,18 @@ function ProfileMenu() {
           }
         }}
       >
-        {user ? (
-          <span className="profile-initials">{initialsOf(user.displayName || user.email)}</span>
-        ) : (
-          <svg
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="8" r="3.4" />
-            <path d="M4.6 20c1.2-3.5 4-5.4 7.4-5.4s6.2 1.9 7.4 5.4" />
-          </svg>
-        )}
+        <span className="profile-avatar">
+          {user ? (
+            <span className="profile-initials">{initialsOf(user.displayName || user.email)}</span>
+          ) : (
+            <Icon name="user" size={17} />
+          )}
+        </span>
+        <span className="profile-trigger-copy">
+          <b>{user ? user.displayName.split(/\s+/)[0] : 'Account'}</b>
+          <small>{user ? 'Research desk' : 'Guest'}</small>
+        </span>
+        <Icon name="chevronDown" size={14} className="profile-chevron" />
       </button>
       <div ref={menuRef} className="profile-menu" role="menu" aria-label="Account" hidden={!open} onKeyDown={onMenuKey}>
         {user ? (
@@ -332,6 +328,7 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
         ref={triggerRef}
         type="button"
         className={cls('nav-link', (active || open) && 'active')}
+        aria-label="More tools"
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => (open ? closeMenu(false) : openMenu())}
@@ -345,7 +342,8 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
           }
         }}
       >
-        More <span className="nav-more-caret" aria-hidden="true" />
+        <Icon name="more" size={18} />
+        <span>More</span>
       </button>
       <div
         ref={menuRef}
@@ -394,6 +392,9 @@ export default function Topbar() {
     <>
       <header className={`topbar${home ? ' topbar-home' : ''}`}>
         <Link to="/" className="brand" aria-label="TradeAlgo home">
+          <span className="brand-mark">
+            <Icon name="activity" size={17} strokeWidth={2.2} />
+          </span>
           <span className="brand-name">TradeAlgo</span>
         </Link>
         <nav className="nav" aria-label="Primary">
@@ -410,10 +411,10 @@ export default function Topbar() {
               </Link>
             );
           })}
-          <MoreMenu onOpenBuyZone={() => setIdeasOpen(true)} />
         </nav>
-        {!home && <StockSearch />}
+        <StockSearch />
         <div className="topbar-right">
+          <MoreMenu onOpenBuyZone={() => setIdeasOpen(true)} />
           <div className="topbar-ask-slot" />
           <ProfileMenu />
         </div>

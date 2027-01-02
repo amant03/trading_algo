@@ -1,53 +1,53 @@
 ---
 version: alpha
-name: TradeAlgo Research Desk
-description: Calm, typographic equity research workspace for Indian markets, built around evidence and figures.
+name: TradeAlgo Market Workspace
+description: Modern finance workspace for Indian markets with a soft sidebar shell, floating cards, rounded controls and one cobalt action colour.
 colors:
-  primary: "#1F4ED8"
-  accent-hover: "#173FA8"
-  ink: "#14181F"
-  muted: "#4E5866"
-  dim: "#5B6572"
+  primary: "#2563EB"
+  accent-hover: "#1D4ED8"
+  ink: "#0F172A"
+  muted: "#5B667A"
+  dim: "#647085"
   surface: "#FFFFFF"
-  surface-subtle: "#F5F6F8"
-  background: "#F2F4F7"
-  border: "#DCE1E8"
-  border-strong: "#87919D"
+  surface-subtle: "#F8FAFC"
+  background: "#F4F6FB"
+  border: "#E7ECF3"
+  border-strong: "#8593A8"
   on-primary: "#FFFFFF"
-  up: "#0B6E4F"
-  down: "#B42332"
-  warning: "#8A4B00"
+  up: "#0B7A4B"
+  down: "#C92A3A"
+  warning: "#B45309"
 typography:
   page-title:
     fontFamily: Archivo
-    fontSize: 32px
-    fontWeight: 700
-    lineHeight: 1.15
+    fontSize: 34px
+    fontWeight: 800
+    lineHeight: 1.12
     letterSpacing: -0.03em
   section-title:
     fontFamily: Archivo
-    fontSize: 17px
+    fontSize: 19px
     fontWeight: 700
     lineHeight: 1.3
-    letterSpacing: -0.015em
+    letterSpacing: -0.02em
   body:
     fontFamily: Archivo
-    fontSize: 14px
+    fontSize: 14.5px
     fontWeight: 400
     lineHeight: 1.5
   label:
     fontFamily: Archivo
-    fontSize: 12px
+    fontSize: 12.5px
     fontWeight: 600
     lineHeight: 1.4
   figure:
     fontFamily: IBM Plex Mono
     fontSize: 14px
-    fontWeight: 500
+    fontWeight: 600
     lineHeight: 1.4
 rounded:
-  sm: 4px
-  md: 6px
+  sm: 12px
+  md: 20px
 spacing:
   xs: 4px
   sm: 8px
@@ -126,7 +126,7 @@ components:
 
 ## Overview
 
-TradeAlgo is an equity research desk for Indian markets: a cross between a well-set morning research note and a precision instrument. It opens directly into evidence — prices, tables, charts and plain-language findings — with calm surfaces, exact alignment and one cobalt action colour. Density comes from disciplined spacing and tabular figures, never from tiny type or nested boxes.
+TradeAlgo is a modern market workspace for Indian investors: a floating white sidebar, a light cool-gray canvas, generously rounded white cards with soft depth, pill segmented controls, colored metric tiles and one cobalt action colour. Market evidence stays precise and scannable, but the interface feels friendly and product-grade rather than like a spreadsheet or newspaper.
 
 Every visual element has a job: orient the reader, communicate state, or enable an action. A component that exists only to look technical or impressive does not belong on the screen.
 
@@ -134,13 +134,13 @@ Every visual element has a job: orient the reader, communicate state, or enable 
 
 Cool architectural neutrals keep white and near-white surfaces crisp without warm cream or dark-neon styling. Text tokens meet WCAG AA 4.5:1 contrast on both `background` and `surface`.
 
-- **Primary (`#1F4ED8`):** Cobalt for interactive affordances and the single primary action in a view. Links, primary buttons, active tab rules and focus rings use it; headings and decorative chips use ink instead.
-- **Ink (`#14181F`), muted (`#4E5866`), dim (`#5B6572`):** Three text tones, all passing AA on page and panel backgrounds. `dim` is for metadata that still must be read, never faint decoration.
-- **Surface (`#FFFFFF`), surface-subtle (`#F5F6F8`), background (`#F2F4F7`):** White panels sit on a cool gray paper ground; `surface-subtle` marks table headers, inset rows and hover states.
-- **Border (`#DCE1E8`), border-strong (`#87919D`):** Hairlines separate regions. Stronger rules mark table head bottoms and input/button boundaries; `border-strong` reaches 3.2:1 on white so interactive field boundaries pass WCAG 1.4.11 non-text contrast. (`borderColor` is expressed in CSS as `var(--line)` and `var(--line2)`; the alpha DESIGN.md component schema has no border property.)
-- **Up (`#0B6E4F`), down (`#B42332`):** Reserved strictly for market direction and directional outcomes (returns, advances/declines, P&L). Never category colours.
-- **Warning (`#8A4B00`):** Caution text for stale data or genuine risk flags, never decorative badges.
-- **Derived runtime tints:** `ui.css` derives `--bg2` (`#F5F6F8`), `--panel3` (`#ECEFF3`), `--accent-soft` (`rgba(31, 78, 216, 0.07)`), `--up-soft`, `--down-soft` and `--amber-soft` (8% tints of the direction/warning tokens) for selected rows, callouts and progress tracks. They are surface tints only and never carry text on their own.
+- **Primary (`#2563EB`):** Cobalt for primary buttons, active nav, focus rings, charts and selected control states. It carries the single main action in each view.
+- **Ink (`#0F172A`), muted (`#5B667A`), dim (`#647085`):** Three text tones, all passing AA on white and on the `#F4F6FB` canvas. `dim` is for metadata that still must be read, never faint decoration.
+- **Surface (`#FFFFFF`), surface-subtle (`#F8FAFC`), background (`#F4F6FB`):** White cards float on a cool off-white canvas; `surface-subtle` marks table headers, inset tiles and hover states.
+- **Border (`#E7ECF3`), border-strong (`#8593A8`):** Soft hairlines separate cards and rows; stronger rules mark interactive field boundaries and table head ends so controls pass WCAG 1.4.11 non-text contrast. (`borderColor` is expressed in CSS as `var(--line)` and `var(--line2)`; the alpha DESIGN.md component schema has no border property.)
+- **Up (`#0B7A4B`), down (`#C92A3A`):** Market direction, returns, advances/declines and P&L only, usually as a soft tinted pill. Tuned to pass AA on white and tinted rows.
+- **Warning (`#B45309`):** Caution text and stale-data notices, never decorative badges.
+- **Derived runtime tints:** `ui.css` derives `--bg2` (`#F8FAFC`), `--panel3` (`#EEF2F8`), `--accent-soft` (`#EEF5FF`), `--up-soft` (`#E9F9F0`), `--down-soft` (`#FEF1F1`) and `--amber-soft` (`#FFF6E7`) for selected rows, metric tiles, callouts and progress tracks.
 
 ## Typography
 
