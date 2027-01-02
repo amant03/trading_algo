@@ -8,6 +8,8 @@ import {
 } from '../lib/sectorFundamentals';
 import SectorCombinedView from '../components/SectorCombinedView';
 import SectorFundamentalView from '../components/SectorFundamentalView';
+import SectorCycleMap from '../components/SectorCycleMap';
+import SectorQuadrantBoard from '../components/SectorQuadrantBoard';
 import {
   REGIMES,
   cleanSectorName,
@@ -168,142 +170,6 @@ function SectorBoardTable({
   );
 }
 
-function RrgChart({ data }: { data: SectorAnalysis }) {
-  const navigate = useNavigate();
-  const [focusedSlug, setFocusedSlug] = useState<string | null>(null);
-  const W = 980;
-  const H = 520;
-  const pad = { l: 52, r: 24, t: 26, b: 46 };
-  const iw = W - pad.l - pad.r;
-  const ih = H - pad.t - pad.b;
-  const x = (v: number) => pad.l + ((Math.max(-100, Math.min(100, v)) + 100) / 200) * iw;
-  const y = (v: number) => pad.t + ih - ((Math.max(-100, Math.min(100, v)) + 100) / 200) * ih;
-
-  const placed: { x1: number; x2: number; y1: number; y2: number }[] = [];
-  const labelSet = new Set<string>();
-  for (const s of [...data.sectors].sort((a, b) => b.rotationScore - a.rotationScore)) {
-    const lx = x(s.rsScore) + 9;
-    const ly = y(s.momentumScore) - 5;
-    const w = cleanSectorName(s.name).length * 6.2 + 8;
-    const box = { x1: lx, x2: lx + w, y1: ly, y2: ly + 13 };
-    if (box.x2 > W - pad.r || box.y1 < pad.t || box.y2 > H - pad.b) continue;
-    if (placed.some((p) => box.x1 < p.x2 && box.x2 > p.x1 && box.y1 < p.y2 && box.y2 > p.y1)) continue;
-    placed.push(box);
-    labelSet.add(s.slug);
-  }
-
-  const trailSessions = Math.min(8, data.history.dates.length);
-  const trailDates = data.history.dates.slice(-trailSessions);
-  const smooth = (values: number[], alpha = 0.45): number[] => {
-    if (!values.length) return [];
-    let e = values[0];
-    return values.map((v) => {
-      e = e + alpha * (v - e);
-      return e;
-    });
-  };
-
-  return (
-    <div className="sec-rrg-panel-flat">
-      <div className="sec-rrg-scroll">
-        <svg className="sec-rrg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Relative rotation graph of sectors">
-          <rect x={pad.l} y={pad.t} width={iw} height={ih} fill="var(--panel)" stroke="var(--line)" />
-          {[-100, -50, 0, 50, 100].map((t) => (
-            <g key={`x${t}`}>
-              <line x1={x(t)} x2={x(t)} y1={pad.t} y2={pad.t + ih} stroke={t === 0 ? 'var(--line2)' : 'var(--line)'} strokeWidth={1} />
-              <text x={x(t)} y={H - 20} textAnchor="middle" className="sec-rrg-tick">{t}</text>
-            </g>
-          ))}
-          {[-100, -50, 0, 50, 100].map((t) => (
-            <g key={`y${t}`}>
-              <line x1={pad.l} x2={pad.l + iw} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--line2)' : 'var(--line)'} strokeWidth={1} />
-              <text x={pad.l - 9} y={y(t) + 4} textAnchor="end" className="sec-rrg-tick">{t}</text>
-            </g>
-          ))}
-
-          <text x={pad.l + 12} y={pad.t + 20} className="sec-rrg-quad">{regimeLabel('improving')}</text>
-          <text x={pad.l + iw - 12} y={pad.t + 20} textAnchor="end" className="sec-rrg-quad">{regimeLabel('leading')}</text>
-          <text x={pad.l + 12} y={pad.t + ih - 12} className="sec-rrg-quad">{regimeLabel('lagging')}</text>
-          <text x={pad.l + iw - 12} y={pad.t + ih - 12} textAnchor="end" className="sec-rrg-quad">{regimeLabel('weakening')}</text>
-          <text x={pad.l + iw / 2} y={H - 3} textAnchor="middle" className="sec-rrg-axis">Relative strength</text>
-          <text transform={`translate(14 ${pad.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="sec-rrg-axis">Momentum</text>
-
-          {data.sectors.map((s) => {
-            const pts = trailDates
-              .map((d) => data.history.snapshots[d]?.[s.slug])
-              .filter(Boolean) as { rs: number; mom: number }[];
-            if (pts.length < 2) return null;
-            const rsSm = smooth(pts.map((p) => p.rs));
-            const momSm = smooth(pts.map((p) => p.mom));
-            const back = Math.min(5, rsSm.length - 1);
-            const cx = x(s.rsScore);
-            const cy = y(s.momentumScore);
-            const dx = cx - x(rsSm[rsSm.length - 1 - back]);
-            const dy = cy - y(momSm[momSm.length - 1 - back]);
-            const len = Math.hypot(dx, dy);
-            if (len < 3) return null;
-            const ux = dx / len;
-            const uy = dy / len;
-            const tail = Math.min(20, Math.max(8, len * 0.55));
-            return (
-              <line
-                key={`tail-${s.slug}`}
-                x1={cx - ux * tail}
-                y1={cy - uy * tail}
-                x2={cx}
-                y2={cy}
-                stroke="var(--line2)"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-            );
-          })}
-
-          {data.sectors.map((s) => {
-            const cx = x(s.rsScore);
-            const cy = y(s.momentumScore);
-            const label = cleanSectorName(s.name);
-            const isFocused = focusedSlug === s.slug;
-            return (
-              <g
-                key={s.slug}
-                className="sec-rrg-point"
-                role="button"
-                tabIndex={0}
-                aria-label={`${label}: ${regimeLabel(regimeOf(s))}, relative strength ${scoreText(s.rsScore)}, momentum ${scoreText(s.momentumScore, true)}, score ${scoreText(s.rotationScore)}`}
-                onClick={() => navigate(`/sector/${s.slug}`)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    navigate(`/sector/${s.slug}`);
-                  }
-                }}
-                onFocus={() => setFocusedSlug(s.slug)}
-                onBlur={() => setFocusedSlug((cur) => (cur === s.slug ? null : cur))}
-              >
-                <title>{`${label} · ${regimeLabel(regimeOf(s))} · RS ${scoreText(s.rsScore)} · momentum ${scoreText(s.momentumScore, true)} · score ${scoreText(s.rotationScore)}`}</title>
-                <circle className="sec-rrg-dot" cx={cx} cy={cy} r={isFocused ? 6.5 : 4.5} fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />
-                {(labelSet.has(s.slug) || isFocused) && (
-                  <text
-                    x={Math.min(W - pad.r - 90, Math.max(pad.l + 4, cx + 9))}
-                    y={Math.min(H - pad.b - 4, Math.max(pad.t + 12, cy + 4))}
-                    className="sec-rrg-label"
-                  >
-                    {label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-      <p className="sec-rrg-caption">
-        Horizontal axis: relative strength score (−100 to +100). Vertical axis: 21-session momentum score. Short tails show movement over the last {trailSessions} stored sessions.
-      </p>
-    </div>
-  );
-}
-
 function EdgePanel({ data }: { data: SectorAnalysis }) {
   const edge = data.edge;
   if (!edge) return null;
@@ -432,19 +298,11 @@ function EdgePanel({ data }: { data: SectorAnalysis }) {
 }
 
 function TechnicalDesk({ data }: { data: SectorAnalysis }) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [regime, setRegime] = useState<RegimeFilter>('all');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SectorSortKey>('score');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
-
-  const view: 'table' | 'chart' = searchParams.get('view') === 'chart' ? 'chart' : 'table';
-  const setView = (next: 'table' | 'chart') => {
-    const params = new URLSearchParams(searchParams);
-    if (next === 'chart') params.set('view', 'chart');
-    else params.delete('view');
-    setSearchParams(params, { replace: true });
-  };
 
   const allSectors = data.sectors ?? [];
   const counts = useMemo(() => countByRegime(allSectors), [allSectors]);
@@ -512,6 +370,30 @@ function TechnicalDesk({ data }: { data: SectorAnalysis }) {
         </div>
       </section>
 
+      <section className="sec-board-section" aria-labelledby="sector-states-heading">
+        <div className="sec-board-head">
+          <div className="sec-board-title">
+            <h2 id="sector-states-heading">Four states, one cycle</h2>
+            <p className="sec-result-count">Click any sector for the full basket breakdown.</p>
+          </div>
+        </div>
+        <SectorQuadrantBoard data={data} onSelect={(slug) => navigate(`/sector/${slug}`)} />
+      </section>
+
+      <section className="sec-board-section" aria-labelledby="sector-rotation-map-heading">
+        <div className="sec-board-head">
+          <div className="sec-board-title">
+            <h2 id="sector-rotation-map-heading">Relative rotation map</h2>
+            <p className="sec-result-count">
+              Sectors travel clockwise: Improving, Leading, Weakening, Lagging. Click any point to open its basket.
+            </p>
+          </div>
+        </div>
+        <div className="sec-rrg-panel-flat">
+          <SectorCycleMap analysis={data} mode="technical" onSelect={(slug) => navigate(`/sector/${slug}`)} />
+        </div>
+      </section>
+
       <section className="sec-board-section" aria-labelledby="sector-ranking-heading">
         <div className="sec-board-head">
           <div className="sec-board-title">
@@ -532,22 +414,6 @@ function TechnicalDesk({ data }: { data: SectorAnalysis }) {
                 aria-label="Filter sectors"
               />
             </label>
-            <div className="sec-view-switch" role="group" aria-label="Sector view">
-              <button
-                type="button"
-                aria-pressed={view === 'table'}
-                onClick={() => setView('table')}
-              >
-                Table
-              </button>
-              <button
-                type="button"
-                aria-pressed={view === 'chart'}
-                onClick={() => setView('chart')}
-              >
-                Rotation chart
-              </button>
-            </div>
           </div>
         </div>
 
@@ -578,21 +444,17 @@ function TechnicalDesk({ data }: { data: SectorAnalysis }) {
           <p className="sec-filter-note">Breadth is the share of constituents above their 50-day average.</p>
         </div>
 
-        {view === 'table' ? (
-          <SectorBoardTable
-            rows={rows}
-            totalCount={totalCount}
-            sortKey={sortKey}
-            sortDir={sortDir}
-            onSort={handleSort}
-            onResetFilters={() => {
-              setRegime('all');
-              setQuery('');
-            }}
-          />
-        ) : (
-          <RrgChart data={data} />
-        )}
+        <SectorBoardTable
+          rows={rows}
+          totalCount={totalCount}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSort={handleSort}
+          onResetFilters={() => {
+            setRegime('all');
+            setQuery('');
+          }}
+        />
       </section>
 
       <EdgePanel data={data} />
