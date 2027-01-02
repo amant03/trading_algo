@@ -1,5 +1,6 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { rovingIndex } from '../lib/menuKeyboard';
 import StockLink from '../components/StockLink';
 import { fetchWithTimeout } from '../api';
 import WeekDuel from '../components/WeekDuel';
@@ -336,6 +337,7 @@ function DailyTradesTable({ trades }: { trades: TradeRow[] }) {
   const arrow = (key: SortKey) => sortKey === key ? (sortAsc ? ' ▲' : ' ▼') : '';
 
   return (
+    <div className="paper-table-scroll">
     <div className="table paper-ledger">
       <div className="tr head">
         <span onClick={() => toggleSort('time')} style={{ cursor: 'pointer' }}>Time{arrow('time')}</span>
@@ -374,14 +376,12 @@ function DailyTradesTable({ trades }: { trades: TradeRow[] }) {
                 )}
               </span>
               <span className="muted" style={{ fontSize: 12 }}>
-                {t.newsDriven && (
-                  <b style={{ color: '#f72585', background: 'rgba(247,37,133,0.12)', borderRadius: 4, padding: '1px 6px', marginRight: 5, fontSize: 10.5 }}>NEWS</b>
-                )}
+                {t.newsDriven && <span className="paper-news-tag">News</span>}
                 {t.reason}
               </span>
             </div>
             {pm && pmOpen && (
-              <div style={{ borderLeft: '2px solid rgba(255,92,92,0.4)', margin: '2px 0 8px 8px', padding: '8px 12px', background: 'rgba(255,92,92,0.04)', borderRadius: '0 8px 8px 0', fontSize: 12, lineHeight: 1.6 }}>
+              <div className="paper-postmortem" style={{ margin: '2px 0 8px 8px', padding: '8px 12px', fontSize: 12, lineHeight: 1.6 }}>
                 <div><b className="down">WHY it lost:</b> <span className="muted">{pm.why}</span></div>
                 <div><b>HOW it happened:</b> <span className="muted">{pm.how}</span></div>
                 <div><b style={{ color: 'var(--accent)' }}>WHAT NEXT:</b> <span className="muted">{pm.next}</span></div>
@@ -390,6 +390,7 @@ function DailyTradesTable({ trades }: { trades: TradeRow[] }) {
           </div>
         );
       })}
+    </div>
     </div>
   );
 }
@@ -431,6 +432,7 @@ function SwingTradesTable({ trades }: { trades: TradeRow[] }) {
 
   return (
     <div>
+      <div className="paper-table-scroll">
       <div className="table paper-ledger">
         <div className="tr head">
           <span onClick={() => toggleSort('day')} style={{ cursor: 'pointer' }}>Day{arrow('day')}</span>
@@ -454,6 +456,7 @@ function SwingTradesTable({ trades }: { trades: TradeRow[] }) {
             <span className="muted" style={{ fontSize: 12 }}>{t.reason}</span>
           </div>
         ))}
+      </div>
       </div>
       {visible.length < sorted.length && (
         <button type="button" className="ts-more" style={{ marginTop: 10 }} onClick={() => setLimit((n) => n + PAGE)}>
@@ -490,7 +493,7 @@ function MethodGuide() {
               lineHeight: 1.5,
             }}
           >
-            <div style={{ fontWeight: 600, marginBottom: 2, color: 'var(--accent)' }}>{info.name} ↗</div>
+            <div style={{ fontWeight: 600, marginBottom: 2, color: 'var(--accent)' }}>{info.name}</div>
             <div className="muted" style={{ fontSize: 11.5 }}>{info.desc}</div>
           </a>
         ))}
@@ -589,68 +592,95 @@ export default function Paper() {
   const r = report;
   const d = daily?.today;
 
-  // Each tab is a different job — say which one you're on in plain English.
-  const TAB_PURPOSE: Record<string, string> = {
-    trades: 'Intraday sessions — pick a date or the overall intraday book; swing and trend trades are shown separately under the same day',
-    week: 'A historical backtest: the last 5 sessions re-run, not a live account',
-    today: 'Today’s intraday book — every bot’s P&L, with fills and separate swing/trend trades one click away',
-    brain: 'What the agents learned, and which ones earned more trust',
-    bots: 'Every bot side by side — 7/15-day intraday P&L, why idle bots are idle, every trade',
-    longterm: 'Long-term books — bot swing/trend positions plus chart-pattern setups, separate from intraday Paper Trades',
-    legacy: 'Older single-account books (daily intraday + multi-day swing)',
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Each tab is a different job — say what it shows and keep the virtual-money fact once.
+  const TAB_INTRO: Record<string, string> = {
+    trades: 'Fourteen bots start each NSE session with ₹10,000 for intraday trades, capped at a 2% loss per trade; swing and trend fills are listed separately. Virtual money only — trades are simulated and never sent to an exchange.',
+    week: 'A separate five-strategy rule book re-run over the last five NSE sessions — a historical backtest, not a live account. Virtual money only — trades are simulated and never sent to an exchange.',
+    today: 'Today’s intraday book for each bot, with fills and swing and trend trades listed separately. Virtual money only — trades are simulated and never sent to an exchange.',
+    brain: 'What the bots learned from recent sessions and which ones earned more trust. Virtual money only — trades are simulated and never sent to an exchange.',
+    bots: 'Every bot side by side over the last 7, 15 or all stored sessions, with P&L, trade counts and why idle bots stayed out. Virtual money only — trades are simulated and never sent to an exchange.',
+    longterm: 'Swing and trend positions and chart-pattern setups held across sessions, separate from intraday Paper Trades. Virtual money only — trades are simulated and never sent to an exchange.',
+    legacy: 'Older single-account daily intraday and multi-day swing books. Virtual money only — trades are simulated and never sent to an exchange.',
+  };
+
+  const PAPER_TABS = [
+    { key: 'trades', label: 'Paper Trades' },
+    { key: 'week', label: 'Backtesting' },
+    { key: 'today', label: 'Today’s trades' },
+    { key: 'brain', label: 'Bot Brain' },
+    { key: 'bots', label: 'Bots' },
+    { key: 'longterm', label: 'Long term' },
+  ] as const;
+
+  const activeTabKey = tab === 'legacy' ? 'trades' : tab;
+
+  const onTabListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const focusedIndex = tabRefs.current.indexOf(document.activeElement as HTMLButtonElement);
+    const currentIndex = focusedIndex >= 0 ? focusedIndex : PAPER_TABS.findIndex((t) => t.key === activeTabKey);
+    const nextIndex = rovingIndex(event.key, currentIndex, PAPER_TABS.length, 'horizontal');
+    if (nextIndex == null || nextIndex < 0) return;
+    event.preventDefault();
+    const nextKey = PAPER_TABS[nextIndex].key;
+    setTab(nextKey);
+    tabRefs.current[nextIndex]?.focus();
   };
 
   return (
     <div className="paper-page">
-      <div className="stock-header paper-hero">
-        <div className="stock-title">
-          <h1 className="sym">Paper Trades</h1>
-          <div className="nm">{TAB_PURPOSE[tab] ?? 'Simulated trading — nothing here touches an exchange'}</div>
-        </div>
-        <div className="paper-safety">
-          No real money. No orders sent to an exchange.
-        </div>
+      <header className="paper-hero paper-header">
+        <h1>Paper Trades</h1>
+        <p className="paper-intro">{TAB_INTRO[tab] ?? TAB_INTRO.trades}</p>
         {tab === 'legacy' && (
-          <div className="stock-price-block" style={{ textAlign: 'right' }}>
+          <div className="paper-header-figures">
             <div className={clsPnL(r ? r.equity - r.initialCapital : null)}>{r ? inr(r.equity) : '…'}</div>
-            <div className={clsPnL(r?.totalReturnPct ?? null)}>
-              {r ? `${r.totalReturnPct >= 0 ? '+' : ''}${r.totalReturnPct}% total · ${r.asOf || '—'}` : 'loading'}
+            <div className="muted">
+              {r ? `${r.totalReturnPct >= 0 ? '+' : ''}${r.totalReturnPct}% total · ${r.asOf || '—'}` : 'Loading'}
             </div>
           </div>
         )}
+      </header>
+
+      <div
+        className="tabs paper-tabs"
+        role="tablist"
+        aria-label="Paper Trades sections"
+        onKeyDown={onTabListKeyDown}
+      >
+        {PAPER_TABS.map((t, i) => {
+          const selected = activeTabKey === t.key;
+          return (
+            <button
+              key={t.key}
+              ref={(el) => { tabRefs.current[i] = el; }}
+              type="button"
+              role="tab"
+              id={`paper-tab-${t.key}`}
+              aria-selected={selected}
+              aria-controls="paper-tabpanel"
+              tabIndex={selected ? 0 : -1}
+              className={selected ? 'active' : ''}
+              onClick={() => setTab(t.key)}
+            >
+              {t.label}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="tabs paper-tabs" role="tablist" aria-label="Paper Trades sections" style={{ marginBottom: 20 }}>
-        <button type="button" role="tab" aria-selected={tab === 'trades' || tab === 'legacy'} className={tab === 'trades' || tab === 'legacy' ? 'active' : ''} onClick={() => setTab('trades')}>
-          <span className="paper-tab-title">Paper Trades</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'week'} className={tab === 'week' ? 'active' : ''} onClick={() => setTab('week')}>
-          <span className="paper-tab-title">Backtesting</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}>
-          <span className="paper-tab-title">Today’s trades</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'brain'} className={tab === 'brain' ? 'active' : ''} onClick={() => setTab('brain')}>
-          <span className="paper-tab-title">Bot Brain</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'bots'} className={tab === 'bots' ? 'active' : ''} onClick={() => setTab('bots')}>
-          <span className="paper-tab-title">Bots</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'longterm'} className={tab === 'longterm' ? 'active' : ''} onClick={() => setTab('longterm')}>
-          <span className="paper-tab-title">Long term</span>
-        </button>
-      </div>
+      <div role="tabpanel" id="paper-tabpanel" aria-labelledby={`paper-tab-${activeTabKey}`} className="paper-tabpanel">
 
       {tab === 'trades' && (
         <>
           <AgentLeague scope="history" />
-          <div className="muted" style={{ fontSize: 11.5, marginTop: 12, textAlign: 'center' }}>
-            Looking for the older single-account books?{' '}
+          <p className="paper-legacy-link muted">
+            Older books are still kept up to date:{' '}
             <button type="button" className="linklike" onClick={() => setTab('legacy')}>
               Open daily + swing books
             </button>
-            . They still update, but the agent league is the main scoreboard now.
-          </div>
+            .
+          </p>
         </>
       )}
 
@@ -745,7 +775,8 @@ export default function Paper() {
             </div>
 
             {d.open.length > 0 && (
-              <div className="table" style={{ marginBottom: 12 }}>
+              <div className="paper-table-scroll" style={{ marginBottom: 12 }}>
+              <div className="table">
                 <div className="tr head">
                   <span>Method</span><span>Symbol</span><span>Qty</span><span>Entry</span><span>Last</span><span>Unrealised</span>
                 </div>
@@ -757,7 +788,7 @@ export default function Paper() {
                       <span className="muted">
                         {info ? (
                           <a href={info.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
-                            {STRAT_META_LABELS.get(o.strategy) ?? o.strategy} ↗
+                            {STRAT_META_LABELS.get(o.strategy) ?? o.strategy}
                           </a>
                         ) : STRAT_META_LABELS.get(o.strategy) ?? o.strategy}
                       </span>
@@ -771,6 +802,7 @@ export default function Paper() {
                     </div>
                   );
                 })}
+              </div>
               </div>
             )}
 
@@ -896,7 +928,7 @@ export default function Paper() {
                         <span className="strat-name">
                           {info ? (
                             <a href={info.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text)', textDecoration: 'none' }}>
-                              {s.label} ↗
+                              {s.label}
                             </a>
                           ) : s.label}
                         </span>
@@ -927,6 +959,7 @@ export default function Paper() {
                 <span className="hint">marked to the latest daily close</span>
               </div>
               {r.openPositions.length ? (
+                <div className="paper-table-scroll">
                 <div className="table">
                   <div className="tr head">
                     <span>Method</span><span>Symbol</span><span>Qty</span><span>Entry</span><span>Last</span><span>P&L</span>
@@ -941,6 +974,7 @@ export default function Paper() {
                       <span className={clsPnL(p.unrealized)}>{inr(p.unrealized)} <small>({p.unrealizedPct >= 0 ? '+' : ''}{p.unrealizedPct}%)</small></span>
                     </div>
                   ))}
+                </div>
                 </div>
               ) : (
                 <div className="empty">No open positions — all buckets in cash.</div>
@@ -968,6 +1002,7 @@ export default function Paper() {
       )}
       </>
       )}
+      </div>
     </div>
   );
 }

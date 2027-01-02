@@ -225,10 +225,7 @@ export default function LongTermPaper() {
         {data.bots.map((bot) => (
           <article className="panel reveal lt-bot" key={bot.id}>
             <div className="lt-bot-head">
-              <div>
-                <span className="lt-bot-num">Bot {bot.num}</span>
-                <h4>{bot.name}</h4>
-              </div>
+              <h4>{bot.name}</h4>
               <b className={cls(bot.totalPnl)}>{inr(bot.totalPnl)}</b>
             </div>
             <p className="lt-bot-tag">{bot.tagline}</p>
@@ -280,8 +277,8 @@ export default function LongTermPaper() {
                     <td className="mono">{p.qty}</td>
                     <td className="mono">{inr(p.entryPrice, 2)}</td>
                     <td className="mono">{inr(p.lastPrice, 2)}</td>
-                    <td className="mono down">{inr(p.stop, 2)}</td>
-                    <td className="mono up">{inr(p.target, 2)}</td>
+                    <td className="mono">{inr(p.stop, 2)}</td>
+                    <td className="mono">{inr(p.target, 2)}</td>
                     <td className={`mono ${cls(p.unrealized)}`}>
                       {inr(p.unrealized)} <small>({pct(p.unrealizedPct)})</small>
                     </td>
@@ -301,7 +298,7 @@ export default function LongTermPaper() {
           <h3>Monitored setups</h3>
           <span className="hint">the Technical Charts scan once it clears the pattern trigger</span>
         </div>
-        <div className="lt-filters" role="tablist" aria-label="Long-term setup filter">
+        <div className="lt-filters" role="group" aria-label="Long-term setup filter">
           {([
             ['all', 'All'],
             ['buy-zone', 'In buy zone'],
@@ -311,8 +308,7 @@ export default function LongTermPaper() {
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={watchFilter === id}
+              aria-pressed={watchFilter === id}
               className={watchFilter === id ? 'on' : ''}
               onClick={() => { setWatchFilter(id); setShowAllWatch(false); }}
             >
@@ -343,7 +339,7 @@ export default function LongTermPaper() {
                     <td className="mono">{inr(w.price, 2)}</td>
                     <td className="mono">{inr(w.trigger, 2)}</td>
                     <td className="mono muted">{inr(w.trigger, 0)} – {inr(w.trigger * (1 + data.config.buyZonePct), 0)}</td>
-                    <td className="mono down">{inr(w.stop, 2)}</td>
+                    <td className="mono">{inr(w.stop, 2)}</td>
                     <td className="mono">{inr(w.target, 2)}</td>
                     <td className="mono">{w.rr != null ? `${w.rr.toFixed(1)} : 1` : '—'}</td>
                     <td>

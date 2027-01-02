@@ -367,6 +367,7 @@ export default function BotBrain() {
     .sort((a, b) => (a.winRate ?? 0) - (b.winRate ?? 0) || a.avgPnl - b.avgPnl);
   const rememberedWins = (agents?.evolution?.trips ?? []).filter((t) => t.pnl > 0 && t.setup).slice(0, 6);
   const rememberedTrips = agents?.evolution?.trips?.length ?? 0;
+  const nameByNum = new Map((agents?.leaderboard ?? []).map((r) => [r.num, r.name]));
   const agentTapes = agents
     ? Object.entries(agents.evolution?.agentEdges ?? {})
         .flatMap(([id, rows]) => {
@@ -462,7 +463,6 @@ export default function BotBrain() {
           <section className="panel bb-health">
             <header className="bb-health-head">
               <div>
-                <span className="section-kicker">Brain health · last 5 sessions</span>
                 <h3>{verdict}</h3>
                 <p>
                   This is the answer to “is it improving?” — P&amp;L, accuracy, drawdown and repeat mistakes over the
@@ -521,7 +521,6 @@ export default function BotBrain() {
           <section className="panel bb-setup">
             <header className="bb-section-head">
               <div>
-                <span className="section-kicker">Setup memory</span>
                 <h3>What winners had in common</h3>
                 <p>
                   Every closed trip now carries the tape it was entered on — RSI zone, trend, MACD, VWAP, volume,
@@ -574,10 +573,9 @@ export default function BotBrain() {
                 <h4>Per-bot memory</h4>
                 {agentTapes.map(({ a, best, worst }) => (
                   <div className="bb-agent-tape" key={a.id}>
-                    <span className="bb-agent-num">Agent {a.num}</span>
                     <b>{a.name}</b>
-                    {best && <span className="up">edge: {best.value} · {best.winRate}% / {best.n}</span>}
-                    {worst && <span className="down">avoid: {worst.value} · {worst.winRate}% / {worst.n}</span>}
+                    {best && <span className="up">Best: {best.value} · {best.winRate}% / {best.n}</span>}
+                    {worst && <span className="down">Avoid: {worst.value} · {worst.winRate}% / {worst.n}</span>}
                   </div>
                 ))}
               </div>
@@ -594,7 +592,7 @@ export default function BotBrain() {
                     <span className="mono muted">{t.date}</span>
                     <span className="bb-win-who">
                       <b>{t.symbol}</b>
-                      <small>Agent {t.agentNum} · {t.name}</small>
+                      <small>{t.name}</small>
                     </span>
                     <b className="up">{inr(t.pnl)}</b>
                     <span className="bb-win-setup">
@@ -612,26 +610,25 @@ export default function BotBrain() {
           <section className="panel">
             <header className="bb-section-head">
               <div>
-                <span className="section-kicker">Agent league</span>
-                <h3>Which agents earned trust</h3>
+                <h3>Which bots earned trust</h3>
                 <p>
-                  Every strategy has its own ₹10,000 account. The table is deliberately compact: rank, P&amp;L, record,
-                  trust and the one-line reason. Pattern agents 11–13 trade the Technical Charts feed; Agent 14 Kite CLI runs the terminal confirmation checklist.
+                  Each bot has its own ₹10,000 account, ranked here by total P&amp;L, win/loss record, trust weight and
+                  the reason for that weight. Pattern bots trade the Technical Charts feed; the Kite CLI bot runs the terminal checklist.
                 </p>
               </div>
               <Link className="btn slim" to="/paper">Open Paper Trades</Link>
             </header>
             <div className="bb-agent-table">
               <div className="bb-agent-line head">
-                <span>#</span><span>Agent</span><span>P&amp;L</span><span>Record</span><span>Trust</span><span>Why</span>
+                <span>#</span><span>Bot</span><span>P&amp;L</span><span>Record</span><span>Trust</span><span>Why</span>
               </div>
-              {agents.leaderboard.map((row) => {
+              {agents.leaderboard.map((row, index) => {
                 const b = agents.brain.agents[row.id];
                 const evo = agents.evolution?.agents?.[row.id]?.state;
                 const cut = evo === 'cut' || (!evo && b?.status === 'benched');
                 return (
                   <div key={row.id} className={`bb-agent-line${cut ? ' cut' : ''}`}>
-                    <span className="bb-agent-rank">{row.num}</span>
+                    <span className="bb-agent-rank">{index + 1}</span>
                     <span className="bb-agent-who">
                       <b>{row.name}</b>
                       <small>{row.strategy.replace(/_/g, ' ')}</small>
@@ -659,7 +656,6 @@ export default function BotBrain() {
             <section className="panel bb-research">
               <header className="bb-section-head">
                 <div>
-                  <span className="section-kicker">Research to rule</span>
                   <h3>What the research says — and what we changed</h3>
                   <p>
                     These are the online findings that map to the ledger’s repeat patterns. Each lesson has a live
@@ -686,7 +682,6 @@ export default function BotBrain() {
         <section className="panel">
           <header className="bb-section-head">
             <div>
-              <span className="section-kicker">Evolution</span>
               <h3>Build, test, promote</h3>
               <p>
                 Every full run tries known parameter variants for the strategy agents. A challenger is promoted only
@@ -704,7 +699,6 @@ export default function BotBrain() {
                 const keys = Object.keys(c.params ?? {});
                 return (
                   <div className="bb-evo-champ" key={id}>
-                    <span className="bb-agent-num">Agent {row?.num ?? '—'}</span>
                     <b>{row?.name ?? id}</b>
                     <span className="bb-evo-params">
                       {keys.length ? keys.map((k) => `${k}=${c.params[k]}`).join(' · ') : 'fixed rule'}
@@ -732,19 +726,21 @@ export default function BotBrain() {
               <h4>
                 Mistake ledger <small>{agents.evolution.mistakes.length} losing exits remembered</small>
               </h4>
+              <div className="bb-mistake-scroll">
               <div className="bb-mistake-grid">
                 {agents.evolution.mistakes.slice(0, 10).map((m, i) => (
                   <div className="bb-mistake-row" key={`${m.date}-${m.agentId}-${m.symbol}-${i}`} title={m.setup ? `Entered on: ${m.setup.rsi} · ${m.setup.trend} · ${m.setup.volume} · ${m.setup.time} · ${m.setup.regime}` : m.note}>
                     <span className="mono muted">{m.date}</span>
-                    <span>Agent {m.agentNum}</span>
+                    <span>{nameByNum.get(m.agentNum) ?? m.agentId}</span>
                     <b className="mono">{m.symbol}</b>
                     <span className={`bb-evo-kind ${m.exitClass === 'stop-loss' ? 'bench' : 'stop'}`}>
-                      {m.exitClass === 'eod' ? '15:15' : m.exitClass}
+                      {m.exitClass === 'eod' ? '15:15' : m.exitClass.replace(/-/g, ' ')}
                     </span>
-                    <span className="down">{inr(m.pnl)}</span>
-                    <span className="muted">{m.time}</span>
+                    <span className="down mono">{inr(m.pnl)}</span>
+                    <span className="muted mono">{m.time}</span>
                   </div>
                 ))}
+              </div>
               </div>
             </div>
           ) : null}
@@ -755,7 +751,6 @@ export default function BotBrain() {
         <section className="panel bb-sector">
           <header className="bb-section-head">
             <div>
-              <span className="section-kicker">Sector overlay</span>
               <h3>Trade with the rotating bid</h3>
               <p>
                 Before a long is allowed, its basket must be leading — or improving with a positive
