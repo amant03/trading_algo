@@ -8,6 +8,7 @@ import {
   type SectorAnalysis,
   type SectorRow,
 } from '../lib/sectorAnalysis';
+import { cleanSectorName, regimeLabel } from '../lib/sectorBoard';
 import { cls, fmt, fmtCompact } from '../format';
 import { usePageMeta } from '../seo';
 import './sectors.css';
@@ -172,10 +173,10 @@ function WhyPanel({ row, members }: { row: SectorRow; members: MemberDetail[] })
     <section className="panel sd-why">
       <header className="sec-section-head">
         <div>
-          <h3>Why is this sector {row.quadrant}?</h3>
-          <p>Eight checks from the basket's own prices. Green means the condition is true today.</p>
+          <h3>Why is this sector rated {regimeLabel(row.quadrant)}?</h3>
+          <p>Eight checks computed from the basket's prices, returns and moving averages.</p>
         </div>
-        <span className="sd-why-count">{passed}/{checks.length} bullish</span>
+        <span className="sd-why-count">{passed}/{checks.length} passed</span>
       </header>
       <div className="sd-checks">
         {checks.map((c) => (
@@ -189,9 +190,8 @@ function WhyPanel({ row, members }: { row: SectorRow; members: MemberDetail[] })
         ))}
       </div>
       <p className="sd-why-note">
-        {members.length} equal-weight constituents. A leading sector is strong <em>and</em> still rising; an
-        improving sector is weak but turning up. Use the constituent table to pick the strongest names — not
-        the whole basket blindly.
+        {members.length} equal-weight constituents. A Leading sector is strong and still rising; an
+        Improving sector is weak but turning up.
       </p>
     </section>
   );
@@ -220,12 +220,8 @@ function Constituents({
     <section className="panel sd-constituents">
       <header className="sec-section-head">
         <div>
-          <span className="section-kicker">Sector constituents</span>
-          <h3>The stocks behind the basket</h3>
-          <p>
-            Score blends technical strength, 1M/3M returns and relative strength. Click any row for the
-            full stock analysis.
-          </p>
+          <h3>Sector constituents</h3>
+          <p>Equal-weight basket constituents ranked by composite stock score.</p>
         </div>
         <div className="sd-sort">
           <label htmlFor="sd-sort">Sort</label>
@@ -275,10 +271,7 @@ function Constituents({
                   }
                 }}
               >
-                <td className="dim">
-                  {i + 1}
-                  {i === 0 && <span className="sd-best">Best</span>}
-                </td>
+                <td className="dim">{i + 1}</td>
                 <td>
                   <div className="sd-stock-sym">{m.symbol}</div>
                   <div className="sd-stock-name" title={m.name}>{m.name}</div>
@@ -401,7 +394,7 @@ export default function SectorDetail() {
       : chartMode === 'rs'
         ? [{ label: 'Relative strength', values: history.rs, color: 'var(--accent)' }]
         : chartMode === 'momentum'
-          ? [{ label: 'Momentum', values: history.momentum, color: '#d97706' }]
+          ? [{ label: 'Momentum', values: history.momentum, color: 'var(--amber)' }]
           : [{ label: 'Rotation', values: history.rotation, color: 'var(--up)' }];
   const chartLabels = chartMode === 'vs' ? data.series.dates : history.labels;
 
@@ -410,23 +403,23 @@ export default function SectorDetail() {
       <nav className="sd-crumb" aria-label="Breadcrumb">
         <Link to="/sectors">Sectors</Link>
         <span>/</span>
-        <span>{row.name}</span>
+        <span>{cleanSectorName(row.name)}</span>
       </nav>
 
       <header className="sd-hero">
         <div>
           <div className="sd-hero-top">
-            <span className={`sec-pill ${row.quadrant}`}>{row.quadrant}</span>
-            <span className="sd-asof">Updated {asOf}</span>
+            <span className="sd-regime-tag">{regimeLabel(row.quadrant)}</span>
+            <span className="sd-asof">Close {asOf}</span>
           </div>
-          <h1>{row.name} sector analysis</h1>
+          <h1>{cleanSectorName(row.name)} sector analysis</h1>
           <p>
-            {members.length} equal-weight constituents. The basket is {row.quadrant} with a rotation score of{' '}
-            {row.rotationScore.toFixed(0)}. Below: the stocks that are actually doing the work, ranked.
+            {members.length} equal-weight constituents in the {regimeLabel(row.quadrant)} regime, with a rotation score of{' '}
+            {row.rotationScore.toFixed(0)} and momentum score of {row.momentumScore.toFixed(0)}.
           </p>
           <div className="sd-hero-links">
             <Link to="/sectors" className="btn slim">All sectors</Link>
-            <Link to="/sectors" className="btn slim">Open rotation map</Link>
+            <Link to="/sectors?view=chart" className="btn slim">Open rotation map</Link>
           </div>
         </div>
         <div className="sd-hero-score">
@@ -461,7 +454,6 @@ export default function SectorDetail() {
       <section className="panel sd-chart-panel">
         <header className="sec-section-head">
           <div>
-            <span className="section-kicker">Rotation & relative strength</span>
             <h3>{chartMode === 'vs' ? 'Sector vs NIFTY' : `${chartMode === 'rs' ? 'Relative strength' : chartMode === 'momentum' ? 'Momentum' : 'Rotation'} history`}</h3>
             <p>
               {chartMode === 'vs'
@@ -498,9 +490,8 @@ export default function SectorDetail() {
       <section className="panel sd-about">
         <header className="sec-section-head">
           <div>
-            <span className="section-kicker">Method</span>
-            <h3>How this page is built</h3>
-            <p>Every number is reproducible from daily closes and the published technical screen.</p>
+            <h3>Methodology</h3>
+            <p>Calculated from daily closing prices and the published technical screen.</p>
           </div>
         </header>
         <div className="sd-about-grid">
@@ -529,7 +520,7 @@ export default function SectorDetail() {
             </p>
           </div>
           <div>
-            <b>Method</b>
+            <b>Data basis</b>
             <p>
               Sector baskets are equal-weight indices of covered NSE names, built from daily closing prices. Last
               close {asOf}. Educational research, not investment advice. Prices can be delayed or adjusted; verify
@@ -539,9 +530,9 @@ export default function SectorDetail() {
         </div>
         {related.length > 0 && (
           <div className="sd-related">
-            <span>Other {row.quadrant} sectors</span>
+            <span>Other {regimeLabel(row.quadrant)} sectors</span>
             {related.map((s) => (
-              <Link key={s.slug} to={`/sector/${s.slug}`}>{s.name}</Link>
+              <Link key={s.slug} to={`/sector/${s.slug}`}>{cleanSectorName(s.name)}</Link>
             ))}
           </div>
         )}

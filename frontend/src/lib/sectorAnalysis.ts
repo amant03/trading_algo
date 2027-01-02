@@ -187,6 +187,8 @@ export function loadSectorAnalysis(): Promise<SectorAnalysis | null> {
   return cached;
 }
 
+// Canonical regime names — the only label set used across sector screens.
+// `tone` and `short` are kept for return-shape compatibility with older callers.
 export const QUADRANTS: {
   id: Quadrant;
   label: string;
@@ -194,18 +196,11 @@ export const QUADRANTS: {
   note: string;
   tone: string;
 }[] = [
-  { id: 'leading', label: 'Money flowing in', short: 'Leading', note: 'Strong and still rising', tone: 'up' },
-  { id: 'improving', label: 'Building strength', short: 'Improving', note: 'Weak but gaining momentum', tone: 'info' },
-  { id: 'weakening', label: 'Losing momentum', short: 'Weakening', note: 'Strong but rolling over', tone: 'warn' },
-  { id: 'lagging', label: 'Underperforming', short: 'Lagging', note: 'Weak and falling further', tone: 'down' },
+  { id: 'leading', label: 'Leading', short: 'Leading', note: 'Strong and rising', tone: 'up' },
+  { id: 'improving', label: 'Improving', short: 'Improving', note: 'Weak but gaining', tone: 'info' },
+  { id: 'weakening', label: 'Weakening', short: 'Weakening', note: 'Strong but fading', tone: 'warn' },
+  { id: 'lagging', label: 'Lagging', short: 'Lagging', note: 'Weak and falling', tone: 'down' },
 ];
-
-export function arrowFor(q: Quadrant, momentum: number): string {
-  if (q === 'leading') return '↑';
-  if (q === 'improving') return momentum > 0 ? '↗' : '→';
-  if (q === 'weakening') return '↓';
-  return momentum < -20 ? '↓' : '↘';
-}
 
 export function scoreTone(n: number): string {
   return n >= 0 ? 'up' : 'down';
