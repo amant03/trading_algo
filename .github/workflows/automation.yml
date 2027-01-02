@@ -412,8 +412,12 @@ jobs:
       # scrips. When Screener blocks datacenter IPs (403), the collector falls
       # back to the public HTML reader proxy so the nightly batch still grows.
       # Finology supplies promoter pledge only.
+      # A transient NSE/Screener outage keeps the pre-staged artifact unchanged
+      # (the script exits 1); continue-on-error lets the rest of the nightly
+      # artifacts publish instead of blocking the whole commit for days.
       - name: Refresh shareholding + pledge (official)
         if: env.MODE == 'full'
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding-nse.ts
         env:
           SHAREHOLDING_BATCH: '120'
