@@ -187,7 +187,7 @@ export default function FundamentalsFinancials({ symbol, financials }: Props) {
       {d && (
         <div style={{ marginTop: 10 }}>
           <div className="hint" style={{ marginBottom: 6 }}>
-            {d.byYear.length ? `Annual performance (Rs Cr unless marked) · latest FY ${latestYear ?? ''}` : 'Annual performance unavailable'}
+            {byYear.length ? `Annual performance (Rs Cr unless marked) · latest FY ${latestYear ?? ''}` : 'Annual performance unavailable'}
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="s-table">

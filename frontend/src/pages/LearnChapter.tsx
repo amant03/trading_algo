@@ -134,7 +134,6 @@ export default function LearnChapterPage() {
             {passedCount} of {mod.chapters.length} chapters passed
           </div>
           {mod.chapters.map((ch, i) => {
-            const key = chapterKey(mod.slug, ch.slug);
             const current = ch.slug === chapter.slug;
             return (
               <Link

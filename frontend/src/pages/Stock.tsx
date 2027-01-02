@@ -1244,7 +1244,7 @@ export default function Stock() {
         changePct={changePct}
         change={snap?.change ?? null}
         navItems={indexPage ? [] : OVERVIEW_SECTIONS}
-        activeId={activeSection}
+        activeId={tab === 'overview' ? activeSection : ''}
         onNav={openOverviewSection}
         visible={showSticky}
       />
@@ -1334,13 +1334,6 @@ export default function Stock() {
             <div className="chart-box stock-price-panel" id="overview-price-history">
               <div className="panel-title stock-chart-head">
                 <h3>Price history</h3>
-                <span className="hint stock-chart-caption">
-                  {dayRows.length > 1
-                    ? `${ovRange.toUpperCase()} · ${exchangeLabel}${indexPage ? ' index' : ''} · IST`
-                    : dayLoading
-                      ? 'Loading price series…'
-                      : 'Price series unavailable'}
-                </span>
               </div>
               {dayRows.length > 1 ? (
                 <AdvChart symbol={upper} rows={dayRows} livePrice={quotePrice} liveTs={snap?.ts ?? null} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} marketLabel={indexPage?.exchange ?? 'NSE'} />

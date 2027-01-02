@@ -7,6 +7,15 @@ import { test, expect, type Page } from '@playwright/test';
 
 const CORE_ROUTES = ['/', '/insights', '/screener', '/stock/RELIANCE', '/sectors', '/paper', '/learn'];
 
+const SLICE_ROUTES = [
+  '/stock/RELIANCE?tab=insights',
+  '/stock/RELIANCE?tab=explore',
+  '/stock/HDFCBANK',
+  '/learn/market',
+  '/learn/market/why-prices-move',
+  '/learn/glossary',
+];
+
 async function settle(page: Page, path: string) {
   await page.goto(path, { waitUntil: 'domcontentloaded' });
   await page.locator('main').waitFor({ timeout: 25_000 });
@@ -44,6 +53,24 @@ test('core routes have visible h1 and zero horizontal overflow on desktop and mo
       });
       if (m.scrollW > m.innerW + 1) failures.push(`${path}@${width} scrollW=${m.scrollW} (inner ${m.innerW})`);
       if (!m.reallyVisible) failures.push(`${path}@${width} lacks a visibly rendered h1`);
+    }
+  }
+  expect(failures).toEqual([]);
+});
+
+test('stock sub-tabs and Learn inner pages have zero horizontal overflow on desktop and mobile', async ({ page }) => {
+  const failures: string[] = [];
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const path of SLICE_ROUTES) {
+      await settle(page, path);
+      const m = await page.evaluate(() => ({
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+        heading: document.querySelector('h1')?.textContent?.trim() ?? '',
+      }));
+      if (m.scrollW > m.innerW + 1) failures.push(`${path}@${width} scrollW=${m.scrollW} (inner ${m.innerW})`);
+      if (!m.heading) failures.push(`${path}@${width} lacks an h1`);
     }
   }
   expect(failures).toEqual([]);
@@ -207,7 +234,8 @@ test('mobile sticky chrome stays compact on Stock and Paper main tabs behave as 
     };
   });
   expect(sticky.topbarH).toBeLessThanOrEqual(115);
-  expect(sticky.topbarH + sticky.barH, 'combined sticky chrome height on mobile Stock').toBeLessThanOrEqual(165);
+  expect(sticky.barH, 'mobile sticky stock bar stays single-row and visible after scroll').toBeGreaterThan(0);
+  expect(sticky.topbarH + sticky.barH, 'combined sticky chrome height on mobile Stock').toBeLessThanOrEqual(150);
   if (sticky.barH > 0) expect(sticky.gap, 'no exposed gap between topbar and sticky stock bar').toBeLessThanOrEqual(4);
 
   await page.setViewportSize({ width: 1440, height: 900 });
