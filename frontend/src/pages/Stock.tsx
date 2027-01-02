@@ -30,6 +30,7 @@ import RatioCharts from '../components/RatioCharts';
 import FundamentalCharts from '../components/FundamentalCharts';
 import CommodityLinkagePanel from '../components/CommodityLinkagePanel';
 import ExpenseBreakupPanel from '../components/ExpenseBreakupPanel';
+import RevenueByCountryPanel from '../components/RevenueByCountryPanel';
 import StockStickyBar, { type StockStickyNavItem } from '../components/StockStickyBar';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
@@ -1427,6 +1428,7 @@ export default function Stock() {
             {!indexPage && <ManagementLegalRiskPanel mgmt={mgmt} />}
             {!indexPage && (
               <div className="overview-pair overview-pair-stacked">
+                <RevenueByCountryPanel symbol={upper} />
                 <RevenueToProfitPanel analysis={analysis ?? null} />
                 <ExpenseBreakupPanel symbol={upper} analysis={analysis ?? null} />
                 <CommodityLinkagePanel symbol={upper} analysis={analysis ?? null} />

@@ -592,9 +592,10 @@ jobs:
         env:
           COMPANY_FACTS_MAX: '250'
 
-      # Revenue split between India and outside India for the Key ratios
-      # tiles, from Tijori Finance public company pages. Rotating batch:
-      # missing symbols first, then entries older than 30 days.
+      # Revenue by country for the Overview pie chart, from TradingView's
+      # public financials segments (unauthenticated websocket, no cookies).
+      # Rotating batch: missing symbols first, then entries older than 30 days;
+      # a source migration (old Tijori artifact) seeds the whole book at once.
       - name: Revenue geography (daily)
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/revenue-geography.ts

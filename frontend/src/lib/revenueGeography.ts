@@ -1,6 +1,6 @@
-// Revenue split between India and outside India, published by
-// scripts/ci/revenue-geography.ts -> revenue-geography.json from Tijori
-// Finance's public Location Wise Break-Up tables.
+// Revenue by country, published by scripts/ci/revenue-geography.ts ->
+// revenue-geography.json from TradingView's public financials segments
+// (unauthenticated, no cookies).
 
 export interface RevenueGeographyPart {
   label: string;
@@ -25,11 +25,7 @@ export interface RevenueGeographyArtifact {
   stocks: Record<string, RevenueGeographyEntry>;
 }
 
-const URLS = [
-  '/data/revenue-geography.json',
-  '/data/revenue-geography.json',
-  '/revenue-geography.json',
-];
+const URLS = ['/data/revenue-geography.json', '/revenue-geography.json'];
 
 let cached: Promise<RevenueGeographyArtifact | null> | null = null;
 

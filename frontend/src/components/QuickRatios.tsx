@@ -3,7 +3,6 @@ import type { SectorRatioCard, StockAnalysis } from '../types';
 import { formatRatio, loadRatios, type RatioEssential, type RatiosSnapshot } from '../lib/ratios';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { deriveKeyRatios, type RsiSource } from '../lib/keyRatios';
-import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
 import { useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
 import {
@@ -151,13 +150,11 @@ export default function QuickRatios({
       : (analysis?.financials?.defaultView ?? 'consolidated');
   const [ratios, setRatios] = useState<RatiosSnapshot | null>(null);
   const [ownership, setOwnership] = useState<OwnershipSnapshot | null>(null);
-  const [revenueGeo, setRevenueGeo] = useState<RevenueGeographyEntry | null>(null);
 
   useEffect(() => {
     let live = true;
     setRatios(null);
     setOwnership(null);
-    setRevenueGeo(null);
     loadRatios(symbol, basisView)
       .then((data) => {
         if (live) setRatios(data);
@@ -171,13 +168,6 @@ export default function QuickRatios({
       })
       .catch(() => {
         /* verified metrics remain as fallback */
-      });
-    loadRevenueGeography(symbol)
-      .then((entry) => {
-        if (live) setRevenueGeo(entry);
-      })
-      .catch(() => {
-        if (live) setRevenueGeo(null);
       });
     return () => {
       live = false;
@@ -310,10 +300,7 @@ export default function QuickRatios({
   }
 
   if (ctx) {
-    const revenueBasis = revenueGeo?.indiaPct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed';
     const extras: Row[] = [
-      { label: 'Revenue in India', basis: revenueBasis, value: pct(revenueGeo?.indiaPct) },
-      { label: 'Revenue outside India', basis: revenueBasis, value: pct(revenueGeo?.outsidePct) },
       { label: 'EPS growth', basis: ctx.epsGrowthBasis, value: signedPct(ctx.epsGrowth) },
       { label: 'Graham number', basis: ctx.grahamBasis, value: money(ctx.grahamNumber) },
       { label: 'Debt to equity', basis: ctx.debtToEquityBasis, value: num(ctx.debtToEquity) },

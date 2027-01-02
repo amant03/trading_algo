@@ -1105,8 +1105,30 @@ function validateRevenueGeography(data: unknown, file: string, issues: Issue[]):
     if (entry.sourceUrl !== null && entry.sourceUrl !== undefined && !isHttpUrl(entry.sourceUrl)) {
       issues.push(error(file, `stocks.${symbol}.sourceUrl`, 'sourceUrl must be http(s)'));
     }
-    if (entry.parts !== undefined && !Array.isArray(entry.parts)) {
+    if (!Array.isArray(entry.parts) && entry.parts !== undefined) {
       issues.push(error(file, `stocks.${symbol}.parts`, 'parts must be an array'));
+    } else if (Array.isArray(entry.parts) && entry.parts.length) {
+      let total = 0;
+      for (const [index, part] of entry.parts.entries()) {
+        if (!isRecord(part) || !isStr(part.label) || !part.label.trim()) {
+          issues.push(error(file, `stocks.${symbol}.parts.${index}`, 'part needs a label'));
+          continue;
+        }
+        if (!isNum(part.pct) || part.pct < 0 || part.pct > 100) {
+          issues.push(error(file, `stocks.${symbol}.parts.${index}.pct`, 'pct must be between 0 and 100'));
+        } else {
+          total += part.pct;
+        }
+      }
+      if (Math.abs(total - 100) > 1) {
+        issues.push(
+          error(
+            file,
+            `stocks.${symbol}.parts`,
+            `country shares must total ~100 (got ${Math.round(total * 100) / 100})`,
+          ),
+        );
+      }
     }
     rows += 1;
   }
