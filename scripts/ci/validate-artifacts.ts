@@ -592,6 +592,52 @@ function validateSectorAnalysis(data: unknown, file: string, issues: Issue[]): n
   return sectors.length;
 }
 
+function validateSectorFundamentals(data: unknown, file: string, issues: Issue[]): number | null {
+  if (!isRecord(data)) {
+    issues.push(error(file, 'root', 'sector-fundamentals must be an object'));
+    return null;
+  }
+  checkTimestamp(file, data.generatedAt, 'generatedAt', issues);
+  const sectors = Array.isArray(data.sectors) ? data.sectors : null;
+  if (!sectors || sectors.length === 0) {
+    issues.push(error(file, 'sectors', 'sectors must be a non-empty array'));
+    return null;
+  }
+  for (const [i, row] of sectors.entries()) {
+    if (!isRecord(row)) {
+      issues.push(error(file, `sectors[${i}]`, 'sector row must be an object'));
+      continue;
+    }
+    if (!isStr(row.slug) || !isStr(row.name)) {
+      issues.push(error(file, `sectors[${i}]`, 'slug and name are required'));
+    }
+    for (const key of ['combinedScore', 'technicalScore', 'fundamentalScore', 'flowScore', 'demandScore'] as const) {
+      if (!isNum(row[key]) || row[key] < 0 || row[key] > 100) {
+        issues.push(error(file, `sectors[${i}].${key}`, `${key} must be within 0..100`));
+      }
+    }
+    const fundamental = isRecord(row.fundamental) ? row.fundamental : null;
+    if (!fundamental) issues.push(error(file, `sectors[${i}].fundamental`, 'fundamental block is required'));
+    else if (!isNum(fundamental.stocksCovered) || fundamental.stocksCovered < 0) {
+      issues.push(error(file, `sectors[${i}].fundamental.stocksCovered`, 'stocksCovered must be a non-negative number'));
+    }
+    if (!isRecord(row.technical)) issues.push(error(file, `sectors[${i}].technical`, 'technical block is required'));
+    if (!isRecord(row.flows)) issues.push(error(file, `sectors[${i}].flows`, 'flows block is required'));
+    if (!isRecord(row.demand)) issues.push(error(file, `sectors[${i}].demand`, 'demand block is required'));
+  }
+  const market = isRecord(data.market) ? data.market : null;
+  if (!market) {
+    issues.push(error(file, 'market', 'market block is required'));
+  } else {
+    if (!isStr(market.stage)) issues.push(error(file, 'market.stage', 'stage is required'));
+    if (!isStr(market.cycleRead)) issues.push(error(file, 'market.cycleRead', 'cycleRead is required'));
+    if (!isRecord(market.quadrantCounts)) {
+      issues.push(error(file, 'market.quadrantCounts', 'quadrantCounts is required'));
+    }
+  }
+  return sectors.length;
+}
+
 function validateSectorNews(data: unknown, file: string, issues: Issue[]): number | null {
   if (!isRecord(data)) {
     issues.push(error(file, 'root', 'sector-news must be an object'));
@@ -1519,6 +1565,7 @@ export const SPECS: Spec[] = [
   { file: 'correction-breakout-history.json', core: false, validate: validateCorrectionBreakoutHistory },
   { file: 'sectors.json', core: false, validate: validateSectors },
   { file: 'sector-analysis.json', core: false, validate: validateSectorAnalysis },
+  { file: 'sector-fundamentals.json', core: false, validate: validateSectorFundamentals },
   { file: 'credit-ratings.json', core: false, validate: validateCreditRatings },
   { file: 'sector-news.json', core: false, validate: validateSectorNews },
   { file: 'tech-screen.json', core: false, validate: validateTechScreen },

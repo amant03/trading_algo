@@ -1290,6 +1290,7 @@ const FRESHNESS_SPECS: { file: string; label: string; maxAgeHours: number; sourc
   { file: 'news.json', label: 'News', maxAgeHours: 24, source: 'Google News RSS' },
   { file: 'signals.json', label: 'Signals', maxAgeHours: 24, source: 'Daily signal batch' },
   { file: 'sector-analysis.json', label: 'Sector rotation', maxAgeHours: 36, source: 'Sector rotation batch' },
+  { file: 'sector-fundamentals.json', label: 'Sector fundamentals + pulse', maxAgeHours: 36, source: 'Sector fundamentals roll-up' },
   { file: 'fii-dii.json', label: 'FII/DII flows', maxAgeHours: 36, source: 'NSDL/Moneycontrol/NSE' },
   { file: 'sector-flows.json', label: 'Sector FII/DII flows', maxAgeHours: 36, source: 'NSE totals + Yahoo sector baskets + NSDL fortnightly' },
   { file: 'named-deals.json', label: 'Named deals', maxAgeHours: 36, source: 'NSE bulk/block deals' },

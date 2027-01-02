@@ -45,7 +45,7 @@ jobs:
 
       - name: Pre-stage latest artifacts
         run: |
-          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json shareholding.json sector-analysis.json mutual-funds-holdings.json universe.json analysis.json; do
+          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json shareholding.json sector-analysis.json sector-fundamentals.json mutual-funds-holdings.json long-term-shifts.json universe.json analysis.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -63,6 +63,11 @@ jobs:
       - name: Refresh sector FII/DII flows
         continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-flows.ts
+
+      # Roll the fresh flows + rotation into the Sectors combined/fundamental view.
+      - name: Refresh sector fundamentals + combined pulse
+        continue-on-error: true
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-fundamentals.ts
 
       - name: Refresh named NSE bulk/block deals
         continue-on-error: true
@@ -92,7 +97,7 @@ jobs:
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
           mkdir -p /tmp/institutional-flow
-          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json sector-analysis.json mutual-funds-holdings.json; do
+          for f in fii-dii.json sector-flows.json named-deals.json institutional-activity.json sector-analysis.json sector-fundamentals.json mutual-funds-holdings.json long-term-shifts.json; do
             if [ -f "frontend/public/$f" ]; then
               cp "frontend/public/$f" "/tmp/institutional-flow/$f"
             fi
@@ -110,6 +115,8 @@ jobs:
               frontend/public/named-deals.json \
               frontend/public/institutional-activity.json \
               frontend/public/sector-analysis.json \
+              frontend/public/sector-fundamentals.json \
+              frontend/public/long-term-shifts.json \
               frontend/public/mutual-funds-holdings.json 2>/dev/null || true
             if git diff --cached --quiet; then
               echo "Nothing new to commit"

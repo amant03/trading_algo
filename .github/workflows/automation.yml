@@ -217,7 +217,7 @@ jobs:
             -o frontend/public/paper/longterm.json || echo "no long-term pattern book yet"
           # Data-health artifacts: pre-stage so the force-push below never
           # wipes them when a step is skipped or fails this run.
-          for f in universe.json sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json revenue-geography.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json credit-ratings.json; do
+          for f in universe.json sectors.json sector-analysis.json sector-fundamentals.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json chart-patterns.json company-facts.json revenue-geography.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json credit-ratings.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no $f yet"
           done
@@ -246,6 +246,10 @@ jobs:
       - name: Long-term shifts screener feed (market hours)
         if: env.MODE == 'news'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/long-term-shifts.ts
+
+      - name: Sector fundamentals + combined pulse (market hours)
+        if: env.MODE == 'news'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-fundamentals.ts
 
       - name: Data health report (market hours)
         if: env.MODE == 'news'
@@ -565,7 +569,7 @@ jobs:
           # chart-patterns.json is deliberately NOT pre-staged here: the scan step
           # above just regenerated it, and re-downloading the published copy
           # would overwrite the fresh feed before the pattern agents read it.
-          for f in sectors.json sector-analysis.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json revenue-geography.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json statements-index.json credit-ratings.json; do
+          for f in sectors.json sector-analysis.json sector-fundamentals.json sector-news.json fii-dii.json sector-flows.json named-deals.json global-context.json institutional-activity.json coverage.json fills.json company-facts.json revenue-geography.json commodity-map.json cashflow.json long-term-shifts.json correction-breakout.json correction-breakout-history.json statements-index.json credit-ratings.json; do
             curl -sfL "https://raw.githubusercontent.com/amant03/trading_algo/automation-data/frontend/public/$f" \
               -o "frontend/public/$f" || echo "no previous $f - first run"
           done
@@ -687,6 +691,13 @@ jobs:
       - name: Long-term shifts screener feed
         if: env.MODE == 'full'
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/long-term-shifts.ts
+
+      # Sector fundamentals + combined pulse: rolls per-stock fundamentals,
+      # technical rotation, 1D/1W/1M sector flows and demand themes into one
+      # compact artifact for the Sectors page Combined/Fundamental tabs.
+      - name: Sector fundamentals + combined pulse
+        if: env.MODE == 'full'
+        run: node node_modules/tsx/dist/cli.mjs scripts/ci/sector-fundamentals.ts
 
       # Time & price correction breakout screener: daily bars -> drawdown,
       # base age, momentum turn and breakout proximity, ranked by confidence.
@@ -832,6 +843,7 @@ jobs:
           git add frontend/public/company-facts.json 2>/dev/null || true
           git add frontend/public/revenue-geography.json 2>/dev/null || true
           git add frontend/public/sector-analysis.json 2>/dev/null || true
+          git add frontend/public/sector-fundamentals.json 2>/dev/null || true
           git add frontend/public/credit-ratings.json 2>/dev/null || true
           git add frontend/public/institutional-activity.json 2>/dev/null || true
           git add frontend/public/coverage.json 2>/dev/null || true

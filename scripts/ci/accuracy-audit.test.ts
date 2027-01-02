@@ -156,6 +156,10 @@ function writeFixture(dir: string, mutate?: (data: Record<string, any>) => void)
       generatedAt: at,
       sectors: [{ slug: 'it', name: 'IT', rsScore: 50, momentumScore: 50, rotationScore: 50, quadrant: 'leading', breadth: 50 }],
     },
+    'sector-fundamentals.json': {
+      generatedAt: at,
+      sectors: [{ slug: 'it', name: 'IT' }],
+    },
     'fii-dii.json': { generatedAt: at, days: [{ date: '2026-12-01', fiiCash: 100, diiCash: 50 }] },
     'signals.json': { generatedAt: at, data: {} },
     'named-deals.json': { generatedAt: at, days: [] },
