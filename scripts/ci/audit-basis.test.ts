@@ -180,4 +180,48 @@ assert.equal(healed.clearedFinology, 1, 'mismatched Finology snapshot is cleared
 const after = auditAnalysis(analysis);
 assert.equal(after.issues.filter((issue) => issue.severity === 'error').length, 0, 'healed analysis has no basis errors');
 
+// Heal must also drop a stale management promoter check when the authoritative
+// metric is null; otherwise validate-artifacts fails on CRSL after ratio-gaps.
+const stalePromoterStock = {
+  symbol: 'CRSL',
+  name: 'CRSL',
+  sector: 'Financials',
+  industry: 'Capital Markets',
+  price: 100,
+  marketCap: 1000,
+  metrics: { ...(metricsFromScreenerView(base as never, tcsView)), promoterHolding: null },
+  financials: {
+    symbol: 'CRSL',
+    name: 'CRSL',
+    broadSector: 'Financials',
+    sector: 'Financials',
+    industry: 'Capital Markets',
+    sectorKind: 'generic',
+    defaultView: 'consolidated',
+    views: { consolidated: tcsView },
+    finology: { view: 'consolidated', peg: null, essentials: [], ratios: [], bank: null },
+  },
+  management: {
+    score: 78,
+    grade: 'A',
+    thesis: 'Management appears clean',
+    founders: [],
+    checks: [{ key: 'promoter', label: 'Promoter holding just 0.07% — weak insider alignment', severity: 'warn' }],
+    cases: [],
+    updatedAt: '2027-01-01T00:00:00.000Z',
+  },
+  verdict: { score: 50 },
+  screens: {},
+} as never;
+const staleAnalysis = { stocks: { CRSL: stalePromoterStock } } as never;
+const staleHealed = healAnalysis(staleAnalysis);
+assert(staleHealed.changed.includes('CRSL'), 'stale promoter check counts as a heal change');
+assert.equal(
+  (stalePromoterStock as never as { management: { checks: { key: string }[] } }).management.checks.some(
+    (check) => check.key === 'promoter',
+  ),
+  false,
+  'promoter check is removed when metrics.promoterHolding is null',
+);
+
 console.log('audit-basis: ok');
