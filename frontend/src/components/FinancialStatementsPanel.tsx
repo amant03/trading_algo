@@ -8,11 +8,10 @@ import {
   type StatementsEntry,
   type StatementsView,
 } from '../lib/statements';
+import { withDerivedGrowth } from '../lib/statementsModel';
 import { useBasis } from '../lib/basisContext';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-const HIDDEN_ROW_KEYS = /growth/i;
 
 function cleanLabel(row: ScreenerRow): string {
   if (row.key.startsWith('cfo ebitda')) return 'CFO / EBITDA';
@@ -40,19 +39,106 @@ function formatCell(value: number | null | undefined, row: ScreenerRow): string 
   return Math.round(value).toLocaleString('en-IN');
 }
 
+function visibleChildren(row: ScreenerRow): ScreenerRow[] {
+  const children = row.children ?? [];
+  const isProfit = /net profit|profit after tax|^pat$/.test(row.key);
+  return children.filter((child) => {
+    if (!child.values.some((v) => v != null)) return false;
+    // The growth row is already visible at the top level of the table.
+    if (isProfit && /profit growth/.test(child.key)) return false;
+    return true;
+  });
+}
+
+function hasExpandedRows(table: ScreenerTable | null | undefined): boolean {
+  if (!table?.rows?.length) return false;
+  const visit = (rows: ScreenerRow[]): boolean =>
+    rows.some((row) => visibleChildren(row).length > 0 || (row.children ? visit(row.children) : false));
+  return visit(table.rows);
+}
+
 function StatementTable({
   table,
   caption,
+  lag,
 }: {
   table: ScreenerTable | null | undefined;
   caption: string;
+  lag: 1 | 4;
 }) {
-  if (!table?.years?.length || !table.rows?.length) return null;
-  const rows = table.rows.filter(
-    (row) => !HIDDEN_ROW_KEYS.test(row.key) && row.values.some((v) => v != null),
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const prepared = useMemo(() => withDerivedGrowth(table, lag), [table, lag]);
+  if (!prepared?.years?.length || !prepared.rows?.length) return null;
+  const rows = prepared.rows.filter(
+    (row) => row.values.some((v) => v != null) || visibleChildren(row).length > 0,
   );
   if (!rows.length) return null;
-  const latestIndex = table.years.length - 1;
+  const latestIndex = prepared.years.length - 1;
+  const toggle = (key: string) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const renderRow = (row: ScreenerRow, depth: number, path: string): JSX.Element[] => {
+    const rowKey = `${path}/${row.key}`;
+    const children = visibleChildren(row);
+    const open = expanded.has(rowKey);
+    const growthRow = /growth/.test(row.key);
+    const cells = prepared.years.map((period, index) => {
+      const value = row.values[index] ?? null;
+      const unit = /profit before tax|\bpbt\b/i.test(row.label) ? 'number' : row.unit;
+      const negative = value != null && value < 0 && unit !== 'pct';
+      return (
+        <td
+          key={`${row.key}-${period}-${index}`}
+          className={`num mono${index === latestIndex ? ' is-latest' : ''}${negative ? ' is-negative' : ''}`}
+        >
+          {formatCell(value, row)}
+        </td>
+      );
+    });
+    const elements: JSX.Element[] = [
+      <tr
+        key={rowKey}
+        className={[
+          depth > 0 ? 'stmt-child-row' : '',
+          growthRow ? 'is-growth' : '',
+          row.emphasis ? 'is-emphasis' : '',
+        ].filter(Boolean).join(' ')}
+      >
+        <th scope="row" className="stmt-rowhead">
+          {children.length > 0 ? (
+            <button
+              type="button"
+              className="stmt-toggle"
+              aria-expanded={open}
+              style={depth > 0 ? { paddingLeft: depth * 12 } : undefined}
+              onClick={() => toggle(rowKey)}
+            >
+              <span>{cleanLabel(row)}</span>
+              <span className="stmt-toggle-icon" aria-hidden="true">{open ? '−' : '+'}</span>
+            </button>
+          ) : (
+            <span className="stmt-label" style={depth > 0 ? { paddingLeft: depth * 12 } : undefined}>
+              {cleanLabel(row)}
+            </span>
+          )}
+        </th>
+        {cells}
+      </tr>,
+    ];
+    if (open && children.length) {
+      for (const child of children) {
+        elements.push(...renderRow(child, depth + 1, rowKey));
+      }
+    }
+    return elements;
+  };
+
   return (
     <div className="stmt-table-wrap">
       <table className="stmt-table">
@@ -60,7 +146,7 @@ function StatementTable({
         <thead>
           <tr>
             <th scope="col" className="stmt-rowhead">Rs. Cr</th>
-            {table.years.map((period, index) => (
+            {prepared.years.map((period, index) => (
               <th
                 key={`${period}-${index}`}
                 scope="col"
@@ -71,26 +157,7 @@ function StatementTable({
             ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.key}>
-              <th scope="row" className="stmt-rowhead">{cleanLabel(row)}</th>
-              {table.years.map((period, index) => {
-                const value = row.values[index] ?? null;
-                const unit = /profit before tax|\bpbt\b/i.test(row.label) ? 'number' : row.unit;
-                const negative = value != null && value < 0 && unit !== 'pct';
-                return (
-                  <td
-                    key={`${row.key}-${period}-${index}`}
-                    className={`num mono${index === latestIndex ? ' is-latest' : ''}${negative ? ' is-negative' : ''}`}
-                  >
-                    {formatCell(value, row)}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
+        <tbody>{rows.flatMap((row) => renderRow(row, 0, 'root'))}</tbody>
       </table>
     </div>
   );
@@ -117,6 +184,7 @@ function mergeEntries(
       quarters: a?.quarters ?? b?.quarters ?? null,
       annualSource: a?.annualSource ?? b?.annualSource ?? null,
       quarterlySource: a?.quarterlySource ?? b?.quarterlySource ?? null,
+      schedulesFetchedAt: a?.schedulesFetchedAt ?? b?.schedulesFetchedAt ?? null,
     };
   }
   const artifactHasView = Boolean(artifact.views[artifact.defaultView]);
@@ -180,6 +248,10 @@ export default function FinancialStatementsPanel({
         : entry?.defaultView ?? 'consolidated';
   const view = statementsViewFor(entry, activeView);
   const hasAny = Boolean(view?.pl?.rows?.length || view?.cf?.rows?.length || view?.quarters?.rows?.length);
+  const breakups = Boolean(
+    hasExpandedRows(view?.quarters) || hasExpandedRows(view?.pl) || hasExpandedRows(view?.cf),
+  );
+  const hintSuffix = breakups ? ' · + opens the break-up' : '';
 
   return (
     <section
@@ -218,10 +290,31 @@ export default function FinancialStatementsPanel({
         <div className="stmt-sections">
           <div className="stmt-section">
             <div className="stmt-section-head">
-              <h4>Profit &amp; loss</h4>
-              <span className="hint">Annual reported statement</span>
+              <h4>Quarterly results</h4>
+              <span className="hint">Latest reported quarters · YoY growth{hintSuffix}</span>
             </div>
-            <StatementTable table={view?.pl} caption={`${symbol} profit and loss statement`} />
+            <StatementTable
+              key={`${symbol}-${activeView}-quarters`}
+              table={view?.quarters}
+              caption={`${symbol} quarterly results`}
+              lag={4}
+            />
+            {!view?.quarters?.rows?.length && (
+              <div className="stmt-empty">No quarterly results on file yet.</div>
+            )}
+          </div>
+
+          <div className="stmt-section">
+            <div className="stmt-section-head">
+              <h4>Profit &amp; loss</h4>
+              <span className="hint">Annual reported statement{hintSuffix}</span>
+            </div>
+            <StatementTable
+              key={`${symbol}-${activeView}-pl`}
+              table={view?.pl}
+              caption={`${symbol} profit and loss statement`}
+              lag={1}
+            />
             {!view?.pl?.rows?.length && (
               <div className="stmt-empty">No annual profit &amp; loss statement on file yet.</div>
             )}
@@ -230,22 +323,16 @@ export default function FinancialStatementsPanel({
           <div className="stmt-section">
             <div className="stmt-section-head">
               <h4>Cash flow</h4>
-              <span className="hint">Annual reported statement</span>
+              <span className="hint">Annual reported statement{hintSuffix}</span>
             </div>
-            <StatementTable table={view?.cf} caption={`${symbol} cash flow statement`} />
+            <StatementTable
+              key={`${symbol}-${activeView}-cf`}
+              table={view?.cf}
+              caption={`${symbol} cash flow statement`}
+              lag={1}
+            />
             {!view?.cf?.rows?.length && (
               <div className="stmt-empty">No cash flow statement on file yet.</div>
-            )}
-          </div>
-
-          <div className="stmt-section">
-            <div className="stmt-section-head">
-              <h4>Quarterly results</h4>
-              <span className="hint">Last reported quarters</span>
-            </div>
-            <StatementTable table={view?.quarters} caption={`${symbol} quarterly results`} />
-            {!view?.quarters?.rows?.length && (
-              <div className="stmt-empty">No quarterly results on file yet.</div>
             )}
           </div>
         </div>

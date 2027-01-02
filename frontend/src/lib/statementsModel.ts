@@ -1,4 +1,4 @@
-import type { ConsolidationView, ScreenerTable, StockAnalysis } from '../types';
+import type { ConsolidationView, ScreenerRow, ScreenerTable, StockAnalysis } from '../types';
 
 /** One statement view (consolidated or standalone) for a symbol. */
 export interface StatementsView {
@@ -7,6 +7,8 @@ export interface StatementsView {
   quarters: ScreenerTable | null;
   annualSource?: string | null;
   quarterlySource?: string | null;
+  /** When Screener's "+" schedules were last attached to this view. */
+  schedulesFetchedAt?: string | null;
 }
 
 /** Per-symbol statements book entry (served as /statements/<SYMBOL>.json). */
@@ -87,4 +89,96 @@ export function latestValue(table: ScreenerTable | null | undefined, keys: strin
     }
   }
   return null;
+}
+
+function growthPct(current: number | null | undefined, prior: number | null | undefined): number | null {
+  if (current == null || prior == null || !Number.isFinite(current) || !Number.isFinite(prior)) return null;
+  // Growth off a zero or negative base is not a meaningful rate.
+  if (prior <= 0) return null;
+  return Math.round(((current - prior) / prior) * 10000) / 100;
+}
+
+function growthValues(values: (number | null)[], lag: number, years: string[]): (number | null)[] {
+  return values.map((current, i) => {
+    if (i < lag || /^ttm$/i.test(years[i] ?? '')) return null;
+    return growthPct(current, values[i - lag]);
+  });
+}
+
+const SALES_KEYS = new Set(['sales', 'revenue', 'total revenue', 'total income']);
+const PROFIT_KEYS = new Set(['net profit', 'net income', 'profit after tax', 'pat']);
+
+function isSalesRow(row: ScreenerRow): boolean {
+  if (row.unit === 'pct' || row.key.includes('growth')) return false;
+  return SALES_KEYS.has(row.key) || /^(sales|revenue)\b/.test(row.key);
+}
+
+function isProfitRow(row: ScreenerRow): boolean {
+  if (row.unit === 'pct' || row.key.includes('growth')) return false;
+  return PROFIT_KEYS.has(row.key) || /^net profit\b/.test(row.key);
+}
+
+/**
+ * Make sure Sales growth and Net profit growth rows are visible for every
+ * company, including artifacts stored before Screener's "+" growth rows were
+ * parsed. Existing published values win; blanks are derived from the statement.
+ */
+export function withDerivedGrowth(
+  table: ScreenerTable | null | undefined,
+  lag: 1 | 4,
+): ScreenerTable | null {
+  if (!table?.years?.length || !table.rows?.length) return table ?? null;
+  const rows = table.rows.map((row) => ({ ...row, values: [...row.values] }));
+  const salesRow = rows.find(isSalesRow);
+  const profitRow = rows.find(isProfitRow);
+  const salesGrowth = salesRow ? growthValues(salesRow.values, lag, table.years) : [];
+  const profitGrowth = profitRow ? growthValues(profitRow.values, lag, table.years) : [];
+
+  const fill = (pattern: RegExp, derived: (number | null)[]) => {
+    let found = false;
+    for (const row of rows) {
+      if (!pattern.test(row.key)) continue;
+      found = true;
+      row.values = row.values.map((value, i) => value ?? derived[i] ?? null);
+    }
+    return found;
+  };
+
+  const hasSalesGrowth = fill(/sales growth|revenue growth/, salesGrowth);
+  const hasProfitGrowth = fill(/net profit growth|profit growth/, profitGrowth);
+
+  const insertAfter = (predicate: (row: ScreenerRow, index: number) => boolean, additions: ScreenerRow[]) => {
+    if (!additions.length) return;
+    const index = rows.findIndex(predicate);
+    if (index < 0) return;
+    rows.splice(index + 1, 0, ...additions);
+  };
+
+  if (salesRow && !hasSalesGrowth && salesGrowth.some((v) => v != null)) {
+    insertAfter(
+      (row) => row === salesRow,
+      [
+        {
+          label: lag === 4 ? 'YoY Sales growth' : 'Sales growth',
+          key: lag === 4 ? 'yoy sales growth' : 'sales growth',
+          unit: 'pct',
+          values: salesGrowth,
+        },
+      ],
+    );
+  }
+  if (profitRow && !hasProfitGrowth && profitGrowth.some((v) => v != null)) {
+    insertAfter(
+      (row) => row === profitRow,
+      [
+        {
+          label: lag === 4 ? 'YoY Profit growth' : 'Profit growth',
+          key: lag === 4 ? 'yoy profit growth' : 'profit growth',
+          unit: 'pct',
+          values: profitGrowth,
+        },
+      ],
+    );
+  }
+  return { ...table, rows };
 }

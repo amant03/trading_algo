@@ -546,6 +546,83 @@ export function resolveBasisView(
   return { preferred, selected, fallbackUsed: selected !== preferred };
 }
 
+const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
+const GROWTH_KEYS = ['growth', 'earningsGrowth', 'revenueGrowth'] as const;
+const MAX_ABS_GROWTH = 10_000;
+const MAX_PE = 10_000;
+const MAX_PB = 200;
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Null impossible margins instead of publishing them. A missing value is
+ *  honest; a 2920% net margin is not. Returns the keys that were quarantined. */
+export function sanitizeMargins(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of MARGIN_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && (value < -100 || value > 100)) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
+
+/** Null profit/sales growth artefacts above the validator's off-the-charts
+ *  rail (e.g. a one-paisa base turning into +18,631%). Carried entries keep
+ *  stale Finology spikes forever otherwise, and the nightly validator blocks
+ *  the whole publish step over them. */
+export function sanitizeGrowth(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of GROWTH_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) > MAX_ABS_GROWTH) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
+
+/** Null impossible valuation multiples: a negative P/B means negative net
+ *  worth, and a P/E above 10,000 is a rounding artefact rather than a signal. */
+export function sanitizeValuation(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  const pe = metrics.pe;
+  if (typeof pe === 'number' && Number.isFinite(pe) && (pe === 0 || pe > MAX_PE)) {
+    metrics.pe = null;
+    metrics.peg = null;
+    removed.push(`pe=${pe}`);
+  }
+  const pb = metrics.pb;
+  if (typeof pb === 'number' && Number.isFinite(pb) && (pb <= 0 || pb > MAX_PB)) {
+    metrics.pb = null;
+    removed.push(`pb=${pb}`);
+  }
+  return removed;
+}
+
+/** Apply every publish rail from validate-fundamentals and re-derive growth /
+ *  PEG exactly as buildEntry does, so screens, verdict, audit-basis and the
+ *  nightly validator all agree on the same numbers. */
+export function sanitizeMetricsForPublish(metrics: Record<string, unknown>): string[] {
+  const removed = [
+    ...sanitizeMargins(metrics),
+    ...sanitizeGrowth(metrics),
+    ...sanitizeValuation(metrics),
+  ];
+  const m = metrics as Partial<Metrics>;
+  const growth = finiteNumber(m.earningsGrowth) ?? finiteNumber(m.revenueGrowth) ?? finiteNumber(m.growth);
+  m.growth = growth;
+  const pe = finiteNumber(m.pe);
+  if (pe != null && pe > 0 && growth != null && growth > 0) {
+    m.peg = Math.round((pe / growth) * 100) / 100;
+  }
+  return removed;
+}
+
 /** PEG = P/E ÷ earnings-growth %. Screener does not publish a PEG field — we derive it from their PE + profit growth. */
 export function pegFromPeAndGrowth(pe: number | null | undefined, growthPct: number | null | undefined): number | null {
   if (pe == null || !Number.isFinite(pe) || pe <= 0) return null;
@@ -568,6 +645,12 @@ export interface ScreenerRow {
   key: string;
   unit: RatioUnit;
   values: (number | null)[];
+  /** Screener "+" drill-down rows (expense split, cash-flow build-up). */
+  children?: ScreenerRow[];
+  /** Exact Screener schedule key when this row opens further detail. */
+  detailKey?: string;
+  /** Subtotal row in Screener's schedule response. */
+  emphasis?: boolean;
 }
 
 export interface ScreenerTable {
@@ -718,7 +801,7 @@ function scrNum(text: string): number | null {
   let raw = deEnt(span ? span[1] : text.replace(/<[^>]+>/g, ''));
   raw = raw.replace(/[₹]/g, '').replace(/%/g, '').replace(/[,\s\u00a0]/g, '').trim();
   if (!raw || raw === '-' || raw === '—' || /^n\/?a$/i.test(raw)) return null;
-  const m = raw.match(/^-?\d+(\.\d+)?/);
+  const m = raw.match(/^[+-]?\d+(\.\d+)?/);
   if (!m) return null;
   const n = Number(m[0]);
   return Number.isFinite(n) ? n : null;
@@ -814,6 +897,174 @@ function parseScreenerTable(html: string, sectionId: string): ScreenerTable | nu
     rows.push({ label, key, unit: unitFromLabel(label), values });
   }
   return { years, rows };
+}
+
+const SCHEDULE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export type ScreenerStatementSection = 'quarters' | 'profit-loss' | 'cash-flow';
+
+export interface ScreenerScheduleTarget {
+  section: ScreenerStatementSection;
+  parent: string;
+}
+
+/** Screener prints schedule columns as "Sep 2026" / "Mar 2026" / "TTM". */
+export function schedulePeriodLabel(period: string): string {
+  if (/^ttm$/i.test(period)) return 'TTM';
+  const m = period.match(/^(\d{4})-(\d{2})-\d{2}$/);
+  if (m) return `${SCHEDULE_MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
+  return period;
+}
+
+/** Which "+" rows the company page offers for the three statement tables. */
+export function parseScreenerScheduleTargets(html: string): {
+  companyId: string | null;
+  consolidated: boolean;
+  targets: ScreenerScheduleTarget[];
+} {
+  const companyId = html.match(/data-company-id="(\d+)"/)?.[1] ?? null;
+  const consolidated = /data-consolidated="true"/.test(html) || /Consolidated Figures/i.test(html);
+  const targets: ScreenerScheduleTarget[] = [];
+  const seen = new Set<string>();
+  for (const match of html.matchAll(/Company\.showSchedule\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]/g)) {
+    const parent = deEnt(match[1]).replace(/\s+/g, ' ').trim();
+    const section = match[2] as ScreenerStatementSection;
+    if (!parent || !['quarters', 'profit-loss', 'cash-flow'].includes(section)) continue;
+    const key = `${section}:${parent}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push({ section, parent });
+  }
+  return { companyId, consolidated, targets };
+}
+
+/**
+ * Turn one Screener schedule response (fetching `/schedules/?parent=...`)
+ * into child rows aligned with the table years. Expense schedules publish a
+ * percent and the rupee amount in `tooltips`; the rupee split is what we keep.
+ */
+export function parseScreenerSchedule(jsonText: string, years: string[]): ScreenerRow[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(jsonText);
+  } catch {
+    return [];
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  const wanted = years.map(schedulePeriodLabel);
+  const rows: ScreenerRow[] = [];
+  const seen = new Set<string>();
+  for (const [rawKey, rawValue] of Object.entries(raw as Record<string, unknown>)) {
+    if (rawKey === 'tooltips' || rawKey === 'isExpandable' || rawKey === 'setAttributes') continue;
+    if (!rawValue || typeof rawValue !== 'object' || Array.isArray(rawValue)) continue;
+    const entry = rawValue as Record<string, unknown>;
+    const tips =
+      entry.tooltips && typeof entry.tooltips === 'object' && !Array.isArray(entry.tooltips)
+        ? (entry.tooltips as Record<string, unknown>)
+        : null;
+    const tipValues = wanted.map((label) => (tips ? scrNum(String(tips[label] ?? '')) : null));
+    const useTips = tipValues.some((value) => value != null);
+    const values = useTips
+      ? tipValues
+      : wanted.map((label) => {
+          const value = entry[label];
+          if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+          if (typeof value === 'string') return scrNum(value);
+          return null;
+        });
+    if (!values.some((value) => value != null)) continue;
+    const rawLabel = deEnt(rawKey).replace(/\s+/g, ' ').trim();
+    // A rupee split does not need Screener's "%" suffix in its label.
+    const label = useTips ? rawLabel.replace(/\s*%\s*$/, '').trim() : rawLabel;
+    const key = normRatioKey(label);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const expandMatch =
+      typeof entry.isExpandable === 'string'
+        ? entry.isExpandable.match(/showSchedule\(\s*['"]([^'"]+)['"]/)
+        : null;
+    const detailKey = expandMatch ? deEnt(expandMatch[1]).replace(/\s+/g, ' ').trim() : undefined;
+    const attrs =
+      entry.setAttributes && typeof entry.setAttributes === 'object' && !Array.isArray(entry.setAttributes)
+        ? (entry.setAttributes as Record<string, unknown>)
+        : null;
+    const emphasis = typeof attrs?.class === 'string' && /\bstrong\b/.test(attrs.class);
+    rows.push({
+      label,
+      key,
+      unit: useTips ? 'number' : unitFromLabel(label),
+      values,
+      ...(detailKey ? { detailKey } : {}),
+      ...(emphasis ? { emphasis: true } : {}),
+    });
+  }
+  return rows;
+}
+
+function mergeChildRows(existing: ScreenerRow[] | undefined, incoming: ScreenerRow[]): ScreenerRow[] {
+  if (!existing?.length) return incoming;
+  const merged = [...existing];
+  const index = new Map(merged.map((row, i) => [row.key, i]));
+  for (const row of incoming) {
+    const at = index.get(row.key);
+    if (at == null) {
+      index.set(row.key, merged.length);
+      merged.push(row);
+    } else {
+      const existing = merged[at];
+      merged[at] = { ...existing, ...row, children: row.children ?? existing.children };
+    }
+  }
+  return merged;
+}
+
+/** Attach one schedule response as `children` on the matching row (recursively). */
+export function attachScreenerSchedule(
+  table: ScreenerTable | null,
+  parent: string,
+  jsonText: string,
+): ScreenerTable | null {
+  if (!table) return table;
+  const children = parseScreenerSchedule(jsonText, table.years);
+  if (!children.length) return table;
+  const wanted = normRatioKey(parent);
+  let attached = false;
+  const visit = (rows: ScreenerRow[]): ScreenerRow[] =>
+    rows.map((row) => {
+      if (!attached && (row.key === wanted || normRatioKey(row.label) === wanted || (row.detailKey && normRatioKey(row.detailKey) === wanted))) {
+        attached = true;
+        return { ...row, children: mergeChildRows(row.children, children) };
+      }
+      if (row.children?.length) {
+        const next = visit(row.children);
+        if (next !== row.children) return { ...row, children: next };
+      }
+      return row;
+    });
+  const rows = visit(table.rows);
+  return attached ? { ...table, rows } : table;
+}
+
+/** Expandable children (that open a further schedule) inside a table. */
+export function screenerDetailTargets(table: ScreenerTable | null): string[] {
+  if (!table) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const visit = (rows: ScreenerRow[]) => {
+    for (const row of rows) {
+      const key = row.detailKey;
+      if (key) {
+        const normalized = normRatioKey(key);
+        if (!seen.has(normalized)) {
+          seen.add(normalized);
+          out.push(key);
+        }
+      }
+      if (row.children?.length) visit(row.children);
+    }
+  };
+  visit(table.rows);
+  return out;
 }
 
 function parseScreenerStrip(html: string): ScreenerSnapshot {
@@ -1988,6 +2239,10 @@ export function buildEntry(opts: {
   financials?: ScreenerFundamentals | null;
 }): AnalysisEntry {
   const { symbol, name, m, price } = opts;
+  // Keep every computed entry inside the publish rails before scores/opinion
+  // are derived, so a carried extreme value cannot make the model disagree
+  // with the ratios shown on the page.
+  sanitizeMetricsForPublish(m as unknown as Record<string, unknown>);
   // Yahoo uses exactly 0 as a "P/E unavailable" sentinel (e.g. IDEA) — a
   // P/E of zero is never meaningful, so normalize it to null. Genuine
   // negative P/Es (loss-makers) are kept.
