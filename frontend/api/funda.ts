@@ -444,6 +444,24 @@ export type ConsolidationView = 'consolidated' | 'standalone';
 export type RatioUnit = 'pct' | 'days' | 'x' | 'cr' | 'rs' | 'number';
 export type SectorKind = 'bank' | 'nbfc' | 'insurance' | 'realty' | 'amc' | 'generic';
 
+/** Screener renamed a few NSE tickers. Keep old NSE symbols working by also
+ *  trying the new Screener slug when fetching company pages. Keep in sync
+ *  with frontend/api/macro.ts and scripts/ci/score-inputs.ts. */
+export const SCREENER_SYMBOL_ALIASES: Record<string, string> = {
+  ICICIPRULI: 'ICICILIFE',
+  MAHSCOOTER: 'BAJAJNIV',
+  HEG: 'HEGRAPHITE',
+  TATAMOTORS: 'TMCV',
+  NOVARTIND: 'EVONILE',
+  SHUKRAPHAR: 'SHUKRAMED',
+};
+
+export function screenerSymbolCandidates(symbol: string): string[] {
+  const key = symbol.trim().toUpperCase();
+  const alias = SCREENER_SYMBOL_ALIASES[key];
+  return alias ? [key, alias] : [key];
+}
+
 export interface SectorBasisPolicy {
   /** Preferred statement basis for this sector when both views are published. */
   view: ConsolidationView;
@@ -1185,38 +1203,14 @@ function bankFromScreenerRows(view: ScreenerView | undefined): ScreenerBankRatio
   };
 }
 
-/** Full Screener fundamentals — consolidated (`/consolidated/`) + standalone (bare `/company/SYM/`). */
+/** Full Screener fundamentals - consolidated (`/consolidated/`) + standalone (bare `/company/SYM/`).
+ *  Fetches sequentially and retries once; also tries Screener's renamed-ticker
+ *  alias so renamed NSE symbols (TATAMOTORS, HEG, ...) still get both views. */
 export async function fetchScreenerFundamentals(
   symbol: string,
   timeoutMs = 15_000,
   consolidatedOnly = false,
 ): Promise<ScreenerFundamentals | null> {
-  const page = `https://www.screener.in/company/${encodeURIComponent(symbol)}/`;
-  let consH: string | null;
-  let bareH: string | null;
-  if (consolidatedOnly) {
-    // Gap-fill runs touch hundreds of names; one request per symbol keeps
-    // Screener's rate limit happy. Fall back to the bare page unless the
-    // consolidated response has a statement section.
-    consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
-    bareH = consH && /id="profit-loss"/i.test(consH) ? null : await screenerViewFetch(page, timeoutMs);
-  } else {
-    // Fetch the two Screener views sequentially (with a short pause and one
-    // retry). Parallel requests often hit Screener's rate limit, leaving the
-    // standalone page null and silently publishing a consolidated-only stock.
-    consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    bareH = await screenerViewFetch(page, timeoutMs);
-    if (!consH) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
-    }
-    if (!bareH) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      bareH = await screenerViewFetch(page, timeoutMs);
-    }
-  }
-
   const views: Partial<Record<ConsolidationView, ScreenerView>> = {};
   const ingest = (html: string | null, hint: ConsolidationView) => {
     if (!html) return;
@@ -1224,11 +1218,42 @@ export async function fetchScreenerFundamentals(
     if (views[kind]) return;
     views[kind] = parseScreenerView(html, kind);
   };
-  ingest(consH, 'consolidated');
-  ingest(bareH, 'standalone');
+  let sourceHtml = '';
+
+  for (const candidate of screenerSymbolCandidates(symbol)) {
+    const page = `https://www.screener.in/company/${encodeURIComponent(candidate)}/`;
+    let consH: string | null = null;
+    let bareH: string | null = null;
+    if (consolidatedOnly) {
+      // Gap-fill runs touch hundreds of names; one request per symbol keeps
+      // Screener's rate limit happy. Fall back to the bare page unless the
+      // consolidated response has a statement section.
+      consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+      bareH = consH && /id="profit-loss"/i.test(consH) ? null : await screenerViewFetch(page, timeoutMs);
+    } else {
+      // Sequential + short pause + one retry: parallel requests often hit
+      // Screener's rate limit, leaving standalone null and publishing a
+      // consolidated-only stock.
+      if (!views.consolidated) consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+      if (!consH && !views.consolidated) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        consH = await screenerViewFetch(`${page}consolidated/`, timeoutMs);
+      }
+      if (consH) await new Promise((resolve) => setTimeout(resolve, 120));
+      if (!views.standalone) bareH = await screenerViewFetch(page, timeoutMs);
+      if (!bareH && !views.standalone) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        bareH = await screenerViewFetch(page, timeoutMs);
+      }
+    }
+    ingest(consH, 'consolidated');
+    ingest(bareH, 'standalone');
+    sourceHtml = sourceHtml || consH || bareH || '';
+    if (views.consolidated && views.standalone) break;
+  }
   if (!views.consolidated && !views.standalone) return null;
 
-  const src = (views.consolidated ? consH : bareH) ?? consH ?? bareH ?? '';
+  const src = sourceHtml;
   const sector = decodeLabel(src.match(/title="Sector">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
   const industry = decodeLabel(src.match(/title="Industry">([^<]+)<\/a>/)?.[1]?.trim() ?? '') || null;
   const broad =
