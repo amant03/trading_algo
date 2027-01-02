@@ -316,7 +316,9 @@ export function classifyClient(name: string): ClassifiedCategory | null {
   return null;
 }
 
-async function fetchDeals(from: string, to: string, type: DealType): Promise<NamedDeal[]> {
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchDealsOnce(from: string, to: string, type: DealType): Promise<NamedDeal[]> {
   const url =
     `https://www.nseindia.com/api/historicalOR/bulk-block-short-deals?optionType=${type}_deals` +
     `&from=${nseDate(from)}&to=${nseDate(to)}&csv=true`;
@@ -334,6 +336,19 @@ async function fetchDeals(from: string, to: string, type: DealType): Promise<Nam
     throw new Error(`NSE ${type} deals returned an unexpected body`);
   }
   return parseDealRows(text, type);
+}
+
+async function fetchDeals(from: string, to: string, type: DealType, attempts = 3): Promise<NamedDeal[]> {
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await fetchDealsOnce(from, to, type);
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) await sleep(1_200 * attempt);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(`NSE ${type} deals fetch failed`);
 }
 
 export function buildArtifact(
@@ -392,10 +407,22 @@ function readJson<T>(path: string): T | null {
 async function main(): Promise<void> {
   const to = new Date().toISOString().slice(0, 10);
   const from = isoDaysAgo(DAYS);
-  const [bulk, block] = await Promise.all([
-    fetchDeals(from, to, 'bulk'),
-    fetchDeals(from, to, 'block'),
-  ]);
+  let bulk: NamedDeal[];
+  let block: NamedDeal[];
+  try {
+    [bulk, block] = await Promise.all([
+      fetchDeals(from, to, 'bulk'),
+      fetchDeals(from, to, 'block'),
+    ]);
+  } catch (error) {
+    const previous = readJson<NamedDealsArtifact>(OUT);
+    const detail = error instanceof Error ? error.message : String(error);
+    console.warn(
+      `named-deals: NSE feed unavailable (${detail}); keeping previous artifact` +
+        (previous ? ` (${previous.stats?.deals ?? 0} deals)` : ' (none yet)'),
+    );
+    return;
+  }
   const deals = [...bulk, ...block];
   if (deals.length === 0) {
     console.warn('named-deals: NSE returned no classified FII/DII deals; keeping the previous artifact');
