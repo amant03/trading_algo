@@ -38,6 +38,8 @@ export interface ExpenseStory {
   rawMaterialPer100: number | null;
   rawMaterialLabel: string | null;
   linkedLineLabel: string | null;
+  /** True when the raw-material share is estimated from the reported gross margin. */
+  estimated: boolean;
 }
 
 export interface ProfitBridgeContext {
@@ -88,6 +90,13 @@ export interface MarginReactionPoint {
   stockReturnPct: number | null;
 }
 
+export interface MarginHistoryPoint {
+  label: string;
+  opm: number;
+  /** Fiscal period end as unix seconds, when the source carries a full date. */
+  endTs: number | null;
+}
+
 const RAW_MATERIAL = /raw\s*material|cost\s+of\s+material/i;
 const TTM = /ttm/i;
 
@@ -118,6 +127,7 @@ export function baseExpenseStory(revenue: number, expenses: number): ExpenseStor
     rawMaterialPer100: null,
     rawMaterialLabel: null,
     linkedLineLabel: null,
+    estimated: false,
   };
 }
 
@@ -133,6 +143,7 @@ export function buildExpenseStory(input: {
   expenses: number;
   costSplit: CostSplitRow[] | null | undefined;
   costLink?: boolean;
+  estimated?: boolean;
 }): ExpenseStory | null {
   const { revenue, expenses } = input;
   if (!(revenue > 0) || !(expenses > 0)) return null;
@@ -200,6 +211,41 @@ export function buildExpenseStory(input: {
     rawMaterialPer100: rawEntry ? rawEntry.per100Revenue : null,
     rawMaterialLabel: rawEntry ? rawEntry.label : null,
     linkedLineLabel: input.costLink && rawEntry ? rawEntry.label : null,
+    estimated: Boolean(input.estimated),
+  };
+}
+
+/**
+ * Fallback expense split when a stock has no itemised filed cost schedule.
+ * The reported gross margin implies the cost-of-goods share of revenue; the
+ * remainder of reported operating expenses is grouped as other costs. The
+ * caller labels this as an estimate, never as a filed split.
+ */
+export function fallbackCostSplit(input: {
+  revenue: number;
+  expenses: number;
+  grossMarginPct?: number | null;
+}): { rows: CostSplitRow[]; estimated: boolean } | null {
+  const { revenue, expenses } = input;
+  if (!(revenue > 0) || !(expenses > 0)) return null;
+  const expensePer100 = (expenses / revenue) * 100;
+  const gm = input.grossMarginPct;
+  if (gm != null && Number.isFinite(gm) && gm > 0 && gm < 100) {
+    // A gross margin below the operating margin implies inconsistent inputs;
+    // do not turn that into a raw-material estimate.
+    const impliedMaterial = Math.max(0, 100 - gm);
+    if (impliedMaterial <= expensePer100 * 1.05) {
+      const material = Math.min(impliedMaterial, expensePer100);
+      const other = expensePer100 - material;
+      const rows: CostSplitRow[] = [];
+      if (material > 0.05) rows.push({ label: 'Raw materials (estimated from gross margin)', pct: material });
+      if (other > 0.05) rows.push({ label: 'Other operating expenses', pct: other });
+      if (rows.length) return { rows, estimated: true };
+    }
+  }
+  return {
+    rows: [{ label: 'Operating expenses (reported)', pct: expensePer100 }],
+    estimated: false,
   };
 }
 
@@ -328,21 +374,47 @@ export function buildEarningsImpact(
   };
 }
 
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function periodFromLabel(label: string): { label: string; endTs: number | null } {
+  const date = label.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (date) {
+    const year = Number(date[1]);
+    const month = Number(date[2]);
+    const day = Number(date[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return {
+        label: `${MONTH_LABELS[month - 1]} ${year}`,
+        endTs: Date.UTC(year, month - 1, day) / 1000,
+      };
+    }
+  }
+  const year = label.match(/(19|20)\d{2}/)?.[0];
+  if (year) {
+    return { label: `Mar ${year}`, endTs: Date.UTC(Number(year), 2, 31) / 1000 };
+  }
+  return { label, endTs: null };
+}
+
 /** Annual reported operating margin series from the Screener statements. */
 export function marginHistory(
   analysis: StockAnalysis | null | undefined,
   basisView?: 'consolidated' | 'standalone',
-): { label: string; opm: number }[] {
+): MarginHistoryPoint[] {
   const f = analysis?.financials;
   if (!f) return [];
   const view = f.views[basisView ?? f.defaultView] ?? f.views[f.defaultView];
   const byYear = view?.derived?.byYear ?? [];
-  const out: { label: string; opm: number }[] = [];
+  const out: MarginHistoryPoint[] = [];
+  const seen = new Set<string>();
   for (const row of byYear) {
     if (!row || TTM.test(row.year)) continue;
     if (row.operatingMargin == null || !Number.isFinite(row.operatingMargin)) continue;
-    const year = row.year.match(/(19|20)\d{2}/)?.[0] ?? row.year.slice(0, 4);
-    out.push({ label: year, opm: row.operatingMargin });
+    if (row.sales != null && !(row.sales > 0)) continue;
+    const period = periodFromLabel(row.year);
+    if (seen.has(period.label)) continue;
+    seen.add(period.label);
+    out.push({ label: period.label, opm: row.operatingMargin, endTs: period.endTs });
   }
   // Fall back to the P&L OPM row when the derived series is missing.
   if (!out.length && view?.pl) {
@@ -352,20 +424,22 @@ export function marginHistory(
         if (TTM.test(yearLabel)) return;
         const value = opmRow.values[index];
         if (value == null || !Number.isFinite(value)) return;
-        out.push({ label: yearLabel.match(/(19|20)\d{2}/)?.[0] ?? yearLabel.slice(0, 4), opm: value });
+        const period = periodFromLabel(yearLabel);
+        if (seen.has(period.label)) return;
+        seen.add(period.label);
+        out.push({ label: period.label, opm: value, endTs: period.endTs });
       });
     }
   }
   return out;
 }
 
-function priceAtFiscalYearEnd(rows: { t: number; c: number }[], year: number): number | null {
-  const target = Date.UTC(year, 2, 31) / 1000;
+function priceAtPeriodEnd(rows: { t: number; c: number }[], targetTs: number): number | null {
   const tolerance = 50 * 86_400;
   let best: { t: number; c: number; diff: number } | null = null;
   for (const row of rows) {
     if (!(row.c > 0) || !Number.isFinite(row.t)) continue;
-    const diff = Math.abs(row.t - target);
+    const diff = Math.abs(row.t - targetTs);
     if (!best || diff < best.diff) best = { t: row.t, c: row.c, diff };
   }
   return best && best.diff <= tolerance ? best.c : null;
@@ -376,7 +450,7 @@ function priceAtFiscalYearEnd(rows: { t: number; c: number }[], year: number): n
  * that year end. The stock line is indexed to 100 at the first matched year.
  */
 export function buildMarginReaction(
-  series: { label: string; opm: number }[],
+  series: (MarginHistoryPoint | { label: string; opm: number })[],
   priceRows: HistoryRow[],
 ): MarginReactionPoint[] {
   const rows = (priceRows ?? [])
@@ -388,9 +462,10 @@ export function buildMarginReaction(
   type Candidate = { label: string; opm: number; opmDelta: number | null; close: number };
   const candidates: Candidate[] = [];
   series.forEach((item, index) => {
-    const year = Number(item.label);
-    if (!Number.isFinite(year)) return;
-    const close = priceAtFiscalYearEnd(rows, year);
+    const endTs = 'endTs' in item && typeof item.endTs === 'number' ? item.endTs : null;
+    const target = endTs ?? periodFromLabel(item.label).endTs;
+    if (target == null) return;
+    const close = priceAtPeriodEnd(rows, target);
     if (close == null) return;
     candidates.push({
       label: item.label,
@@ -399,7 +474,7 @@ export function buildMarginReaction(
       close,
     });
   });
-  if (candidates.length < 3) return [];
+  if (candidates.length < 1) return [];
   const recent = candidates.slice(-8);
   const base = recent[0].close;
   if (!(base > 0)) return [];

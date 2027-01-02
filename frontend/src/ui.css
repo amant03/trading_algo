@@ -36254,3 +36254,401 @@ body .app .main .stock-page .stock-model-top .model-top-horizon .ov-why-link {
     font-size: 10px;
   }
 }
+
+/* ---------- Stock masthead identity, docked chat, right-rail checks, cost panels ---------- */
+.topbar-stock-slot {
+  display: none;
+}
+
+@media (min-width: 1180px) {
+  body .app .topbar .topbar-stock-slot {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 430px;
+  }
+
+  body .app .topbar .topbar-stock-slot:empty {
+    display: none;
+  }
+
+  body .app .topbar .topbar-stock-slot .stock-heading-row {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+  }
+
+  body .app .topbar .topbar-stock-slot .stock-name {
+    margin: 0;
+    min-width: 0;
+    max-width: 310px;
+    overflow: hidden;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body .app .topbar .topbar-stock-slot .stock-ticker-inline {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 7px;
+    font-size: 10px;
+  }
+
+  body .app .topbar .topbar-stock-slot .stock-watch-btn {
+    flex: none;
+    min-height: 30px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+}
+
+/* Ask chat: fixed bottom-right launcher on every screen. */
+body .app .ask-fab {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 96;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  height: 46px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #3B82F6 0%, #2563EB 100%);
+  color: #FFFFFF;
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.32);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+body .app .ask-fab svg {
+  width: 18px;
+  height: 18px;
+  color: #FFFFFF;
+}
+
+body .app .ask-fab:hover,
+body .app .ask-fab[aria-expanded='true'] {
+  border: 0;
+  background: linear-gradient(180deg, #2F74EE 0%, #1D4ED8 100%);
+  color: #FFFFFF;
+  transform: translateY(-1px);
+}
+
+html body .ask-panel {
+  right: 22px;
+  bottom: 78px;
+  height: min(620px, calc(100% - 170px));
+}
+
+@media (max-width: 760px) {
+  body .app .ask-fab {
+    right: 14px;
+    bottom: 14px;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  body .app .ask-fab > span {
+    display: none;
+  }
+
+  html body .ask-panel {
+    right: 8px;
+    left: 8px;
+    bottom: 70px;
+    width: auto;
+    height: min(620px, calc(100% - 160px));
+  }
+}
+
+/* Model checks moved to the right rail beside the chart. */
+body .app .main .stock-page .overview-col .stock-model-top {
+  margin: 0;
+  padding: 14px 14px 12px;
+  border-radius: 18px;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-head {
+  align-items: flex-start;
+  margin-bottom: 9px;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-head > div {
+  display: block;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-head h2 {
+  font-size: 15px;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-head p {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-gauge-col {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: center;
+  justify-content: stretch;
+  column-gap: 10px;
+  row-gap: 4px;
+  padding: 8px 10px;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-gauge-col .score-gauge {
+  grid-row: 1 / span 3;
+  max-width: 128px;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-why-overall,
+body .app .main .stock-page .overview-col .stock-model-top .model-top-compare,
+body .app .main .stock-page .overview-col .stock-model-top .model-top-votes {
+  justify-self: start;
+  margin: 0;
+  text-align: left;
+}
+
+body .app .main .stock-page .stock-model-top .model-top-compare {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-horizons {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-horizon {
+  padding: 9px 10px 8px;
+}
+
+body .app .main .stock-page .overview-col .stock-model-top .model-top-horizon .model-top-compare {
+  align-self: flex-start;
+}
+
+/* Margin vs share price and commodity sensitivity */
+body .app .main .stock-page .margin-share-panel .cm-sub {
+  margin-bottom: 8px;
+}
+
+body .app .main .stock-page .margin-share-panel .cm-reaction-chart {
+  margin-top: 2px;
+}
+
+body .app .main .stock-page .cm-empty {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+body .app .main .stock-page .cm-link-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+body .app .main .stock-page .cm-link-chips button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body .app .main .stock-page .cm-link-chips button small {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+body .app .main .stock-page .cm-link-chips button:hover {
+  border-color: var(--line2);
+  color: var(--text);
+}
+
+body .app .main .stock-page .cm-link-chips button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+body .app .main .stock-page .cm-link-chips button.active small {
+  color: var(--accent);
+}
+
+body .app .main .stock-page .cm-role-all {
+  margin-top: -6px;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+body .app .main .stock-page .cm-sens {
+  margin: 0 0 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #F8FAFD;
+}
+
+body .app .main .stock-page .cm-sens .cm-subhead {
+  margin-bottom: 6px;
+}
+
+body .app .main .stock-page .cm-sens ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+body .app .main .stock-page .cm-sens li button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+body .app .main .stock-page .cm-sens li button:hover {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+body .app .main .stock-page .cm-sens li button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+body .app .main .stock-page .cm-sens-name {
+  font-weight: 650;
+  color: var(--text);
+}
+
+body .app .main .stock-page .cm-sens-value {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+body .app .main .stock-page .cm-est-note {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+body .app .main .stock-page .exp-est-tag {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+@media (max-width: 760px) {
+  body .app .main .stock-page .overview-col .stock-model-top .model-top-gauge-col {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+
+  body .app .main .stock-page .overview-col .stock-model-top .model-top-gauge-col .score-gauge {
+    max-width: 112px;
+  }
+}
+
+@media (max-width: 1100px) {
+  body .app .main .stock-page .stock-overview-top {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col {
+    display: contents;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > .stock-price-panel {
+    order: 1;
+    width: 100%;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > .stock-model-top {
+    order: 2;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > .overview-quick-ratios {
+    order: 3;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > .overview-story-main {
+    order: 4;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > .stock-checks-panel {
+    order: 5;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > .panel:not(.stock-model-top):not(.stock-checks-panel) {
+    order: 6;
+  }
+
+  body .app .main .stock-page .stock-overview-top > .overview-col > .overview-pair {
+    order: 7;
+  }
+}

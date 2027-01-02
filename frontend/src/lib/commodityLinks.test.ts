@@ -72,4 +72,63 @@ assert.deepEqual(
   [],
 );
 
+// Filing evidence creates links only when the company's own risk sentence
+// names a direct commodity input (e.g. ENRIN's copper and aluminium).
+const enrinLinks = deriveCommodityLinks({
+  symbol: 'ENRIN',
+  sectorText: 'Producer Manufacturing Electrical Products',
+  filingFactors: [
+    {
+      label: 'Steel & metal prices',
+      evidence:
+        "Commodity price risk The Company's exposure to price risk of copper and aluminium ('the Commodities') arise from purchases related to these commodities.",
+    },
+  ],
+});
+assert.deepEqual(enrinLinks.map((l) => l.id), ['copper', 'aluminium']);
+assert.equal(enrinLinks[0].basis, 'filing');
+assert.equal(enrinLinks[0].confidence, 'high');
+assert.ok(enrinLinks[0].evidence?.includes('copper and aluminium'));
+// Macro commentary, product compounds and excluded sectors never create links.
+assert.deepEqual(
+  deriveCommodityLinks({
+    symbol: 'HONASA',
+    sectorText: 'Consumer Non-Durables Household/Personal Care',
+    filingFactors: [
+      {
+        evidence:
+          "With close to 85% of its crude oil imported, the economy is exposed to price shocks that feed into inflation and raise input costs across energy-intensive sectors.",
+      },
+    ],
+  }),
+  [],
+);
+assert.deepEqual(
+  deriveCommodityLinks({
+    symbol: 'DCMSHRIRAM',
+    sectorText: 'Producer Manufacturing Electrical Products',
+    filingFactors: [
+      {
+        evidence:
+          'We are accelerating downstream integration (Aluminium Chloride, Calcium Chloride, ECH) and captive renewable power projects.',
+      },
+    ],
+  }),
+  [],
+);
+assert.deepEqual(
+  deriveCommodityLinks({
+    symbol: 'LAURUSLABS',
+    sectorSlug: 'cdmo',
+    sectorText: 'Health Technology Pharmaceuticals: Major',
+    filingFactors: [
+      {
+        evidence:
+          'The conflict led to a sharp rise in crude oil prices, disrupted energy supply and put pressure on input costs and raw material availability.',
+      },
+    ],
+  }),
+  [],
+);
+
 console.log('commodity links: ok');

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { fetchWithTimeout, get } from '../api';
 import { useLive, refreshSymbols, fetchRelayNews, ensureFundamentals, ensureSymbolAnalysis, reloadFundamentals, CAP_LABEL } from '../ws';
@@ -31,7 +32,9 @@ import RatioCharts from '../components/RatioCharts';
 import FundamentalCharts from '../components/FundamentalCharts';
 import CommodityLinkagePanel from '../components/CommodityLinkagePanel';
 import ExpenseBreakupPanel from '../components/ExpenseBreakupPanel';
+import MarginSharePricePanel from '../components/MarginSharePricePanel';
 import RevenueByCountryPanel from '../components/RevenueByCountryPanel';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import StockStickyBar, { type StockStickyNavItem } from '../components/StockStickyBar';
 import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
@@ -738,6 +741,21 @@ export default function Stock() {
   const { symbol = '' } = useParams();
   const upper = symbol.toUpperCase();
   const indexPage = INDEX_PAGE[upper];
+  const wideTopbar = useMediaQuery('(min-width: 1180px)');
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+
+  // On desktop the stock identity moves into the masthead line with search,
+  // More and the account control; narrow screens keep it in the stock header.
+  useEffect(() => {
+    if (!wideTopbar) {
+      setTopbarSlot(null);
+      return;
+    }
+    const find = () => setTopbarSlot(document.getElementById('topbar-stock-slot'));
+    find();
+    const timer = window.setTimeout(find, 0);
+    return () => window.clearTimeout(timer);
+  }, [wideTopbar, upper]);
   const toast = useToast();
 
   const snapshots = useLive((s) => s.snapshots);
@@ -1178,9 +1196,26 @@ export default function Stock() {
               }
             : null;
 
+  const headingRow = (
+    <div className="stock-heading-row">
+      <h1 className="stock-name">{name}</h1>
+      <span className="stock-ticker-inline mono">{exchangeLabel}: {upper}</span>
+      <button
+        type="button"
+        className={cls('btn', 'stock-watch-btn', watch && 'is-added')}
+        aria-pressed={watch}
+        onClick={toggleWatch}
+      >
+        {watch ? 'In watchlist' : 'Add to watchlist'}
+      </button>
+    </div>
+  );
+  const headerInTopbar = Boolean(wideTopbar && topbarSlot);
+
   return (
     <BasisProvider symbol={upper} analysis={analysis}>
     <div className="stock-page">
+      {headerInTopbar ? createPortal(headingRow, topbarSlot as HTMLElement) : null}
       <div className="stock-topline">
         <nav className="crumb stock-crumb" aria-label="Breadcrumb">
           <Link to="/insights">Market insights</Link>
@@ -1195,18 +1230,7 @@ export default function Stock() {
       </div>
       <header className="stock-header" ref={headerRef}>
         <div className="stock-title">
-          <div className="stock-heading-row">
-            <h1 className="stock-name">{name}</h1>
-            <span className="stock-ticker-inline mono">{exchangeLabel}: {upper}</span>
-            <button
-              type="button"
-              className={cls('btn', 'stock-watch-btn', watch && 'is-added')}
-              aria-pressed={watch}
-              onClick={toggleWatch}
-            >
-              {watch ? 'In watchlist' : 'Add to watchlist'}
-            </button>
-          </div>
+          {!headerInTopbar && headingRow}
           {metaLine && <p className="stock-meta-line">{metaLine}</p>}
           {!indexPage && <StockBasisNote />}
         </div>
@@ -1331,20 +1355,6 @@ export default function Stock() {
 
       {tab === 'overview' && (
         <div className="stock-overview">
-          {!indexPage && (
-            <ModelChecksTop
-              symbol={upper}
-              analysis={analysis}
-              headlines={stockNewsArt}
-              technicalTrend={tech?.verdict.trend ?? null}
-              techVotes={techRating}
-              onOpenTab={(next) => setTab(next)}
-              modelAttempted={modelAttempted}
-              modelBusy={modelBusy}
-              modelRetryFailed={modelRetryFailed}
-              onRetry={retryModel}
-            />
-          )}
           <div className="grid-2-1 stock-overview-top">
             <div className="overview-col">
             <div className="chart-box stock-price-panel" id="overview-price-history">
@@ -1392,6 +1402,20 @@ export default function Stock() {
             </div>
 
             <div className="overview-col">
+            {!indexPage && (
+              <ModelChecksTop
+                symbol={upper}
+                analysis={analysis}
+                headlines={stockNewsArt}
+                technicalTrend={tech?.verdict.trend ?? null}
+                techVotes={techRating}
+                onOpenTab={(next) => setTab(next)}
+                modelAttempted={modelAttempted}
+                modelBusy={modelBusy}
+                modelRetryFailed={modelRetryFailed}
+                onRetry={retryModel}
+              />
+            )}
             {(indexPage || (analysis && analysis.verdict?.rating)) && (
             <section className="panel stock-checks-panel" aria-labelledby={indexPage ? 'index-checks-title' : 'stock-checks-title'}>
               <div className="stock-checks-head">
@@ -1432,6 +1456,7 @@ export default function Stock() {
                 <RevenueByCountryPanel symbol={upper} />
                 <RevenueToProfitPanel analysis={analysis ?? null} />
                 <ExpenseBreakupPanel symbol={upper} analysis={analysis ?? null} />
+                <MarginSharePricePanel symbol={upper} analysis={analysis ?? null} />
                 <CommodityLinkagePanel symbol={upper} analysis={analysis ?? null} />
               </div>
             )}

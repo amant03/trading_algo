@@ -236,7 +236,6 @@ export default function AskChat() {
   const symbol = symbolFromPath(location.pathname);
   const titleId = useId();
   const [open, setOpen] = useState(false);
-  const [launcherSlot, setLauncherSlot] = useState<HTMLElement | null>(null);
   const [msgs, setMsgs] = useState<AskMessage[]>(loadStored);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -306,10 +305,6 @@ export default function AskChat() {
     }
     el.scrollTop = el.scrollHeight;
   }, [msgs, busy, open]);
-
-  useEffect(() => {
-    setLauncherSlot(document.querySelector<HTMLElement>('.topbar-ask-slot'));
-  }, []);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -398,7 +393,7 @@ export default function AskChat() {
 
   return (
     <>
-      {launcherSlot ? createPortal(launcher, launcherSlot) : launcher}
+      {launcher}
       {open &&
         createPortal(
           <div className="ask-panel" ref={panelRef} role="dialog" aria-labelledby={titleId}>

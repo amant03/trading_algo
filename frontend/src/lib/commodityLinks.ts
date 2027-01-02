@@ -17,7 +17,7 @@ export interface DerivedCommodityLink extends CommodityLink {
 
 /** Bumped when the linkage rules get materially stricter so the client prefers
  *  a freshly built bundled map over an older published artifact. */
-export const COMMODITY_RULES_VERSION = 2;
+export const COMMODITY_RULES_VERSION = 3;
 
 const link = (
   id: string,
@@ -207,11 +207,125 @@ function linksFromText(text: string): CommodityLink[] {
   return [];
 }
 
+/** Filing-evidence extraction is intentionally narrow: only explicit
+ *  commodity risk / purchase / raw-material sentences count, never macro
+ *  commentary. Each entry maps a named commodity to the closest traded proxy. */
+const FILING_COMMODITY_PATTERNS: { id: string; re: RegExp }[] = [
+  { id: 'copper', re: /\bcopper\b/i },
+  { id: 'aluminium', re: /\balumin(?:i)?um\b/i },
+  { id: 'steel', re: /\bsteel\b/i },
+  { id: 'zinc', re: /\bzinc\b/i },
+  { id: 'silver', re: /\bsilver\b/i },
+  { id: 'gold', re: /\bgold\b/i },
+  { id: 'brent', re: /\bcrude(?:\s+oil)?\b/i },
+  { id: 'natural-gas', re: /\bnatural\s+gas\b|\blng\b/i },
+  { id: 'cotton', re: /\bcotton\b/i },
+  { id: 'sugar', re: /\bsugar\b/i },
+  { id: 'iron-ore', re: /\biron\s+ore\b/i },
+];
+
+const FILING_DIRECT_CUE =
+  /\b(expos(?:ed|ure)|price risk|commodity risk|purchases?(?:\s+related)?|procure(?:ment|d|s)?|feedstock|raw\s+material|input|consum(?:e|es|ption|ed)|sourcing|spend|cost\s+of)\b/i;
+const FILING_COMPANY_CUE =
+  /\b(the company|we|our|business|operations|production|manufactur\w*|plants?|products?|purchases?|procure\w*)\b/i;
+const FILING_MACRO_GUARD =
+  /\b(central bank|safe[- ]haven|investment demand|digital gold|gold loan|gold scheme|wholesale price|\bWPI\b|price index|economy|across multiple sectors|strait of hormuz|geopolitical|india's crude|energy security|accelerate the electrification|steel plant|steel limited|steel ltd|supplied [a-z0-9 &,-]{0,40} to)\b/i;
+const FILING_PRODUCT_COMPOUND =
+  /\b(?:alumin(?:i)?um|copper|zinc|silver|gold)\s+(?:chloride|oxide|hydroxide|sulphate|sulfate|phosphate|nitrate)\b/i;
+
+function filingLinkFor(id: string, note: string, role: CommodityLink['role']): CommodityLink | null {
+  switch (id) {
+    case 'copper':
+      return COMMODITY_LINKS.copper(note, role);
+    case 'aluminium':
+      return COMMODITY_LINKS.aluminium(note, role);
+    case 'steel':
+      return COMMODITY_LINKS.steel(note, role);
+    case 'zinc':
+      return COMMODITY_LINKS.zinc(note, role);
+    case 'silver':
+      return COMMODITY_LINKS.silver(note, role);
+    case 'gold':
+      return COMMODITY_LINKS.gold(note, role);
+    case 'brent':
+      return COMMODITY_LINKS.brent(note, role);
+    case 'natural-gas':
+      return COMMODITY_LINKS.natgas(note, role);
+    case 'cotton':
+      return COMMODITY_LINKS.cotton(note, role);
+    case 'sugar':
+      return COMMODITY_LINKS.sugar(note, role);
+    case 'iron-ore':
+      return COMMODITY_LINKS.ironOre(note, role);
+    default:
+      return null;
+  }
+}
+
+function filingRole(id: string, sectorText: string): CommodityLink['role'] {
+  const metalProducer =
+    /\b(steel|iron ore|metals?|mining|smelter|refiner|aluminium|copper|zinc|gold|silver)\b/i.test(sectorText) &&
+    !/\b(fabricat|products|equipment|machinery|components|manufactur)/i.test(sectorText);
+  if (metalProducer && ['steel', 'copper', 'aluminium', 'zinc', 'silver', 'gold', 'iron-ore'].includes(id)) return 'revenue';
+  if (/\b(sugar|distill|ethanol)\b/i.test(sectorText) && id === 'sugar') return 'revenue';
+  return 'cost';
+}
+
+export interface FilingFactor {
+  label?: string;
+  evidence?: string;
+}
+
+/**
+ * Extract direct commodity inputs from the company's own filed risk notes.
+ * Macro sentences and product names are rejected; the evidence sentence is
+ * kept on the link so the UI can show why the commodity is linked.
+ */
+export function linksFromFilingEvidence(
+  factors: FilingFactor[] | null | undefined,
+  sectorText = '',
+): DerivedCommodityLink[] {
+  const out = new Map<string, DerivedCommodityLink>();
+  for (const factor of factors ?? []) {
+    const evidence = (factor?.evidence ?? '').replace(/\s+/g, ' ').trim();
+    if (!evidence) continue;
+    const sentences = evidence.split(/(?<=[.!?])\s+(?=[A-Z])/);
+    for (const raw of sentences) {
+      const sentence = raw.trim();
+      if (!sentence || sentence.length < 24) continue;
+      if (!FILING_DIRECT_CUE.test(sentence) || !FILING_COMPANY_CUE.test(sentence)) continue;
+      if (FILING_MACRO_GUARD.test(sentence)) continue;
+      if (FILING_PRODUCT_COMPOUND.test(sentence)) continue;
+      for (const pattern of FILING_COMMODITY_PATTERNS) {
+        if (out.has(pattern.id) || !pattern.re.test(sentence)) continue;
+        // A bare mention inside a list of steel products/plants is not usage.
+        if (pattern.id === 'steel' && /steel products?/i.test(sentence) && /\bmanufactur\w*\b/i.test(sectorText)) {
+          // manufacturing uses steel as an input, keep it
+        }
+        const role = filingRole(pattern.id, sectorText);
+        const note =
+          role === 'revenue'
+            ? 'Revenue or realisations named in the company’s filed risk disclosures.'
+            : 'Cost input named in the company’s filed risk disclosures.';
+        const link = filingLinkFor(pattern.id, note, role);
+        if (!link) continue;
+        out.set(pattern.id, {
+          ...link,
+          basis: 'filing',
+          confidence: /expos(?:ed|ure)|price risk|commodity risk/i.test(sentence) ? 'high' : 'medium',
+          evidence: sentence.slice(0, 360),
+        });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
 /**
  * Derive commodity links with provenance for the weekly all-stock artifact.
  * Explicit symbol and curated sector rules win. Text fallback is blocked for
  * financials, software, telecom, media and pharma/health. Filing evidence is
- * used only for direct raw-material inputs with material raw-material cost;
+ * used only for direct input/revenue commodities named in a risk sentence;
  * macro risk factor labels never create a link on their own.
  */
 export function deriveCommodityLinks(input: {
@@ -220,6 +334,7 @@ export function deriveCommodityLinks(input: {
   sectorText?: string | null;
   rawInputs?: string[];
   factorLabels?: string[];
+  filingFactors?: FilingFactor[];
   rawMaterialPct?: number | null;
 }): DerivedCommodityLink[] {
   const key = input.symbol.trim().toUpperCase();
@@ -241,9 +356,16 @@ export function deriveCommodityLinks(input: {
     const textLinks = linksFromText(sectorText);
     if (textLinks.length) links = tagged(textLinks, 'sector-text', 'medium');
   }
-  // Supplier names and macro factor labels are not reliable evidence that a
-  // commodity is a material cost driver, so filing evidence alone no longer
-  // creates a link. See the Laurus Labs / Brent crude false positive.
+  if (!excluded && input.filingFactors?.length) {
+    const seen = new Set(links.map((item) => item.id));
+    for (const filingLink of linksFromFilingEvidence(input.filingFactors, sectorText)) {
+      if (seen.has(filingLink.id)) continue;
+      seen.add(filingLink.id);
+      links = [...links, filingLink];
+    }
+  }
+  // Supplier names are not reliable evidence that a commodity is a material
+  // cost driver, so supplier lists never create links on their own.
   return links;
 }
 

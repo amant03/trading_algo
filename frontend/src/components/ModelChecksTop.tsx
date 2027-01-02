@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { NewsArticle, StockAnalysis } from '../types';
 import type { TechnicalRating } from '../lib/ratings';
 import { useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
 import { useInsightScores } from '../lib/useInsightScores';
 import {
+  insightComparisonUrl,
   overallScoreLabel,
   scoreReadout,
   weightedOverallScore,
@@ -178,6 +180,9 @@ export default function ModelChecksTop({
           >
             Why this score
           </button>
+          <Link to={insightComparisonUrl('overall')} className="ov-text-link model-top-compare">
+            Compare with others
+          </Link>
           {voteSource && (
             <p className="model-top-votes">
               {indicatorVoteSummary(voteSource)} · <strong>{voteSource.label}</strong>
@@ -206,6 +211,12 @@ export default function ModelChecksTop({
                 >
                   Why this score
                 </button>
+                <Link
+                  to={insightComparisonUrl(row.kind === 'long' ? 'long' : 'short')}
+                  className="ov-text-link model-top-compare"
+                >
+                  Compare with others
+                </Link>
               </li>
             ))}
           </ul>

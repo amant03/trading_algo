@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import ComparisonChart from './ComparisonChart';
 import InfoTip from './InfoTip';
-import MarginReactionChart from './MarginReactionChart';
 import type { CommodityLink } from '../lib/commodityLinks';
 import { overviewModel } from '../lib/overviewModel';
 import {
-  baseExpenseStory,
   buildEarningsImpact,
   buildExpenseStory,
-  buildMarginReaction,
   buildScenario,
-  marginHistory,
+  fallbackCostSplit,
   profitBridgeContext,
-  type MarginReactionPoint,
 } from '../lib/costStory';
-import { loadMarketHistory } from '../lib/marketHistory';
 import { useStockCostProfile } from '../lib/useStockCostProfile';
 import { useBasis } from '../lib/basisContext';
+import { analysisForView } from '../lib/consolidation';
 import type { StockAnalysis } from '../types';
 
 const ROLE_LABEL: Record<CommodityLink['role'], string> = {
@@ -49,7 +45,11 @@ function roleSentence(link: CommodityLink, symbol: string): string {
   return `${link.name} is a cost input for ${symbol}. Higher prices raise the bill and squeeze margin unless the company can pass them on.`;
 }
 
-/** Commodity cost link, margin what-if, and readable price/margin history. */
+function driverOf(link: CommodityLink): 'cost' | 'revenue' {
+  return link.role === 'revenue' ? 'revenue' : 'cost';
+}
+
+/** Commodity cost link, margin what-if, and per-commodity sensitivity. */
 export default function CommodityLinkagePanel({
   symbol,
   analysis,
@@ -61,64 +61,57 @@ export default function CommodityLinkagePanel({
   const basisView = basis.resolution.available.length > 0 ? basis.view : (analysis?.financials?.defaultView ?? 'consolidated');
   const profile = useStockCostProfile(symbol);
   const [changePct, setChangePct] = useState(10);
-  const [reaction, setReaction] = useState<MarginReactionPoint[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const model = useMemo(() => overviewModel(analysis, basisView), [analysis, basisView]);
   const context = useMemo(() => profitBridgeContext(model?.flow), [model]);
-  const marginSeries = useMemo(() => marginHistory(analysis, basisView), [analysis, basisView]);
+  const scoped = useMemo(() => analysisForView(analysis, basisView) ?? analysis, [analysis, basisView]);
 
   useEffect(() => {
     setChangePct(10);
-    setReaction([]);
+    setActiveId(null);
   }, [symbol]);
 
-  useEffect(() => {
-    if (!profile.links.length || marginSeries.length < 3) {
-      setReaction([]);
-      return;
-    }
-    let live = true;
-    loadMarketHistory(symbol, '10y')
-      .then((rows) => {
-        if (!live) return;
-        setReaction(buildMarginReaction(marginSeries, rows));
-      })
-      .catch(() => {
-        if (live) setReaction([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [symbol, marginSeries, profile.links.length]);
-
   const links = profile.links;
+  useEffect(() => {
+    setActiveId((prev) => (prev && links.some((link) => link.id === prev) ? prev : null));
+  }, [links]);
+
   if (!links.length) return null;
 
   const costLinks = links.filter((link) => link.role === 'cost' || link.role === 'input');
-  const primary = costLinks[0] ?? links[0];
-  const driver: 'cost' | 'revenue' = primary.role === 'revenue' ? 'revenue' : 'cost';
+  const defaultLink = costLinks[0] ?? links[0];
+  const primary = links.find((link) => link.id === activeId) ?? defaultLink;
+  const driver = driverOf(primary);
   const linkedInputsLabel = costLinks.length > 1 ? 'the linked inputs' : primary.name.toLowerCase();
 
-  const story = profile.costSplit?.length
+  const split = profile.costSplit?.length
+    ? { rows: profile.costSplit, estimated: false }
+    : context
+      ? fallbackCostSplit({
+          revenue: context.revenue,
+          expenses: context.expenses,
+          grossMarginPct: scoped?.metrics.grossMargin ?? analysis?.metrics.grossMargin ?? null,
+        })
+      : null;
+  const story = split?.rows?.length
     ? context
       ? buildExpenseStory({
           revenue: context.revenue,
           expenses: context.expenses,
-          costSplit: profile.costSplit,
+          costSplit: split.rows,
           costLink: costLinks.length > 0,
+          estimated: split.estimated,
         })
       : null
-    : context
-      ? baseExpenseStory(context.revenue, context.expenses)
-      : null;
-  const scenario = story ? buildScenario(story, driver, changePct) : null;
+    : null;
+  const scenario = story ? buildScenario(story, driverOf(primary), changePct) : null;
   const earnings = scenario ? buildEarningsImpact(scenario, context?.netProfit, context?.taxRate) : null;
 
   const reason = links
     .map(
-      (item) =>
-        `${item.name} (${ROLE_LABEL[item.role].toLowerCase()}): ${item.note}${
-          item.evidence ? ` Evidence: ${item.evidence}` : ''
-        }`,
+      (item) => `${item.name} (${ROLE_LABEL[item.role].toLowerCase()}): ${item.note}${
+        item.evidence ? ` Evidence: ${item.evidence}` : ''
+      }`,
     )
     .join(' ');
 
@@ -148,6 +141,11 @@ export default function CommodityLinkagePanel({
       }
     : null;
 
+  const sensitivities = links.map((link) => {
+    const result = story ? buildScenario(story, driverOf(link), 10) : null;
+    return { link, result };
+  });
+
   return (
     <section className="panel cm-panel" aria-label="Commodity linkage">
       <div className="panel-title cm-head">
@@ -160,7 +158,61 @@ export default function CommodityLinkagePanel({
         </span>
       </div>
 
+      {links.length > 1 && (
+        <div className="cm-link-chips" role="group" aria-label="Linked commodity">
+          {links.map((link) => (
+            <button
+              key={link.id}
+              type="button"
+              className={primary.id === link.id ? 'active' : ''}
+              aria-pressed={primary.id === link.id}
+              onClick={() => setActiveId(link.id)}
+            >
+              {link.name}
+              <small>{ROLE_LABEL[link.role].toLowerCase()}</small>
+            </button>
+          ))}
+        </div>
+      )}
+
       <p className="cm-role">{roleSentence(primary, symbol)}</p>
+      {links.length > 1 && (
+        <p className="cm-role cm-role-all">
+          Linked commodities: {links.map((link) => `${link.name} (${ROLE_LABEL[link.role].toLowerCase()})`).join(', ')}.
+        </p>
+      )}
+
+      {links.length > 1 && (
+        <div className="cm-sens">
+          <div className="cm-subhead">
+            <h4>Impact per commodity · +10% move</h4>
+          </div>
+          <ul>
+            {sensitivities.map(({ link, result }) => (
+              <li key={link.id}>
+                <button
+                  type="button"
+                  className={primary.id === link.id ? 'active' : ''}
+                  onClick={() => setActiveId(link.id)}
+                >
+                  <span className="cm-sens-name">{link.name}</span>
+                  <span className="cm-sens-value">
+                    {result
+                      ? `margin ${result.marginBasePct.toFixed(1)}% → ${result.marginScenarioPct.toFixed(1)}% · op. profit ${
+                          result.profitDeltaPer100 >= 0 ? '+' : '−'
+                        }${Math.abs(result.profitDeltaPer100).toFixed(1)} per ₹100 revenue`
+                      : 'raw-material split not available'}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="cm-assume">
+            Each row assumes the whole raw-material bill moves with that commodity. Filings name the inputs; they do not
+            always split each commodity’s share of the bill.
+          </p>
+        </div>
+      )}
 
       {scenarioAvailable && scenario && baseRow && scenarioRow ? (
         <div className="cm-whatif">
@@ -199,6 +251,12 @@ export default function CommodityLinkagePanel({
                 {scenario.profitDeltaPer100 >= 0 ? 'rises' : 'falls'} from <b>{inr(scenario.profitBasePer100)}</b> to{' '}
                 <b>{inr(scenario.profitScenarioPer100)}</b> (margin {scenario.marginBasePct.toFixed(1)}% to{' '}
                 {scenario.marginScenarioPct.toFixed(1)}%).
+                {story?.estimated ? (
+                  <span className="cm-est-note">
+                    {' '}
+                    Raw-material share is estimated from the reported gross margin.
+                  </span>
+                ) : null}
               </p>
             )
           ) : (
@@ -211,7 +269,11 @@ export default function CommodityLinkagePanel({
             </p>
           )}
 
-          <div className="cm-if-bars" role="img" aria-label={`Revenue split before and after: today operating profit ${inr(baseRow.profit)}, scenario ${inr(scenarioRow.profit)}`}>
+          <div
+            className="cm-if-bars"
+            role="img"
+            aria-label={`Revenue split before and after: today operating profit ${inr(baseRow.profit)}, scenario ${inr(scenarioRow.profit)}`}
+          >
             {[baseRow, scenarioRow].map((row) => (
               <div className="cm-if-row" key={row.label}>
                 <div className="cm-if-row-head">
@@ -267,25 +329,10 @@ export default function CommodityLinkagePanel({
       ) : (
         driver === 'cost' && story && (
           <p className="cm-assume">
-            The filed cost schedule does not isolate the raw-material bill for this company, so a numeric what-if is
-            not shown.
+            The filed cost schedule and reported gross margin do not isolate the raw-material bill for this company, so
+            a numeric what-if is not shown.
           </p>
         )
-      )}
-
-      {reaction.length >= 3 && (
-        <div className="cm-reaction">
-          <h4>Operating margin vs share price</h4>
-          <p className="cm-sub">
-            Reported operating margin and the share price at each fiscal year end. Read them together to see how the
-            stock behaved in past margin cycles.
-          </p>
-          <MarginReactionChart points={reaction} symbol={symbol} />
-          <p className="cm-hint">
-            Higher margin usually supports profit and the share price, but price also moves on growth, debt and overall
-            market mood. This is history, not a forecast.
-          </p>
-        </div>
       )}
 
       <div className="cm-compare">
