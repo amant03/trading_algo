@@ -794,7 +794,7 @@ export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
 
 let analysisInflight: Promise<boolean> | null = null;
 
-async function loadAnalysis(): Promise<boolean> {
+export async function loadAnalysis(): Promise<boolean> {
   if (analysisInflight) return analysisInflight;
   analysisInflight = loadAnalysisOnce().finally(() => {
     analysisInflight = null;
