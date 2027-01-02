@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { ApiError, AUTH_TOKEN_KEY, get as apiGet, post as apiPost, patch as apiPatch } from './api';
 import type { AuthResponse, AuthUser } from './types';
-import { setWatchlistProfile, syncWatchlist } from './ws';
+import { setPortfolioProfile, setWatchlistProfile, syncWatchlist } from './ws';
 import {
   LOCAL_TOKEN_PREFIX,
   LocalAuthError,
@@ -107,6 +107,15 @@ interface AuthState {
 
 const startToken = loadToken();
 
+/** Everything a person saves follows the active profile. */
+function activateProfile(
+  userId: number | null,
+  options: { seedFromGuest?: boolean } = {},
+): void {
+  setWatchlistProfile(userId, options);
+  setPortfolioProfile(userId, options);
+}
+
 export const useAuth = create<AuthState>((set, get) => ({
   token: startToken,
   user: userFromSession(startToken),
@@ -124,7 +133,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         persist(token);
         set({ token, user, ready: true, busy: false });
         // Carry an anonymous list into the first profile on this device.
-        setWatchlistProfile(record.id, { seedFromGuest: true });
+        activateProfile(record.id, { seedFromGuest: true });
         return true;
       } catch (e) {
         set({ busy: false, error: failureMessage(e) });
@@ -135,7 +144,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       const r = await apiPost<AuthResponse>(authPath('signup'), { email, password, displayName });
       persist(r.token);
       set({ token: r.token, user: r.user, ready: true, busy: false });
-      setWatchlistProfile(r.user.id, { seedFromGuest: true });
+      activateProfile(r.user.id, { seedFromGuest: true });
       void syncWatchlist({ pushLocal: true });
       return true;
     } catch (e) {
@@ -153,7 +162,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         const user = toAuthUser(record);
         persist(token);
         set({ token, user, ready: true, busy: false });
-        setWatchlistProfile(record.id);
+        activateProfile(record.id);
         return true;
       } catch (e) {
         set({ busy: false, error: failureMessage(e) });
@@ -164,7 +173,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       const r = await apiPost<AuthResponse>(authPath('login'), { email, password });
       persist(r.token);
       set({ token: r.token, user: r.user, ready: true, busy: false });
-      setWatchlistProfile(r.user.id);
+      activateProfile(r.user.id);
       void syncWatchlist();
       return true;
     } catch (e) {
@@ -178,14 +187,14 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (token && !isLocalToken(token)) apiPost(authPath('logout'), {}).catch(() => {});
     persist(null);
     set({ token: null, user: null, ready: true, error: null });
-    setWatchlistProfile(null);
+    activateProfile(null);
   },
 
   refresh: async () => {
     const { token } = get();
     if (!token) {
       // A cached user without a session token is a half-cleared store.
-      if (get().user) setWatchlistProfile(null);
+      if (get().user) activateProfile(null);
       set({ user: null, ready: true });
       return;
     }
@@ -195,7 +204,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         // device-local profile.
         persist(null);
         set({ token: null, user: null, ready: true });
-        setWatchlistProfile(null);
+        activateProfile(null);
         return;
       }
       // Device-local session: keep it only while the profile still exists.
@@ -204,12 +213,12 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (!record) {
         persist(null);
         set({ token: null, user: null, ready: true });
-        setWatchlistProfile(null);
+        activateProfile(null);
         return;
       }
       const fresh = toAuthUser(record);
       set({ user: fresh, ready: true });
-      setWatchlistProfile(fresh.id);
+      activateProfile(fresh.id);
       return;
     }
     try {
@@ -220,7 +229,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         // Token rejected by the backend — drop the dead session.
         persist(null);
         set({ token: null, user: null, ready: true });
-        setWatchlistProfile(null);
+        activateProfile(null);
       } else {
         // Network error / no backend (offline & snapshot modes) — keep the
         // cached session; anonymous browsing and local paper trading continue.
@@ -317,7 +326,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       const token = localToken(record.id);
       const user = toAuthUser(record);
       persist(token);
-      setWatchlistProfile(record.id);
+      activateProfile(record.id);
       set({ token, user, ready: true, busy: false });
       return true;
     } catch (e) {
@@ -340,7 +349,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     try {
       await deleteLocalAccount(user.id, password);
       persist(null);
-      setWatchlistProfile(null);
+      activateProfile(null);
       set({ token: null, user: null, ready: true, busy: false, error: null });
       return true;
     } catch (e) {

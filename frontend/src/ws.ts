@@ -4,6 +4,12 @@ import { sessionDailyPoints } from './lib/dailySeries';
 import { mergeAnalysisEntry, type MergeAnalysisOptions } from './lib/insightScore';
 import { filterRelevantNews } from './lib/newsRelevance';
 import { NSE_UNIVERSE } from './lib/nse';
+import {
+  loadPortfolio,
+  mergePortfolioHoldings,
+  savePortfolio,
+  type PortfolioHolding,
+} from './lib/portfolio';
 import type { Snapshot, Signal, NewsItem, NewsArticle, XNewsFile, Order, Trade, MarketOverview, Instrument, StockAnalysis, Sparkline, UniverseStock } from './types';
 
 export interface LiveCandle {
@@ -38,6 +44,7 @@ interface LiveState {
   sparklines: Record<string, Sparkline>;
   newsBySymbol: Record<string, NewsArticle[]>;
   watchlist: string[];
+  portfolio: PortfolioHolding[];
   setMode: (m: FeedMode) => void;
   setReady: (v: boolean) => void;
   touch: () => void;
@@ -49,6 +56,7 @@ interface LiveState {
   setNewsBySymbol: (rec: Record<string, NewsArticle[]>) => void;
   setWatchlist: (list: string[]) => void;
   toggleWatch: (sym: string) => boolean;
+  setPortfolio: (holdings: PortfolioHolding[]) => void;
   updateSnapshots: (items: Snapshot[]) => void;
   updateCandles: (items: LiveCandle[]) => void;
   addSignal: (s: Signal) => void;
@@ -186,6 +194,50 @@ export async function syncWatchlist(options: { pushLocal?: boolean } = {}): Prom
   }
 }
 
+// ---- per-profile persistent portfolio ----
+// Holdings follow the same device-local profile boundary as the watchlist.
+let activePortfolioUserId: number | null = readCachedUserId();
+
+/**
+ * Point future portfolio writes at a profile and load that profile's
+ * holdings. Signup can carry guest holdings into the new profile without
+ * overwriting entries the profile already has.
+ */
+export function setPortfolioProfile(
+  userId: number | null,
+  options: { seedFromGuest?: boolean } = {},
+): void {
+  const switched = activePortfolioUserId !== userId;
+  activePortfolioUserId = userId;
+  let holdings = loadPortfolio(userId);
+  if (options.seedFromGuest && userId != null) {
+    const guest = loadPortfolio(null);
+    if (guest.length) {
+      holdings = mergePortfolioHoldings(holdings, guest);
+      savePortfolio(userId, holdings);
+    }
+  }
+  const current = useLive.getState().portfolio;
+  const same =
+    current.length === holdings.length &&
+    current.every(
+      (item, index) =>
+        item.symbol === holdings[index]?.symbol &&
+        item.quantity === holdings[index]?.quantity &&
+        item.avgBuyPrice === holdings[index]?.avgBuyPrice &&
+        item.buyDate === holdings[index]?.buyDate &&
+        item.notes === holdings[index]?.notes &&
+        item.updatedAt === holdings[index]?.updatedAt,
+    );
+  if (switched || !same) useLive.getState().setPortfolio(holdings);
+}
+
+/** Persist the active profile's holdings and publish them to subscribers. */
+export function savePortfolioHoldings(holdings: PortfolioHolding[]): void {
+  savePortfolio(activePortfolioUserId, holdings);
+  useLive.getState().setPortfolio(holdings);
+}
+
 export const useLive = create<LiveState>((set, get) => ({
   mode: 'offline',
   ready: false,
@@ -204,6 +256,7 @@ export const useLive = create<LiveState>((set, get) => ({
   sparklines: {},
   newsBySymbol: {},
   watchlist: loadWatchlist(),
+  portfolio: loadPortfolio(activePortfolioUserId),
   setMode: (m) => set({ mode: m }),
   setReady: (v) => set({ ready: v }),
   touch: () => set({ lastEventAt: Date.now() }),
@@ -231,6 +284,7 @@ export const useLive = create<LiveState>((set, get) => ({
       return { newsBySymbol: { ...st.newsBySymbol, ...filtered } };
     }),
   setWatchlist: (list) => set({ watchlist: list }),
+  setPortfolio: (holdings) => set({ portfolio: holdings }),
   toggleWatch: (sym) => {
     const cur = get().watchlist;
     const had = cur.includes(sym);
@@ -586,7 +640,9 @@ function startRelay(): void {
       live.setSnapshotAt(data.ts);
       if (live.mode !== 'live') live.setMode('relay');
       const watched = useLive.getState().watchlist;
-      if (watched.length) void refreshSymbols(watched);
+      const held = useLive.getState().portfolio.map((item) => item.symbol);
+      const tracked = [...new Set([...watched, ...held])];
+      if (tracked.length) void refreshSymbols(tracked);
     } catch {
       const live = useLive.getState();
       if (live.mode === 'relay' && Object.keys(live.snapshots).length) live.setMode('snapshot');
@@ -665,7 +721,7 @@ async function loadJson<T>(urls: string[]): Promise<T | null> {
 
 let newsInflight: Promise<boolean> | null = null;
 
-async function loadNews(): Promise<boolean> {
+export async function loadNews(): Promise<boolean> {
   if (newsInflight) return newsInflight;
   newsInflight = loadNewsOnce().finally(() => {
     newsInflight = null;
@@ -794,7 +850,7 @@ export async function fetchRelayNews(symbol?: string): Promise<NewsArticle[]> {
 
 let analysisInflight: Promise<boolean> | null = null;
 
-async function loadAnalysis(): Promise<boolean> {
+export async function loadAnalysis(): Promise<boolean> {
   if (analysisInflight) return analysisInflight;
   analysisInflight = loadAnalysisOnce().finally(() => {
     analysisInflight = null;
@@ -868,6 +924,11 @@ export function ensureRouteData(pathname: string): void {
     return;
   }
   if (pathname === '/screener' || pathname === '/insights') {
+    void loadAnalysis();
+    void loadNews();
+    return;
+  }
+  if (pathname === '/portfolio') {
     void loadAnalysis();
     void loadNews();
     return;
@@ -1086,6 +1147,10 @@ export function connectLive() {
     // watchlist edits trigger on-demand fundamentals for the newly added symbol
     useLive.subscribe((st, prev) => {
       if (st.watchlist !== prev.watchlist) void ensureFundamentals(st.watchlist.slice(0, 12));
+      if (st.portfolio !== prev.portfolio) {
+        const symbols = st.portfolio.map((item) => item.symbol);
+        if (symbols.length) void ensureFundamentals(symbols.slice(0, 24));
+      }
     });
   }
   connectSocket();

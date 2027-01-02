@@ -92,6 +92,11 @@ const STATIC: Record<string, StaticPage> = {
     description:
       'Save NSE and BSE tickers and jump back to price, chart, peers, and news. The watchlist stays with your TradeAlgo account.',
   },
+  '/portfolio': {
+    title: 'Stock Portfolio Tracker — Value, P&L & Model Check | TradeAlgo',
+    description:
+      'Record the Indian stocks you already own with quantity and average buy price. See current value, profit or loss, sector allocation and a model check per holding.',
+  },
   '/kite-cli': {
     title: 'Kite CLI - Command Terminal | TradeAlgo',
     description:

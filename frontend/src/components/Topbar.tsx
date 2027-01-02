@@ -26,6 +26,7 @@ const SECONDARY: NavItem[] = [
   { to: '/compare', label: 'Compare' },
   { to: '/data-health', label: 'Data health' },
   { to: '/watchlist', label: 'Watchlist' },
+  { to: '/portfolio', label: 'Portfolio' },
 ];
 
 function itemActive(item: NavItem, pathname: string, search: string): boolean {
@@ -145,6 +146,9 @@ function ProfileMenu() {
               </Link>
               <Link to="/watchlist" role="menuitem" className="profile-menu-item" onClick={close}>
                 Watchlist
+              </Link>
+              <Link to="/portfolio" role="menuitem" className="profile-menu-item" onClick={close}>
+                Portfolio
               </Link>
               <Link to="/kite-cli" role="menuitem" className="profile-menu-item" onClick={close}>
                 Kite CLI
