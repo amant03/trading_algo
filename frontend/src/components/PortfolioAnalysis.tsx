@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { cls } from '../format';
+import Modal from './Modal';
 import type { PortfolioAction } from '../lib/portfolio';
 import type {
   PortfolioAnalysis,
@@ -228,17 +229,27 @@ function HoldingAnalysisItem({ item }: { item: PortfolioHoldingAnalysis }) {
   );
 }
 
-/** Detailed stock-by-stock explanation and alternatives. */
-export function PortfolioAnalysisDetails({ analysis }: { analysis: PortfolioAnalysis }) {
+/** Stock-by-stock details shown in a modal from the holdings table. */
+export function PortfolioAnalysisModal({
+  open,
+  onClose,
+  analysis,
+}: {
+  open: boolean;
+  onClose: () => void;
+  analysis: PortfolioAnalysis;
+}) {
   const holdings = [...analysis.holdings].sort(
     (a, b) => b.weightPct - a.weightPct || a.symbol.localeCompare(b.symbol),
   );
   return (
-    <section className="panel portfolio-stock-analysis" aria-labelledby="portfolio-stock-analysis-title">
-      <div className="portfolio-section-head">
-        <h2 id="portfolio-stock-analysis-title">Stock-by-stock analysis</h2>
-        <p>Model explanation, what to do and a better alternative for every holding</p>
-      </div>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Stock-by-stock analysis"
+      eyebrow="Model explanation, what to do and a better alternative for every holding"
+      className="portfolio-analysis-modal"
+    >
       <div className="portfolio-analysis-list">
         {holdings.map((item) => (
           <HoldingAnalysisItem key={item.symbol} item={item} />
@@ -248,6 +259,6 @@ export function PortfolioAnalysisDetails({ analysis }: { analysis: PortfolioAnal
         Model check and suggestions use the published technical, fundamental, credit, news, guidance and
         sector inputs. Educational analysis only, not investment advice.
       </p>
-    </section>
+    </Modal>
   );
 }

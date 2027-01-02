@@ -25305,3 +25305,47 @@ body .portfolio-analysis-alt-note {
   font-size: 12px;
   line-height: 1.55;
 }
+
+
+/* ---------- Portfolio: analysis button in holdings header + modal ---------- */
+body .portfolio-holdings-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+body .portfolio-analysis-btn {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+body .modal-panel.portfolio-analysis-modal {
+  width: min(1120px, calc(100vw - 28px));
+  max-height: min(90dvh, 920px);
+}
+
+body .portfolio-analysis-modal .modal-body {
+  padding-top: 12px;
+}
+
+body .portfolio-analysis-modal .portfolio-footnote {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 600px) {
+  body .portfolio-holdings-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+  body .modal-panel.portfolio-analysis-modal .modal-head {
+    padding: 14px 14px 12px;
+  }
+  body .portfolio-analysis-modal .modal-body {
+    padding: 10px 14px 16px;
+  }
+}
