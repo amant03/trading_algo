@@ -188,27 +188,24 @@ assert.deepEqual(resLegacy.updated, []);
 
 // A live Screener fill must not reintroduce the absurd tiny-base growth/margin
 // values that heal-analysis quarantined earlier in the nightly job.
-const outlierAnalysis = {
-  stocks: {
-    OUTLIER: {
-      symbol: 'OUTLIER',
-      metrics: { pe: 40, peg: 0, growth: 18631, earningsGrowth: 18631, revenueGrowth: 74 },
-    },
-    NEGBOOK: {
-      symbol: 'NEGBOOK',
-      metrics: { pe: null, pb: -1.85 },
-    },
-    CLEAN: {
-      symbol: 'CLEAN',
-      metrics: { pe: 20, peg: 0.8, growth: 25, earningsGrowth: 25, revenueGrowth: 18 },
-    },
+const outlierStocks = {
+  OUTLIER: {
+    symbol: 'OUTLIER',
+    metrics: { pe: 40, peg: 0, growth: 18631, earningsGrowth: 18631, revenueGrowth: 74 },
   },
-} as unknown as Parameters<typeof sanitizeAnalysisMetrics>[0];
-assert.equal(sanitizeAnalysisMetrics(outlierAnalysis), 2);
-const outlierMetrics = outlierAnalysis.stocks.OUTLIER.metrics as Record<string, number | null>;
-assert.equal(outlierMetrics.growth, 74);
-assert.equal(outlierMetrics.peg, 0.54);
-assert.equal(outlierAnalysis.stocks.NEGBOOK.metrics.pb, null);
-assert.equal(outlierAnalysis.stocks.CLEAN.metrics.peg, 0.8);
+  NEGBOOK: {
+    symbol: 'NEGBOOK',
+    metrics: { pe: null, pb: -1.85 },
+  },
+  CLEAN: {
+    symbol: 'CLEAN',
+    metrics: { pe: 20, peg: 0.8, growth: 25, earningsGrowth: 25, revenueGrowth: 18 },
+  },
+};
+assert.equal(sanitizeAnalysisMetrics({ stocks: outlierStocks }), 2);
+assert.equal(outlierStocks.OUTLIER.metrics.growth, 74);
+assert.equal(outlierStocks.OUTLIER.metrics.peg, 0.54);
+assert.equal(outlierStocks.NEGBOOK.metrics.pb, null);
+assert.equal(outlierStocks.CLEAN.metrics.peg, 0.8);
 
 console.log('fill-ratio-gaps: ok');

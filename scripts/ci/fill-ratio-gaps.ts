@@ -712,7 +712,10 @@ async function main(): Promise<void> {
   // so rebuild the model from the selected view just like audit-basis does;
   // otherwise the page ratios and model score disagree and the post-fill
   // basis audit blocks the nightly publish.
-  const healed = healAnalysis(analysis, artifact);
+  const healed = healAnalysis(
+    analysis as unknown as Parameters<typeof healAnalysis>[0],
+    artifact as unknown as Parameters<typeof healAnalysis>[1],
+  );
   if (allUpdated.length || sanitized || healed.changed.length) {
     if (allUpdated.length) analysis.ratioGapsFilledAt = new Date().toISOString();
     const tmp = `${ANALYSIS_FILE}.tmp`;
