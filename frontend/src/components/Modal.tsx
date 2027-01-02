@@ -12,65 +12,31 @@ interface Props {
   className?: string;
 }
 
-const FOCUSABLE = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(',');
-
-function focusableWithin(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => !el.hasAttribute('hidden') && el.getClientRects().length > 0,
-  );
-}
-
-/** Accessible modal dialog: traps Tab, closes on Escape, restores opener focus. */
+/**
+ * Native modal dialog (`showModal()`): browser-enforced top layer, inert page
+ * background, native Tab containment and Escape via the `cancel` event.
+ * Depends only on `open` so inline `onClose` lambdas never reset focus mid-use.
+ */
 export default function Modal({ open, onClose, title, eyebrow, children, footer, className }: Props) {
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // Depends only on `open`: inline onClose lambdas from parents must not re-run
-  // focus setup and steal focus while someone is working inside the dialog.
   useEffect(() => {
     if (!open) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || !panel.current) return;
-      const items = focusableWithin(panel.current);
-      if (!items.length) {
-        event.preventDefault();
-        panel.current.focus({ preventScroll: true });
-        return;
-      }
-      const active = document.activeElement as HTMLElement | null;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && (active === first || active === panel.current || !panel.current.contains(active))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (active === last || !panel.current.contains(active))) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    document.addEventListener('keydown', onKey, true);
-    panel.current?.focus({ preventScroll: true });
+    if (!dialog.open) dialog.showModal();
+    titleRef.current?.focus({ preventScroll: true });
+
     return () => {
+      if (dialog.open) dialog.close();
       document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', onKey, true);
       if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
     };
   }, [open]);
@@ -78,33 +44,40 @@ export default function Modal({ open, onClose, title, eyebrow, children, footer,
   if (!open) return null;
 
   return createPortal(
-    <div
-      className="modal-backdrop"
+    <dialog
+      ref={dialogRef}
+      className={`modal-panel${className ? ` ${className}` : ''}`}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onCloseRef.current();
+      }}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCloseRef.current();
+        const dialog = dialogRef.current;
+        if (!dialog || event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inBox =
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom;
+        if (!inBox) onCloseRef.current();
       }}
     >
-      <div
-        className={`modal-panel${className ? ` ${className}` : ''}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        ref={panel}
-      >
-        <header className="modal-head">
-          <div className="modal-head-copy">
-            <h2 id={titleId}>{title}</h2>
-            {eyebrow && <p className="modal-context">{eyebrow}</p>}
-          </div>
-          <button type="button" className="modal-close" onClick={() => onCloseRef.current()} aria-label="Close dialog">
-            <span aria-hidden="true">×</span>
-          </button>
-        </header>
-        <div className="modal-body">{children}</div>
-        {footer && <footer className="modal-foot">{footer}</footer>}
-      </div>
-    </div>,
+      <header className="modal-head">
+        <div className="modal-head-copy">
+          <h2 id={titleId} ref={titleRef} tabIndex={-1}>
+            {title}
+          </h2>
+          {eyebrow && <p className="modal-context">{eyebrow}</p>}
+        </div>
+        <button type="button" className="modal-close" onClick={() => onCloseRef.current()} aria-label="Close dialog">
+          <span aria-hidden="true">×</span>
+        </button>
+      </header>
+      <div className="modal-body">{children}</div>
+      {footer && <footer className="modal-foot">{footer}</footer>}
+    </dialog>,
     document.body,
   );
 }

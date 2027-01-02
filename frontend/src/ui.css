@@ -11807,12 +11807,34 @@ body .modal-backdrop {
   animation: none;
 }
 
-body .modal-panel {
+body dialog.modal-panel {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: calc(100vw - 24px);
+  max-height: min(88dvh, 880px);
+  padding: 0;
   border: 1px solid var(--line2);
   border-radius: var(--radius);
   background: var(--panel);
+  color: var(--text);
   box-shadow: 0 20px 56px rgba(20, 24, 31, 0.2);
   animation: none;
+}
+
+body dialog.modal-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+body dialog.modal-panel::backdrop {
+  background: rgba(20, 24, 31, 0.28);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body dialog.modal-panel .modal-head h2:focus {
+  outline: none;
 }
 
 body .modal-head {

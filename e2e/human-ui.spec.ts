@@ -103,7 +103,7 @@ test('More and Account menus support Arrow keys, wrap, Home/End and Escape focus
   await more.focus();
   await page.keyboard.press('ArrowDown');
   await expect(more).toHaveAttribute('aria-expanded', 'true');
-  expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('menuitem');
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.nav-more-menu')))).toBe(true);
 
   const firstLabel = await page.evaluate(() => document.activeElement?.textContent?.trim());
   await page.keyboard.press('End');
@@ -169,7 +169,7 @@ test('dialogs trap Tab, close on Escape and restore focus to the opener', async 
   await settle(page, '/screener');
   const more = page.getByRole('button', { name: /^More/ });
   await more.click();
-  await page.getByRole('menuitem', { name: 'Buy-zone ideas' }).click();
+  await page.locator('.nav-more-menu').getByRole('button', { name: 'Buy-zone ideas' }).click();
 
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible({ timeout: 20_000 });
@@ -178,7 +178,7 @@ test('dialogs trap Tab, close on Escape and restore focus to the opener', async 
   for (let i = 0; i < 14; i++) {
     await page.keyboard.press(i % 4 === 3 ? 'Shift+Tab' : 'Tab');
     const inside = await page.evaluate(() => {
-      const d = document.querySelector('[role="dialog"]');
+      const d = document.querySelector('dialog[open], [role="dialog"]');
       return Boolean(d && d.contains(document.activeElement));
     });
     expect(inside, `focus stays inside dialog on Tab step ${i + 1}`).toBe(true);

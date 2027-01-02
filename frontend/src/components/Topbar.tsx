@@ -201,6 +201,12 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const focusables = () =>
+    menuRef.current
+      ? Array.from(menuRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')).filter(
+          (el) => el.getClientRects().length > 0,
+        )
+      : [];
   const menuId = useId();
   const active = SECONDARY.some((item) => itemActive(item, location.pathname, location.search));
 
@@ -227,7 +233,7 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
     place();
     setOpen(true);
     if (focus) {
-      const items = menuItems(menu);
+      const items = focusables();
       items[focus === 'first' ? 0 : items.length - 1]?.focus();
     }
   };
@@ -281,7 +287,7 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
       closeMenu(true);
       return;
     }
-    const items = menuItems(menuRef.current);
+    const items = focusables();
     const current = items.indexOf(document.activeElement as HTMLElement);
     const next = rovingIndex(event.key, current, items.length);
     if (next !== null) {
@@ -296,7 +302,6 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
         ref={triggerRef}
         type="button"
         className={cls('nav-link', (active || open) && 'active')}
-        aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => (open ? closeMenu(false) : openMenu())}
@@ -316,7 +321,7 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
         ref={menuRef}
         id={menuId}
         className="nav-more-menu"
-        role="menu"
+        role="group"
         aria-label="More tools"
         onKeyDown={onMenuKey}
       >
@@ -326,7 +331,6 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
             <Link
               key={`${item.to}${item.search ?? ''}`}
               to={`${item.to}${item.search ?? ''}`}
-              role="menuitem"
               className={cls('nav-more-item', isActive && 'active')}
               aria-current={isActive ? 'page' : undefined}
               onClick={() => closeMenu(false)}
@@ -337,7 +341,6 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
         })}
         <button
           type="button"
-          role="menuitem"
           className="nav-more-item"
           onClick={() => {
             closeMenu(false);
