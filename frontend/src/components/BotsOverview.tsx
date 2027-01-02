@@ -4,6 +4,7 @@ import { rollupBook } from '../lib/paperBook';
 import { intradayDay } from '../lib/paperHorizons';
 import { withKiteCliBot } from '../lib/kiteCliBot';
 import { formatIstDateTime } from '../lib/agentLeagueDay';
+import { formatCount, formatWinLoss, joinMeta } from '../lib/paperFormat';
 import Modal from './Modal';
 
 /**
@@ -194,20 +195,21 @@ function pairTrips(daysAsc: BotDay[], agentId: string): TripRow[] {
 }
 
 function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return <span className="muted" style={{ fontSize: 11 }}>not enough sessions</span>;
+  if (values.length < 2) return <span className="muted bo-no-spark">—</span>;
   let s = 0;
   const vals = values.map((v) => (s += v));
-  const w = 220;
-  const h = 40;
+  const w = 96;
+  const h = 28;
   const min = Math.min(...vals, 0);
   const max = Math.max(...vals, 0);
   const span = Math.max(max - min, 1e-9);
   const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * w).toFixed(1)},${(h - 4 - ((v - min) / span) * (h - 8)).toFixed(1)}`).join(' ');
   const zeroY = (h - 4 - ((0 - min) / span) * (h - 8)).toFixed(1);
+  const stroke = vals[vals.length - 1] >= 0 ? 'var(--up)' : 'var(--down)';
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ width: '100%', height: 40 }} aria-hidden="true">
-      <line x1="0" x2={w} y1={zeroY} y2={zeroY} stroke="rgba(148,163,184,0.35)" strokeWidth="1" strokeDasharray="3 3" />
-      <polyline points={pts} fill="none" stroke="#7aa2f7" strokeWidth="2" />
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="bo-spark" aria-hidden="true">
+      <line x1="0" x2={w} y1={zeroY} y2={zeroY} stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <polyline points={pts} fill="none" stroke={stroke} strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -340,7 +342,7 @@ export default function BotsOverview() {
             (feedStale ? ' The pattern feed it reads is stale (see banner above).' : '');
         } else {
           idleReason =
-            'No qualifying setup: signal, trend, volume, RSI and market-regime gates must all pass on the same 5-minute bar — none did in this window. Silence here is selectivity, not a crash.';
+            'No qualifying setup: signal, trend, volume, RSI and market-regime gates must all pass on the same 5-minute bar, and none did in this window.';
         }
         if (meta.family === 'pattern' && feedStale && !idleReason.includes('stale')) {
           idleReason += ' Pattern feed is stale — the nightly scan is not reaching the bots.';
@@ -381,7 +383,7 @@ export default function BotsOverview() {
             : mistake
               ? `Costly mistake logged: ${mistake.symbol} ${mistake.exitClass} ${inr(mistake.pnl)} on ${prettyDate(mistake.date)} — ${mistake.note}`
               : benchLesson
-                ? benchLesson.text
+                ? benchLesson.text.replace(/^Agent\s+\d+\s+/, '')
                 : brain && brain.status === 'benched'
                   ? brain.reason
                   : null,
@@ -410,15 +412,15 @@ export default function BotsOverview() {
       ...[...allSells].sort((a, b) => b.pnl - a.pnl).slice(0, 3).map(
         (t) => `Best trade: ${t.symbol} by ${t.agent} — ${inr(t.pnl)} (${t.retPct != null ? `${t.retPct >= 0 ? '+' : ''}${t.retPct}%` : '—'}) on ${prettyDate(t.date)}, exit ${t.exitClass}.`,
       ),
-      ...exitLines.filter((e) => e.sum > 0).slice(0, 2).map((e) => `Profit source: ${e.n} ${e.k} exit(s) made ${inr(e.sum)} in total — keep doing that.`),
+      ...exitLines.filter((e) => e.sum > 0).slice(0, 2).map((e) => `Profit source: ${e.n} ${e.k} exits made ${inr(e.sum)} in total.`),
     ];
     const failureLines = [
       ...[...allSells].sort((a, b) => a.pnl - b.pnl).slice(0, 3).map(
         (t) => `Worst trade: ${t.symbol} by ${t.agent} — ${inr(t.pnl)} (${t.retPct != null ? `${t.retPct >= 0 ? '+' : ''}${t.retPct}%` : '—'}) on ${prettyDate(t.date)}, exit ${t.exitClass}.`,
       ),
-      ...exitLines.filter((e) => e.sum < 0).slice(0, 2).map((e) => `Leak: ${e.n} ${e.k} exit(s) lost ${inr(e.sum)} — the pattern behind most of the damage.`),
-      ...bots.filter((b) => b.brainState === 'benched' || b.brainState === 'cut').map((b) => `${b.meta.name} is ${b.brainState} by the brain — it must earn parole with clean paper trades.`),
-      ...bots.filter((b) => b.trips === 0).map((b) => `${b.meta.name} never traded in this window — see its card for the exact gate that stayed shut.`),
+      ...exitLines.filter((e) => e.sum < 0).slice(0, 2).map((e) => `Loss source: ${e.n} ${e.k} exits lost ${inr(e.sum)} in total.`),
+      ...bots.filter((b) => b.brainState === 'benched' || b.brainState === 'cut').map((b) => `${b.meta.name} is ${b.brainState} by the learning model and must earn trust back with clean paper trades.`),
+      ...bots.filter((b) => b.trips === 0).map((b) => `${b.meta.name} did not trade in this window — see the reason above.`),
     ];
 
     return { slice, chrono, book, sessions, capital, bots, profitLines, failureLines, feedAt, feedAgeDays, feedStale, latestDate };
@@ -440,176 +442,217 @@ export default function BotsOverview() {
   const leaguePnl = view.book.totalPnl;
   const leaguePct = view.capital > 0 && view.sessions > 0 ? (leaguePnl / (view.capital * view.sessions * view.bots.length)) * 100 : 0;
   const activeBots = view.bots.filter((b) => b.trips > 0).length;
+  const totalTrips = view.bots.reduce((s, b) => s + b.trips, 0);
+  const idleBots = view.bots.filter((b) => b.trips === 0 && b.idleReason);
+  const windowDates = joinMeta([
+    'Intraday league',
+    `${prettyDate(view.slice[view.slice.length - 1]?.date ?? '')} – ${prettyDate(view.slice[0]?.date ?? '')}`,
+    formatCount(view.sessions, 'session'),
+  ]);
 
   return (
-    <div>
-      <div className="panel reveal" style={{ marginBottom: 12, padding: '14px 18px' }}>
-        <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 340px', minWidth: 260 }}>
-            <div className="panel-title" style={{ marginBottom: 6 }}>
-              <h3>All bots — {rangeLabel}</h3>
-              <span className="hint">
-                {prettyDate(view.slice[view.slice.length - 1]?.date ?? '')} – {prettyDate(view.slice[0]?.date ?? '')} · {view.sessions} of {data?.days.length ?? 0} stored sessions
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap', marginBottom: 8 }}>
-              <div>
-                <div className="muted" style={{ fontSize: 11, letterSpacing: '0.08em' }}>LEAGUE P&amp;L · {range === 'all' ? 'ALL' : `${range}D`}</div>
-                <div className={cls(leaguePnl)} style={{ fontSize: 24, fontWeight: 800 }}>
-                  {leaguePnl >= 0 ? '+' : ''}{inr(leaguePnl)} <small style={{ fontSize: 13, fontWeight: 600 }}>({signedPct(leaguePct)} per day)</small>
-                </div>
-              </div>
-              <div>
-                <div className="muted" style={{ fontSize: 11, letterSpacing: '0.08em' }}>TRADING</div>
-                <div style={{ fontSize: 24, fontWeight: 800 }}>{activeBots}<small style={{ fontSize: 13, fontWeight: 600 }}> / {view.bots.length} bots</small></div>
-              </div>
-              <div>
-                <div className="muted" style={{ fontSize: 11, letterSpacing: '0.08em' }}>ROUND TRIPS</div>
-                <div style={{ fontSize: 24, fontWeight: 800 }}>{view.bots.reduce((s, b) => s + b.trips, 0)}</div>
-              </div>
-            </div>
-            <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
-              Every bot, side by side — intraday book only. “Idle” always carries its reason — benched by risk mode, no qualifying setup, or (for pattern bots) the feed/gate funnel.
-              Click any bot for every intraday trade it took. History grows by one session per market day; All days shows everything stored, from the first published session. Long-term swing/trend books live in the Long term tab.
-            </div>
+    <div className="pt-page bo-page">
+      <section className="pt-summary">
+        <div className="pt-summary-main">
+          <div className="pt-summary-date">{windowDates}</div>
+          <div className={`pt-summary-pnl ${cls(leaguePnl)}`}>
+            {leaguePnl >= 0 ? '+' : ''}{inr(leaguePnl)}
+            <small>{signedPct(leaguePct)} per day</small>
           </div>
-          <div aria-label="Range in sessions" style={{ display: 'flex', gap: 8 }}>
-            {(
-              [
-                { value: 7, label: 'Last 7 days' },
-                { value: 15, label: 'Last 15 days' },
-                { value: 'all', label: 'All days' },
-              ] as const
-            ).map((r) => (
-              <button
-                key={String(r.value)}
-                type="button"
-                className="btn slim"
-                aria-selected={range === r.value}
-                onClick={() => setRange(r.value)}
-                style={range === r.value ? { outline: '2px solid var(--accent)', outlineOffset: -1 } : undefined}
-              >
-                {r.label}
-              </button>
-            ))}
+          <p className="pt-summary-sub">
+            {joinMeta([
+              `${activeBots} of ${view.bots.length} bots traded`,
+              formatCount(totalTrips, 'round trip'),
+              `₹${view.capital.toLocaleString('en-IN')} per bot per session`,
+            ])}
+          </p>
+          <p className="bo-desc">
+            Each bot’s intraday result side by side over {rangeLabel}. Open a bot to inspect every round trip.
+          </p>
+        </div>
+        <div className="pt-summary-side bo-summary-side">
+          <div className="pt-filter-group">
+            <span className="pt-filter-label" id="bo-window-label">Window</span>
+            <div className="pt-choice" role="group" aria-labelledby="bo-window-label">
+              {(
+                [
+                  { value: 7, label: '7 days' },
+                  { value: 15, label: '15 days' },
+                  { value: 'all', label: 'All dates' },
+                ] as const
+              ).map((r) => (
+                <button
+                  key={String(r.value)}
+                  type="button"
+                  aria-pressed={range === r.value}
+                  onClick={() => setRange(r.value)}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        {view.feedStale && (
-          <div className="muted" style={{ fontSize: 12.5, marginTop: 10, color: 'var(--down)' }}>
-            Pattern feed generated {view.feedAt ? prettyDate(view.feedAt.slice(0, 10)) : '—'} ({view.feedAgeDays} days before the latest session) — the three pattern bots are reading stale triggers until the nightly scan lands.
+      </section>
+
+      {view.feedStale && (
+        <p className="bo-caution">
+          Pattern feed generated {view.feedAt ? prettyDate(view.feedAt.slice(0, 10)) : '—'} ({view.feedAgeDays} days before the latest session). Pattern bots are reading stale triggers until the nightly scan lands.
+        </p>
+      )}
+
+      <section className="pt-bots">
+        <div className="pt-bots-head">
+          <div>
+            <h2>Bot comparison · {rangeLabel}</h2>
+            <p className="hint">Ranked by intraday P&amp;L over {rangeLabel}. Select a bot to inspect its trades.</p>
           </div>
-        )}
-      </div>
+        </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
-        {view.bots.map((b) => {
-          const pct = view.capital > 0 && view.sessions > 0 ? (b.pnl / (view.capital * view.sessions)) * 100 : 0;
-          return (
-            <div key={b.meta.id} className="panel reveal" style={{ padding: '14px 16px', minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-                <div style={{ fontWeight: 800, fontSize: 15 }}>
-                  #{b.meta.num} {b.meta.name}
-                </div>
-                <span
-                  className="muted"
-                  style={{
-                    fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em', padding: '2px 7px', borderRadius: 4,
-                    color: b.trips > 0 ? 'var(--up)' : '#94a3b8',
-                    background: b.trips > 0 ? 'color-mix(in srgb, var(--up) 12%, transparent)' : 'rgba(148,163,184,0.12)',
-                  }}
-                >
-                  {b.trips > 0 ? 'TRADING' : 'IDLE'}
-                </span>
-              </div>
-              <div className="muted" style={{ fontSize: 11.5, margin: '2px 0 8px' }}>
-                {STRAT_LABELS.get(b.meta.strategy) ?? b.meta.strategy}
-                {b.brainState ? ` · brain ${b.brainState}` : ''}
-                {b.brainWeight != null ? ` · trust ${b.brainWeight.toFixed(2)}×` : ''}
-              </div>
+        <div className="pt-table-wrap">
+          <table className="pt-ledger-table bo-ledger-table">
+            <thead>
+              <tr>
+                <th className="pt-col-rank" scope="col">#</th>
+                <th scope="col">Bot</th>
+                <th className="pt-num" scope="col">P&amp;L</th>
+                <th className="pt-num" scope="col">Win rate</th>
+                <th scope="col">Best and worst trade</th>
+                <th className="pt-col-path" scope="col">Path</th>
+                <th className="pt-col-action" scope="col"><span className="sr-only">Trades</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.bots.map((b, i) => {
+                const pct = view.capital > 0 && view.sessions > 0 ? (b.pnl / (view.capital * view.sessions)) * 100 : 0;
+                return (
+                  <tr key={b.meta.id} className={`pt-bot-tr${b.trips === 0 ? ' idle' : ''}`}>
+                    <td className="pt-bot-rank">{i + 1}</td>
+                    <td className="pt-bot-id">
+                      <div className="pt-bot-name">{b.meta.name}</div>
+                      <div className="pt-bot-meta">
+                        {joinMeta([
+                          STRAT_LABELS.get(b.meta.strategy) ?? b.meta.strategy,
+                          b.trips === 0 ? 'No trades in window' : null,
+                        ])}
+                      </div>
+                    </td>
+                    <td className="pt-num">
+                      <b className={cls(b.pnl)}>{b.pnl >= 0 ? '+' : ''}{inr(b.pnl)}</b>
+                      <span className="pt-sub">{signedPct(pct)}</span>
+                    </td>
+                    <td className="pt-num">
+                      <b>{b.winRate != null ? `${b.winRate}%` : '—'}</b>
+                      <span className="pt-sub">{joinMeta([formatCount(b.trips, 'trade'), `${b.daysTraded}/${view.sessions} days`])}</span>
+                    </td>
+                    <td className="bo-extremes">
+                      {b.bestTrip ? (
+                        <div>
+                          <span className={`mono ${cls(b.bestTrip.pnl)}`}>{b.bestTrip.pnl >= 0 ? '+' : ''}{inr(b.bestTrip.pnl)}</span>{' '}
+                          <span className="muted">{b.bestTrip.symbol}</span>
+                        </div>
+                      ) : <span className="muted">—</span>}
+                      {b.trips > 1 && b.worstTrip && (
+                        <div>
+                          <span className={`mono ${cls(b.worstTrip.pnl)}`}>{b.worstTrip.pnl >= 0 ? '+' : ''}{inr(b.worstTrip.pnl)}</span>{' '}
+                          <span className="muted">{b.worstTrip.symbol}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="pt-bot-trend pt-col-path">
+                      <Spark values={b.spark} />
+                    </td>
+                    <td className="pt-col-action">
+                      <button
+                        type="button"
+                        className="pt-row-link"
+                        aria-label={`See trades for ${b.meta.name}`}
+                        onClick={() => setSelected(b.meta.id)}
+                      >
+                        See trades
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-              <div className={cls(b.pnl)} style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.1 }}>
-                {b.pnl >= 0 ? '+' : ''}{inr(b.pnl)} <small style={{ fontSize: 12, fontWeight: 600 }}>({signedPct(pct)})</small>
-              </div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                {b.trips} trip{b.trips === 1 ? '' : 's'} · {b.wins}W / {b.losses}L{b.winRate != null ? ` · ${b.winRate}% win` : ''} · traded {b.daysTraded}/{view.sessions} days
-              </div>
-
-              <div style={{ margin: '8px 0 4px' }}>
-                <Spark values={b.spark} />
-              </div>
-
-              <div className="muted" style={{ fontSize: 12, lineHeight: 1.55 }}>
-                {b.bestTrip && <div>Best trade: <b className="up">{inr(b.bestTrip.pnl)}</b> {b.bestTrip.symbol} · {prettyDate(b.bestTrip.date)}</div>}
-                {b.worstTrip && <div>Worst trade: <b className="down">{inr(b.worstTrip.pnl)}</b> {b.worstTrip.symbol} · {prettyDate(b.worstTrip.date)}</div>}
-                {b.stopLossN > 0 && <div>Stops: {b.stopLossN} · {inr(b.stopLossPnl)} total</div>}
-              </div>
-
-              {b.idleReason && (
-                <div style={{ fontSize: 12, lineHeight: 1.55, marginTop: 8, padding: '8px 10px', borderRadius: 6, background: 'rgba(148,163,184,0.10)' }}>
-                  <b>Why idle:</b> {b.idleReason}
-                </div>
-              )}
-              {b.learntWin && <div style={{ fontSize: 12, lineHeight: 1.55, marginTop: 8 }}><span className="up"><b>Learnt (win):</b></span> {b.learntWin}</div>}
-              {b.learntLoss && <div style={{ fontSize: 12, lineHeight: 1.55, marginTop: 6 }}><span className="down"><b>Learnt (loss):</b></span> {b.learntLoss}</div>}
-              {!b.idleReason && !b.learntLoss && b.trips === 0 && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>No learnings yet — nothing traded, nothing to learn from.</div>}
-
-              <button type="button" className="btn slim" style={{ marginTop: 10, width: '100%', fontSize: 12 }} onClick={() => setSelected(b.meta.id)}>
-                View all trades · {b.trips}
-              </button>
+      {idleBots.length > 0 && (
+        <section className="pt-bots bo-subsection">
+          <div className="pt-bots-head">
+            <div>
+              <h2>Why idle bots stayed out</h2>
+              <p className="hint">Bots that took no intraday trades over {rangeLabel}.</p>
             </div>
-          );
-        })}
-      </div>
+          </div>
+          <div className="bo-reason-list">
+            {idleBots.map((b) => (
+              <div className="bo-reason-row" key={b.meta.id}>
+                <b>{b.meta.name}</b>
+                <p>{b.idleReason}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12, marginTop: 12 }}>
-        <div className="panel reveal" style={{ padding: '14px 18px' }}>
-          <div className="panel-title"><h3>What made money — profit learnings</h3></div>
+      <div className="bo-learn-grid">
+        <section className="bo-learn-col">
+          <h2>What made money</h2>
           {view.profitLines.length ? (
-            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6 }}>
+            <ul className="bo-learn-list">
               {view.profitLines.map((l, i) => <li key={i}>{l}</li>)}
             </ul>
           ) : (
-            <div className="empty">No winning trades in this window yet — nothing to learn from the profit side.</div>
+            <p className="hint">No winning trades in this window yet.</p>
           )}
-        </div>
-        <div className="panel reveal" style={{ padding: '14px 18px' }}>
-          <div className="panel-title"><h3>What lost money — failure learnings</h3></div>
+        </section>
+        <section className="bo-learn-col">
+          <h2>What lost money</h2>
           {view.failureLines.length ? (
-            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6 }}>
+            <ul className="bo-learn-list">
               {view.failureLines.map((l, i) => <li key={i}>{l}</li>)}
             </ul>
           ) : (
-            <div className="empty">No losing trades in this window — clean sheet.</div>
+            <p className="hint">No losing trades in this window.</p>
           )}
-        </div>
+        </section>
       </div>
 
       {!!data?.brain.lessons?.length && (
-        <div className="panel reveal" style={{ marginTop: 12, padding: '14px 18px' }}>
-          <div className="panel-title"><h3>Brain verdict</h3></div>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6 }}>
+        <section className="bo-learn-col bo-brain-notes">
+          <h2>Brain notes</h2>
+          <ul className="bo-learn-list">
             {data.brain.lessons.map((l, i) => <li key={i}>{l}</li>)}
           </ul>
-        </div>
+        </section>
       )}
 
-      <div className="muted" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.65 }}>
+      <p className="muted bo-foot">
         Simulated fills: 0.05% slippage per side; brokerage, STT, stamp duty, impact and circuit limits are not modelled.
         P&amp;L % is per-session capital (₹{view.capital.toLocaleString('en-IN')} fresh each day), averaged over the window.
-        Generated {data ? `${formatIstDateTime(data.ts)} IST` : '-'}.
-      </div>
+        Generated {data ? `${formatIstDateTime(data.ts)} IST` : '—'}.
+      </p>
 
       <Modal
         open={selectedBot != null}
         onClose={() => setSelected(null)}
-        eyebrow={`Agent ${selectedBot?.meta.num ?? ''} · ${selectedBot ? (STRAT_LABELS.get(selectedBot.meta.strategy) ?? selectedBot.meta.strategy) : ''} · ${rangeLabel}`}
-        title={selectedBot ? `${selectedBot.meta.name} — every trade` : 'Bot trades'}
+        eyebrow={selectedBot ? joinMeta([STRAT_LABELS.get(selectedBot.meta.strategy) ?? selectedBot.meta.strategy, rangeLabel]) : undefined}
+        title={selectedBot ? selectedBot.meta.name : 'Bot trades'}
         className="pt-modal"
         footer={
           <div className="pt-modal-foot">
             <span className="muted">
-              {selectedBot ? `${selectedBot.trips} round trips · ${selectedBot.wins}W / ${selectedBot.losses}L · ` : ''}
-              {selectedBot && <b className={cls(selectedBot.pnl)}>{selectedBot.pnl >= 0 ? '+' : ''}{inr(selectedBot.pnl)}</b>}
+              {selectedBot && (
+                <>
+                  {joinMeta([formatCount(selectedBot.trips, 'round trip'), formatWinLoss(selectedBot.wins, selectedBot.losses)])}
+                  {' · P&L '}
+                  <b className={cls(selectedBot.pnl)}>{selectedBot.pnl >= 0 ? '+' : ''}{inr(selectedBot.pnl)}</b>
+                </>
+              )}
             </span>
             <span className="muted pt-modal-hint">Newest first · simulated fills, 0.05% slippage per side</span>
           </div>
@@ -619,18 +662,16 @@ export default function BotsOverview() {
           <>
             <p className="pt-modal-lede">{selectedBot.meta.logic}</p>
             {selectedBot.idleReason && (
-              <div className="pt-rule-row" style={{ marginBottom: 10 }}>
-                <span className="agent-rule stop">Idle: {selectedBot.idleReason}</span>
-              </div>
+              <p className="pt-modal-idle">{selectedBot.idleReason}</p>
             )}
-            <div className="pt-rule-row" style={{ marginBottom: 10 }}>
+            <ul className="pt-rule-list">
               {selectedBot.meta.rules.map((r) => (
-                <span className="agent-rule" key={r}>{r}</span>
+                <li key={r}>{r}</li>
               ))}
-            </div>
+            </ul>
             {modalTrips.length ? (
-              <div style={{ overflowX: 'auto' }}>
-                <div className="table paper-ledger" style={{ minWidth: 860 }}>
+              <div className="pt-trade-scroll">
+                <div className="table paper-ledger bo-trips-table">
                   <div className="tr head">
                     <span>Date</span><span>Symbol</span><span>Entry</span><span>Exit</span>
                     <span>Qty</span><span>P&amp;L</span><span>Exit</span><span>Why</span>
@@ -638,15 +679,15 @@ export default function BotsOverview() {
                   {modalTrips.map((t, i) => (
                     <div className="tr" key={i}>
                       <span className="mono muted">{prettyDate(t.date)}</span>
-                      <span className="mono" style={{ fontWeight: 700 }}>{t.symbol}</span>
+                      <span className="mono" style={{ fontWeight: 600 }}>{t.symbol}</span>
                       <span className="mono muted">{t.entryTime} · {inr(t.entryPrice, 2)}</span>
                       <span className="mono muted">{t.exitTime} · {inr(t.exitPrice, 2)}</span>
                       <span className="mono">{t.qty}</span>
-                      <span className={cls(t.pnl)} style={{ fontWeight: 700 }}>
+                      <span className={cls(t.pnl)} style={{ fontWeight: 600 }}>
                         {inr(t.pnl)}{t.retPct != null ? ` (${t.retPct >= 0 ? '+' : ''}${t.retPct}%)` : ''}
                       </span>
                       <span>{t.exitClass}</span>
-                      <span style={{ fontSize: 12, lineHeight: 1.5, whiteSpace: 'normal', textAlign: 'left' }}>{t.reason}</span>
+                      <span className="bo-trips-why">{t.reason}</span>
                     </div>
                   ))}
                 </div>
@@ -657,8 +698,8 @@ export default function BotsOverview() {
                 {selectedBot.idleReason ? ` ${selectedBot.idleReason}` : ''}
               </div>
             )}
-            {selectedBot.learntWin && <p style={{ fontSize: 13, lineHeight: 1.6 }}><b className="up">Learnt (win):</b> {selectedBot.learntWin}</p>}
-            {selectedBot.learntLoss && <p style={{ fontSize: 13, lineHeight: 1.6 }}><b className="down">Learnt (loss):</b> {selectedBot.learntLoss}</p>}
+            {selectedBot.learntWin && <p className="bo-modal-note">{selectedBot.learntWin}</p>}
+            {selectedBot.learntLoss && <p className="bo-modal-note">{selectedBot.learntLoss}</p>}
           </>
         )}
       </Modal>
