@@ -3,6 +3,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import StockLink from '../components/StockLink';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import {
+  loadSectorFundamentals,
+  type SectorFundamentalsArtifact,
+} from '../lib/sectorFundamentals';
+import SectorCombinedView from '../components/SectorCombinedView';
+import SectorFundamentalView from '../components/SectorFundamentalView';
+import {
   REGIMES,
   cleanSectorName,
   countByRegime,
@@ -425,10 +431,8 @@ function EdgePanel({ data }: { data: SectorAnalysis }) {
   );
 }
 
-export default function Sectors() {
+function TechnicalDesk({ data }: { data: SectorAnalysis }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [data, setData] = useState<SectorAnalysis | null>(null);
-  const [loading, setLoading] = useState(true);
   const [regime, setRegime] = useState<RegimeFilter>('all');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SectorSortKey>('score');
@@ -442,19 +446,7 @@ export default function Sectors() {
     setSearchParams(params, { replace: true });
   };
 
-  useEffect(() => {
-    let alive = true;
-    void loadSectorAnalysis().then((d) => {
-      if (!alive) return;
-      setData(d);
-      setLoading(false);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const allSectors = data?.sectors ?? [];
+  const allSectors = data.sectors ?? [];
   const counts = useMemo(() => countByRegime(allSectors), [allSectors]);
   const rows = useMemo(
     () => filterAndSortSectors(allSectors, { regime, query, sortKey, sortDir }),
@@ -469,24 +461,6 @@ export default function Sectors() {
       setSortDir(defaultSortDirFor(key));
     }
   };
-
-  if (loading) {
-    return (
-      <div className="sec-board-page">
-        <div className="empty sec-loading">Loading sectors…</div>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="sec-board-page">
-        <header className="sec-board-header">
-          <h1>Sectors</h1>
-          <p className="sec-header-sub">Sector analysis has not been published yet. Please try again later.</p>
-        </header>
-      </div>
-    );
-  }
 
   const asOf = new Date(`${data.asOf}T12:00:00+05:30`).toLocaleDateString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
@@ -655,6 +629,127 @@ export default function Sectors() {
           Rankings use the published sector scan of {totalCount} baskets from {asOf} close, generated {generatedLabel}. Method horizon: {data.method.horizon} Educational research, not investment advice.
         </p>
       </section>
+    </div>
+  );
+}
+
+type SectorView = 'combined' | 'fundamental' | 'technical';
+
+const VIEW_TABS: { id: SectorView; label: string }[] = [
+  { id: 'combined', label: 'Combined' },
+  { id: 'fundamental', label: 'Fundamental' },
+  { id: 'technical', label: 'Technical' },
+];
+
+export default function Sectors() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [data, setData] = useState<SectorAnalysis | null>(null);
+  const [pulse, setPulse] = useState<SectorFundamentalsArtifact | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([loadSectorAnalysis(), loadSectorFundamentals()]).then(([analysis, fundamentals]) => {
+      if (!alive) return;
+      setData(analysis);
+      setPulse(fundamentals);
+      setLoading(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const rawTab = searchParams.get('tab');
+  const legacyChart = searchParams.get('view') === 'chart';
+  const tab: SectorView =
+    rawTab === 'technical' || rawTab === 'fundamental' || rawTab === 'combined'
+      ? rawTab
+      : legacyChart
+        ? 'technical'
+        : 'combined';
+
+  const setTab = (next: SectorView): void => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'combined') params.delete('tab');
+    else params.set('tab', next);
+    if (next !== 'technical') params.delete('view');
+    setSearchParams(params, { replace: true });
+  };
+
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowRight' ? 1 : -1;
+    const next = VIEW_TABS[(index + delta + VIEW_TABS.length) % VIEW_TABS.length];
+    setTab(next.id);
+    event.currentTarget.parentElement
+      ?.querySelector<HTMLButtonElement>(`#sec-tab-${next.id}`)
+      ?.focus();
+  };
+
+  if (loading) {
+    return (
+      <div className="sec-board-page">
+        <div className="empty sec-loading">Loading sectors...</div>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="sec-board-page">
+        <header className="sec-board-header">
+          <h1>Sectors</h1>
+          <p className="sec-header-sub">Sector analysis has not been published yet. Please try again later.</p>
+        </header>
+      </div>
+    );
+  }
+
+  return (
+    <div className="secv-shell">
+      <nav className="secv-tabs" role="tablist" aria-label="Sector views">
+        {VIEW_TABS.map((item, index) => (
+          <button
+            key={item.id}
+            id={`sec-tab-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            aria-controls={`sec-panel-${item.id}`}
+            tabIndex={tab === item.id ? 0 : -1}
+            className={tab === item.id ? 'active' : ''}
+            onClick={() => setTab(item.id)}
+            onKeyDown={(event) => onTabKeyDown(event, index)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+      <div
+        className="secv-panel-wrap"
+        id={`sec-panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`sec-tab-${tab}`}
+      >
+        {tab === 'combined' &&
+          (pulse ? (
+            <SectorCombinedView analysis={data} pulse={pulse} />
+          ) : (
+            <div className="empty sec-loading">
+              Sector fundamentals are not published yet. Run <code>npx tsx scripts/ci/sector-fundamentals.ts</code>.
+            </div>
+          ))}
+        {tab === 'fundamental' &&
+          (pulse ? (
+            <SectorFundamentalView pulse={pulse} />
+          ) : (
+            <div className="empty sec-loading">
+              Sector fundamentals are not published yet. Run <code>npx tsx scripts/ci/sector-fundamentals.ts</code>.
+            </div>
+          ))}
+        {tab === 'technical' && <TechnicalDesk data={data} />}
+      </div>
     </div>
   );
 }

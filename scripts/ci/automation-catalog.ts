@@ -246,6 +246,17 @@ export const AUTOMATIONS: AutomationDefinition[] = [
     maxAgeHours: 26,
   },
   {
+    id: 'sector-fundamentals',
+    name: 'Sector fundamentals + combined sector pulse',
+    category: 'Scraping & data refresh',
+    workflow: 'automation.yml',
+    frequency: 'Daily in full run + market-hours runs + institutional-daily',
+    ui: 'Sectors → Combined / Fundamental / Technical',
+    source: 'analysis.json + sector-analysis.json + sector-flows.json + long-term-shifts.json',
+    artifact: 'sector-fundamentals.json',
+    maxAgeHours: 30,
+  },
+  {
     id: 'sector-flows',
     name: 'Sector-level FII/DII flows (1D/1W/1M)',
     category: 'Scraping & data refresh',
