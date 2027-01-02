@@ -39,7 +39,13 @@ function isActive(item: Item, pathname: string): boolean {
   return pathname === item.to;
 }
 
-export default function Sidebar() {
+export default function Sidebar({
+  open,
+  onToggle,
+}: {
+  open: boolean;
+  onToggle: () => void;
+}) {
   const location = useLocation();
   const overview = useLive((state) => state.overview);
   const index = overview?.index;
@@ -63,9 +69,9 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="app-sidebar" aria-label="Workspace">
+    <aside className={`app-sidebar${open ? '' : ' is-closed'}`} aria-label="Workspace" aria-hidden={!open}>
       <div className="sidebar-head">
-        <Link to="/" className="sidebar-brand" aria-label="TradeAlgo home">
+        <Link to="/" className="sidebar-brand" aria-label="TradeAlgo home" tabIndex={open ? undefined : -1}>
           <span className="sidebar-logo">
             <Icon name="activity" size={22} strokeWidth={2.2} />
           </span>
@@ -74,9 +80,16 @@ export default function Sidebar() {
             <small>Market research desk</small>
           </span>
         </Link>
-        <span className="sidebar-collapse" aria-hidden="true">
+        <button
+          type="button"
+          className="sidebar-collapse"
+          onClick={onToggle}
+          aria-label="Hide navigation"
+          title="Hide navigation"
+          tabIndex={open ? undefined : -1}
+        >
           <Icon name="chevronsLeft" size={17} />
-        </span>
+        </button>
       </div>
 
       <Link to="/insights" className="sidebar-ledger">

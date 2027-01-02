@@ -76,7 +76,7 @@ test('stock sub-tabs and Learn inner pages have zero horizontal overflow on desk
   expect(failures).toEqual([]);
 });
 
-test('global styles apply last: unzoomed page, sentence-case table heads, still tape and docked Ask', async ({ page }) => {
+test('global styles apply last: unzoomed page, sentence-case table heads, running tape and docked Ask', async ({ page }) => {
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
     await settle(page, '/screener');
@@ -99,12 +99,16 @@ test('global styles apply last: unzoomed page, sentence-case table heads, still 
         const textLeft = input.getBoundingClientRect().left + parseFloat(cs.paddingLeft);
         hintGap = kbd.getBoundingClientRect().left - (textLeft + ctx.measureText(input.placeholder).width);
       }
+      const dupLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('.ticker-group[aria-hidden="true"] a'));
       return {
         zoom: getComputedStyle(document.documentElement).zoom,
         thFont: thStyle?.fontFamily ?? '',
         thTransform: thStyle?.textTransform ?? '',
+        tickerGroups: document.querySelectorAll('.ticker-group').length,
         tickerAnimation: track ? getComputedStyle(track).animationName : 'none',
-        duplicatedTickerLinks: document.querySelectorAll('.ticker a[aria-hidden="true"]').length,
+        tickerState: track ? getComputedStyle(track).animationPlayState : 'missing',
+        duplicatedTickerLinks: dupLinks.length,
+        duplicatedNonTabbable: dupLinks.filter((a) => a.tabIndex === -1).length,
         askInTopbar: ask.top >= topbar.top - 1 && ask.bottom <= topbar.bottom + 1,
         hintVisible: Boolean(kbd && kbd.getClientRects().length > 0),
         hintGap,
@@ -113,13 +117,70 @@ test('global styles apply last: unzoomed page, sentence-case table heads, still 
     expect(m.zoom).toBe('1');
     expect(m.thFont).toContain('Archivo');
     expect(m.thTransform).toBe('none');
-    expect(m.tickerAnimation).toBe('none');
-    expect(m.duplicatedTickerLinks).toBe(0);
+    expect(m.tickerGroups, `ticker marquee halves at ${width}px`).toBe(2);
+    expect(m.tickerAnimation, `running quote tape at ${width}px`).toBe('ta-ticker-marquee');
+    expect(m.tickerState).toBe('running');
+    expect(m.duplicatedTickerLinks, 'duplicate marquee half for seamless loop').toBeGreaterThan(0);
+    expect(m.duplicatedNonTabbable, 'duplicate half stays out of the tab order').toBe(m.duplicatedTickerLinks);
     expect(m.askInTopbar).toBe(true);
     if (m.hintVisible) {
       expect(m.hintGap, `shortcut badge clearance at ${width}px`).toBeGreaterThanOrEqual(2);
     }
   }
+});
+
+test('landing is a simple stock search with the six major indices', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settle(page, '/');
+  await expect(page.locator('.home-page .home-search input')).toBeVisible();
+  await expect(page.locator('.home-movers, .home-destinations, .home-trending')).toHaveCount(0);
+  const cards = page.locator('.home-index');
+  await expect(cards).toHaveCount(6);
+  const labels = await cards.locator('.home-index-name').allTextContents();
+  expect(labels.map((label) => label.trim())).toEqual(['Nifty 50', 'Sensex', 'Dow Jones', 'Nasdaq', 'S&P 500', 'DAX']);
+  await expect(page.locator('.home-index[href*="%5EDJI"], .home-index[href*="^DJI"]')).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page, '/');
+  const mobile = await page.evaluate(() => ({
+    cards: document.querySelectorAll('.home-index').length,
+    sw: document.documentElement.scrollWidth,
+    iw: window.innerWidth,
+  }));
+  expect(mobile.cards).toBe(6);
+  expect(mobile.sw).toBeLessThanOrEqual(mobile.iw + 1);
+});
+
+test('sidebar auto-closes on stock pages, has a top gauge, and can be hidden or reopened', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settle(page, '/screener');
+  const sidebar = page.locator('.app-sidebar');
+  await expect(sidebar).toBeVisible();
+  // Opening a stock collapses the sidebar automatically.
+  await settle(page, '/stock/RELIANCE');
+  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
+  await expect(sidebar).toBeHidden();
+  await expect(page.locator('.topbar-nav-toggle')).toBeVisible();
+  // Model checks with the speedometer sit above the chart.
+  const gauge = page.locator('.stock-model-top .score-gauge');
+  await expect(gauge).toBeVisible();
+  await expect(page.locator('.stock-model-top')).toContainText('Model checks');
+  const orderOk = await page.evaluate(() => {
+    const model = document.querySelector('.stock-model-top')?.getBoundingClientRect();
+    const chart = document.querySelector('.stock-price-panel')?.getBoundingClientRect();
+    return Boolean(model && chart && model.top < chart.top);
+  });
+  expect(orderOk, 'Model checks card sits above the price chart').toBe(true);
+  // The topbar toggle reopens it.
+  await page.locator('.topbar-nav-toggle').click();
+  await expect(sidebar).toBeVisible();
+  // Leaving the stock restores the sidebar preference, and the sidebar button hides/shows it.
+  await settle(page, '/sectors');
+  await expect(sidebar).toBeVisible();
+  await page.locator('.sidebar-collapse').click();
+  await expect(sidebar).toBeHidden();
+  await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
+  await page.locator('.topbar-nav-toggle').click();
+  await expect(sidebar).toBeVisible();
 });
 
 test('More and Account menus support Arrow keys, wrap, Home/End and Escape focus return', async ({ page }) => {

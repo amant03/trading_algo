@@ -1,23 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import StockLink from './StockLink';
 import { useLive } from '../ws';
 import { fmt, fmtPct } from '../format';
 import { formatQuoteSessionStamp } from '../lib/homeMarketSummary';
+import { loadGlobalAsset, type GlobalAssetSnapshot } from '../lib/globalAsset';
+import { assetPath } from '../lib/globalAssets';
 
-interface IndexTile {
+interface IndexDef {
   symbol: string;
   label: string;
-  market: 'NSE' | 'BSE';
-  /** The live API normalises NIFTY to NIFTY50. */
+  market: 'NSE' | 'BSE' | 'US' | 'DE';
+  kind: 'india' | 'global';
   apiSymbol: string;
 }
 
-const INDICES: IndexTile[] = [
-  { symbol: 'NIFTY', label: 'Nifty 50', market: 'NSE', apiSymbol: 'NIFTY50' },
-  { symbol: 'SENSEX', label: 'Sensex', market: 'BSE', apiSymbol: 'SENSEX' },
-  { symbol: 'BANKNIFTY', label: 'Bank Nifty', market: 'NSE', apiSymbol: 'BANKNIFTY' },
-  { symbol: 'NIFTYIT', label: 'Nifty IT', market: 'NSE', apiSymbol: 'NIFTYIT' },
-  { symbol: 'NIFTYMIDCAP', label: 'Midcap 50', market: 'NSE', apiSymbol: 'NIFTYMIDCAP' },
+const INDICES: IndexDef[] = [
+  { symbol: 'NIFTY', label: 'Nifty 50', market: 'NSE', kind: 'india', apiSymbol: 'NIFTY50' },
+  { symbol: 'SENSEX', label: 'Sensex', market: 'BSE', kind: 'india', apiSymbol: 'SENSEX' },
+  { symbol: '^DJI', label: 'Dow Jones', market: 'US', kind: 'global', apiSymbol: '^DJI' },
+  { symbol: '^IXIC', label: 'Nasdaq', market: 'US', kind: 'global', apiSymbol: '^IXIC' },
+  { symbol: '^GSPC', label: 'S&P 500', market: 'US', kind: 'global', apiSymbol: '^GSPC' },
+  { symbol: '^GDAXI', label: 'DAX', market: 'DE', kind: 'global', apiSymbol: '^GDAXI' },
 ];
 
 interface Quote {
@@ -60,11 +64,14 @@ function istDayKey(ts: number): string {
 export default function MarketIndices() {
   const overview = useLive((state) => state.overview);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [globalQuotes, setGlobalQuotes] = useState<Record<string, GlobalAssetSnapshot>>({});
   const [openWindow, setOpenWindow] = useState(() => marketOpen());
 
   useEffect(() => {
     let live = true;
-    const symbols = INDICES.map((index) => index.symbol).join(',');
+    const symbols = INDICES.filter((index) => index.kind === 'india')
+      .map((index) => index.symbol)
+      .join(',');
     const load = () => {
       fetch(`/api/live?symbols=${encodeURIComponent(symbols)}`, {
         headers: { Accept: 'application/json' },
@@ -89,9 +96,49 @@ export default function MarketIndices() {
     };
   }, []);
 
+  useEffect(() => {
+    let live = true;
+    const loadGlobal = () => {
+      Promise.all(
+        INDICES.filter((index) => index.kind === 'global').map(async (index) => {
+          const snapshot = await loadGlobalAsset(index.symbol);
+          return snapshot ? ([index.symbol, snapshot] as const) : null;
+        }),
+      )
+        .then((results) => {
+          if (!live) return;
+          const next: Record<string, GlobalAssetSnapshot> = {};
+          for (const entry of results) {
+            if (entry) next[entry[0]] = entry[1];
+          }
+          if (Object.keys(next).length) setGlobalQuotes(next);
+        })
+        .catch(() => {
+          // keep last published index levels
+        });
+    };
+    loadGlobal();
+    const timer = window.setInterval(loadGlobal, 120_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   const rows = useMemo(
     () =>
       INDICES.map((index) => {
+        if (index.kind === 'global') {
+          const quote = globalQuotes[index.symbol]?.quote;
+          const price = quote?.price ?? null;
+          const changePct = quote?.changePct ?? null;
+          return {
+            ...index,
+            price: price != null && Number.isFinite(price) && price > 0 ? price : null,
+            changePct: changePct != null && Number.isFinite(changePct) ? changePct : null,
+            ts: null as number | null,
+          };
+        }
         const quote = quotes[index.apiSymbol] ?? (index.symbol === 'NIFTY' ? quotes.NIFTY : undefined);
         const seeded = index.symbol === 'NIFTY' && overview?.index ? overview.index : null;
         const price = quote?.price ?? seeded?.price ?? null;
@@ -104,7 +151,7 @@ export default function MarketIndices() {
           ts,
         };
       }),
-    [quotes, overview],
+    [quotes, globalQuotes, overview],
   );
 
   // A weekday clock window alone can read "open" on an NSE holiday; when the
@@ -116,36 +163,48 @@ export default function MarketIndices() {
   const lastStamp = niftyTs != null ? formatQuoteSessionStamp(niftyTs) : null;
 
   return (
-    <section className="home-indices" aria-label="NSE and BSE market indices">
+    <section className="home-indices" aria-label="Major market indices">
       <div className="home-indices-row">
-        {rows.map((row) => (
-          <StockLink
-            key={row.symbol}
-            className="home-index"
-            symbol={row.apiSymbol}
-            aria-label={`${row.label} on ${row.market}${row.price != null ? `, ${fmt(row.price)}` : ''}${row.changePct != null ? `, ${fmtPct(row.changePct)}` : ''}`}
-          >
-            <span className="home-index-head">
-              <span className="home-index-name">{row.label}</span>
-              <span className={`home-index-market is-${row.market.toLowerCase()}`}>{row.market}</span>
-            </span>
-            <span className="home-index-quote">
-              <b className="mono">{row.price == null ? '—' : fmt(row.price)}</b>
-              {row.changePct == null ? (
-                <em className="dim">—</em>
-              ) : (
-                <em className={row.changePct >= 0 ? 'up' : 'down'}>{fmtPct(row.changePct)}</em>
-              )}
-            </span>
-          </StockLink>
-        ))}
+        {rows.map((row) => {
+          const label = `${row.label} on ${row.market}${row.price != null ? `, ${fmt(row.price)}` : ''}${
+            row.changePct != null ? `, ${fmtPct(row.changePct)}` : ''
+          }`;
+          const body = (
+            <>
+              <span className="home-index-head">
+                <span className="home-index-name">{row.label}</span>
+                <span className={`home-index-market is-${row.market.toLowerCase()}`}>{row.market}</span>
+              </span>
+              <span className="home-index-quote">
+                <b>{row.price == null ? '—' : fmt(row.price)}</b>
+                {row.changePct == null ? (
+                  <em className="dim">—</em>
+                ) : (
+                  <em className={row.changePct >= 0 ? 'up' : 'down'}>{fmtPct(row.changePct)}</em>
+                )}
+              </span>
+            </>
+          );
+          return row.kind === 'global' ? (
+            <Link key={row.symbol} className="home-index" to={assetPath(row.symbol)} aria-label={label}>
+              {body}
+            </Link>
+          ) : (
+            <StockLink key={row.symbol} className="home-index" symbol={row.apiSymbol} aria-label={label}>
+              {body}
+            </StockLink>
+          );
+        })}
       </div>
       <div className="home-indices-foot">
-        <span className={`home-indices-status${open ? ' is-open' : ''}`} title="NSE cash session hours 09:15–15:30 IST">
+        <span
+          className={`home-indices-status${open ? ' is-open' : ''}`}
+          title="NSE cash session hours 09:15–15:30 IST"
+        >
           {open ? 'Market open' : 'Market closed'}
         </span>
         <span className="home-indices-note">
-          {lastStamp ? `Last quote ${lastStamp} IST` : 'NSE cash session 09:15–15:30 IST'}
+          {lastStamp ? `Last NSE quote ${lastStamp} IST` : 'NSE cash session 09:15–15:30 IST'}
         </span>
       </div>
     </section>
