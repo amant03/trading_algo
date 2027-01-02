@@ -33,6 +33,7 @@ export default function Profile() {
   const listProfiles = useAuth((s) => s.listProfiles);
   const setError = useAuth((s) => s.setError);
   const watchlist = useLive((s) => s.watchlist);
+  const portfolio = useLive((s) => s.portfolio);
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -57,12 +58,12 @@ export default function Profile() {
       <div style={{ maxWidth: 720, margin: '32px auto' }}>
         <h1 style={{ marginBottom: 4 }}>Profile</h1>
         <p className="muted" style={{ marginBottom: 20, fontSize: 13 }}>
-          Log in or create a profile to keep your own watchlist.
+          Log in or create a profile to keep your own watchlist and portfolio.
         </p>
         <div className="panel reveal">
           <p className="muted" style={{ lineHeight: 1.6, marginBottom: 14 }}>
-            You are browsing as a guest. Your watchlist is still saved on this device, and each profile gets its own
-            separate list.
+            You are browsing as a guest. Your watchlist and portfolio are still saved on this device, and each profile
+            gets its own separate lists.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <Link className="btn primary" to="/login?next=/profile">
@@ -158,6 +159,12 @@ export default function Profile() {
         <div className="stat">
           <div className="k">Watchlist</div>
           <div className="v">{watchlist.length} stocks</div>
+        </div>
+        <div className="stat">
+          <div className="k">Portfolio</div>
+          <div className="v">
+            {portfolio.length} {portfolio.length === 1 ? 'holding' : 'holdings'}
+          </div>
         </div>
         <div className="stat">
           <div className="k">Joined</div>
@@ -298,6 +305,33 @@ export default function Profile() {
 
       <div className="panel reveal" style={{ marginBottom: 16 }}>
         <div className="panel-title">
+          <h3>Your portfolio</h3>
+          <Link className="hint" to="/portfolio">
+            Open portfolio
+          </Link>
+        </div>
+        {portfolio.length ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {portfolio.map((holding) => (
+              <Link
+                key={holding.symbol}
+                className="btn"
+                style={{ padding: '4px 10px', fontSize: 12 }}
+                to={`/stock/${holding.symbol}`}
+              >
+                {holding.symbol} · {holding.quantity}
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="muted" style={{ fontSize: 13 }}>
+            No holdings yet. Add the stocks you already own on the portfolio page — they stay with this profile.
+          </p>
+        )}
+      </div>
+
+      <div className="panel reveal" style={{ marginBottom: 16 }}>
+        <div className="panel-title">
           <h3>Your watchlist</h3>
           <Link className="hint" to="/watchlist">
             Open watchlist →
@@ -322,7 +356,7 @@ export default function Profile() {
         <div className="panel reveal" id="profiles" style={{ marginBottom: 16 }}>
           <div className="panel-title">
             <h3>Profiles on this device</h3>
-            <span className="hint">Each profile keeps its own watchlist</span>
+            <span className="hint">Each profile keeps its own watchlist and portfolio</span>
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             {profiles.map((profile) => {
@@ -403,7 +437,7 @@ export default function Profile() {
         <div className="panel reveal" style={{ borderColor: 'var(--line)' }}>
           <div className="panel-title">
             <h3>Delete device profile</h3>
-            <span className="hint">Removes this profile and its watchlist from this browser</span>
+            <span className="hint">Removes this profile, its watchlist and portfolio from this browser</span>
           </div>
           {deleteOpen ? (
             <form onSubmit={doDelete} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
