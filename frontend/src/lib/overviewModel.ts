@@ -53,8 +53,10 @@ function row(table: ScreenerTable | null | undefined, re: RegExp): { years: stri
 
 function at(series: { years: string[]; values: (number | null)[] } | null, key: string): number | null {
   if (!series) return null;
-  const i = series.years.findIndex((y) => yearKey(y) === key);
-  return i >= 0 ? num(series.values[i]) : null;
+  for (let i = series.years.length - 1; i >= 0; i -= 1) {
+    if (yearKey(series.years[i]) === key) return num(series.values[i]);
+  }
+  return null;
 }
 
 export function overviewModel(
@@ -64,8 +66,17 @@ export function overviewModel(
   if (!analysis) return null;
   const f = analysis.financials;
   const view = f ? (f.views[basisView ?? f.defaultView] ?? f.views[f.defaultView]) : undefined;
-  const byYear = (view?.derived?.byYear ?? []).filter((y) => yearKey(y.year));
-  const recent = byYear.slice(-5);
+  // Some newly listed or off-calendar-year companies (e.g. ENRIN) report two
+  // fiscal periods inside one calendar year. Keep the latest period per year.
+  const byYearRaw = (view?.derived?.byYear ?? []).filter((y) => yearKey(y.year));
+  const deduped: typeof byYearRaw = [];
+  for (const y of byYearRaw) {
+    const key = yearKey(y.year) ?? y.year;
+    const existing = deduped.findIndex((row) => (yearKey(row.year) ?? row.year) === key);
+    if (existing >= 0) deduped[existing] = y;
+    else deduped.push(y);
+  }
+  const recent = deduped.slice(-5);
   if (!recent.length && analysis.metrics.pe == null && analysis.marketCap == null) return null;
 
   const pl = view?.pl;

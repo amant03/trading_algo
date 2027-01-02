@@ -428,10 +428,10 @@ export default function Topbar({
             );
           })}
         </nav>
+        <div id="topbar-stock-slot" className="topbar-stock-slot" />
         {!home && <StockSearch />}
         <div className="topbar-right">
           <MoreMenu onOpenBuyZone={() => setIdeasOpen(true)} />
-          <div className="topbar-ask-slot" />
           <ProfileMenu />
         </div>
       </header>

@@ -88,6 +88,8 @@ test('global styles apply last: unzoomed page, sentence-case table heads, runnin
       const track = document.querySelector('.ticker-track');
       const topbar = document.querySelector('.topbar')!.getBoundingClientRect();
       const ask = document.querySelector('.ask-fab')!.getBoundingClientRect();
+      const askAtBottomRight =
+        ask.top >= topbar.bottom && ask.right >= window.innerWidth - 40 && ask.bottom >= window.innerHeight - 40;
       const input = document.querySelector<HTMLInputElement>('.topbar .search-input');
       const kbd = document.querySelector<HTMLElement>('.topbar .search-kbd');
       let hintGap = 0;
@@ -109,7 +111,7 @@ test('global styles apply last: unzoomed page, sentence-case table heads, runnin
         tickerState: track ? getComputedStyle(track).animationPlayState : 'missing',
         duplicatedTickerLinks: dupLinks.length,
         duplicatedNonTabbable: dupLinks.filter((a) => a.tabIndex === -1).length,
-        askInTopbar: ask.top >= topbar.top - 1 && ask.bottom <= topbar.bottom + 1,
+        askAtBottomRight,
         hintVisible: Boolean(kbd && kbd.getClientRects().length > 0),
         hintGap,
       };
@@ -122,7 +124,7 @@ test('global styles apply last: unzoomed page, sentence-case table heads, runnin
     expect(m.tickerState).toBe('running');
     expect(m.duplicatedTickerLinks, 'duplicate marquee half for seamless loop').toBeGreaterThan(0);
     expect(m.duplicatedNonTabbable, 'duplicate half stays out of the tab order').toBe(m.duplicatedTickerLinks);
-    expect(m.askInTopbar).toBe(true);
+    expect(m.askAtBottomRight).toBe(true);
     if (m.hintVisible) {
       expect(m.hintGap, `shortcut badge clearance at ${width}px`).toBeGreaterThanOrEqual(2);
     }
@@ -162,16 +164,20 @@ test('sidebar auto-closes on stock pages, has a top gauge, and can be hidden or 
   await expect(page.locator('.app')).toHaveClass(/sidebar-collapsed/);
   await expect(sidebar).toBeHidden();
   await expect(page.locator('.topbar-nav-toggle')).toBeVisible();
-  // Model checks with the speedometer sit above the chart.
+  // Model checks with the speedometer sit in the right rail beside the chart.
   const gauge = page.locator('.stock-model-top .score-gauge');
   await expect(gauge).toBeVisible();
   await expect(page.locator('.stock-model-top')).toContainText('Model checks');
+  await expect(page.locator('.stock-model-top .model-top-compare').first()).toHaveAttribute(
+    'href',
+    '/screener?view=insights',
+  );
   const orderOk = await page.evaluate(() => {
     const model = document.querySelector('.stock-model-top')?.getBoundingClientRect();
     const chart = document.querySelector('.stock-price-panel')?.getBoundingClientRect();
-    return Boolean(model && chart && model.top < chart.top);
+    return Boolean(model && chart && model.left >= chart.right - 1 && model.top <= chart.bottom);
   });
-  expect(orderOk, 'Model checks card sits above the price chart').toBe(true);
+  expect(orderOk, 'Model checks card sits in the right rail beside the price chart').toBe(true);
   // The topbar toggle reopens it.
   await page.locator('.topbar-nav-toggle').click();
   await expect(sidebar).toBeVisible();

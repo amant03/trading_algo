@@ -163,12 +163,19 @@ export function buildCommodityMap(
         .map((factor) => (typeof factor?.label === 'string' ? factor.label.trim() : ''))
         .filter(Boolean),
     )].slice(0, 12);
+    const filingFactors = (entry.factors ?? [])
+      .map((factor) => ({
+        label: typeof factor?.label === 'string' ? factor.label : '',
+        evidence: typeof factor?.evidence === 'string' ? factor.evidence : '',
+      }))
+      .filter((factor) => factor.evidence.trim().length > 0);
     const links = deriveCommodityLinks({
       symbol,
       sectorSlug,
       sectorText: deriveSectorText,
       rawInputs,
       factorLabels,
+      filingFactors,
       rawMaterialPct,
     });
     const mcapRaw = analysisStocks[symbol]?.marketCap;

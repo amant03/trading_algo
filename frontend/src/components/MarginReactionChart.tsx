@@ -23,6 +23,11 @@ function niceTicks(min: number, max: number, count = 4): number[] {
   return ticks;
 }
 
+function shortPeriod(label: string): string {
+  const match = label.match(/^([A-Z][a-z]{2})\s+(\d{4})$/);
+  return match ? `${match[1]} '${match[2].slice(2)}` : label;
+}
+
 function nearestIndex(clientX: number, rect: DOMRect, width: number, centers: number[]): number {
   const x = ((clientX - rect.left) / Math.max(rect.width, 1)) * width;
   let best = 0;
@@ -60,7 +65,9 @@ export default function MarginReactionChart({
   const indexMax = indexTicks[indexTicks.length - 1];
 
   const x = (index: number) =>
-    pad.l + (points.length <= 1 ? 0 : (index / (points.length - 1)) * (w - pad.l - pad.r));
+    points.length <= 1
+      ? (pad.l + (w - pad.r)) / 2
+      : pad.l + (index / (points.length - 1)) * (w - pad.l - pad.r);
   const yMargin = (value: number) =>
     pad.t + (1 - (value - marginMin) / (marginMax - marginMin || 1)) * (h - pad.t - pad.b);
   const yIndex = (value: number) =>
@@ -115,7 +122,7 @@ export default function MarginReactionChart({
           )}
           {points.map((point, index) => (
             <text key={`x-${point.label}`} x={x(index)} y={h - 6} textAnchor="middle" className="ov-tick">
-              {point.label}
+              {shortPeriod(point.label)}
             </text>
           ))}
         </svg>
@@ -124,7 +131,7 @@ export default function MarginReactionChart({
             className="cm-reaction-tip"
             style={{ left: `${Math.min(78, Math.max(22, (centers[hover as number] / w) * 100))}%` }}
           >
-            <b>FY{hovered.label}</b>
+            <b>{hovered.label}</b>
             <span><i style={{ background: MARGIN_COLOR }} />Margin <strong>{hovered.opm.toFixed(1)}%</strong></span>
             {hovered.opmDelta != null && (
               <span className={hovered.opmDelta >= 0 ? 'up' : 'down'}>
