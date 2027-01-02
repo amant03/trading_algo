@@ -19,7 +19,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseFinologyRatios } from '../../frontend/api/macro.ts';
-import { fetchScreenerFundamentals } from '../../frontend/src/lib/funda.ts';
+import { fetchScreenerFundamentals, sanitizeMetricsForPublish } from '../../frontend/src/lib/funda.ts';
+import { healAnalysis } from './audit-basis.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -451,6 +452,21 @@ export function applyScreenerFallback(stock: StockLike, sf: Awaited<ReturnType<t
   return touched;
 }
 
+/** Re-apply the publish rails after live Finology/Screener fills. A tiny-base
+ *  profit growth of 18,631% or an operating margin of -4,000% fetched here
+ *  would otherwise reach validate-fundamentals after heal-analysis already
+ *  ran earlier in the nightly job. */
+export function sanitizeAnalysisMetrics(analysis: AnalysisLike): number {
+  let changed = 0;
+  for (const stock of Object.values(analysis.stocks ?? {})) {
+    if (!stock || typeof stock !== 'object' || !stock.metrics) continue;
+    const before = JSON.stringify(stock.metrics);
+    sanitizeMetricsForPublish(stock.metrics as Record<string, unknown>);
+    if (JSON.stringify(stock.metrics) !== before) changed += 1;
+  }
+  return changed;
+}
+
 /** Apply all available consolidated entries; returns updated symbols. */
 export function fillRatioGaps(
   analysis: AnalysisLike,
@@ -691,12 +707,23 @@ async function main(): Promise<void> {
   }
   const stillMissing = auditRatioGaps(analysis);
   const allUpdated = [...updatedSet];
-  if (allUpdated.length) {
-    analysis.ratioGapsFilledAt = new Date().toISOString();
+  const sanitized = sanitizeAnalysisMetrics(analysis);
+  // A live fill can add a new statement view (or change its derived ratios),
+  // so rebuild the model from the selected view just like audit-basis does;
+  // otherwise the page ratios and model score disagree and the post-fill
+  // basis audit blocks the nightly publish.
+  const healed = healAnalysis(
+    analysis as unknown as Parameters<typeof healAnalysis>[0],
+    artifact as unknown as Parameters<typeof healAnalysis>[1],
+  );
+  if (allUpdated.length || sanitized || healed.changed.length) {
+    if (allUpdated.length) analysis.ratioGapsFilledAt = new Date().toISOString();
     const tmp = `${ANALYSIS_FILE}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(analysis)}\n`);
     renameSync(tmp, ANALYSIS_FILE);
   }
+  if (sanitized) console.log(`ratio-gaps: quarantined outliers on ${sanitized} symbols`);
+  if (healed.changed.length) console.log(`ratio-gaps: rebuilt model from statements on ${healed.changed.length} symbols`);
   if (fetched.length || existsSync(RATIOS_FILE)) {
     const tmp = `${RATIOS_FILE}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(artifact)}\n`);

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { auditRatioGaps, fillRatioGaps, isMissingGrowth } from './fill-ratio-gaps.ts';
+import {
+  auditRatioGaps,
+  fillRatioGaps,
+  isMissingGrowth,
+  sanitizeAnalysisMetrics,
+} from './fill-ratio-gaps.ts';
 
 const emptyGrowth = {
   symbol: 'GVT&D',
@@ -180,5 +185,27 @@ const resLegacy = fillRatioGaps(legacy, {
   },
 });
 assert.deepEqual(resLegacy.updated, []);
+
+// A live Screener fill must not reintroduce the absurd tiny-base growth/margin
+// values that heal-analysis quarantined earlier in the nightly job.
+const outlierStocks = {
+  OUTLIER: {
+    symbol: 'OUTLIER',
+    metrics: { pe: 40, peg: 0, growth: 18631, earningsGrowth: 18631, revenueGrowth: 74 },
+  },
+  NEGBOOK: {
+    symbol: 'NEGBOOK',
+    metrics: { pe: null, pb: -1.85 },
+  },
+  CLEAN: {
+    symbol: 'CLEAN',
+    metrics: { pe: 20, peg: 0.8, growth: 25, earningsGrowth: 25, revenueGrowth: 18 },
+  },
+};
+assert.equal(sanitizeAnalysisMetrics({ stocks: outlierStocks }), 2);
+assert.equal(outlierStocks.OUTLIER.metrics.growth, 74);
+assert.equal(outlierStocks.OUTLIER.metrics.peg, 0.54);
+assert.equal(outlierStocks.NEGBOOK.metrics.pb, null);
+assert.equal(outlierStocks.CLEAN.metrics.peg, 0.8);
 
 console.log('fill-ratio-gaps: ok');

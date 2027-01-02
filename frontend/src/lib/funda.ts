@@ -505,6 +505,83 @@ export function resolveBasisView(
   return { preferred, selected, fallbackUsed: selected !== preferred };
 }
 
+const MARGIN_KEYS = ['netMargin', 'operatingMargin', 'grossMargin'] as const;
+const GROWTH_KEYS = ['growth', 'earningsGrowth', 'revenueGrowth'] as const;
+const MAX_ABS_GROWTH = 10_000;
+const MAX_PE = 10_000;
+const MAX_PB = 200;
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Null impossible margins instead of publishing them. A missing value is
+ *  honest; a 2920% net margin is not. Returns the keys that were quarantined. */
+export function sanitizeMargins(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of MARGIN_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && (value < -100 || value > 100)) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
+
+/** Null profit/sales growth artefacts above the validator's off-the-charts
+ *  rail (e.g. a one-paisa base turning into +18,631%). Carried entries keep
+ *  stale Finology spikes forever otherwise, and the nightly validator blocks
+ *  the whole publish step over them. */
+export function sanitizeGrowth(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  for (const key of GROWTH_KEYS) {
+    const value = metrics[key];
+    if (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) > MAX_ABS_GROWTH) {
+      metrics[key] = null;
+      removed.push(`${key}=${value}`);
+    }
+  }
+  return removed;
+}
+
+/** Null impossible valuation multiples: a negative P/B means negative net
+ *  worth, and a P/E above 10,000 is a rounding artefact rather than a signal. */
+export function sanitizeValuation(metrics: Record<string, unknown>): string[] {
+  const removed: string[] = [];
+  const pe = metrics.pe;
+  if (typeof pe === 'number' && Number.isFinite(pe) && (pe === 0 || pe > MAX_PE)) {
+    metrics.pe = null;
+    metrics.peg = null;
+    removed.push(`pe=${pe}`);
+  }
+  const pb = metrics.pb;
+  if (typeof pb === 'number' && Number.isFinite(pb) && (pb <= 0 || pb > MAX_PB)) {
+    metrics.pb = null;
+    removed.push(`pb=${pb}`);
+  }
+  return removed;
+}
+
+/** Apply every publish rail from validate-fundamentals and re-derive growth /
+ *  PEG exactly as buildEntry does, so screens, verdict, audit-basis and the
+ *  nightly validator all agree on the same numbers. */
+export function sanitizeMetricsForPublish(metrics: Record<string, unknown>): string[] {
+  const removed = [
+    ...sanitizeMargins(metrics),
+    ...sanitizeGrowth(metrics),
+    ...sanitizeValuation(metrics),
+  ];
+  const m = metrics as Partial<Metrics>;
+  const growth = finiteNumber(m.earningsGrowth) ?? finiteNumber(m.revenueGrowth) ?? finiteNumber(m.growth);
+  m.growth = growth;
+  const pe = finiteNumber(m.pe);
+  if (pe != null && pe > 0 && growth != null && growth > 0) {
+    m.peg = Math.round((pe / growth) * 100) / 100;
+  }
+  return removed;
+}
+
 /** PEG = P/E ÷ earnings-growth %. Screener does not publish a PEG field — we derive it from their PE + profit growth. */
 export function pegFromPeAndGrowth(pe: number | null | undefined, growthPct: number | null | undefined): number | null {
   if (pe == null || !Number.isFinite(pe) || pe <= 0) return null;
@@ -1947,6 +2024,10 @@ export function buildEntry(opts: {
   financials?: ScreenerFundamentals | null;
 }): AnalysisEntry {
   const { symbol, name, m, price } = opts;
+  // Keep every computed entry inside the publish rails before scores/opinion
+  // are derived, so a carried extreme value cannot make the model disagree
+  // with the ratios shown on the page.
+  sanitizeMetricsForPublish(m as unknown as Record<string, unknown>);
   // Yahoo uses exactly 0 as a "P/E unavailable" sentinel (e.g. IDEA) — a
   // P/E of zero is never meaningful, so normalize it to null. Genuine
   // negative P/Es (loss-makers) are kept.
