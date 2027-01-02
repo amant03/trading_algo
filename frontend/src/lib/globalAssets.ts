@@ -55,6 +55,7 @@ export const GLOBAL_ASSETS: GlobalAsset[] = [
   { symbol: '^GSPC', name: 'S&P 500', className: 'index', exchange: 'US', aliases: ['sp500', 's&p', 'spx'] },
   { symbol: '^IXIC', name: 'Nasdaq Composite', className: 'index', exchange: 'US', aliases: ['nasdaq'] },
   { symbol: '^DJI', name: 'Dow Jones', className: 'index', exchange: 'US', aliases: ['dow'] },
+  { symbol: '^GDAXI', name: 'DAX', className: 'index', exchange: 'DE', aliases: ['dax', 'germany'] },
 
   { symbol: 'AAPL', name: 'Apple', className: 'stock', exchange: 'NASDAQ', aliases: ['apple inc'] },
   { symbol: 'MSFT', name: 'Microsoft', className: 'stock', exchange: 'NASDAQ', aliases: ['microsoft corp'] },

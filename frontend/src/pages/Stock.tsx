@@ -17,6 +17,7 @@ import DependenciesPanel from '../components/DependenciesPanel';
 import ConcallPanel from '../components/ConcallPanel';
 import StockInsights from '../components/StockInsights';
 import OverviewScores from '../components/OverviewScores';
+import ModelChecksTop from '../components/ModelChecksTop';
 import PatternPlan from '../components/PatternPlan';
 import OwnershipPanel from '../components/OwnershipPanel';
 import CompanyBrief from '../components/CompanyBrief';
@@ -1330,6 +1331,20 @@ export default function Stock() {
 
       {tab === 'overview' && (
         <div className="stock-overview">
+          {!indexPage && (
+            <ModelChecksTop
+              symbol={upper}
+              analysis={analysis}
+              headlines={stockNewsArt}
+              technicalTrend={tech?.verdict.trend ?? null}
+              techVotes={techRating}
+              onOpenTab={(next) => setTab(next)}
+              modelAttempted={modelAttempted}
+              modelBusy={modelBusy}
+              modelRetryFailed={modelRetryFailed}
+              onRetry={retryModel}
+            />
+          )}
           <div className="grid-2-1 stock-overview-top">
             <div className="overview-col">
             <div className="chart-box stock-price-panel" id="overview-price-history">
@@ -1377,10 +1392,11 @@ export default function Stock() {
             </div>
 
             <div className="overview-col">
+            {(indexPage || (analysis && analysis.verdict?.rating)) && (
             <section className="panel stock-checks-panel" aria-labelledby={indexPage ? 'index-checks-title' : 'stock-checks-title'}>
               <div className="stock-checks-head">
-                <h2 id={indexPage ? 'index-checks-title' : 'stock-checks-title'}>{indexPage ? 'Technical summary' : 'Checks and analyst view'}</h2>
-                {!indexPage && <p className="stock-checks-sub">What broker targets and our rule-based model checks each measure.</p>}
+                <h2 id={indexPage ? 'index-checks-title' : 'stock-checks-title'}>{indexPage ? 'Technical summary' : 'Analyst view'}</h2>
+                {!indexPage && <p className="stock-checks-sub">Broker consensus target and reference metrics.</p>}
               </div>
               {indexPage ? (
                 <div className="index-tech-summary">
@@ -1396,7 +1412,7 @@ export default function Stock() {
                   )}
                   <button type="button" className="ov-text-btn" onClick={() => setTab('technical')}>Open technical detail</button>
                 </div>
-              ) : analysis && analysis.verdict?.rating ? (
+              ) : analysis ? (
                 <OverviewScores
                   symbol={upper}
                   analysis={analysis}
@@ -1405,26 +1421,11 @@ export default function Stock() {
                   price={quotePrice}
                   techVotes={techRating}
                   onOpenTab={(next) => setTab(next)}
+                  showModelChecks={false}
                 />
-              ) : (
-                <div className={`model-retry${modelRetryFailed ? ' failed' : ''}`} role="status" aria-live="polite">
-                  <div className="model-retry-copy">
-                    <b>{modelAttempted ? 'Model checks unavailable' : 'Loading model checks…'}</b>
-                    <p>
-                      {modelAttempted
-                        ? 'Published fundamental scores are not available for this company right now.'
-                        : 'Fetching the latest model scores and reference values.'}
-                    </p>
-                    {modelRetryFailed && <span className="model-retry-error">Still unavailable. Try again in a moment.</span>}
-                  </div>
-                  {modelAttempted && (
-                    <button type="button" className="btn slim" onClick={retryModel} disabled={modelBusy}>
-                      {modelBusy ? 'Reloading…' : 'Retry'}
-                    </button>
-                  )}
-                </div>
-              )}
+              ) : null}
             </section>
+            )}
             {!indexPage && <ManagementLegalRiskPanel mgmt={mgmt} />}
             {!indexPage && (
               <div className="overview-pair overview-pair-stacked">

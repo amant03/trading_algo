@@ -32,6 +32,9 @@ interface Props {
   price: number | null;
   techVotes?: TechnicalRating;
   onOpenTab?: (tab: 'technical' | 'fundamentals') => void;
+  /** When false the rail only renders Analyst view and Reference metrics; the
+   *  Model checks card lives at the top of the Overview. */
+  showModelChecks?: boolean;
 }
 
 export default function OverviewScores({
@@ -42,6 +45,7 @@ export default function OverviewScores({
   price,
   techVotes,
   onOpenTab,
+  showModelChecks = true,
 }: Props) {
   const basis = useBasis();
   const basisView =
@@ -163,6 +167,7 @@ export default function OverviewScores({
         )}
       </section>
 
+      {showModelChecks && (
       <section className="ov-checks-group" aria-labelledby="ov-model-checks-h">
         <div className="ov-checks-group-head">
           <h3 id="ov-model-checks-h">Model checks</h3>
@@ -231,6 +236,7 @@ export default function OverviewScores({
           )}
         </div>
       </section>
+      )}
 
       <section className="ov-checks-group ov-ref-group" aria-label="Reference metrics">
         <dl className="ov-ref-list">

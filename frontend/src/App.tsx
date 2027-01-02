@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Topbar from './components/Topbar';
 import Sidebar from './components/Sidebar';
@@ -58,6 +58,16 @@ function RouteFallback() {
   );
 }
 
+const SIDEBAR_PREF_KEY = 'tradealgo.sidebar.open';
+
+function readSidebarPreference(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_PREF_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
 export default function App() {
   const pathname = useLocation().pathname;
   const path = pathname;
@@ -66,6 +76,34 @@ export default function App() {
   const globalAsset = path.startsWith('/asset/');
   const home = path === '/';
   const insights = path === '/insights';
+  const detailRoute = stock || globalAsset;
+
+  // Stock / asset pages open with the left navigation closed so the chart and
+  // model checks get the full width. Manual preferences are remembered for the
+  // rest of the workspace and restored when leaving a stock page.
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return detailRoute ? false : readSidebarPreference();
+  });
+
+  useEffect(() => {
+    if (detailRoute) setSidebarOpen(false);
+    else setSidebarOpen(readSidebarPreference());
+  }, [pathname, detailRoute]);
+
+  const toggleSidebar = () => {
+    setSidebarOpen((open) => {
+      const next = !open;
+      if (!detailRoute) {
+        try {
+          window.localStorage.setItem(SIDEBAR_PREF_KEY, next ? '1' : '0');
+        } catch {
+          // storage unavailable (private mode) — keep in-memory state
+        }
+      }
+      return next;
+    });
+  };
 
   // Load heavy artifacts only for the screen that needs them: the landing
   // page and single-stock tabs never download the full 13+ MB analysis book.
@@ -74,13 +112,13 @@ export default function App() {
   }, [pathname]);
   // Insights uses the full width; its sections live in a compact in-page rail.
   return (
-    <div className="app">
+    <div className={`app${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
       <a className="skip-link" href="#main">Skip to content</a>
       <Seo />
       <RouteScroll />
-      <Sidebar />
+      <Sidebar open={sidebarOpen} onToggle={toggleSidebar} />
       <div className="app-body">
-        <Topbar />
+        <Topbar sidebarOpen={sidebarOpen} onToggleSidebar={toggleSidebar} />
         <StatusBanner />
         {!home && <Ticker />}
         <div

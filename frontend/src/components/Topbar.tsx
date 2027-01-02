@@ -383,7 +383,13 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
   );
 }
 
-export default function Topbar() {
+export default function Topbar({
+  sidebarOpen,
+  onToggleSidebar,
+}: {
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+}) {
   const location = useLocation();
   const home = location.pathname === '/';
   const [ideasOpen, setIdeasOpen] = useState(false);
@@ -391,6 +397,16 @@ export default function Topbar() {
   return (
     <>
       <header className={`topbar${home ? ' topbar-home' : ''}`}>
+        <button
+          type="button"
+          className="topbar-nav-toggle"
+          onClick={onToggleSidebar}
+          aria-label={sidebarOpen ? 'Hide navigation' : 'Show navigation'}
+          aria-expanded={sidebarOpen}
+          title={sidebarOpen ? 'Hide navigation' : 'Show navigation'}
+        >
+          <Icon name="screener" size={18} />
+        </button>
         <Link to="/" className="brand" aria-label="TradeAlgo home">
           <span className="brand-mark">
             <Icon name="activity" size={17} strokeWidth={2.2} />
@@ -412,7 +428,7 @@ export default function Topbar() {
             );
           })}
         </nav>
-        <StockSearch />
+        {!home && <StockSearch />}
         <div className="topbar-right">
           <MoreMenu onOpenBuyZone={() => setIdeasOpen(true)} />
           <div className="topbar-ask-slot" />
