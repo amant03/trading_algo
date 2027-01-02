@@ -3,6 +3,16 @@ import { Link, useParams } from 'react-router-dom';
 import { MODULES, chapterKey, findChapter } from '../learn/curriculum';
 import { practiceId, questionId, quizPassed, quizScore, useLearn } from '../learn/progress';
 import { Blocks, Missing } from '../learn/view';
+import { BookmarkIcon } from '../learn/BookmarkIcon';
+import {
+  bookmarkLabel,
+  checkYourselfInstruction,
+  checkYourselfLabel,
+  completionNote,
+  questionCountLabel,
+  quizResultMessage,
+  takeawaysHeading,
+} from '../learn/presentation';
 import { cls } from '../format';
 import { isStockPath } from '../lib/stockNav';
 
@@ -14,13 +24,11 @@ function defaultRelated(moduleSlug: string): { to: string; label: string }[] {
     case 'futures':
     case 'options':
     case 'option-strategies':
-      return [{ to: '/paper', label: 'Rehearse it in Paper Lab' }];
+      return [{ to: '/paper', label: 'Rehearse in Paper Trades' }];
     case 'charts':
-      return [{ to: '/stock/RELIANCE?tab=technical', label: 'See it on a live chart' }];
+      return [{ to: '/stock/RELIANCE?tab=technical', label: 'Open technical charts' }];
     case 'business':
-      return [{ to: '/stock/RELIANCE?tab=fundamentals', label: 'See live fundamentals' }];
-    case 'terminal':
-      return [{ to: '/insights', label: 'Open Market insights' }];
+      return [{ to: '/stock/RELIANCE?tab=fundamentals', label: 'Open stock fundamentals' }];
     default:
       return [{ to: '/insights', label: 'Open Market insights' }];
   }
@@ -32,8 +40,8 @@ function PracticeList({ chapterId, items }: { chapterId: string; items: string[]
 
   return (
     <section className="learn-practice" aria-label="Practice tasks">
-      <h2>Practice, on paper or in the terminal</h2>
-      <p className="learn-meta">Tick these off as you do them — they save in this browser. Nothing here places a real order.</p>
+      <h2>Practice</h2>
+      <p className="learn-practice-note">Tick each task off as you complete it. Saved on this device; no orders are placed.</p>
       <ul>
         {items.map((item, i) => {
           const pid = practiceId(chapterId, i);
@@ -115,64 +123,63 @@ export default function LearnChapterPage() {
           aria-expanded={railOpen}
           onClick={() => setRailOpen((value) => !value)}
         >
-          Chapters in this module <span aria-hidden="true">{railOpen ? '▴' : '▾'}</span>
+          <span>Chapters in this module</span>
+          <span className="learn-rail-caret" aria-hidden="true">{railOpen ? '−' : '+'}</span>
         </button>
         <nav className={cls('learn-rail', !railOpen && 'collapsed')} aria-label="Chapters in this module">
           <Link to={`/learn/${mod.slug}`} className="learn-rail-mod">
             {mod.title}
           </Link>
           <div className="learn-rail-count">
-            {passedCount}/{mod.chapters.length} passed
+            {passedCount} of {mod.chapters.length} chapters passed
           </div>
-        {mod.chapters.map((ch, i) => {
-          const key = chapterKey(mod.slug, ch.slug);
-          const current = ch.slug === chapter.slug;
-          const chPassed = quizPassed(picks, key, ch.quiz.map((q) => q.answer));
-          return (
-            <Link
-              key={ch.slug}
-              to={`/learn/${mod.slug}/${ch.slug}`}
-              className={cls(current && 'on')}
-              aria-current={current ? 'page' : undefined}
-            >
-              <span className={cls('learn-tick', chPassed && 'done')}>{chPassed ? '✓' : read[key] ? '•' : i + 1}</span>
-              <span>{ch.title}</span>
-            </Link>
-          );
+          {mod.chapters.map((ch, i) => {
+            const current = ch.slug === chapter.slug;
+            return (
+              <Link
+                key={ch.slug}
+                to={`/learn/${mod.slug}/${ch.slug}`}
+                className={cls(current && 'on')}
+                aria-current={current ? 'page' : undefined}
+              >
+                <span className="learn-tick" aria-hidden="true">{i + 1}</span>
+                <span>{ch.title}</span>
+              </Link>
+            );
           })}
         </nav>
       </div>
 
       <article className="learn-article" ref={articleRef} key={id}>
-        <p className="learn-kicker">
-          <Link to="/learn">Learn</Link>
-          <span> / </span>
-          <Link to={`/learn/${mod.slug}`}>{mod.title}</Link>
-          <span>
-            {' '}
-            / {index + 1} of {mod.chapters.length} · {chapter.minutes} min · {chapter.quiz.length} checks
-          </span>
-        </p>
+        <nav className="learn-kicker" aria-label="Breadcrumb">
+          <ol>
+            <li><Link to="/learn">Learn</Link></li>
+            <li><Link to={`/learn/${mod.slug}`}>{mod.title}</Link></li>
+            <li aria-current="page">{chapter.title}</li>
+          </ol>
+        </nav>
 
         <h1>{chapter.title}</h1>
         <p className="learn-strap">{chapter.strap}</p>
 
         <div className="learn-article-meta">
-          <span className={`learn-level ${mod.level.toLowerCase()}`}>{mod.level}</span>
-          <span className="learn-meta">Chapter {index + 1} of {mod.chapters.length}</span>
+          <span className="learn-meta">
+            <span className="learn-level">{mod.level}</span>{' · '}Chapter {index + 1} of {mod.chapters.length} · {chapter.minutes} min
+          </span>
           <button
             type="button"
             className={cls('learn-bookmark-btn', saved && 'on')}
             aria-pressed={saved}
             onClick={() => bookmark(id, !saved)}
           >
-            {saved ? '★ Bookmarked' : '☆ Bookmark'}
+            <BookmarkIcon filled={saved} size={15} />
+            <span>{bookmarkLabel(saved)}</span>
           </button>
         </div>
 
         {chapter.outcomes.length > 0 && (
-          <section className="learn-outcomes" aria-label="What you will be able to do">
-            <h2>By the end, you can</h2>
+          <section className="learn-outcomes" aria-label="Learning outcomes">
+            <h2>Learning outcomes</h2>
             <ul>
               {chapter.outcomes.map((outcome) => (
                 <li key={outcome}>{outcome}</li>
@@ -184,8 +191,8 @@ export default function LearnChapterPage() {
         <Blocks blocks={chapter.blocks} />
 
         {chapter.takeaways.length > 0 && (
-          <section className="learn-takeaways" aria-label="Takeaways">
-            <h2>Remember these four lines</h2>
+          <section className="learn-takeaways" aria-label="Key takeaways">
+            <h2>{takeawaysHeading(chapter.takeaways.length)}</h2>
             <ol>
               {chapter.takeaways.map((line) => (
                 <li key={line}>{line}</li>
@@ -210,14 +217,14 @@ export default function LearnChapterPage() {
 
         {(chapter.practice?.length ?? 0) > 0 && <PracticeList chapterId={id} items={chapter.practice!} />}
 
-        <section className="learn-related" aria-label="Try it in the terminal">
-          <h2>Try it in the terminal</h2>
+        <section className="learn-related" aria-label="Related tools">
+          <h2>Related tools</h2>
           <div className="learn-related-links">
             {(chapter.related?.length ? chapter.related : defaultRelated(mod.slug)).map((rel) => (
               <Link
                 key={`${rel.to}-${rel.label}`}
                 to={rel.to}
-                className="btn"
+                className="btn learn-related-btn"
                 {...(isStockPath(rel.to) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
               >
                 {rel.label}
@@ -226,68 +233,67 @@ export default function LearnChapterPage() {
           </div>
         </section>
 
-        <section className="learn-quiz" aria-label="Check yourself">
+        <section className="learn-quiz" aria-label={checkYourselfLabel(chapter.quiz.length)}>
           <div className="learn-quiz-head">
-            <h2>Check yourself</h2>
-            <span className="learn-meta" aria-live="polite">
-              {correct}/{chapter.quiz.length} right · {answered} answered
-            </span>
+            <h2>{checkYourselfLabel(chapter.quiz.length)}</h2>
+            <span className="learn-meta">{questionCountLabel(chapter.quiz.length)} · {correct} correct</span>
           </div>
-          <p className="learn-quiz-note">Answer all three correctly to complete the chapter. Wrong answers explain themselves — retry freely.</p>
+          <p className="learn-quiz-note">{checkYourselfInstruction(chapter.quiz.length)}</p>
           {chapter.quiz.map((q, qi) => {
             const qid = questionId(id, qi);
             const chosen = picks[qid];
             const revealed = chosen !== undefined;
+            const isRight = chosen === q.answer;
             return (
               <fieldset key={qid} className="learn-q">
-                <legend>
-                  {qi + 1}. {q.prompt}
-                </legend>
+                <legend>{qi + 1}. {q.prompt}</legend>
                 {q.choices.map((choice, ci) => {
                   const isPick = chosen === ci;
                   const isAnswer = q.answer === ci;
                   return (
-                    <button
+                    <label
                       key={choice}
-                      type="button"
                       className={cls(
                         'learn-choice',
+                        isPick && 'is-chosen',
                         revealed && isAnswer && 'right',
                         revealed && isPick && !isAnswer && 'wrong',
                       )}
-                      aria-pressed={isPick}
-                      onClick={() => pick(qid, ci)}
                     >
-                      <span className="learn-choice-key">{String.fromCharCode(65 + ci)}</span>
-                      {choice}
-                    </button>
+                      <input
+                        type="radio"
+                        className="learn-choice-input"
+                        name={qid}
+                        checked={isPick}
+                        onChange={() => pick(qid, ci)}
+                      />
+                      <span>{choice}</span>
+                    </label>
                   );
                 })}
-                {revealed && <p className={cls('learn-why', chosen === q.answer ? 'right' : 'wrong')}>{q.why}</p>}
+                {revealed && (
+                  <p className={cls('learn-why', isRight ? 'right' : 'wrong')} role="status">
+                    <strong>{isRight ? 'Correct.' : 'Not quite.'}</strong> {q.why}
+                  </p>
+                )}
               </fieldset>
             );
           })}
-          <p className={cls('learn-quiz-result', passed && 'passed')} aria-live="polite">
-            {passed
-              ? 'Quiz passed — this chapter is complete. Nicely done.'
-              : answered === chapter.quiz.length
-                ? 'Not yet — read the explanations above and retry the misses.'
-                : 'Pick an answer on each question to see the explanation.'}
+          <p className={cls('learn-quiz-result', passed && 'passed')}>
+            {quizResultMessage(passed, answered, chapter.quiz.length)}
           </p>
         </section>
 
         <div className="learn-actions">
-          <button type="button" className={cls('btn', on && 'learn-primary')} onClick={() => markRead(id, !on)} aria-pressed={on}>
-            {on ? 'Marked read (tap to undo)' : 'Mark as read'}
+          <button type="button" className="btn learn-mark-read" onClick={() => markRead(id, !on)} aria-pressed={on}>
+            {on ? 'Marked as read' : 'Mark as read'}
           </button>
-          <span className="learn-meta">
-            Read = skimmed. {passed ? 'Passed = you answered every check correctly — that is what completes the chapter.' : 'Passed = answer every check correctly.'}
-          </span>
+          <p className="learn-actions-note">{completionNote(passed)}</p>
         </div>
 
         {(chapter.sources?.length ?? 0) > 0 && (
           <section className="learn-sources" aria-label="Sources">
-            <h2>Go to the source</h2>
+            <h2>Sources</h2>
             <ul>
               {chapter.sources!.map((source) => (
                 <li key={`${source.to}-${source.label}`}>
@@ -301,26 +307,26 @@ export default function LearnChapterPage() {
         <nav className="learn-pager" aria-label="Chapter navigation">
           {prev ? (
             <Link to={`/learn/${mod.slug}/${prev.slug}`} className="learn-page-link">
-              <span className="learn-meta">Previous</span>
-              {prev.title}
+              <span className="learn-page-k">Previous chapter</span>
+              <span className="learn-page-t">{prev.title}</span>
             </Link>
           ) : (
             <span />
           )}
           {next ? (
             <Link to={`/learn/${mod.slug}/${next.slug}`} className="learn-page-link next">
-              <span className="learn-meta">Next</span>
-              {next.title}
+              <span className="learn-page-k">Next chapter</span>
+              <span className="learn-page-t">{next.title}</span>
             </Link>
           ) : nextMod && nextMod.chapters[0] ? (
             <Link to={`/learn/${nextMod.slug}/${nextMod.chapters[0].slug}`} className="learn-page-link next">
-              <span className="learn-meta">Next module · {nextMod.title}</span>
-              {nextMod.chapters[0].title}
+              <span className="learn-page-k">Next module: {nextMod.title}</span>
+              <span className="learn-page-t">{nextMod.chapters[0].title}</span>
             </Link>
           ) : (
             <Link to="/learn" className="learn-page-link next">
-              <span className="learn-meta">Done</span>
-              Back to modules
+              <span className="learn-page-k">End of course</span>
+              <span className="learn-page-t">Back to modules</span>
             </Link>
           )}
         </nav>

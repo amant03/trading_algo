@@ -11,10 +11,6 @@ import AskChat from './components/AskChat';
 import RouteScroll from './components/RouteScroll';
 import { ensureRouteData } from './ws';
 import Home from './pages/Home';
-import './learn.css';
-import './insights.css';
-import './pages/home.css';
-import './ui.css';
 
 // Route-level code splitting: only the shell + landing page load up front.
 const DashInsights = lazy(() => import('./pages/Dashboard'));
@@ -50,8 +46,13 @@ const LearnChapterPage = lazy(() => import('./pages/LearnChapter'));
 
 function RouteFallback() {
   return (
-    <div className="empty" style={{ padding: '48px 16px', textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
-      loading…
+    <div className="route-loading" role="status" aria-live="polite">
+      <span>Loading page</span>
+      <div className="route-loading-lines" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </div>
     </div>
   );
 }
@@ -78,7 +79,7 @@ export default function App() {
       <RouteScroll />
       <Topbar />
       <StatusBanner />
-      <Ticker />
+      {!home && <Ticker />}
       <div
         className={
           home

@@ -11,10 +11,18 @@ import {
   scoreReadout,
   weightedOverallScore,
 } from '../lib/insightScore';
-import type { AnalystRating, TechnicalRating } from '../lib/ratings';
+import {
+  OVERALL_BLEND_NOTE,
+  buildModelCheckRows,
+  formatSignedPct,
+  grahamGapLabel,
+  impliedMove,
+} from '../lib/overviewChecks';
+import { indicatorVoteSummary } from '../lib/stockInsightCopy';
+import type { TechnicalRating } from '../lib/ratings';
 import { useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
-import { analystRating } from '../lib/ratings';
+import InfoTip from './InfoTip';
 
 interface Props {
   symbol: string;
@@ -23,14 +31,7 @@ interface Props {
   technicalTrend: string | null;
   price: number | null;
   techVotes?: TechnicalRating;
-  analystVotes?: AnalystRating;
-}
-
-function toneOf(score: number | null): 'up' | 'down' | 'amber' {
-  if (score == null) return 'amber';
-  if (score >= 58) return 'up';
-  if (score >= 45) return 'amber';
-  return 'down';
+  onOpenTab?: (tab: 'technical' | 'fundamentals') => void;
 }
 
 export default function OverviewScores({
@@ -40,7 +41,7 @@ export default function OverviewScores({
   technicalTrend,
   price,
   techVotes,
-  analystVotes,
+  onOpenTab,
 }: Props) {
   const basis = useBasis();
   const basisView =
@@ -51,7 +52,6 @@ export default function OverviewScores({
     () => analysisForView(rawAnalysis, basisView) ?? rawAnalysis,
     [rawAnalysis, basisView],
   );
-  const scopedAnalyst = useMemo(() => analystRating(analysis), [analysis]);
   const fallbackTech =
     techVotes && techVotes.buy + techVotes.neutral + techVotes.sell > 0
       ? Math.round(((techVotes.score + 1) / 2) * 100)
@@ -78,13 +78,19 @@ export default function OverviewScores({
   );
 
   if (!ready) {
-    return <div className="empty" style={{ padding: '14px 0', fontSize: 12 }}>Loading scores…</div>;
+    return <p className="ov-checks-loading" role="status">Loading model checks…</p>;
   }
 
-  const overall = weightedOverallScore(parts).score ?? breakdown.overall ?? 0;
-  const overallLabel = overallScoreLabel(overall);
+  const overall = weightedOverallScore(parts).score ?? breakdown.overall ?? null;
+  const overallLabel = overall != null ? overallScoreLabel(overall) : 'No read';
   const shortTerm = scoreReadout(breakdown.technical);
   const longTerm = scoreReadout(breakdown.fundamental);
+  const modelRows = buildModelCheckRows({
+    overall,
+    shortTermScore: breakdown.technical,
+    longTermScore: breakdown.fundamental,
+  });
+
   const graham = grahamNumberFrom(analysis.metrics);
   const financialView = analysis.financials?.views?.[basisView] ?? analysis.financials?.views?.[analysis.financials.defaultView];
   const rawNetMargin =
@@ -94,68 +100,157 @@ export default function OverviewScores({
   const netMargin =
     typeof rawNetMargin === 'number' && Number.isFinite(rawNetMargin) ? rawNetMargin : null;
   const currentPrice = price != null && price > 0 ? price : analysis.price;
-  const grahamNote =
-    graham == null
-      ? 'EPS or book value missing'
-      : currentPrice > 0
-        ? `${Math.abs((currentPrice / graham - 1) * 100).toFixed(1)}% ${currentPrice > graham ? 'above' : 'below'} it`
-        : 'Price not on file';
+  const grahamNote = grahamGapLabel(currentPrice, graham);
 
-  const cards: { kind: WhyKind; label: string; score: number | null; value: string; rating: string }[] = [
-    { kind: 'overall', label: 'Overall score', score: overall, value: String(overall), rating: overallLabel },
-    { kind: 'short', label: 'Short term', score: breakdown.technical, value: shortTerm.value, rating: shortTerm.label },
-    { kind: 'long', label: 'Long term', score: breakdown.fundamental, value: longTerm.value, rating: longTerm.label },
-  ];
+  // True broker target & coverage come from verdict.targetMean / verdict.analysts
+  // (Yahoo targetMeanPrice / numberOfAnalystOpinions). analystRating().target falls
+  // back to model fair value and its label is a heuristic, so never mix them here.
+  const targetMean =
+    typeof analysis.verdict?.targetMean === 'number' && Number.isFinite(analysis.verdict.targetMean) && analysis.verdict.targetMean > 0
+      ? analysis.verdict.targetMean
+      : null;
+  const analysts =
+    typeof analysis.verdict?.analysts === 'number' && analysis.verdict.analysts > 0
+      ? analysis.verdict.analysts
+      : null;
+  const targetMove = impliedMove(targetMean, currentPrice);
+
+  const voteSource =
+    techVotes && techVotes.buy + techVotes.neutral + techVotes.sell > 0
+      ? techVotes
+      : techRating.buy + techRating.neutral + techRating.sell > 0
+        ? techRating
+        : null;
 
   return (
     <div className="overview-scores">
-      <div className="overview-score-grid">
-        {cards.map((card) => (
-          <div key={card.kind} className={`overview-score-card ${toneOf(card.score)}`}>
-            <button
-              type="button"
-              className="overview-score-main"
-              onClick={() => setWhy(card.kind)}
-              aria-label={`Why this ${card.label.toLowerCase()} score`}
-            >
-              <span className="overview-score-k">{card.label}</span>
-              <span className="overview-score-v">
-                {card.value}
-                {card.value !== '—' && <small>/100</small>}
+      <section className="ov-checks-group" aria-labelledby="ov-analyst-view-h">
+        <div className="ov-checks-group-head">
+          <h3 id="ov-analyst-view-h">Analyst view</h3>
+          <InfoTip
+            above="right"
+            text="Mean 12-month target price and analyst count from published broker forecasts (Yahoo Finance). Implied move compares that mean target with the last price."
+            label="About analyst target data"
+          />
+        </div>
+        <p className="ov-group-note">Broker consensus target and coverage</p>
+        {targetMean != null ? (
+          <div className="ov-target-summary">
+            <div className="ov-target-top">
+              <span className="ov-target-label">Mean 1-year target</span>
+              <span className="ov-target-fig">
+                <b>₹{fmt(targetMean, 0)}</b>
+                {targetMove != null && (
+                  <em className={targetMove >= 0 ? 'up' : 'down'}>{formatSignedPct(targetMove)}</em>
+                )}
               </span>
-              <span className="overview-score-r">{card.rating}</span>
-              <span className="overview-score-why">Why this score</span>
-            </button>
-            <Link
-              className="overview-score-compare"
-              to={insightComparisonUrl(card.kind)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Compare with others
-            </Link>
+            </div>
+            <p className="ov-target-caption">
+              {analysts != null
+                ? `${analysts} analyst${analysts === 1 ? '' : 's'} · implied move vs last price`
+                : 'Implied move vs last price'}
+            </p>
           </div>
-        ))}
-      </div>
-      <div className="overview-graham">
-        <span className="overview-graham-k">Graham number</span>
-        <b>{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
-        <small>{grahamNote}</small>
-      </div>
-      <div className="overview-votes-row">
-        {techVotes && analystVotes && (
-          <div className="rating-counts overview-votes">
-            <span><b className="buy">{techVotes.buy}</b> buy</span>
-            <span><b>{techVotes.neutral}</b> neutral</span>
-            <span><b className="sell">{techVotes.sell}</b> sell</span>
-            <span>{scopedAnalyst.covered ? `Analyst ${scopedAnalyst.rating}` : 'No analyst coverage'}</span>
+        ) : (
+          <p className="ov-target-missing">No broker mean target is published for this company.</p>
+        )}
+        {onOpenTab && (
+          <div className="ov-group-actions">
+            <button type="button" className="ov-text-btn" onClick={() => onOpenTab('fundamentals')}>
+              See forecast and valuation
+            </button>
           </div>
         )}
-        <div className="overview-net-margin" title="Net profit margin (latest reported)">
-          <span>Net profit margin</span>
-          <b>{netMargin != null ? `${netMargin.toFixed(1)}%` : '—'}</b>
+      </section>
+
+      <section className="ov-checks-group" aria-labelledby="ov-model-checks-h">
+        <div className="ov-checks-group-head">
+          <h3 id="ov-model-checks-h">Model checks</h3>
+          <InfoTip
+            above="right"
+            text="Rule-based screens on price, fundamentals, credit, news, guidance and sector trend. They are heuristics for research, not probabilities or investment recommendations."
+            label="About model checks"
+          />
         </div>
-      </div>
+        <p className="ov-group-note">Rule-based screens, not broker forecasts</p>
+        <ul className="ov-model-rows">
+          {modelRows.map((row) => (
+            <li key={row.kind} className="ov-model-row">
+              <div className="ov-model-copy">
+                <span className="ov-model-label">{row.label}</span>
+                <span className="ov-model-lens">{row.lens}</span>
+              </div>
+              <div className="ov-model-read">
+                <span className="ov-model-fig">
+                  <b>{row.value}</b>
+                  {row.value !== '—' && <small>/100</small>}
+                </span>
+                <span className="ov-model-rating">{row.rating}</span>
+              </div>
+              <button
+                type="button"
+                className="ov-why-link"
+                aria-label={`Why this score: ${row.label}`}
+                onClick={() => setWhy(row.kind)}
+              >
+                Why
+              </button>
+            </li>
+          ))}
+          {voteSource && (
+            <li className="ov-model-row">
+              <div className="ov-model-copy">
+                <span className="ov-model-label">Technical indicator votes</span>
+                <span className="ov-model-lens">{indicatorVoteSummary(voteSource)}</span>
+              </div>
+              <div className="ov-model-read">
+                <span className="ov-model-rating ov-vote-label">{voteSource.label}</span>
+              </div>
+              {onOpenTab ? (
+                <button
+                  type="button"
+                  className="ov-why-link"
+                  aria-label="Open technical indicator detail"
+                  onClick={() => onOpenTab('technical')}
+                >
+                  Open
+                </button>
+              ) : <span />}
+            </li>
+          )}
+        </ul>
+        <p className="ov-model-note">{OVERALL_BLEND_NOTE}</p>
+        <div className="ov-group-footer">
+          <Link to={insightComparisonUrl('overall')} className="ov-text-link">
+            Compare with others
+          </Link>
+          {onOpenTab && (
+            <button type="button" className="ov-text-btn" onClick={() => onOpenTab('technical')}>
+              More technicals
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section className="ov-checks-group ov-ref-group" aria-label="Reference metrics">
+        <dl className="ov-ref-list">
+          <div className="ov-ref-row">
+            <dt>Graham number</dt>
+            <dd>
+              <b className="ov-ref-val">{graham != null ? `₹${fmt(graham, 0)}` : '—'}</b>
+              <small className="ov-ref-note">{grahamNote}</small>
+            </dd>
+          </div>
+          <div className="ov-ref-row">
+            <dt>Net profit margin</dt>
+            <dd>
+              <b className="ov-ref-val">{netMargin != null ? `${netMargin.toFixed(1)}%` : '—'}</b>
+              <small className="ov-ref-note">{basisView === 'consolidated' ? 'Consolidated' : 'Standalone'} basis</small>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
       {why && (
         <ScoreWhyModal
           kind={why}

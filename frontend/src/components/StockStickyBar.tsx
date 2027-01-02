@@ -73,7 +73,8 @@ export default function StockStickyBar({
             quoteKey={symbol}
             price={price}
             live={live}
-            className={cls('stock-sticky-px', tone)}
+            prefix="₹"
+            className="stock-sticky-px"
           />
           {changeText ? <span className={cls('stock-sticky-chg', tone)}>{changeText}</span> : null}
         </div>

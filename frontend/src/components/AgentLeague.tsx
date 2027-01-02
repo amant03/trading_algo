@@ -13,6 +13,13 @@ import {
   shouldPollLiveToday,
 } from '../lib/agentLeagueDay';
 import { withKiteCliBot } from '../lib/kiteCliBot';
+import {
+  formatCount,
+  formatRelativeAge,
+  formatWinLoss,
+  joinMeta,
+  sessionStatusText,
+} from '../lib/paperFormat';
 import Modal from './Modal';
 
 interface SetupFeatures {
@@ -495,8 +502,8 @@ function TradesTable({
             {showDate && <span className="mono muted pt-when">{shortDate(t.sessionDate)}</span>}
             {showAgent ? (
               <span className="pt-who pt-when">
-                <b>Agent {t.agentNum}</b>
-                <span className="muted">{t.agentName} · {t.time}</span>
+                <b>{t.agentName}</b>
+                <span className="muted">{showDate ? t.time : joinMeta([shortDate(t.sessionDate), t.time])}</span>
               </span>
             ) : (
               <span className="mono muted pt-when">{t.time}</span>
@@ -515,7 +522,7 @@ function TradesTable({
             <span>
               <span className={`agent-exit ${t.exitClass}`}>{exitLabel(t)}</span>
               {t.horizon && t.horizon !== 'intraday' && <span className="pt-hz">{horizonLabel(t.horizon)}</span>}
-              {t.newsDriven && <span className="agent-news">NEWS</span>}
+              {t.newsDriven && <span className="agent-news">News</span>}
             </span>
             <span className="pt-why">
               <span>{t.reason}</span>
@@ -607,7 +614,7 @@ function AllTradesModal({
       footer={
         <div className="pt-modal-foot">
           <span className="muted">
-            {sells.length} round trip{sells.length === 1 ? '' : 's'} · {wins}W / {sells.length - wins}L · realised{' '}
+            {joinMeta([formatCount(sells.length, 'round trip'), formatWinLoss(wins, sells.length - wins)])} · realised{' '}
             <b className={cls(realized)}>{inr(realized)}</b>
           </span>
           <span className="muted pt-modal-hint">Newest fill first · simulated fills, 0.05% slippage per side</span>
@@ -619,7 +626,7 @@ function AllTradesModal({
         <select id="pt-bot-filter" value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)}>
           <option value="all">All bots ({rows.length} fills)</option>
           {tradedAgents.map(([id, a]) => (
-            <option key={id} value={id}>Agent {a.num} · {a.name}</option>
+            <option key={id} value={id}>{a.name}</option>
           ))}
         </select>
         {agentFilter !== 'all' && (
@@ -707,7 +714,7 @@ function AgentModal({
     <Modal
       open={open}
       onClose={onClose}
-      eyebrow={`Agent ${agent.num} · ${strategyLabel(agent.strategy)}`}
+      eyebrow={`${strategyLabel(agent.strategy)} · ${prettyDate(day.date)}`}
       title={agent.name}
       className="pt-modal"
       footer={
@@ -736,8 +743,8 @@ function AgentModal({
         </div>
         <div>
           <span>Record</span>
-          <b>{agent.wins}W / {agent.losses}L</b>
-          <small>{agent.winRate == null ? 'no closed trades yet' : `${agent.winRate}% win rate`}</small>
+          <b>{agent.wins}–{agent.losses}</b>
+          <small>{agent.winRate == null ? 'no closed trades yet' : `${formatWinLoss(agent.wins, agent.losses)}`}</small>
         </div>
         <div>
           <span>Round trips</span>
@@ -796,11 +803,10 @@ function AgentModal({
 
       <OpenPositions agent={agent} sessionDate={day.date} />
 
-      <div className="pt-modal-tabs" role="tablist" aria-label="Trade history range">
+      <div className="pt-modal-tabs" role="group" aria-label="Trade history range">
         <button
           type="button"
-          role="tab"
-          aria-selected={!allSessions}
+          aria-pressed={!allSessions}
           className={!allSessions ? 'active' : ''}
           onClick={() => setAllSessions(false)}
         >
@@ -808,8 +814,7 @@ function AgentModal({
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={allSessions}
+          aria-pressed={allSessions}
           className={allSessions ? 'active' : ''}
           onClick={() => setAllSessions(true)}
         >
@@ -848,55 +853,58 @@ function BotRow({
   onOpen: () => void;
 }) {
   const sittingOut = a.trades.length === 0;
+  const metaLine = sittingOut
+    ? strategyLabel(a.strategy)
+    : joinMeta([
+        strategyLabel(a.strategy),
+        formatCount(a.trades.length, 'fill'),
+        a.wins + a.losses > 0 ? formatWinLoss(a.wins, a.losses) : null,
+      ]);
   return (
-    <div className={`pt-bot-row${sittingOut ? ' idle' : ''}`}>
-      <span className="pt-bot-rank">{rank ?? ''}</span>
-      <div className="pt-bot-id">
-        <div className="pt-bot-name">
-          <b>{a.name}</b>
-          <span className="pt-bot-num">Agent {a.num}</span>
-          {a.open.length > 0 && <span className="pt-tag held">Holding</span>}
-        </div>
-        <div className="pt-bot-meta">
-          {strategyLabel(a.strategy)} · {a.roundTrips} trip{a.roundTrips === 1 ? '' : 's'} ·{' '}
-          {a.wins}W / {a.losses}L
-          {a.trades.length > 0 && ` · ${a.trades.length} fills`}
-        </div>
+    <tr className={`pt-bot-tr${sittingOut ? ' idle' : ''}`}>
+      <td className="pt-bot-rank">{rank ?? '—'}</td>
+      <td className="pt-bot-id">
+        <div className="pt-bot-name">{a.name}</div>
+        <div className="pt-bot-meta">{metaLine}</div>
         {sittingOut && a.riskNote && !a.riskNote.startsWith('Benched by cooloff') && (
           <div className="pt-bot-note">{a.riskNote}</div>
         )}
-      </div>
-      <div className="pt-bot-pnl">
+      </td>
+      <td className="pt-num pt-bot-pnl">
         {sittingOut && Math.abs(a.dayPnl) < 0.005 ? (
           <>
             <b className="muted">—</b>
-            <small>sat out</small>
+            <span className="pt-sub">No trades</span>
           </>
         ) : (
           <>
             <b className={cls(a.dayPnl)}>{a.dayPnl >= 0 ? '+' : ''}{inr(a.dayPnl)}</b>
-            <small className={cls(a.dayPnl)}>{signedPct(a.dayPnlPct)}</small>
+            <span className="pt-sub">{signedPct(a.dayPnlPct)}</span>
           </>
         )}
-      </div>
-      <div className="pt-bot-total">
-        <b className={cls(leader?.totalPnl)}>{leader ? inr(leader.totalPnl) : '—'}</b>
-        <small>{leader ? `${signedPct(leader.totalRetPct)} all time` : 'no history'}</small>
-      </div>
-      <span className="pt-bot-trend">
+      </td>
+      <td className="pt-num pt-bot-total">
+        <b className={cls(leader?.totalPnl)}>
+          {leader ? `${leader.totalPnl >= 0 ? '+' : ''}${inr(leader.totalPnl)}` : '—'}
+        </b>
+        <span className="pt-sub">{leader ? signedPct(leader.totalRetPct) : 'No history'}</span>
+      </td>
+      <td className="pt-bot-trend pt-col-path">
         {leader && leader.spark.length > 1
-          ? <EquityPath values={leader.spark} width={92} height={30} labelled={`${a.name} cumulative P&L`} />
+          ? <EquityPath values={leader.spark} width={96} height={28} labelled={`${a.name} cumulative P&L`} />
           : <span className="muted">—</span>}
-      </span>
-      <button
-        type="button"
-        className="btn slim"
-        disabled={!a.trades.length}
-        onClick={onOpen}
-      >
-        See trades{a.trades.length ? ` · ${a.trades.length}` : ''}
-      </button>
-    </div>
+      </td>
+      <td className="pt-col-action">
+        <button
+          type="button"
+          className="pt-row-link"
+          aria-label={`See trades for ${a.name}`}
+          onClick={onOpen}
+        >
+          See trades
+        </button>
+      </td>
+    </tr>
   );
 }
 
@@ -905,53 +913,48 @@ function OverallBook({ days, onOpenDay }: { days: DayFile[]; onOpenDay: (date: s
   if (!book.sessions) return <div className="empty">No sessions are stored yet.</div>;
   return (
     <>
-      <div className="pt-summary panel">
+      <section className="pt-summary">
         <div className="pt-summary-main">
-          <span className="section-kicker">Overall P&amp;L</span>
           <div className="pt-summary-date">
-            {book.sessions} session{book.sessions === 1 ? '' : 's'} · {shortDate(book.from)} – {shortDate(book.to)}
+            {joinMeta([`Overall P&L across ${formatCount(book.sessions, 'session')}`, `${shortDate(book.from)} – ${shortDate(book.to)}`])}
           </div>
           <div className={`pt-summary-pnl ${cls(book.totalPnl)}`}>
             {book.totalPnl >= 0 ? '+' : ''}{inr(book.totalPnl)}
           </div>
-          <div className="pt-summary-sub muted">
-            Intraday only — every bot combined across stored sessions. Long-term swing/trend books are in the
-            Long term tab. Weeks run Monday to Sunday.
-          </div>
+          <p className="pt-summary-sub">
+            Intraday only — every bot combined across stored sessions. Swing and trend positions are in the Long term tab; weeks run Monday to Sunday.
+          </p>
         </div>
-      </div>
+      </section>
 
       <div className="pt-periods">
         <section className="panel pt-period-card">
-          <span className="section-kicker">Monthly</span>
           <h3>By month</h3>
           {book.months.map((period) => (
             <div className="pt-period" key={period.key}>
               <span>{period.label}</span>
-              <span className="muted">{period.sessions} session{period.sessions === 1 ? '' : 's'}</span>
+              <span className="muted">{formatCount(period.sessions, 'session')}</span>
               <b className={cls(period.pnl)}>{period.pnl >= 0 ? '+' : ''}{inr(period.pnl)}</b>
             </div>
           ))}
         </section>
         <section className="panel pt-period-card">
-          <span className="section-kicker">Weekly</span>
           <h3>By week</h3>
           {book.weeks.map((period) => (
             <div className="pt-period" key={period.key}>
               <span>{period.label}</span>
-              <span className="muted">{period.sessions} session{period.sessions === 1 ? '' : 's'}</span>
+              <span className="muted">{formatCount(period.sessions, 'session')}</span>
               <b className={cls(period.pnl)}>{period.pnl >= 0 ? '+' : ''}{inr(period.pnl)}</b>
             </div>
           ))}
         </section>
       </div>
 
-      <section className="panel pt-bots">
+      <section className="pt-bots">
         <div className="pt-bots-head">
           <div>
-            <span className="section-kicker">Bots</span>
-            <h3>Highest profit first</h3>
-            <span className="hint">Each row is that bot’s intraday P&amp;L across every stored session. A date opens that day.</span>
+            <h2>Bots by total profit</h2>
+            <p className="hint">Each row shows intraday P&amp;L across every stored session. A date opens that session.</p>
           </div>
         </div>
         <div className="pt-overall-list">
@@ -966,7 +969,7 @@ function OverallBook({ days, onOpenDay }: { days: DayFile[]; onOpenDay: (date: s
                 <div className="pt-overall-bot-pnl">
                   <b className={cls(bot.totalPnl)}>{bot.totalPnl >= 0 ? '+' : ''}{inr(bot.totalPnl)}</b>
                   <small>
-                    {bot.tradedDays.length} day{bot.tradedDays.length === 1 ? '' : 's'} · {bot.wins}W / {bot.losses}L
+                    {joinMeta([formatCount(bot.tradedDays.length, 'day'), formatWinLoss(bot.wins, bot.losses)])}
                   </small>
                 </div>
               </div>
@@ -1219,7 +1222,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     const observer = new ResizeObserver(sync);
     observer.observe(el);
     for (const child of el.children) observer.observe(child);
-    el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    el.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     return () => {
       el.removeEventListener('scroll', sync);
       observer.disconnect();
@@ -1236,11 +1239,12 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
     if (!data) return [];
     const seen = new Set<string>();
     const out: string[] = [];
-    const historical = [...(data.evolution?.lessons ?? [])].reverse().map((l) => l.text);
-    for (const text of [...historical, ...data.brain.lessons]) {
-      if (seen.has(text)) continue;
-      seen.add(text);
-      out.push(text);
+    const cleanLesson = (text: string): string => text.replace(/^Agent\s+\d+\s+/, '');
+    const historical = [...(data.evolution?.lessons ?? [])].reverse().map((l) => cleanLesson(l.text));
+    for (const raw of [...historical, ...data.brain.lessons.map(cleanLesson)]) {
+      if (seen.has(raw)) continue;
+      seen.add(raw);
+      out.push(raw);
     }
     return out.slice(0, 4);
   }, [data]);
@@ -1328,22 +1332,27 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
       {scope === 'history' && (
         <div className="pt-sessions">
           <div className="pt-sessions-tools">
-            <span className="pt-sessions-label">Session</span>
-            <div className="pt-choice" role="group" aria-label="How many dates to show">
-              <button type="button" aria-pressed={dateSpan === 'recent'} onClick={() => setDateSpan('recent')}>
-                Recent
-              </button>
-              <button type="button" aria-pressed={dateSpan === 'all'} onClick={() => setDateSpan('all')}>
-                All dates
-              </button>
+            <div className="pt-filter-group">
+              <span className="pt-filter-label" id="pt-dates-label">Dates</span>
+              <div className="pt-choice" role="group" aria-labelledby="pt-dates-label">
+                <button type="button" aria-pressed={dateSpan === 'recent'} onClick={() => setDateSpan('recent')}>
+                  Recent
+                </button>
+                <button type="button" aria-pressed={dateSpan === 'all'} onClick={() => setDateSpan('all')}>
+                  All dates
+                </button>
+              </div>
             </div>
-            <div className="pt-choice" role="group" aria-label="Paper trades view">
-              <button type="button" aria-pressed={bookView === 'session'} onClick={() => setBookView('session')}>
-                This day
-              </button>
-              <button type="button" aria-pressed={bookView === 'overall'} onClick={() => setBookView('overall')}>
-                Overall P&amp;L
-              </button>
+            <div className="pt-filter-group">
+              <span className="pt-filter-label" id="pt-view-label">View</span>
+              <div className="pt-choice" role="group" aria-labelledby="pt-view-label">
+                <button type="button" aria-pressed={bookView === 'session'} onClick={() => setBookView('session')}>
+                  This day
+                </button>
+                <button type="button" aria-pressed={bookView === 'overall'} onClick={() => setBookView('overall')}>
+                  Overall P&amp;L
+                </button>
+              </div>
             </div>
           </div>
           {bookView === 'session' && (
@@ -1351,19 +1360,21 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
               <button
                 type="button"
                 className="pt-scroll"
-                aria-label="Show newer sessions"
+                aria-label="Later sessions"
+                title="Later sessions"
                 disabled={!canNewer}
                 onClick={() => sessionListRef.current?.scrollBy({ left: -280, behavior: 'smooth' })}
               >
-                ‹
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </button>
-              <div className="pt-session-list" ref={sessionListRef} role="tablist" aria-label="Choose a session date">
+              <div className="pt-session-list" ref={sessionListRef} role="group" aria-label="Session date">
                 {visibleSessions.map((d) => (
                   <button
                     type="button"
-                    role="tab"
                     key={d.date}
-                    aria-selected={d.date === day.date}
+                    aria-pressed={d.date === day.date}
                     className={`pt-session${d.date === day.date ? ' active' : ''}`}
                     onClick={() => {
                       userPickedDate.current = true;
@@ -1371,8 +1382,10 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
                     }}
                     title={prettyDate(d.date)}
                   >
-                    <span className="pt-session-day">{d.weekday.slice(0, 3)}</span>
-                    <span className="pt-session-date">{shortDate(d.date)}</span>
+                    <span className="pt-session-top">
+                      <span className="pt-session-day">{d.weekday.slice(0, 3)}</span>
+                      <span className="pt-session-date">{shortDate(d.date)}</span>
+                    </span>
                     <span className={`pt-session-pnl ${cls(d.totalPnl)}`}>
                       {d.totalPnl >= 0 ? '+' : ''}{inr(d.totalPnl)}
                     </span>
@@ -1382,11 +1395,14 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
               <button
                 type="button"
                 className="pt-scroll"
-                aria-label="Show older sessions"
+                aria-label="Earlier sessions"
+                title="Earlier sessions"
                 disabled={!canOlder}
                 onClick={() => sessionListRef.current?.scrollBy({ left: 280, behavior: 'smooth' })}
               >
-                ›
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </button>
             </div>
           )}
@@ -1405,142 +1421,165 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         />
       ) : (
       <>
-      <div className="pt-summary panel">
+      <section className="pt-summary">
         <div className="pt-summary-main">
-          <span className="section-kicker">
-            {scope === 'today' ? 'Today' : 'Selected session'} · {day.status === 'open' ? 'live' : 'closed'}
-          </span>
-          <div className="pt-summary-date">{prettyDate(day.date)}</div>
+          <div className="pt-summary-date">
+            {joinMeta([
+              prettyDate(day.date),
+              sessionStatusText(day.status),
+              staleFeed ? `${formatRelativeAge(ageMin)} (delayed)` : formatRelativeAge(ageMin),
+            ])}
+          </div>
           <div className={`pt-summary-pnl ${cls(totalPnl)}`}>
             {totalPnl >= 0 ? '+' : ''}{inr(totalPnl)}
             <small>{signedPct((totalPnl / Math.max(intradayCapital, 1)) * 100)}</small>
           </div>
-          <div className="pt-summary-sub muted">
-            {inr(totalEquity)} equity across {day.agents.length} bots · {tradedBots} traded ·{' '}
-            {totalTrips} round trip{totalTrips === 1 ? '' : 's'} · {wins}W / {losses}L
-            {' · '}
-            <span className={`agent-feed-age${staleFeed ? ' stale' : ''}`}>
-              {ageMin <= 0 ? 'published just now' : `published ${ageMin}m ago`}
-            </span>
-          </div>
+          <p className="pt-summary-sub">
+            {joinMeta([
+              `${inr(totalEquity)} equity`,
+              `${tradedBots} of ${day.agents.length} bots traded`,
+              formatCount(totalTrips, 'round trip'),
+              formatWinLoss(wins, losses),
+            ])}
+          </p>
         </div>
 
-        {leagueSpark.length > 1 && (
-          <div className="pt-summary-chart">
-            <span>League path · last {leagueSpark.length} sessions</span>
-            <EquityPath values={leagueSpark} width={260} height={54} labelled="Combined cumulative P&L across sessions" />
-            <b className={cls(leagueSpark.reduce((s, v) => s + v, 0))}>
-              {inr(leagueSpark.reduce((s, v) => s + v, 0))}
-            </b>
+        <div className="pt-summary-side">
+          <div className="pt-summary-grid">
+            <div>
+              <span className="pt-stat-label">Bots in profit</span>
+              <b className="pt-stat-name">{profitable} of {day.agents.length}</b>
+              <span className="pt-stat-note">
+                {joinMeta([`${losing} in loss`, `${day.agents.length - profitable - losing} flat`])}
+              </span>
+            </div>
+            <div>
+              <span className="pt-stat-label">Best bot</span>
+              <b className="pt-stat-name">{best ? best.name : '—'}</b>
+              <span className={`pt-stat-fig ${cls(best?.dayPnl)}`}>
+                {best ? `${best.dayPnl >= 0 ? '+' : ''}${inr(best.dayPnl)}` : 'No trades'}
+              </span>
+            </div>
+            <div>
+              <span className="pt-stat-label">{worst && worst.dayPnl < 0 ? 'Worst bot' : 'Lowest bot'}</span>
+              <b className="pt-stat-name">{worst ? worst.name : '—'}</b>
+              <span className={`pt-stat-fig ${cls(worst?.dayPnl)}`}>
+                {worst ? `${worst.dayPnl >= 0 ? '+' : ''}${inr(worst.dayPnl)}` : 'No trades'}
+              </span>
+            </div>
+            <div>
+              <span className="pt-stat-label">Largest single loss</span>
+              <b className={`pt-stat-fig${bestLoss < 0 ? ' down' : ''}`}>{bestLoss < 0 ? inr(bestLoss) : '—'}</b>
+              <span
+                className={`pt-stat-note${
+                  bestLoss < 0 && bestLoss < -data.config.capitalPerAgent * data.config.stopLossPct - 1 ? ' warn' : ''
+                }`}
+              >
+                {bestLoss < 0
+                  ? bestLoss < -data.config.capitalPerAgent * data.config.stopLossPct - 1
+                    ? `Beyond the ${inr(data.config.capitalPerAgent * data.config.stopLossPct)} cap`
+                    : `Within the ${inr(data.config.capitalPerAgent * data.config.stopLossPct)} (2%) cap`
+                  : 'No losing exits this session'}
+              </span>
+            </div>
           </div>
-        )}
 
-        <div className="pt-summary-grid">
-          <div>
-            <span>Bots in profit</span>
-            <b className="up">{profitable}</b>
-            <small>{losing} red · {day.agents.length - profitable - losing} flat</small>
-          </div>
-          <div>
-            <span>Best bot</span>
-            <b className={cls(best?.dayPnl)}>{best ? best.name : '—'}</b>
-            <small>{best ? `${best.dayPnl >= 0 ? '+' : ''}${inr(best.dayPnl)} this session` : 'no bots traded'}</small>
-          </div>
-          <div>
-            <span>{worst && worst.dayPnl < 0 ? 'Worst bot' : 'Lowest bot'}</span>
-            <b className={cls(worst?.dayPnl)}>{worst ? worst.name : '—'}</b>
-            <small>{worst ? `${worst.dayPnl >= 0 ? '+' : ''}${inr(worst.dayPnl)} this session` : 'no bots traded'}</small>
-          </div>
-          <div>
-            <span>Worst single loss</span>
-            <b className={bestLoss < 0 ? 'down' : 'muted'}>{bestLoss < 0 ? inr(bestLoss) : '—'}</b>
-            <small className={bestLoss < 0 && bestLoss < -data.config.capitalPerAgent * data.config.stopLossPct - 1 ? 'down' : ''}>
-              {bestLoss < 0
-                ? `cap ${inr(-data.config.capitalPerAgent * data.config.stopLossPct)} · inside the 2% rule`
-                : 'no losing exit this session'}
-            </small>
-          </div>
+          {leagueSpark.length > 1 && (
+            <div className="pt-summary-chart">
+              <div className="pt-summary-chart-head">
+                <span>League path · last {leagueSpark.length} sessions</span>
+                <b className={cls(leagueSpark.reduce((s, v) => s + v, 0))}>
+                  {leagueSpark.reduce((s, v) => s + v, 0) >= 0 ? '+' : ''}{inr(leagueSpark.reduce((s, v) => s + v, 0))}
+                </b>
+              </div>
+              <EquityPath values={leagueSpark} width={480} height={44} labelled="Combined cumulative P&L across sessions" />
+            </div>
+          )}
         </div>
-      </div>
+      </section>
 
-      <div className="panel pt-bots">
+      <section className="pt-bots">
         <div className="pt-bots-head">
           <div>
-            <span className="section-kicker">Bots</span>
-            <h3>{scope === 'today' ? 'Today’s bots' : `Bots · ${shortDate(day.date)}`}</h3>
-            <span className="hint">Sorted by this session’s P&amp;L. Open a bot to see every trade it made.</span>
+            <h2>{scope === 'today' ? `Today’s bots · ${shortDate(day.date)}` : `Bots · ${shortDate(day.date)}`}</h2>
+            <p className="hint">Ranked by session P&amp;L. Select a bot to inspect its trades.</p>
           </div>
           <button
             type="button"
-            className="btn primary slim"
+            className="btn slim pt-all-trades-btn"
             disabled={!fills}
             onClick={() => setAllOpen(true)}
           >
-            See all trades · {fills}
+            See all trades ({fills})
           </button>
         </div>
 
-        <div className="pt-bot-list">
-          <div className="pt-bot-row head">
-            <span>#</span>
-            <span>Bot</span>
-            <span>Session P&amp;L</span>
-            <span>All sessions</span>
-            <span className="pt-bot-trend-col">Path</span>
-            <span />
-          </div>
-          {tradedAgents.map((a, i) => (
-            <BotRow key={a.id} agent={a} rank={i + 1} leader={leaders.get(a.id)} onOpen={() => setAgentOpen(a.id)} />
-          ))}
-          {idleAgents.length > 0 && (
-            <div className="pt-group">
-              Sat out this session · {idleAgents.length} bot{idleAgents.length === 1 ? '' : 's'} waiting for a setup
-            </div>
-          )}
-          {idleAgents.map((a) => (
-            <BotRow key={a.id} agent={a} rank={null} leader={leaders.get(a.id)} onOpen={() => setAgentOpen(a.id)} />
-          ))}
+        <div className="pt-table-wrap">
+          <table className="pt-ledger-table">
+            <thead>
+              <tr>
+                <th className="pt-col-rank" scope="col">#</th>
+                <th scope="col">Bot</th>
+                <th className="pt-num" scope="col">Session P&amp;L</th>
+                <th className="pt-num" scope="col">All sessions</th>
+                <th className="pt-col-path" scope="col">Path</th>
+                <th className="pt-col-action" scope="col"><span className="sr-only">Trades</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {tradedAgents.map((a, i) => (
+                <BotRow key={a.id} agent={a} rank={i + 1} leader={leaders.get(a.id)} onOpen={() => setAgentOpen(a.id)} />
+              ))}
+              {idleAgents.length > 0 && (
+                <tr className="pt-group-row">
+                  <td colSpan={6}>No trades this session · {formatCount(idleAgents.length, 'bot')}</td>
+                </tr>
+              )}
+              {idleAgents.map((a) => (
+                <BotRow key={a.id} agent={a} rank={null} leader={leaders.get(a.id)} onOpen={() => setAgentOpen(a.id)} />
+              ))}
+            </tbody>
+          </table>
         </div>
-      </div>
+      </section>
 
       {longTermDayView && (
-        <section className="panel pt-longterm-sub" style={{ marginTop: 12 }}>
-          <div className="panel-title">
-            <h3>Same session — all three books · {prettyDate(day.date)}</h3>
-            <span className="hint">
-              Intraday is the headline above. Swing and trend are the long-term books, held across sessions and
-              marked to market today — shown separately so nothing is hidden or mixed.
-            </span>
+        <section className="pt-longterm-sub">
+          <div className="pt-section-head">
+            <h2>Same session — intraday, swing and trend · {shortDate(day.date)}</h2>
+            <p className="hint">
+              Swing and trend positions are held across sessions and marked to this session’s close, separate from the intraday result above.
+            </p>
           </div>
-          <div className="pt-summary-grid">
+          <div className="pt-summary-grid pt-books-grid">
             <div>
-              <span>Intraday</span>
-              <b className={cls(totalPnl)}>{totalPnl >= 0 ? '+' : ''}{inr(totalPnl)}</b>
-              <small>{wins}W / {losses}L · {totalTrips} trip{totalTrips === 1 ? '' : 's'} · shown above</small>
+              <span className="pt-stat-label">Intraday</span>
+              <b className={`pt-stat-fig ${cls(totalPnl)}`}>{totalPnl >= 0 ? '+' : ''}{inr(totalPnl)}</b>
+              <span className="pt-stat-note">{joinMeta([formatCount(totalTrips, 'round trip'), formatWinLoss(wins, losses)])}</span>
             </div>
             <div>
-              <span>Swing</span>
-              <b className={cls(longTermDayView.swingPnl)}>
+              <span className="pt-stat-label">Swing</span>
+              <b className={`pt-stat-fig ${cls(longTermDayView.swingPnl)}`}>
                 {longTermDayView.swingPnl >= 0 ? '+' : ''}{inr(longTermDayView.swingPnl)}
               </b>
-              <small>{longTermDayView.swingTrips} closed trip{longTermDayView.swingTrips === 1 ? '' : 's'} today</small>
+              <span className="pt-stat-note">{formatCount(longTermDayView.swingTrips, 'closed trade')} today</span>
             </div>
             <div>
-              <span>Trend</span>
-              <b className={cls(longTermDayView.trendPnl)}>
+              <span className="pt-stat-label">Trend</span>
+              <b className={`pt-stat-fig ${cls(longTermDayView.trendPnl)}`}>
                 {longTermDayView.trendPnl >= 0 ? '+' : ''}{inr(longTermDayView.trendPnl)}
               </b>
-              <small>{longTermDayView.trendTrips} closed trip{longTermDayView.trendTrips === 1 ? '' : 's'} today</small>
+              <span className="pt-stat-note">{formatCount(longTermDayView.trendTrips, 'closed trade')} today</span>
             </div>
             <div>
-              <span>Long-term books now</span>
-              <b className={cls(longTermDayView.bookPnl)}>
+              <span className="pt-stat-label">Long-term P&amp;L open now</span>
+              <b className={`pt-stat-fig ${cls(longTermDayView.bookPnl)}`}>
                 {longTermDayView.bookPnl >= 0 ? '+' : ''}{inr(longTermDayView.bookPnl)}
               </b>
-              <small>
-                equity vs allocation · {longTermDayView.openRows.length} open ·{' '}
-                <Link to="/paper?tab=longterm">Open Long term tab</Link>
-              </small>
+              <span className="pt-stat-note">
+                {longTermDayView.openRows.length} open positions ·{' '}
+                <Link to="/paper?tab=longterm">Long term tab</Link>
+              </span>
             </div>
           </div>
 
@@ -1566,7 +1605,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
                   <tbody>
                     {longTermDayView.openRows.map((p, i) => (
                       <tr key={`${p.agentId}-${p.horizon}-${p.symbol}-${i}`}>
-                        <td>Agent {p.agentNum} · {p.agentName}</td>
+                        <td>{p.agentName}</td>
                         <td>{horizonLabel(p.horizon)}</td>
                         <td><StockLink symbol={p.symbol}>{p.symbol}</StockLink></td>
                         <td className="mono">{p.qty}</td>
@@ -1584,21 +1623,18 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
         </section>
       )}
 
-      <div className="pt-learn panel">
+      <section className="pt-learn">
         <div className="pt-learn-head">
-          <div>
-            <span className="section-kicker">Learning</span>
-            <h3>What the bots learned</h3>
-          </div>
+          <h2>What the bots learned</h2>
           <Link className="btn slim" to="/paper?tab=brain">Open Bot Brain</Link>
         </div>
-        <div className={`pt-counterfactual ${cls(trustWeightedPnl)}`}>
-          <span>If capital followed the brain’s trust</span>
-          <b>{trustWeightedPnl >= 0 ? '+' : ''}{inr(trustWeightedPnl)}</b>
-          <small>
+        <div className="pt-counterfactual">
+          <span className="pt-stat-label">If capital followed the brain’s trust</span>
+          <b className={`pt-stat-fig ${cls(trustWeightedPnl)}`}>{trustWeightedPnl >= 0 ? '+' : ''}{inr(trustWeightedPnl)}</b>
+          <span className="pt-stat-note">
             vs {totalPnl >= 0 ? '+' : ''}{inr(totalPnl)} equal-weight · illustration — weights are learned after the
             session, not used to trade it
-          </small>
+          </span>
         </div>
         {(bestEdge || worstEdge) && (
           <div className="pt-edges">
@@ -1621,7 +1657,7 @@ export default function AgentLeague({ scope = 'history' }: { scope?: 'history' |
             <li key={i}>{l}</li>
           ))}
         </ul>
-      </div>
+      </section>
 
       <div className="muted agent-disclaimer">
         {day.agents.length} independent bots running the intraday paper book — longs and shorts — with ₹

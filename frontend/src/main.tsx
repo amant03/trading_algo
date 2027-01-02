@@ -1,12 +1,16 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import App from './App';
+// Global styles must be imported before App so ESM depth-first evaluation emits
+// ui.css LAST. Importing App first used to hoist ui.css above legacy sheets.
 import './fonts-face.css';
 import './index.css';
 import './design.css';
-// The visual system wins over every legacy sheet. Add new UI rules here.
+import './learn.css';
+import './insights.css';
+import './pages/home.css';
 import './ui.css';
+import App from './App';
 import { connectLive } from './ws';
 import { useAuth } from './auth';
 

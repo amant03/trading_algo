@@ -13,6 +13,7 @@
   ],
   "scripts": {
     "ui:smells": "node scripts/ci/ui-smells.mjs",
+    "design:lint": "npx -y -p @google/design.md@0.5.0 designmd lint DESIGN.md",
     "dev:market-data": "tsx watch services/market-data/src/index.ts",
     "dev:fundamentals": "tsx watch services/fundamentals/src/index.ts",
     "dev:algorithm": "tsx watch services/algorithm-engine/src/index.ts",

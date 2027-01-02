@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { fmt } from '../format';
+import Modal from './Modal';
 import type { TechnicalRating } from '../lib/ratings';
 import type { StockAnalysis } from '../types';
 import {
@@ -127,7 +128,7 @@ function LongTermWhy({
     return <p className="score-why-lead">No fundamental model is on file for this stock yet.</p>;
   }
   const { verdict, screens, management, price } = analysis;
-  const target = verdict.targetMean ?? verdict.fairValueMid;
+  const target = verdict.targetMean;
   const upside = target != null && price > 0 ? (target / price - 1) * 100 : null;
   const graham = grahamNumberFrom(analysis.metrics);
   const grahamGap = graham != null && price > 0 ? (price / graham - 1) * 100 : null;
@@ -141,31 +142,31 @@ function LongTermWhy({
     <div className="lt-why-grid">
       <div className="lt-why-left">
         <p className="score-why-lead lt-lead">
-          The long-term score is the fundamental model verdict: Buffett 45% (quality) · Lynch 35% (growth at a fair price)
-          · Graham 20% (margin of safety).
+          The long-term model check combines Buffett 45% (quality), Lynch 35% (growth at a fair price)
+          and Graham 20% (margin of safety).
         </p>
         <div className="score-why-facts lt-facts">
           <div>
-            <span>Model verdict</span>
+            <span>Fundamental model</span>
             <b className="lt-fact-val lt-rating-strong">{verdict.rating}</b>
             <small><b>{verdict.score}</b>/100 · grade <b>{verdict.grade}</b></small>
           </div>
           <div>
-            <span>Fair value</span>
+            <span>Model fair value</span>
             <b className="lt-fact-val">{verdict.fairValueMid != null ? `₹${fmt(verdict.fairValueMid)}` : '—'}</b>
             <small>
               {verdict.marginOfSafety != null
-                ? `${Math.abs(verdict.marginOfSafety).toFixed(1)}% ${verdict.marginOfSafety >= 0 ? 'below' : 'above'} the model value`
+                ? `${Math.abs(verdict.marginOfSafety).toFixed(1)}% margin of safety vs model value`
                 : 'No fair value on file'}
             </small>
           </div>
           <div>
-            <span>Street target</span>
+            <span>Broker mean target</span>
             <b className="lt-fact-val">{verdict.targetMean != null ? `₹${fmt(verdict.targetMean)}` : '—'}</b>
             <small>
               {upside != null
-                ? `${upside >= 0 ? `${upside.toFixed(1)}% upside to target` : `${Math.abs(upside).toFixed(1)}% downside to target`}${verdict.analysts ? ` · ${verdict.analysts} analysts` : ''}`
-                : 'No target on file'}
+                ? `${upside >= 0 ? `${upside.toFixed(1)}% above` : `${Math.abs(upside).toFixed(1)}% below`} last price${verdict.analysts ? ` · ${verdict.analysts} analysts` : ''}`
+                : 'No broker target on file'}
             </small>
           </div>
           <div>
@@ -215,28 +216,33 @@ function LongTermWhy({
   );
 }
 
+function ScorePartsList({ parts }: { parts: ScorePart[] }) {
+  return (
+    <dl className="score-parts-list">
+      {parts.map((part) => (
+        <div className={`score-part-row${part.score == null ? ' is-missing' : ''}`} key={part.key}>
+          <dt>
+            <span className="score-part-name">{part.label}</span>
+            <small className="score-part-weight">{part.weight}% weight</small>
+          </dt>
+          <dd>
+            <b className="score-part-val">{part.score == null ? '—' : `${Math.round(part.score)}/100`}</b>
+            <span className="score-part-note">{part.score == null ? 'No data — weight redistributed' : part.note}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function OverallWhy({ parts }: { parts: ScorePart[] }) {
   return (
     <>
       <p className="score-why-lead">
-        The overall score blends six inputs with fixed weights. Inputs with no data are left out and the remaining
+        The overall model check blends six inputs with fixed weights. Inputs with no data are left out and the remaining
         weights are redistributed.
       </p>
-      <div className="overall-parts score-why-parts">
-        {parts.map((part) => (
-          <div className={`overall-part ${part.score == null ? 'missing' : ''}`} key={part.key}>
-            <div className="overall-part-top">
-              <span>{part.label}</span>
-              <b>{part.score == null ? '—' : `${Math.round(part.score)}/100`}</b>
-            </div>
-            <div className="overall-bar" aria-hidden="true">
-              <span style={{ width: `${part.score == null ? 0 : Math.max(0, Math.min(100, part.score))}%` }} />
-            </div>
-            <small>{part.score == null ? 'No data — weight redistributed' : part.note}</small>
-            <em>{part.weight}% weight</em>
-          </div>
-        ))}
-      </div>
+      <ScorePartsList parts={parts} />
     </>
   );
 }
@@ -256,7 +262,7 @@ export function ScoreWhyModal({
   onClose,
 }: {
   kind: WhyKind;
-  overall: number;
+  overall: number | null;
   overallLabel: string;
   shortTerm: { value: string; label: string };
   longTerm: { value: string; label: string };
@@ -268,21 +274,6 @@ export function ScoreWhyModal({
   analysis?: StockAnalysis | null;
   onClose: () => void;
 }) {
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
-    };
-    document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, []);
-
   const title =
     kind === 'overall'
       ? 'Why the overall score'
@@ -291,56 +282,22 @@ export function ScoreWhyModal({
         : 'Why the long-term score';
   const sub =
     kind === 'overall'
-      ? `${overall}/100 · ${overallLabel}`
+      ? `${overall ?? '—'}/100 · ${overallLabel}`
       : kind === 'short'
         ? `${shortTerm.value}/100 · ${shortTerm.label} · ${technicalNote}`
         : `${longTerm.value}/100 · ${fundamentalNote}`;
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="modal-panel score-why-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="score-why-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="modal-head">
-          <div>
-            <h2 id="score-why-title">{title}</h2>
-            <p className="score-why-sub">{sub}</p>
-          </div>
-          <button type="button" className="modal-close" aria-label="Close score explanation" onClick={onClose}>
-            ×
-          </button>
-        </div>
-        <div className="modal-body">
-          {kind === 'overall' ? (
-            <OverallWhy parts={parts} />
-          ) : kind === 'short' ? (
-            <ShortTermWhy rating={technicalBreakdown} trend={technicalTrend} />
-          ) : (
-            <LongTermWhy analysis={analysis} />
-          )}
-        </div>
-      </div>
-    </div>
+    <Modal open onClose={onClose} title={title} eyebrow={sub} className="score-why-panel">
+      {kind === 'overall' ? (
+        <OverallWhy parts={parts} />
+      ) : kind === 'short' ? (
+        <ShortTermWhy rating={technicalBreakdown} trend={technicalTrend} />
+      ) : (
+        <LongTermWhy analysis={analysis} />
+      )}
+    </Modal>
   );
-}
-
-function angleFor(score: number): number {
-  return 180 - (Math.max(0, Math.min(100, score)) / 100) * 180;
-}
-
-function polar(cx: number, cy: number, radius: number, degrees: number): [number, number] {
-  const radians = (degrees * Math.PI) / 180;
-  return [cx + radius * Math.cos(radians), cy - radius * Math.sin(radians)];
-}
-
-function arc(cx: number, cy: number, radius: number, from: number, to: number): string {
-  const [x1, y1] = polar(cx, cy, radius, from);
-  const [x2, y2] = polar(cx, cy, radius, to);
-  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
 }
 
 export default function OverallScore({
@@ -374,7 +331,6 @@ export default function OverallScore({
   technicalTrend?: string | null;
   analysis?: StockAnalysis | null;
 }) {
-  const [open, setOpen] = useState(false);
   const [why, setWhy] = useState<WhyKind | null>(null);
 
   const parts: ScorePart[] = useMemo(
@@ -397,95 +353,54 @@ export default function OverallScore({
     ],
   );
 
-  const available = parts.filter((part) => part.score != null);
-  const overall = weightedOverallScore(parts).score ?? 0;
-  const label = overallScoreLabel(overall);
+  const overallScore = weightedOverallScore(parts).score;
+  const label = overallScore != null ? overallScoreLabel(overallScore) : 'No read';
   const shortTerm = scoreReadout(technicalScore);
   const longTerm = scoreReadout(fundamentalScore);
-  const tone = overall >= 58 ? 'positive' : overall >= 45 ? 'neutral' : 'negative';
-  const needle = angleFor(overall);
-  const [nx, ny] = polar(100, 98, 68, needle);
+  const horizons = [
+    { kind: 'overall' as WhyKind, label: 'Overall model check', lens: 'Six weighted inputs combined', value: overallScore != null ? String(overallScore) : '—', rating: label },
+    { kind: 'short' as WhyKind, label: 'Short term', lens: 'Price and technical indicators', value: shortTerm.value, rating: shortTerm.label },
+    { kind: 'long' as WhyKind, label: 'Long term', lens: 'Quality, growth and valuation screens', value: longTerm.value, rating: longTerm.label },
+  ];
 
   return (
-    <section className={`overall-score panel ${tone}`} aria-label="Overall stock score">
-      <div className="overall-top">
-        <div className="overall-lead">
-          <div className="overall-copy">
-            <span className="overall-kicker">Overall score</span>
-            <div className="overall-score-line">
-              <b>{overall}</b>
-              <span>/ 100</span>
-            </div>
-            <h2>{label}</h2>
-          </div>
-          <div className="overall-gauge-wrap">
-            <svg viewBox="0 0 200 112" className="overall-gauge" role="img" aria-label={`Overall score ${overall} out of 100, ${label}`}>
-              <path d={arc(100, 98, 74, 180, 120)} className="overall-zone negative" strokeWidth="12" fill="none" />
-              <path d={arc(100, 98, 74, 120, 60)} className="overall-zone neutral" strokeWidth="12" fill="none" />
-              <path d={arc(100, 98, 74, 60, 0)} className="overall-zone positive" strokeWidth="12" fill="none" />
-              <line x1="100" y1="98" x2={nx} y2={ny} className="overall-needle" strokeWidth="3.5" strokeLinecap="round" />
-              <circle cx="100" cy="98" r="5.5" className="overall-hub" />
-            </svg>
-            <div className="overall-scale"><span>Sell</span><span>Hold</span><span>Buy</span></div>
-          </div>
-        </div>
-
-        <div className="overall-horizons">
-          <article className="overall-horizon">
-            <span className="overall-kicker">Short term</span>
-            <div className="overall-score-line">
-              <b>{shortTerm.value}</b>
-              <span>/ 100</span>
-            </div>
-            <h3>{shortTerm.label}</h3>
-            <p>{technicalNote}</p>
-            <button type="button" className="overall-why-btn" onClick={() => setWhy('short')}>Why this score</button>
-          </article>
-          <article className="overall-horizon">
-            <span className="overall-kicker">Long term</span>
-            <div className="overall-score-line">
-              <b>{longTerm.value}</b>
-              <span>/ 100</span>
-            </div>
-            <h3>{longTerm.label}</h3>
-            <p>{fundamentalNote}</p>
-            <button type="button" className="overall-why-btn" onClick={() => setWhy('long')}>Why this score</button>
-          </article>
-        </div>
+    <section className="model-check-summary" aria-labelledby="model-check-summary-title">
+      <div className="mc-summary-head">
+        <h2 id="model-check-summary-title">Model check summary</h2>
+        <p>Short term reflects price indicators; long term reflects the fundamental screens. Scores are heuristics on a 0–100 scale.</p>
       </div>
-
-      <p className="overall-blurb">
-        One read across technicals, fundamentals, credit ratings, news tone, management guidance and sector trend.
-        Short term is the chart. Long term is the business and valuation.
-        {available.length < parts.length ? ' Missing inputs are reweighted.' : ''}
-      </p>
-      <button type="button" className="overall-toggle" onClick={() => setOpen((value) => !value)}>
-        {open ? 'Hide the component scores' : 'See what makes this score'}
-        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
-      </button>
-
-      {open ? (
-        <div className="overall-parts">
-          {parts.map((part) => (
-            <div className={`overall-part ${part.score == null ? 'missing' : ''}`} key={part.key}>
-              <div className="overall-part-top">
-                <span>{part.label}</span>
-                <b>{part.score == null ? '—' : `${Math.round(part.score)}/100`}</b>
-              </div>
-              <div className="overall-bar" aria-hidden="true">
-                <span style={{ width: `${part.score == null ? 0 : Math.max(0, Math.min(100, part.score))}%` }} />
-              </div>
-              <small>{part.score == null ? 'No data — weight redistributed' : part.note}</small>
-              <em>{part.weight}% weight</em>
+      <ul className="mc-summary-rows">
+        {horizons.map((row) => (
+          <li key={row.kind} className="mc-summary-row">
+            <div className="mc-summary-copy">
+              <strong>{row.label}</strong>
+              <span>{row.lens}</span>
             </div>
-          ))}
-        </div>
-      ) : null}
+            <div className="mc-summary-score">
+              <b>{row.value}</b>
+              {row.value !== '—' && <small>/100</small>}
+            </div>
+            <span className="mc-summary-rating">{row.rating}</span>
+            <button
+              type="button"
+              className="ov-why-link"
+              aria-label={`Why this score: ${row.label}`}
+              onClick={() => setWhy(row.kind)}
+            >
+              Why this score
+            </button>
+          </li>
+        ))}
+      </ul>
+      <details className="mc-inputs-details">
+        <summary>Component inputs and weights</summary>
+        <ScorePartsList parts={parts} />
+      </details>
 
       {why && (
         <ScoreWhyModal
           kind={why}
-          overall={overall}
+          overall={overallScore}
           overallLabel={label}
           shortTerm={shortTerm}
           longTerm={longTerm}

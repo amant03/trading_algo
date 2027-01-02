@@ -2,15 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { fmt, fmtPct } from '../format';
 import { classifySentiment } from '../lib/sentiment';
-import { analystRating, technicalRating, type TechnicalRating, type AnalystRating } from '../lib/ratings';
-import GlobalLens from './GlobalLens';
-import { PatternStrip } from './PatternPlan';
-import { pickBestMatch, useSymbolPatterns } from '../lib/chartPatterns';
+import { analystRating, technicalRating } from '../lib/ratings';
 import CreditRatingGauge from './CreditRatingGauge';
 import OverallScore from './OverallScore';
 import { useInsightScores } from '../lib/useInsightScores';
 import { useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
+import { useSymbolPatterns, pickBestMatch } from '../lib/chartPatterns';
+import {
+  STOCK_INSIGHTS_FRAMING,
+  evidenceStanceOf,
+  patternLevelObservation,
+} from '../lib/stockInsightCopy';
+import { formatSignedPct, impliedMove } from '../lib/overviewChecks';
 import type { DepEntry, NewsArticle, Snapshot, StockAnalysis } from '../types';
 import type { TechComputation } from '../ai';
 
@@ -24,73 +28,6 @@ interface Props {
   tech: TechComputation | null;
   headlines: NewsArticle[];
   onOpenTab: (tab: InsightTab) => void;
-}
-
-type ActionTone = 'buy' | 'hold' | 'sell' | 'neutral';
-
-function actionOf(tech: TechnicalRating, analyst: AnalystRating, analysis: StockAnalysis | undefined): { label: string; tone: ActionTone; why: string } {
-  const t = tech.label === 'No coverage' ? null : tech.score;
-  const a = analyst.covered ? analyst.score : null;
-  const name = analysis?.name ?? 'this stock';
-
-  if (t == null && a == null) {
-    return {
-      label: 'Not enough data',
-      tone: 'neutral',
-      why: `There is not enough price history or verified company data to make a call on ${name} yet.`,
-    };
-  }
-
-  if (t != null && a != null) {
-    const combined = t * 0.45 + a * 0.55;
-    if (combined >= 0.4) {
-      return {
-        label: 'Constructive · buy on dips',
-        tone: 'buy',
-        why: `Technical and fundamental reads both lean positive. Use pullbacks rather than chasing the current price.`,
-      };
-    }
-    if (combined <= -0.4) {
-      return {
-        label: 'Cautious · avoid fresh entry',
-        tone: 'sell',
-        why: `Both the chart and the business checks lean weak. Wait for the trend or the earnings picture to improve.`,
-      };
-    }
-    if (t >= 0.2 && a >= 0.2) {
-      return {
-        label: 'Accumulate gradually',
-        tone: 'buy',
-        why: `The setup is positive, but not strong enough to chase. Build only if the price and valuation stay supportive.`,
-      };
-    }
-    if (t <= -0.2 && a <= -0.2) {
-      return {
-        label: 'Reduce / stay away',
-        tone: 'sell',
-        why: `The chart and the business checks are both below neutral. Preserve capital until the data turns.`,
-      };
-    }
-    return {
-      label: 'Hold · wait for confirmation',
-      tone: 'hold',
-      why: `The chart and the business disagree. There is no clear edge right now, so waiting is the actionable choice.`,
-    };
-  }
-
-  if (t != null) {
-    if (t >= 0.45) return { label: 'Constructive on the chart', tone: 'buy', why: 'The technical setup is positive, but there is no verified fundamental read yet.' };
-    if (t <= -0.45) return { label: 'Weak chart · wait', tone: 'sell', why: 'The technical setup is negative. Wait for a trend repair before acting.' };
-    return { label: 'Neutral chart', tone: 'hold', why: 'The chart is mixed. Wait for a clearer break before acting.' };
-  }
-
-  if (a != null) {
-    if (a >= 0.45) return { label: 'Constructive on fundamentals', tone: 'buy', why: 'The business and valuation read is positive, but the chart has no usable history yet.' };
-    if (a <= -0.45) return { label: 'Weak fundamentals · wait', tone: 'sell', why: 'The business and valuation read is negative. Wait for a better margin of safety.' };
-    return { label: 'Neutral fundamentals', tone: 'hold', why: 'The business read is mixed. Wait for a clearer valuation or growth signal.' };
-  }
-
-  return { label: 'Not enough data', tone: 'neutral', why: 'The data needed for a call is not available yet.' };
 }
 
 export default function StockInsights({
@@ -125,7 +62,17 @@ export default function StockInsights({
   );
   const techTrend = tech?.verdict.trend ?? null;
   const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
-  const action = useMemo(() => actionOf(techRating, anRating, analysis), [techRating, anRating, analysis]);
+  // Preserve the established threshold mapping (0.45 technical / 0.55 fundamental
+  // weights, ±0.4 / ±0.2 / ±0.45 cutoffs) while framing the output as observations.
+  const stance = useMemo(
+    () =>
+      evidenceStanceOf({
+        technical: techRating.label === 'No coverage' ? null : techRating.score,
+        fundamental: anRating.covered ? anRating.score : null,
+        companyName,
+      }),
+    [techRating, anRating, companyName],
+  );
   const { matches: patternMatches } = useSymbolPatterns(symbol);
   const bestPattern = pickBestMatch(patternMatches);
 
@@ -173,7 +120,7 @@ export default function StockInsights({
   ]
     .filter((item, index, list) => Boolean(item) && list.indexOf(item) === index)
     .filter((item) => !/^(no|none|not)\b|no material|no major/i.test(item))
-    .slice(0, 4);
+    .slice(0, 3);
 
   const newsTones = headlines.map((article) => classifySentiment(article.title));
   const positive = newsTones.filter((tone) => tone === 'bullish').length;
@@ -189,88 +136,130 @@ export default function StockInsights({
               ? `${deps.customers.find((row) => row.share != null)?.name} is ${deps.customers.find((row) => row.share != null)?.share}% of revenue`
               : deps.signals?.length
                 ? `${deps.signals.length} supply-chain signals with filing evidence`
-                : 'Read the disclosures for concentration',
+                : 'Disclosed counterparty links from filings',
           }
         : {
-            text: 'No supplier/customer links disclosed',
+            text: 'No supplier or customer links disclosed',
             detail: deps.costSplit?.length
               ? `${deps.costSplit[0].label} is ${deps.costSplit[0].pct}% of cost`
-              : 'No filing-backed map yet',
+              : 'No filing-backed supply map yet',
           })
     : depsState === 'loading'
-      ? { text: 'Reading filings…', detail: 'Supplier and customer map' }
-      : { text: 'No public map yet', detail: 'Check the disclosure detail' };
+      ? { text: 'Reading filings…', detail: 'Supplier and customer disclosures' }
+      : { text: 'No public supply map yet', detail: 'Check disclosed filings in Supply chain' };
 
   const newsReason = positivePct != null && positivePct >= 50
     ? `News tone: ${positivePct}% of ${headlines.length} recent headlines read positive.`
     : null;
 
-  const reasons = [
-    analysis?.verdict?.summary,
-    techRating.label !== 'No coverage'
-      ? `Technicals: ${techRating.label.toLowerCase()} (${techRating.buy} buy / ${techRating.neutral} neutral / ${techRating.sell} sell).`
+  const patternNote = bestPattern && bestPattern.confidence >= 60
+    ? patternLevelObservation({
+        pattern: bestPattern.pattern,
+        direction: bestPattern.direction,
+        confidence: bestPattern.confidence,
+        trigger: bestPattern.trigger,
+        target: bestPattern.target,
+        stop: bestPattern.stop,
+      })
+    : null;
+  const techTotal = techRating.buy + techRating.neutral + techRating.sell;
+  const modelFair = analysis?.verdict?.fairValueMid ?? null;
+  const mos = analysis?.verdict?.marginOfSafety;
+
+  const strengths = [
+    bestScreen ? `${bestScreen.title} model check scores ${bestScreen.result.score}/100 (grade ${bestScreen.result.grade}).` : null,
+    techRating.label !== 'No coverage' && techTotal > 0
+      ? `Price trend model check reads ${techRating.label.toLowerCase()} (${techRating.buy} positive, ${techRating.neutral} neutral and ${techRating.sell} negative indicator signals).`
       : null,
-    bestPattern && bestPattern.direction === 'bullish' && bestPattern.confidence >= 60
-      ? `Chart pattern: ${bestPattern.pattern} (${bestPattern.confidence}% bullish) - buy zone ${fmt(bestPattern.trigger)} to ${fmt(bestPattern.trigger * 1.06)}, target ${fmt(bestPattern.target)}, stop ${fmt(bestPattern.stop)}.`
-      : null,
+    bestPattern && patternNote && bestPattern.direction === 'bullish' ? patternNote : null,
     newsReason,
-    bestScreen ? `${bestScreen.title}: ${bestScreen.result.thesis}` : null,
+    mos != null && mos >= 10 ? `Price is ${mos}% below the model fair value (margin of safety check).` : null,
+    analysis?.metrics?.roe != null && analysis.metrics.roe > 0
+      ? `Reported return on equity is ${analysis.metrics.roe}% on the selected account basis.`
+      : null,
   ].filter((item): item is string => Boolean(item)).filter((item, index, list) => list.indexOf(item) === index).slice(0, 4);
 
   const watch = [
     ...cautions,
+    bestPattern && patternNote && bestPattern.direction !== 'bullish' ? patternNote : null,
     negative > 0 ? `${negative} recent headline${negative === 1 ? '' : 's'} read negative.` : null,
     positivePct != null && positivePct < 50 && negative === 0
       ? `Only ${positivePct}% of recent headlines read positive.`
       : null,
-    analysis?.verdict?.marginOfSafety != null && analysis.verdict.marginOfSafety < 0
-      ? `Price is ${Math.abs(analysis.verdict.marginOfSafety)}% above the model fair value.`
+    mos != null && mos < 0
+      ? `Price trades above the model fair value (margin of safety ${mos}%).`
       : null,
-  ].filter((item): item is string => Boolean(item)).filter((item, index, list) => list.indexOf(item) === index).slice(0, 3);
+  ].filter((item): item is string => Boolean(item)).filter((item, index, list) => list.indexOf(item) === index).slice(0, 4);
 
-  const modelFair = analysis?.verdict?.fairValueMid;
-  const target = anRating.target;
+  const streetTarget =
+    typeof analysis?.verdict?.targetMean === 'number' && analysis.verdict.targetMean > 0
+      ? analysis.verdict.targetMean
+      : null;
+  const targetMove = impliedMove(streetTarget, snapshot?.price ?? analysis?.price);
   const movement = snapshot?.changePct;
 
   if (!inputsReady) {
     return (
-      <section className="panel">
-        <div className="empty">Loading the Insights brief…</div>
+      <section className="panel stock-insights-loading">
+        <p role="status">Loading Stock insights…</p>
       </section>
     );
   }
 
   return (
     <div className="stock-insights">
-      <header className="stock-insights-hero insight-brief">
-        <div className="insight-brief-top">
-          <div>
-            <h2>What to do with {companyName}</h2>
-            <p>One read across technicals, fundamentals, news, sector and supply chain. Open the details only when you need them.</p>
-          </div>
-          <div className={`insight-call ${action.tone}`}>
-            <span>The read</span>
-            <strong>{action.label}</strong>
-            <em>{movement != null ? `${fmtPct(movement)} today` : 'No live move'}</em>
-          </div>
+      <section className="stock-insights-hero" aria-labelledby="stock-insights-hero-title">
+        <div className="insight-hero-head">
+          <h2 id="stock-insights-hero-title">Strengths and watch-outs</h2>
+          <p className="insight-hero-sub">{STOCK_INSIGHTS_FRAMING}</p>
         </div>
-        <p className="insight-call-why">{action.why}</p>
-        <div className="insight-call-meta">
-          <span>Model <b>{analysis?.verdict?.rating ?? 'pending'}</b></span>
-          {analysis?.verdict?.score != null && <span><b>{analysis.verdict.score}/100</b> score</span>}
-          {modelFair != null && (
-            <span>Fair value <b>{fmt(modelFair)}</b>
-              {analysis?.verdict?.marginOfSafety != null && (
-                <em className={analysis.verdict.marginOfSafety >= 0 ? 'up' : 'down'}>
-                  ({analysis.verdict.marginOfSafety >= 0 ? '+' : ''}{analysis.verdict.marginOfSafety}%)
-                </em>
-              )}
-            </span>
+        <div className={`insight-stance-block is-${stance.tone}`}>
+          <p className="insight-stance-label">{stance.label}</p>
+          <p className="insight-stance-why">{stance.why}</p>
+        </div>
+        <dl className="insight-facts">
+          {analysis && (
+            <div className="insight-fact">
+              <dt>Fundamental model</dt>
+              <dd>
+                <strong className="insight-fact-text">{analysis.verdict.rating}</strong>
+                <span className="insight-fact-sub">{analysis.verdict.score}/100 · grade {analysis.verdict.grade}</span>
+              </dd>
+            </div>
           )}
-          {target != null && <span>Street target <b>{fmt(target)}</b>{anRating.upside != null && <em className={anRating.upside >= 0 ? 'up' : 'down'}>({anRating.upside >= 0 ? '+' : ''}{anRating.upside.toFixed(1)}%)</em>}</span>}
-        </div>
-        <PatternStrip symbol={symbol} livePrice={snapshot?.price ?? analysis?.price} />
-      </header>
+          {modelFair != null && (
+            <div className="insight-fact">
+              <dt>Model fair value</dt>
+              <dd>
+                <b className="insight-fact-num">₹{fmt(modelFair, 0)}</b>
+                {mos != null && <span className="insight-fact-sub">{mos >= 0 ? '+' : ''}{mos}% margin of safety</span>}
+              </dd>
+            </div>
+          )}
+          {streetTarget != null && (
+            <div className="insight-fact">
+              <dt>Broker mean target</dt>
+              <dd>
+                <b className="insight-fact-num">₹{fmt(streetTarget, 0)}</b>
+                {targetMove != null && (
+                  <span className={`insight-fact-sub ${targetMove >= 0 ? 'up' : 'down'}`}>
+                    {formatSignedPct(targetMove)} vs last price
+                  </span>
+                )}
+              </dd>
+            </div>
+          )}
+          {movement != null && (
+            <div className="insight-fact">
+              <dt>Today&apos;s move</dt>
+              <dd>
+                <b className={`insight-fact-num ${movement >= 0 ? 'up' : 'down'}`}>{fmtPct(movement)}</b>
+                <span className="insight-fact-sub">Last session</span>
+              </dd>
+            </div>
+          )}
+        </dl>
+      </section>
 
       <OverallScore
         key={symbol}
@@ -292,121 +281,106 @@ export default function StockInsights({
 
       <section className="stock-insights-section" aria-labelledby="insights-metrics-title">
         <div className="stock-insights-section-head">
-          <span className="stock-insights-step">01</span>
           <div>
-            <h3 id="insights-metrics-title">The four things that matter</h3>
-            <p>Technical, fundamental, news and operating context — summarised for a decision.</p>
+            <h3 id="insights-metrics-title">Checks at a glance</h3>
+            <p>Price indicators, fundamental screens, news tone and disclosed supply-chain links.</p>
           </div>
         </div>
-        <div className="stock-insights-checks insight-metrics">
-          <article className={`stock-insight-card ${techRating.label.includes('buy') ? 'up' : techRating.label.includes('sell') ? 'down' : 'amber'}`}>
-            <div className="stock-insight-card-top">
-              <span className="stock-insight-card-title">Technical</span>
-              <span className={`stock-insight-status ${techRating.label.includes('buy') ? 'up' : techRating.label.includes('sell') ? 'down' : 'amber'}`}>{techRating.label}</span>
-            </div>
-            <p className="stock-insight-copy">{techRating.buy} buy · {techRating.neutral} neutral · {techRating.sell} sell. {techTrend === 'UPTREND' ? 'Trend is up.' : techTrend === 'DOWNTREND' ? 'Trend is down.' : 'Trend is mixed.'}</p>
-          </article>
-
-          <article className={`stock-insight-card ${anRating.label.includes('buy') ? 'up' : anRating.label.includes('sell') ? 'down' : 'amber'}`}>
-            <div className="stock-insight-card-top">
-              <span className="stock-insight-card-title">Fundamental</span>
-              <span className={`stock-insight-status ${anRating.label.includes('buy') ? 'up' : anRating.label.includes('sell') ? 'down' : 'amber'}`}>{anRating.label}</span>
-            </div>
-            <p className="stock-insight-copy">
-              {analysis ? `${analysis.verdict.rating} · ${analysis.verdict.score}/100. ${bestScreen ? `${bestScreen.title}: ${bestScreen.result.grade}.` : ''}` : 'Verified company data is still loading.'}
-            </p>
-          </article>
-
-          <article className={`stock-insight-card ${positivePct != null && positivePct >= 50 ? 'up' : negative > positive ? 'down' : 'amber'}`}>
-            <div className="stock-insight-card-top">
-              <span className="stock-insight-card-title">News tone</span>
-              <span className="stock-insight-status">{positivePct != null ? `${positivePct}% positive` : 'no headlines'}</span>
-            </div>
-            <p className="stock-insight-copy">
-              {headlines.length ? `${positive} positive · ${negative} negative across ${headlines.length} headlines.` : 'No recent company headlines.'}
-            </p>
-            {headlines[0] && <p className="insight-source-line" title={headlines[0].title}>{headlines[0].title}</p>}
-          </article>
-
-          <article className={`stock-insight-card ${depsState === 'ready' && deps && deps.suppliers.length + deps.customers.length > 0 ? 'up' : 'amber'}`}>
-            <div className="stock-insight-card-top">
-              <span className="stock-insight-card-title">Sector &amp; supply</span>
-              <span className="stock-insight-status" title={keyword}>{keyword}</span>
-            </div>
-            <p className="stock-insight-copy">{supply.text}. {supply.detail}.</p>
-          </article>
-        </div>
+        <dl className="insight-evidence-list">
+          <div className="insight-evidence-row">
+            <dt>
+              <span className="insight-ev-label">Technical indicators</span>
+              <small>Price trend model check</small>
+            </dt>
+            <dd>
+              <strong className="insight-ev-status">{techRating.label}</strong>
+              <span>{techTotal > 0 ? `${techRating.buy} buy · ${techRating.neutral} neutral · ${techRating.sell} sell indicator signals` : 'Waiting for enough price candles'}</span>
+            </dd>
+          </div>
+          <div className="insight-evidence-row">
+            <dt>
+              <span className="insight-ev-label">Fundamental model</span>
+              <small>Quality, growth and valuation screens</small>
+            </dt>
+            <dd>
+              <strong className="insight-ev-status">{analysis ? `${analysis.verdict.rating} · ${analysis.verdict.score}/100` : 'Loading'}</strong>
+              <span>
+                {analysis
+                  ? `Grade ${analysis.verdict.grade}${bestScreen ? ` · Strongest check: ${bestScreen.title} (${bestScreen.result.grade})` : ''}`
+                  : 'Published company data is still loading'}
+              </span>
+            </dd>
+          </div>
+          <div className="insight-evidence-row">
+            <dt>
+              <span className="insight-ev-label">News tone</span>
+              <small>Recent company headlines</small>
+            </dt>
+            <dd>
+              <strong className="insight-ev-status">{positivePct != null ? `${positivePct}% positive` : 'No headlines'}</strong>
+              <span>{headlines.length ? `${positive} positive · ${negative} negative across ${headlines.length} headlines` : 'No recent company headlines on file'}</span>
+              {headlines[0] && <small className="insight-source-line" title={headlines[0].title}>{headlines[0].title}</small>}
+            </dd>
+          </div>
+          <div className="insight-evidence-row">
+            <dt>
+              <span className="insight-ev-label">Sector and supply chain</span>
+              <small>{keyword}</small>
+            </dt>
+            <dd>
+              <strong className="insight-ev-status insight-ev-text">{supply.text}</strong>
+              <span>{supply.detail}</span>
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <CreditRatingGauge symbol={symbol} />
 
-      <div className="stock-insights-watch-grid">
-        <article className="stock-insight-card up">
-          <div className="stock-insight-card-top">
-            <span className="stock-insight-card-title">Why it can work</span>
-            <span className="stock-insight-status up">{reasons.length || 0} reasons</span>
+      <section className="stock-insights-section stock-insights-sw" aria-label="Strengths and watch-outs in detail">
+        <div className="insight-sw-col">
+          <div className="insight-sw-head">
+            <h3>Strengths</h3>
+            <span>{strengths.length} supporting observation{strengths.length === 1 ? '' : 's'}</span>
           </div>
-          {reasons.length ? (
-            <ul className="stock-insight-cautions insight-positive-list">
-              {reasons.map((item, i) => <li key={`${i}-${item}`}>{item}</li>)}
+          {strengths.length ? (
+            <ul className="insight-point-list">
+              {strengths.map((item, i) => <li key={`${i}-${item}`}>{item}</li>)}
             </ul>
           ) : (
-            <p className="stock-insight-copy">No positive read yet — open the detail to inspect the raw data.</p>
+            <p className="insight-empty-note">Current checks have not surfaced a clear favourable observation yet.</p>
           )}
-        </article>
-
-        <article className={`stock-insight-card ${watch.length ? 'caution' : 'up'}`}>
-          <div className="stock-insight-card-top">
-            <span className="stock-insight-card-title">What can go wrong</span>
-            <span className={`stock-insight-status ${watch.length ? 'amber' : 'up'}`}>{watch.length ? `${watch.length} to check` : 'No major flags'}</span>
+        </div>
+        <div className="insight-sw-col">
+          <div className="insight-sw-head">
+            <h3>Watch-outs</h3>
+            <span>{watch.length ? `${watch.length} item${watch.length === 1 ? '' : 's'} to review` : 'No major flags'}</span>
           </div>
           {watch.length ? (
-            <ul className="stock-insight-cautions">
+            <ul className="insight-point-list">
               {watch.map((item, i) => <li key={`${i}-${item}`}>{item}</li>)}
             </ul>
           ) : (
-            <p className="stock-insight-copy">Current checks did not raise a major caution. That does not mean the stock is risk-free.</p>
+            <p className="insight-empty-note">Current checks did not raise a major caution. That does not mean the company is risk-free.</p>
           )}
-        </article>
-      </div>
-
-      <section className="stock-insights-next" aria-label="Explore the detailed research">
-        <div>
-          <strong>Only open what you need</strong>
-          <span>These are the underlying datasets behind the brief. Nothing is hidden — it is just one click deeper.</span>
-        </div>
-        <div className="stock-insights-next-actions">
-          <button type="button" onClick={() => onOpenTab('technical')}>Technical setup</button>
-          <button type="button" onClick={() => onOpenTab('fundamentals')}>Financials &amp; valuation</button>
-          <button type="button" onClick={() => onOpenTab('news')}>Sector news</button>
-          <button type="button" onClick={() => onOpenTab('dependencies')}>Supply chain</button>
-          <button type="button" onClick={() => onOpenTab('concalls')}>Earnings calls</button>
-          <button type="button" onClick={() => onOpenTab('ai')}>Ask the analyst</button>
         </div>
       </section>
 
-      <GlobalLens
-        compact
-        shortTerm={`${techRating.label} technicals. Trend: ${
-          techTrend ? techTrend.toLowerCase() : 'pending'
-        }. ${headlines.length ? `${positive} positive / ${negative} negative headlines.` : 'No recent headlines.'}`}
-        longTerm={
-          analysis
-            ? `${analysis.verdict.rating} · ${analysis.verdict.score}/100. ${
-                bestScreen ? `${bestScreen.title}: ${bestScreen.result.grade}.` : ''
-              } ${
-                analysis.verdict.fairValueMid != null
-                  ? `Fair value ${fmt(analysis.verdict.fairValueMid)}; price is ${Math.abs(
-                      analysis.verdict.marginOfSafety,
-                    )}% ${analysis.verdict.marginOfSafety >= 0 ? 'below' : 'above'} it.`
-                  : ''
-              }`.trim()
-            : 'Fundamental read is still loading.'
-        }
-      />
+      <section className="stock-insights-next" aria-labelledby="insights-evidence-links-h">
+        <h3 id="insights-evidence-links-h">Inspect the evidence</h3>
+        <p>Underlying ratios, price indicators, filings and headlines behind these observations.</p>
+        <div className="stock-insights-next-actions">
+          <button type="button" onClick={() => onOpenTab('technical')}>Technical indicators</button>
+          <button type="button" onClick={() => onOpenTab('fundamentals')}>Financials and valuation</button>
+          <button type="button" onClick={() => onOpenTab('news')}>Company news</button>
+          <button type="button" onClick={() => onOpenTab('dependencies')}>Supply chain</button>
+          <button type="button" onClick={() => onOpenTab('concalls')}>Earnings calls</button>
+          <button type="button" onClick={() => onOpenTab('ai')}>Ask a question</button>
+        </div>
+      </section>
 
       <p className="stock-insights-disclaimer">
-        This is a data summary, not investment advice. Technical, fundamental and news signals can be wrong or stale.
+        Rule-based model checks and public data summarised for education. They are not investment advice or a recommendation to buy or sell.
       </p>
     </div>
   );

@@ -14,9 +14,10 @@ is the repo-specific application of it.
 
 ## Before changing a screen
 
-1. Read `docs/agents/ui-standards.md` and `frontend/src/ui.css`. Together they are
-   the design system. New tokens, primitives or global rules go in `ui.css`, not
-   in the legacy sheets.
+1. Read `DESIGN.md` at the repo root, `docs/agents/ui-standards.md` and
+   `frontend/src/ui.css`. Together they are the design system; keep `DESIGN.md`
+   and `ui.css` tokens in sync. New tokens, primitives or global rules go in
+   `ui.css`, not in the legacy sheets.
 2. Inventory the screen: every heading, eyebrow, badge, icon, gradient, animation,
    button label and paragraph. For each one ask: **what state, decision or action
    does this communicate?** If the answer is "it looks designed", delete it.

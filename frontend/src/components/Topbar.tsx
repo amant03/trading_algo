@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { fmtTime, cls } from '../format';
+import { cls } from '../format';
+import { rovingIndex } from '../lib/menuKeyboard';
 import StockSearch from './StockSearch';
 import BuyZoneIdeasModal from './BuyZoneIdeasModal';
 
@@ -11,9 +13,9 @@ interface NavItem {
   search?: string;
 }
 
-/** The analysis path stays visible. Secondary tools live behind More. */
+/** The research path stays on one line. Secondary tools live behind More. */
 const PRIMARY: NavItem[] = [
-  { to: '/insights', label: 'Insights' },
+  { to: '/insights', label: 'Market insights' },
   { to: '/screener', label: 'Screener' },
   { to: '/sectors', label: 'Sectors' },
   { to: '/learn', label: 'Learn' },
@@ -21,12 +23,13 @@ const PRIMARY: NavItem[] = [
 ];
 
 const SECONDARY: NavItem[] = [
-  { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
-  { to: '/technical-charts', label: 'Technical Charts' },
-  { to: '/compare', label: 'Compare' },
-  { to: '/data-health', label: 'Data health' },
   { to: '/watchlist', label: 'Watchlist' },
   { to: '/portfolio', label: 'Portfolio' },
+  { to: '/compare', label: 'Compare' },
+  { to: '/technical-charts', label: 'Technical Charts' },
+  { to: '/paper', search: '?tab=brain', label: 'Bot Brain' },
+  { to: '/kite-cli', label: 'Kite CLI' },
+  { to: '/data-health', label: 'Data health' },
 ];
 
 function itemActive(item: NavItem, pathname: string, search: string): boolean {
@@ -41,18 +44,30 @@ function itemActive(item: NavItem, pathname: string, search: string): boolean {
   return pathname === item.to;
 }
 
-/** Isolated so the 1s tick never re-renders the nav. Always IST — this is an NSE product. */
-function Clock() {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <span className="mono muted" style={{ fontSize: 12 }} title="Indian Standard Time">
-      {fmtTime(now)} IST
-    </span>
+function menuItems(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+    (el) => el.getClientRects().length > 0,
   );
+}
+
+function tabbableElements(): HTMLElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.getClientRects().length > 0 && !el.closest('[hidden]'));
+}
+
+/** Tab exits a closed menu from its trigger, never from a hidden item (which would drop focus to body). */
+function focusTabExit(trigger: HTMLElement | null, backward: boolean): void {
+  if (!trigger) return;
+  const list = tabbableElements();
+  const index = list.indexOf(trigger);
+  if (index < 0) return;
+  const target = list[index + (backward ? -1 : 1)];
+  if (target) target.focus();
+  else if (backward) trigger.focus();
 }
 
 function initialsOf(value: string): string {
@@ -64,21 +79,19 @@ function initialsOf(value: string): string {
   return letters.toUpperCase();
 }
 
-/** Profile button in the top bar. Tools live under More; this menu owns
- *  identity and session actions only. */
+/** Identity and session actions only; product tools live under More. */
 function ProfileMenu() {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
-  const [ideasOpen, setIdeasOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  // A route change closes the menu; it should never float over a new page.
   useEffect(() => {
     setOpen(false);
-    setIdeasOpen(false);
   }, [location.pathname, location.search]);
 
   useEffect(() => {
@@ -87,7 +100,10 @@ function ProfileMenu() {
       if (!wrap.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', onPointer);
     document.addEventListener('touchstart', onPointer);
@@ -99,18 +115,49 @@ function ProfileMenu() {
     };
   }, [open]);
 
-  const close = () => setOpen(false);
+  const openAndFocus = (position: 'first' | 'last') => {
+    flushSync(() => setOpen(true));
+    const items = menuItems(menuRef.current);
+    items[position === 'first' ? 0 : items.length - 1]?.focus();
+  };
+
+  const onMenuKey = (event: React.KeyboardEvent) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const backward = event.shiftKey;
+      flushSync(() => setOpen(false));
+      focusTabExit(triggerRef.current, backward);
+      return;
+    }
+    const items = menuItems(menuRef.current);
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next = rovingIndex(event.key, current, items.length);
+    if (next !== null) {
+      event.preventDefault();
+      items[next]?.focus();
+    }
+  };
 
   return (
     <div className="profile-wrap" ref={wrap}>
       <button
+        ref={triggerRef}
         type="button"
         className={`profile-button${user ? ' signed-in' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={user ? `Account menu for ${user.displayName}` : 'Account menu'}
-        title={user ? user.email : 'Account'}
+        title={user ? user.displayName : 'Account'}
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            openAndFocus('first');
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            openAndFocus('last');
+          }
+        }}
       >
         {user ? (
           <span className="profile-initials">{initialsOf(user.displayName || user.email)}</span>
@@ -121,7 +168,7 @@ function ProfileMenu() {
             height="18"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.8"
+            strokeWidth="1.7"
             strokeLinecap="round"
             aria-hidden="true"
           >
@@ -130,143 +177,210 @@ function ProfileMenu() {
           </svg>
         )}
       </button>
-      {open && (
-        <div className="profile-menu" role="menu" aria-label="Account">
-          {user ? (
-            <>
-              <div className="profile-menu-head" role="presentation">
-                <span className="profile-menu-name">{user.displayName}</span>
-                <span className="profile-menu-email">{user.email}</span>
-              </div>
-              <Link to="/profile" role="menuitem" className="profile-menu-item" onClick={close}>
-                Profile
-              </Link>
-              <Link to="/profile/verify-breakouts" role="menuitem" className="profile-menu-item" onClick={close}>
-                Verify breakouts
-              </Link>
-              <Link to="/watchlist" role="menuitem" className="profile-menu-item" onClick={close}>
-                Watchlist
-              </Link>
-              <Link to="/portfolio" role="menuitem" className="profile-menu-item" onClick={close}>
-                Portfolio
-              </Link>
-              <Link to="/kite-cli" role="menuitem" className="profile-menu-item" onClick={close}>
-                Kite CLI
-              </Link>
-              <Link to="/profile#profiles" role="menuitem" className="profile-menu-item" onClick={close}>
-                Switch profile
-              </Link>
-              <button
-                type="button"
-                role="menuitem"
-                className="profile-menu-item danger"
-                onClick={() => {
-                  close();
-                  logout();
-                  navigate('/');
-                }}
-              >
-                Log out
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="profile-menu-head" role="presentation">
-                <span className="profile-menu-name">Your profile</span>
-                <span className="profile-menu-email">Keep a separate watchlist for each profile.</span>
-              </div>
-              <Link to="/kite-cli" role="menuitem" className="profile-menu-item" onClick={close}>
-                Kite CLI
-              </Link>
-              <Link to="/profile/verify-breakouts" role="menuitem" className="profile-menu-item" onClick={close}>
-                Verify breakouts
-              </Link>
-              <Link to="/login" role="menuitem" className="profile-menu-item" onClick={close}>
-                Log in
-              </Link>
-              <Link to="/signup" role="menuitem" className="profile-menu-item" onClick={close}>
-                Create account
-              </Link>
-            </>
-          )}
-          <button
-            type="button"
-            role="menuitem"
-            className="profile-menu-item bzi-menu-item"
-            onClick={() => {
-              close();
-              setIdeasOpen(true);
-            }}
-          >
-            <span>Buy-zone ideas</span>
-            <small>Great stocks in a buy or dip zone</small>
-          </button>
-        </div>
-      )}
-      <BuyZoneIdeasModal open={ideasOpen} onClose={() => setIdeasOpen(false)} />
+      <div ref={menuRef} className="profile-menu" role="menu" aria-label="Account" hidden={!open} onKeyDown={onMenuKey}>
+        {user ? (
+          <>
+            <div className="profile-menu-head" role="presentation">
+              <span className="profile-menu-name">{user.displayName}</span>
+              <span className="profile-menu-email">{user.email}</span>
+            </div>
+            <Link to="/profile" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
+              Profile
+            </Link>
+            <Link to="/portfolio" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
+              Portfolio
+            </Link>
+            <Link to="/profile#profiles" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
+              Switch profile
+            </Link>
+            <button
+              type="button"
+              role="menuitem"
+              className="profile-menu-item danger"
+              onClick={() => {
+                setOpen(false);
+                logout();
+                navigate('/');
+              }}
+            >
+              Log out
+            </button>
+          </>
+        ) : (
+          <>
+            <Link to="/login" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
+              Log in
+            </Link>
+            <Link to="/signup" role="menuitem" className="profile-menu-item" onClick={() => setOpen(false)}>
+              Create account
+            </Link>
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
-function MoreMenu() {
+function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const focusables = () =>
+    menuRef.current
+      ? Array.from(menuRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')).filter(
+          (el) => el.getClientRects().length > 0,
+        )
+      : [];
+  const menuId = useId();
   const active = SECONDARY.some((item) => itemActive(item, location.pathname, location.search));
 
-  useEffect(() => {
+  const isShown = () => Boolean(menuRef.current?.matches(':popover-open'));
+
+  const place = () => {
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu || !isShown()) return;
+    const rect = trigger.getBoundingClientRect();
+    menu.style.top = `${Math.round(rect.bottom + 6)}px`;
+    const width = menu.offsetWidth || 230;
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    menu.style.left = `${Math.round(left)}px`;
+  };
+
+  const openMenu = (focus?: 'first' | 'last') => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    if (!isShown()) {
+      if (typeof menu.showPopover === 'function') menu.showPopover();
+      else menu.setAttribute('data-fallback-open', 'true');
+    }
+    place();
+    setOpen(true);
+    if (focus) {
+      const items = focusables();
+      items[focus === 'first' ? 0 : items.length - 1]?.focus();
+    }
+  };
+
+  const closeMenu = (returnFocus = false) => {
+    const menu = menuRef.current;
+    if (menu && isShown()) menu.hidePopover();
+    if (menu) menu.removeAttribute('data-fallback-open');
     setOpen(false);
+    if (returnFocus) triggerRef.current?.focus();
+  };
+
+  useEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    menu.setAttribute('popover', 'auto');
+    const onToggle = (event: Event) => {
+      const nextOpen = (event as Event & { newState?: string }).newState === 'open';
+      setOpen(nextOpen);
+    };
+    menu.addEventListener('toggle', onToggle);
+    return () => {
+      menu.removeEventListener('toggle', onToggle);
+      if (isShown()) menu?.hidePopover();
+    };
+  }, []);
+
+  useEffect(() => {
+    closeMenu(false);
   }, [location.pathname, location.search]);
 
   useEffect(() => {
     if (!open) return;
-    const onPointer = (event: MouseEvent | TouchEvent) => {
-      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointer);
-    document.addEventListener('touchstart', onPointer);
-    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
     return () => {
-      document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('touchstart', onPointer);
-      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
     };
   }, [open]);
+
+  const onMenuKey = (event: React.KeyboardEvent) => {
+    if (event.key === 'Tab') {
+      // hidePopover() hides synchronously, so move focus from the trigger to
+      // the neighbouring tabbable instead of letting it fall back to body.
+      event.preventDefault();
+      const backward = event.shiftKey;
+      closeMenu(false);
+      focusTabExit(triggerRef.current, backward);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+      return;
+    }
+    const items = focusables();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next = rovingIndex(event.key, current, items.length);
+    if (next !== null) {
+      event.preventDefault();
+      items[next]?.focus();
+    }
+  };
 
   return (
     <div className="nav-more-wrap" ref={wrap}>
       <button
+        ref={triggerRef}
         type="button"
-        className={cls('nav-link', active && 'active')}
-        aria-haspopup="menu"
+        className={cls('nav-link', (active || open) && 'active')}
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        aria-controls={menuId}
+        onClick={() => (open ? closeMenu(false) : openMenu())}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            openMenu('first');
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            openMenu('last');
+          }
+        }}
       >
         More <span className="nav-more-caret" aria-hidden="true" />
       </button>
-      {open && (
-        <div className="nav-more-menu" role="menu" aria-label="More tools">
-          <span className="nav-more-kicker" role="presentation">More tools</span>
-          {SECONDARY.map((item) => {
-            const isActive = itemActive(item, location.pathname, location.search);
-            return (
-              <Link
-                key={`${item.to}${item.search ?? ''}`}
-                to={`${item.to}${item.search ?? ''}`}
-                role="menuitem"
-                className={cls('nav-more-item', isActive && 'active')}
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => setOpen(false)}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </div>
-      )}
+      <div
+        ref={menuRef}
+        id={menuId}
+        className="nav-more-menu"
+        role="group"
+        aria-label="More tools"
+        onKeyDown={onMenuKey}
+      >
+        {SECONDARY.map((item) => {
+          const isActive = itemActive(item, location.pathname, location.search);
+          return (
+            <Link
+              key={`${item.to}${item.search ?? ''}`}
+              to={`${item.to}${item.search ?? ''}`}
+              className={cls('nav-more-item', isActive && 'active')}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => closeMenu(false)}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          className="nav-more-item"
+          onClick={() => {
+            closeMenu(false);
+            triggerRef.current?.focus();
+            onOpenBuyZone();
+          }}
+        >
+          Buy-zone ideas
+        </button>
+      </div>
     </div>
   );
 }
@@ -274,36 +388,37 @@ function MoreMenu() {
 export default function Topbar() {
   const location = useLocation();
   const home = location.pathname === '/';
+  const [ideasOpen, setIdeasOpen] = useState(false);
 
   return (
-    <header className={`topbar${home ? ' topbar-home' : ''}`}>
-      <Link to="/" className="brand">
-        <div className="brand-mark">TA</div>
-        <div className="brand-name">
-          TRADE <em>ALGO</em>
+    <>
+      <header className={`topbar${home ? ' topbar-home' : ''}`}>
+        <Link to="/" className="brand" aria-label="TradeAlgo home">
+          <span className="brand-name">TradeAlgo</span>
+        </Link>
+        <nav className="nav" aria-label="Primary">
+          {PRIMARY.map((item) => {
+            const isActive = itemActive(item, location.pathname, location.search);
+            return (
+              <Link
+                key={`${item.to}${item.search ?? ''}`}
+                to={`${item.to}${item.search ?? ''}`}
+                className={cls('nav-link', isActive && 'active')}
+                aria-current={isActive ? 'page' : undefined}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+          <MoreMenu onOpenBuyZone={() => setIdeasOpen(true)} />
+        </nav>
+        {!home && <StockSearch />}
+        <div className="topbar-right">
+          <div className="topbar-ask-slot" />
+          <ProfileMenu />
         </div>
-      </Link>
-      <nav className="nav" aria-label="Primary">
-        {PRIMARY.map((item) => {
-          const isActive = itemActive(item, location.pathname, location.search);
-          return (
-            <NavLink
-              key={`${item.to}${item.search ?? ''}`}
-              to={`${item.to}${item.search ?? ''}`}
-              className={cls('nav-link', isActive && 'active')}
-              aria-current={isActive ? 'page' : undefined}
-            >
-              {item.label}
-            </NavLink>
-          );
-        })}
-        <MoreMenu />
-      </nav>
-      {!home && <StockSearch />}
-      <div className="topbar-right">
-        <ProfileMenu />
-        <Clock />
-      </div>
-    </header>
+      </header>
+      <BuyZoneIdeasModal open={ideasOpen} onClose={() => setIdeasOpen(false)} />
+    </>
   );
 }

@@ -177,9 +177,9 @@ function fmtT(d: Date, range: ChartRangeId): string {
 
 function ChartStyleTabs({ asLine, onChoose }: { asLine: boolean; onChoose: (next: ChartStyle) => void }) {
   return (
-    <div className="range-tabs" role="group" aria-label="Chart type">
-      <button type="button" className={asLine ? 'active' : ''} onClick={() => onChoose('line')}>Line</button>
-      <button type="button" className={asLine ? '' : 'active'} onClick={() => onChoose('candle')}>Candle</button>
+    <div className="range-tabs chart-style-tabs" role="group" aria-label="Chart type">
+      <button type="button" aria-pressed={asLine} className={asLine ? 'active' : ''} onClick={() => onChoose('line')}>Line</button>
+      <button type="button" aria-pressed={!asLine} className={asLine ? '' : 'active'} onClick={() => onChoose('candle')}>Candle</button>
     </div>
   );
 }
@@ -431,7 +431,7 @@ export default function AdvChart({
           {onRangeChange && (
             <div className="range-tabs">
               {RANGES.map((r) => (
-                <button key={r.id} type="button" className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
+                <button key={r.id} type="button" aria-pressed={range === r.id} className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
                   {r.label}
                 </button>
               ))}
@@ -568,17 +568,14 @@ export default function AdvChart({
   const lineYs = closes.map((c) => y(c));
   const areaD = `${linePath(xs, lineYs)} L${xs[xs.length - 1].toFixed(1)},${(PAD_T + CHART_H).toFixed(1)} L${xs[0].toFixed(1)},${(PAD_T + CHART_H).toFixed(1)} Z`;
   const stroke = upG ? 'var(--up)' : 'var(--down)';
-  const fillId = `dayfill-${symbol}-${range}`;
 
   return (
     <div className={`advchart${isFull ? ' is-full' : ''}`} ref={containerRef}>
       <div className="advchart-head">
         <div>
-          <div className="advchart-title">{symbol} - {RANGES.find((r) => r.id === range)?.label} - {marketLabel}</div>
+          <div className="advchart-title">{symbol} · {RANGES.find((r) => r.id === range)?.label} · {marketLabel}</div>
           <div className="advchart-sub">
-            {isDay
-              ? `Intraday - ${marketLabel === 'NSE' ? 'Asia/Kolkata' : 'market time'}`
-              : `OHLC - ${marketLabel} data`}{' '}
+            <span className="advchart-ret-lbl">{isDay ? 'Session change' : 'Range change'}</span>{' '}
             <span className={upG ? 'up' : 'down'}>
               {(end - ref) >= 0 ? '+' : ''}{fmt(end - ref)} ({ref > 0 ? `${end >= ref ? '+' : ''}${(((end - ref) / ref) * 100).toFixed(2)}` : '0'}%)
             </span>
@@ -586,10 +583,10 @@ export default function AdvChart({
         </div>
         <div className="advchart-controls">
           <ChartStyleTabs asLine={asLine} onChoose={chooseStyle} />
-          <div className="range-tabs">
+          <div className="range-tabs" role="group" aria-label="Chart range">
             {onRangeChange
               ? RANGES.map((r) => (
-                  <button key={r.id} type="button" className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
+                  <button key={r.id} type="button" aria-pressed={range === r.id} className={range === r.id ? 'active' : ''} onClick={() => onRangeChange(r.id)}>
                     {r.label}
                   </button>
                 ))
@@ -763,12 +760,7 @@ export default function AdvChart({
           <title>
             {symbol} price chart. Hover or tap a bar for its price and the return from that price to the latest price ({fmt(end)}).
           </title>
-          <defs>
-            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={upG ? 'var(--up)' : 'var(--down)'} stopOpacity="0.22" />
-              <stop offset="100%" stopColor={upG ? 'var(--up)' : 'var(--down)'} stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
+
           {priceTicks.map((p, k) => {
             const ty = y(p);
             return (
@@ -802,7 +794,7 @@ export default function AdvChart({
 
           {asLine ? (
             <g>
-              <path d={areaD} fill={`url(#${fillId})`} />
+              <path d={areaD} fill={stroke} fillOpacity={0.07} />
               <path d={linePath(xs, lineYs)} fill="none" stroke={stroke} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round" />
             </g>
           ) : (
@@ -839,7 +831,7 @@ export default function AdvChart({
               ? Math.max(PAD_T + 10, y(rows[m.i].h) - 12)
               : h - FOOTER - VOL_H + 10;
             const fill = m.kind === 'D' ? 'var(--amber)' : m.kind === 'N' ? 'var(--violet)' : m.upcoming ? 'var(--panel)' : m.beat === false ? 'var(--down)' : 'var(--up)';
-            const ink = m.upcoming && m.kind === 'E' ? 'var(--amber)' : 'var(--ink)';
+            const ink = m.upcoming && m.kind === 'E' ? 'var(--amber)' : 'var(--text)';
             return (
               <g key={`${m.kind}-${m.i}-${n}`}>
                 <circle cx={cx} cy={cy} r="7" fill={fill} stroke={m.upcoming ? 'var(--amber)' : 'var(--line2)'} strokeWidth="1" />
@@ -989,7 +981,7 @@ export default function AdvChart({
           <i className="mk d" /> Dividend
           <i className="mk n" /> News
         </span>
-        <span className="advchart-nav-hint">Scroll / pinch to zoom · drag to pan · double-click reset</span>
+        <span className="advchart-nav-hint">Scroll to zoom · Drag to pan</span>
         {!asLine && !isDay && (
           <span className="advchart-foot-stats">
             {[['SMA20', lastSma20], ['SMA50', lastSma50], ['SMA200', lastSma200], ['EMA21', lastEma21]]
