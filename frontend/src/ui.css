@@ -25229,3 +25229,79 @@ body .geo-empty { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--m
 @media (max-width: 460px) {
   body .geo-layout { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   body .geo-legend { width: 100%; }}
+
+
+/* ---------- Portfolio: long-term trend read in stock analysis ---------- */
+body .portfolio-analysis-trend {
+  margin-top: 11px;
+  padding: 2px 0 2px 11px;
+  border-left: 2px solid var(--line2);
+}
+
+body .portfolio-trend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+body .portfolio-trend-head h4,
+body .portfolio-analysis-trend h4 {
+  margin: 0 0 3px;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body .portfolio-trend-score {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+body .portfolio-trend-score.up { color: var(--up); }
+body .portfolio-trend-score.amber { color: var(--amber); }
+body .portfolio-trend-score.down { color: var(--down); }
+
+body .portfolio-trend-label {
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+body .portfolio-trend-meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+body .portfolio-trend-list {
+  margin: 5px 0 0;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+body .portfolio-trend-list li {
+  margin: 0 0 2px;
+}
+
+body .portfolio-trend-risks {
+  color: var(--amber);
+}
+
+body .portfolio-analysis-alt-note {
+  margin: 4px 0 0;
+  max-width: 1000px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}

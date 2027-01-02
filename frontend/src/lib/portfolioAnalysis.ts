@@ -17,6 +17,7 @@ import {
 } from './portfolio';
 import { buildOverallRanking, type OverallRankRow } from './overallRanking';
 import { technicalRatingFromRow } from './ratings';
+import type { LongTermShiftStock } from './longTermShifts';
 
 export type PortfolioSuggestionKind = 'buy' | 'hold' | 'sell' | 'rebalance' | 'review';
 
@@ -36,10 +37,25 @@ export interface PortfolioAlternative {
   label: string;
   shortTerm: number | null;
   longTerm: number | null;
+  longTermTrend: number | null;
   action: PortfolioAction;
   sameSector: boolean;
   better: boolean;
   reason: string;
+}
+
+export interface PortfolioLongTermTrend {
+  score: number;
+  label: string;
+  earningsPotential: number | null;
+  earningsRead: string;
+  sectorCycleScore: number | null;
+  newsImpactScore: number | null;
+  managementScore: number | null;
+  managementGrade: string | null;
+  ratings: { quality: number; growth: number; valuation: number; overall: number } | null;
+  reasons: string[];
+  risks: string[];
 }
 
 export interface PortfolioComponentNote {
@@ -63,7 +79,9 @@ export interface PortfolioHoldingAnalysis {
   watchouts: string[];
   actionDetail: string;
   components: PortfolioComponentNote[];
+  longTermTrend: PortfolioLongTermTrend | null;
   alternative: PortfolioAlternative | null;
+  alternativeNote: string;
 }
 
 export interface PortfolioAnalysis {
@@ -80,8 +98,21 @@ export interface PortfolioAnalysisContext {
   creditRatings?: Record<string, CreditRatingRecord> | null;
   instruments?: readonly Instrument[];
   universe?: readonly UniverseStock[];
+  /** Long-term shifts by uppercase symbol (pipeline's long-term trend read). */
+  longTermShifts?: Record<string, LongTermShiftStock> | null;
   /** Precomputed ranking over the same inputs; built locally when omitted. */
   ranking?: OverallRankRow[];
+}
+
+interface AlternativeAssessment {
+  alternative: PortfolioAlternative | null;
+  note: string;
+  quality: boolean;
+}
+
+interface Candidate extends OverallRankRow {
+  viewSector: string;
+  trendScore: number | null;
 }
 
 function finite(value: unknown): number | null {
@@ -114,7 +145,8 @@ export function sectorGroup(sector: string): string {
   if (/\bit\b|software|technology|tech services|information tech/.test(value)) return 'technology';
   if (/auto/.test(value)) return 'auto';
   if (/pharma|health|hospital|diagnostic|biotech/.test(value)) return 'healthcare';
-  if (/power|renewable|energy|oil|gas|petroleum|coal|utility/.test(value)) return 'energy';
+  if (/power|renewable|solar|wind|utility|utilities/.test(value)) return 'power';
+  if (/oil|gas|petroleum|coal|refin/.test(value)) return 'oil-gas';
   if (/defence|defense|industrial|capital goods|construction|engineering|infra/.test(value)) {
     return 'industrials';
   }
@@ -135,7 +167,7 @@ function sectorNameFor(symbol: string, sectorAnalysis: SectorAnalysis | null): s
 function buildCandidates(
   context: PortfolioAnalysisContext,
   heldSymbols: Set<string>,
-): (OverallRankRow & { viewSector: string })[] {
+): Candidate[] {
   const marketCapBySymbol: Record<string, number> = {};
   for (const item of context.universe ?? []) {
     if (typeof item.mktCap === 'number' && Number.isFinite(item.mktCap)) {
@@ -163,10 +195,12 @@ function buildCandidates(
     .map((row) => ({
       ...row,
       viewSector: sectorNameFor(row.symbol, context.sectorAnalysis) || row.sector || 'Other',
+      trendScore: buildLongTermTrend(context.longTermShifts?.[row.symbol])?.score ?? null,
     }))
     .sort(
       (a, b) =>
         b.overall - a.overall ||
+        (b.trendScore ?? -1) - (a.trendScore ?? -1) ||
         (b.fundamental ?? -1) - (a.fundamental ?? -1) ||
         (b.technical ?? -1) - (a.technical ?? -1) ||
         (b.marketCap ?? 0) - (a.marketCap ?? 0) ||
@@ -174,65 +208,168 @@ function buildCandidates(
     );
 }
 
-function pickAlternative(
+function buildLongTermTrend(record: LongTermShiftStock | undefined): PortfolioLongTermTrend | null {
+  if (!record) return null;
+  const score = rounded(finite(record.longTermShiftScore));
+  if (score == null) return null;
+  const label =
+    score >= 65 ? 'Strong tailwind' : score >= 50 ? 'Supportive' : score >= 40 ? 'Mixed' : 'Weak';
+  const rawRatings = record.ratings;
+  const ratings =
+    rawRatings &&
+    finite(rawRatings.quality) != null &&
+    finite(rawRatings.growth) != null &&
+    finite(rawRatings.valuation) != null &&
+    finite(rawRatings.overall) != null
+      ? {
+          quality: Math.round(rawRatings.quality),
+          growth: Math.round(rawRatings.growth),
+          valuation: Math.round(rawRatings.valuation),
+          overall: Math.round(rawRatings.overall),
+        }
+      : null;
+  return {
+    score,
+    label,
+    earningsPotential: rounded(finite(record.earningPotential)),
+    earningsRead: typeof record.earningsRead === 'string' ? record.earningsRead : '',
+    sectorCycleScore: rounded(finite(record.sectorCycleScore)),
+    newsImpactScore: rounded(finite(record.newsImpactScore)),
+    managementScore: rounded(finite(record.managementScore)),
+    managementGrade: typeof record.managementGrade === 'string' ? record.managementGrade : null,
+    ratings,
+    reasons: Array.isArray(record.reasons)
+      ? record.reasons.filter((item): item is string => typeof item === 'string').slice(0, 3)
+      : [],
+    risks: Array.isArray(record.risks)
+      ? record.risks.filter((item): item is string => typeof item === 'string').slice(0, 3)
+      : [],
+  };
+}
+
+function assessAlternative(
   row: PortfolioHoldingView,
-  candidates: (OverallRankRow & { viewSector: string })[],
-): PortfolioAlternative | null {
-  if (!candidates.length) return null;
+  candidates: Candidate[],
+  trend: PortfolioLongTermTrend | null,
+  analysis: StockAnalysis | undefined,
+): AlternativeAssessment {
+  const rowOverall = rounded(row.overall);
+  const rowFundamental = rounded(row.longTerm);
+  const rowTechnical = rounded(row.shortTerm);
+  const rowTrend = trend?.score ?? null;
+
+  // A strong business with supportive long-term trend should not be replaced
+  // merely because a peer scores a little higher on one short-term metric.
+  const buyBand = rowOverall != null && rowOverall >= 58;
+  const trendSupportive = rowTrend == null || rowTrend >= 45;
+  const fundamentalsStrong =
+    rowFundamental != null &&
+    ((rowFundamental >= 65 && (rowTrend == null || rowTrend >= 50)) ||
+      (rowFundamental >= 60 && rowTrend != null && rowTrend >= 60));
+  const quality = (buyBand && trendSupportive) || fundamentalsStrong;
+  if (quality) {
+    const parts: string[] = [];
+    if (rowOverall != null) parts.push(`model check ${row.overallLabel} (${rowOverall}/100)`);
+    if (rowFundamental != null) parts.push(`long-term fundamentals ${rowFundamental}/100`);
+    if (rowTrend != null) parts.push(`long-term trend ${rowTrend}/100`);
+    let note = `No switch needed — ${parts.join(', ')}`;
+    if (rowTechnical != null && rowTechnical < 45) {
+      note += `; short-term momentum is soft (${rowTechnical}), so wait for it to clear 45 before adding`;
+    } else if (rowOverall != null && rowOverall < 58) {
+      note += '; hold rather than switch for short-term noise';
+    }
+    note += '.';
+    return { alternative: null, note, quality: true };
+  }
+
+  if (!candidates.length) {
+    return { alternative: null, note: 'No covered peer is available for comparison yet.', quality: false };
+  }
+
   const rowSector = row.sector.trim().toLowerCase();
   const group = sectorGroup(row.sector);
-  const rowOverall = rounded(row.overall);
-  const isExact = (item: OverallRankRow & { viewSector: string }) =>
-    item.viewSector.trim().toLowerCase() === rowSector;
-  const isGroup = (item: OverallRankRow & { viewSector: string }) =>
-    sectorGroup(item.viewSector) === group;
-  const isBetter = (item: OverallRankRow) =>
-    rowOverall == null || Math.round(item.overall) > rowOverall;
-
-  const choices: { item: OverallRankRow & { viewSector: string }; better: boolean }[] = [];
-  const addFirst = (
-    list: (OverallRankRow & { viewSector: string })[],
-    better: boolean,
-  ): void => {
-    if (list[0]) choices.push({ item: list[0], better });
+  const peerSymbols = new Set(
+    (analysis?.peers ?? [])
+      .map((peer) => (peer.symbol ? peer.symbol.trim().toUpperCase() : ''))
+      .filter(Boolean),
+  );
+  const minOverall = Math.max(58, (rowOverall ?? 0) + 6);
+  const eligible = (item: Candidate): boolean => {
+    const overall = Math.round(item.overall);
+    if (overall < minOverall) return false;
+    if (rowOverall != null && overall <= rowOverall) return false;
+    if (item.trendScore != null && item.trendScore < 45) return false;
+    if (rowTrend != null && item.trendScore != null && item.trendScore < rowTrend - 10) return false;
+    if (
+      rowFundamental != null &&
+      item.fundamental != null &&
+      item.fundamental < rowFundamental - 15
+    ) {
+      return false;
+    }
+    return true;
   };
-  addFirst(candidates.filter((item) => isExact(item) && isBetter(item)), true);
-  addFirst(candidates.filter((item) => isGroup(item) && !isExact(item) && isBetter(item)), true);
-  addFirst(candidates.filter((item) => isBetter(item)), true);
-  addFirst(candidates.filter((item) => isExact(item)), false);
-  addFirst(candidates.filter((item) => isGroup(item) && !isExact(item)), false);
-  addFirst(candidates, false);
+  const peers = candidates.filter((item) => peerSymbols.has(item.symbol) && eligible(item));
+  const exact = candidates.filter(
+    (item) => item.viewSector.trim().toLowerCase() === rowSector && eligible(item),
+  );
+  const related = candidates.filter(
+    (item) =>
+      sectorGroup(item.viewSector) === group &&
+      item.viewSector.trim().toLowerCase() !== rowSector &&
+      eligible(item),
+  );
+  const picked = peers[0] ?? exact[0] ?? related[0];
+  if (!picked) {
+    const where = row.sector || 'this sector';
+    const action =
+      row.action === 'Sell'
+        ? 'reduce or exit on the model check rather than switching for the sake of it'
+        : row.action === 'Buy'
+          ? 'continue with staggered accumulation rather than switching'
+          : 'hold and wait for the score or trend to improve';
+    return {
+      alternative: null,
+      note: `No clearly better alternative in ${where} with a buy-band score and supportive trend; ${action}.`,
+      quality: false,
+    };
+  }
 
-  const picked = choices[0];
-  if (!picked) return null;
-  const { item, better } = picked;
-  const overall = Math.round(item.overall);
-  const sameSector = isExact(item);
-  const sectorLabel = item.viewSector || row.sector;
+  const overall = Math.round(picked.overall);
+  const sameSector = picked.viewSector.trim().toLowerCase() === rowSector;
+  const isPeer = peerSymbols.has(picked.symbol);
   const relation = sameSector
-    ? `same sector (${sectorLabel})`
-    : sectorGroup(sectorLabel) === group
-      ? `related sector (${sectorLabel})`
-      : `different sector (${sectorLabel})`;
-  const reason = [
-    `${better ? 'Higher overall score' : 'Closest covered alternative'} (${overall} vs ${scoreText(rowOverall)})`,
-    `short-term ${scoreText(item.technical)} vs ${scoreText(row.shortTerm)}`,
-    `long-term ${scoreText(item.fundamental)} vs ${scoreText(row.longTerm)}`,
-    relation,
-  ].join(' · ');
+    ? `same sector (${picked.viewSector})`
+    : isPeer
+      ? `listed peer (${picked.viewSector})`
+      : `related sector (${picked.viewSector})`;
+  const reasonBits = [
+    `Higher overall score (${overall} vs ${scoreText(rowOverall)})`,
+    `long-term ${scoreText(picked.fundamental)} vs ${scoreText(rowFundamental)}`,
+    `short-term ${scoreText(picked.technical)} vs ${scoreText(rowTechnical)}`,
+  ];
+  if (picked.trendScore != null || rowTrend != null) {
+    reasonBits.push(`long-term trend ${scoreText(picked.trendScore)} vs ${scoreText(rowTrend)}`);
+  }
+  reasonBits.push(relation);
 
   return {
-    symbol: item.symbol,
-    name: item.name,
-    sector: sectorLabel,
-    overall,
-    label: item.label,
-    shortTerm: rounded(item.technical),
-    longTerm: rounded(item.fundamental),
-    action: modelActionForScore(overall),
-    sameSector,
-    better,
-    reason,
+    alternative: {
+      symbol: picked.symbol,
+      name: picked.name,
+      sector: picked.viewSector,
+      overall,
+      label: picked.label,
+      shortTerm: rounded(picked.technical),
+      longTerm: rounded(picked.fundamental),
+      longTermTrend: picked.trendScore,
+      action: modelActionForScore(overall),
+      sameSector,
+      better: true,
+      reason: reasonBits.join(' · '),
+    },
+    note: '',
+    quality: false,
   };
 }
 
@@ -326,6 +463,7 @@ function buildSummary(
   analysis: StockAnalysis | undefined,
   techRow: TechRow | undefined,
   news: NewsArticle[],
+  trend: PortfolioLongTermTrend | null,
 ): string {
   const sentences: string[] = [];
   sentences.push(positionSummary(row, analysis));
@@ -348,6 +486,24 @@ function buildSummary(
     sentences.push(`${bits.join('. ')}.`);
   } else {
     sentences.push('A fundamental verdict is not on file for this stock.');
+  }
+
+  if (trend) {
+    const bits = [`Long-term trend reads ${trend.score}/100 (${trend.label})`];
+    if (trend.ratings) {
+      bits.push(
+        `quality ${trend.ratings.quality}/100, growth ${trend.ratings.growth}/100, valuation ${trend.ratings.valuation}/100`,
+      );
+    }
+    if (trend.earningsPotential != null) {
+      bits.push(
+        `earnings potential ${trend.earningsPotential}/100${trend.earningsRead ? ` (${trend.earningsRead})` : ''}`,
+      );
+    }
+    if (trend.sectorCycleScore != null) bits.push(`sector cycle ${trend.sectorCycleScore}/100`);
+    sentences.push(`${bits.join('; ')}.`);
+  } else {
+    sentences.push('The long-term trend artifact does not cover this stock yet.');
   }
 
   if (techRow) {
@@ -378,6 +534,7 @@ function buildStrengthsAndWatchouts(
   row: PortfolioHoldingView,
   analysis: StockAnalysis | undefined,
   components: PortfolioComponentNote[],
+  trend: PortfolioLongTermTrend | null,
 ): { strengths: string[]; watchouts: string[] } {
   const strengths: string[] = [];
   const watchouts: string[] = [];
@@ -389,6 +546,35 @@ function buildStrengthsAndWatchouts(
     } else if (component.score < 45) {
       watchouts.push(`${component.label} ${component.score}/100`);
     }
+  }
+
+  if (trend) {
+    if (trend.score >= 65) strengths.push(`Long-term trend ${trend.score}/100 (${trend.label})`);
+    else if (trend.score < 40) watchouts.push(`Long-term trend ${trend.score}/100 (${trend.label})`);
+    if (trend.ratings) {
+      if (trend.ratings.growth >= 70) strengths.push(`Growth rating ${trend.ratings.growth}/100`);
+      else if (trend.ratings.growth < 40) {
+        watchouts.push(`Slow growth rating ${trend.ratings.growth}/100`);
+      }
+      if (trend.ratings.valuation <= 30) {
+        watchouts.push(`Valuation rating ${trend.ratings.valuation}/100 (stretched)`);
+      }
+      if (trend.ratings.quality >= 80) strengths.push(`Trend quality ${trend.ratings.quality}/100`);
+    }
+    if (trend.managementScore != null) {
+      if (trend.managementScore < 40) {
+        watchouts.push(
+          `Management trend ${trend.managementScore}/100${trend.managementGrade ? ` (${trend.managementGrade})` : ''}`,
+        );
+      } else if (trend.managementScore >= 70) {
+        strengths.push(`Management trend ${trend.managementScore}/100`);
+      }
+    }
+    if (trend.sectorCycleScore != null) {
+      if (trend.sectorCycleScore >= 65) strengths.push(`Sector cycle ${trend.sectorCycleScore}/100`);
+      else if (trend.sectorCycleScore <= 20) watchouts.push(`Weak sector cycle ${trend.sectorCycleScore}/100`);
+    }
+    if (trend.risks[0]) watchouts.push(trend.risks[0]);
   }
 
   const metrics = analysis?.metrics;
@@ -422,35 +608,56 @@ function buildStrengthsAndWatchouts(
   if (row.weightPct >= 10) watchouts.push(`Concentrated weight ${row.weightPct.toFixed(1)}%`);
 
   return {
-    strengths: [...new Set(strengths)].slice(0, 5),
-    watchouts: [...new Set(watchouts)].slice(0, 5),
+    strengths: [...new Set(strengths)].slice(0, 6),
+    watchouts: [...new Set(watchouts)].slice(0, 6),
   };
 }
 
-function buildActionDetail(row: PortfolioHoldingView): string {
+function buildActionDetail(row: PortfolioHoldingView, trend: PortfolioLongTermTrend | null): string {
   const overall = rounded(row.overall);
   if (overall == null) {
     return 'Hold — no model score yet. Wait for published coverage before adding to or trimming this position.';
   }
   const short = rounded(row.shortTerm);
   const long = rounded(row.longTerm);
+  const trendScore = trend?.score ?? null;
+  const trendText = trendScore != null ? `, trend ${trendScore}/100` : '';
+  const longTermStrong =
+    long != null && long >= 65 && (trendScore == null || trendScore >= 50);
   let detail = '';
   if (row.action === 'Buy') {
-    detail =
-      overall >= 70
-        ? `Buy / accumulate — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}, short-term ${scoreText(short)}). Staggered buying is supported while the thesis holds.`
-        : `Buy — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}, short-term ${scoreText(short)}). The score clears the 58 buy threshold; prefer staggered accumulation over a single large purchase.`;
+    if (short != null && short < 45) {
+      detail = `Buy on the long-term read, but wait for technical timing — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}${trendText}), while short-term momentum is weak (${short}). Stagger small purchases and add more once short-term clears 45.`;
+    } else if (trendScore != null && trendScore < 45) {
+      detail = `Buy band at ${overall}/100 (long-term ${scoreText(long)}, short-term ${scoreText(short)}), but long-term trend is soft (${trendScore}/100); keep additions small until the trend improves.`;
+    } else {
+      detail =
+        overall >= 70
+          ? `Buy / accumulate — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}${trendText}, short-term ${scoreText(short)}). Long-term fundamentals and trend support staggered accumulation while the thesis holds.`
+          : `Buy — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}${trendText}, short-term ${scoreText(short)}). The score clears the 58 buy threshold; prefer staggered accumulation over a single large purchase.`;
+    }
   } else if (row.action === 'Hold') {
-    detail = `Hold — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}, short-term ${scoreText(short)}). The score sits in the 45–57 neutral band; maintain the position and avoid fresh buying until the overall score clears 58.`;
+    if (longTermStrong) {
+      detail = `Hold for the long term — the model reads ${row.overallLabel} at ${overall}/100 because short-term momentum is soft (${scoreText(short)}), while long-term fundamentals ${scoreText(long)}${trendText} remain supportive. Do not switch out for short-term noise; avoid fresh buying until overall clears 58 or short-term recovers above 45.`;
+    } else if (
+      (long != null && long < 45) ||
+      (trendScore != null && trendScore < 40)
+    ) {
+      detail = `Hold / review — overall ${overall}/100 is neutral, but long-term fundamentals ${scoreText(long)}${trendText} are weak. Avoid fresh buying and consider trimming or replacing with a stronger peer if the trend does not improve.`;
+    } else {
+      detail = `Hold — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}${trendText}, short-term ${scoreText(short)}). Maintain the position; no fresh buying until the overall score clears 58.`;
+    }
+  } else if (longTermStrong) {
+    detail = `Sell signal from the blended score (${overall}/100), but long-term quality is intact (fundamental ${scoreText(long)}${trendText}); the drag is short-term technical ${scoreText(short)}. Avoid fresh buying and do not switch for short-term noise — trim only if the long-term trend drops below 50 or the overall score stays below 45.`;
   } else if (overall <= 31) {
-    detail = `Sell — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}, short-term ${scoreText(short)}). The score is in the weakest band; prioritise exit or reduction and avoid averaging down.`;
+    detail = `Sell — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}${trendText}, short-term ${scoreText(short)}). The score is in the weakest band; prioritise exit or reduction and avoid averaging down.`;
   } else {
-    detail = `Sell — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}, short-term ${scoreText(short)}). The score is below the 45 hold threshold; review the position, avoid averaging down and consider trimming or exiting on strength.`;
+    detail = `Sell — the model reads ${row.overallLabel} at ${overall}/100 (long-term ${scoreText(long)}${trendText}, short-term ${scoreText(short)}). The score is below the 45 hold threshold; review the position, avoid averaging down and consider trimming or exiting on strength.`;
   }
 
   if (short != null && long != null) {
-    if (short < 45 && long >= 65) {
-      detail += ` Short-term momentum is weak (${short}) while long-term fundamentals remain strong (${long}); do not add until the short-term score recovers above 45, and note the blended score still sits in the ${row.overallLabel} band.`;
+    if (short < 45 && long >= 65 && row.action !== 'Buy' && !longTermStrong) {
+      detail += ` Short-term momentum is weak (${short}) while long-term fundamentals are high (${long}), but the long-term trend is not strong enough to justify holding through the weakness.`;
     } else if (short >= 60 && long < 50) {
       detail += ` Momentum is strong (${short}) but long-term fundamentals are soft (${long}); treat the strength as tactical and keep position size controlled.`;
     }
@@ -474,28 +681,54 @@ function buildActionDetail(row: PortfolioHoldingView): string {
 
 function conciseHoldingSuggestion(
   row: PortfolioHoldingView,
-  alternative: PortfolioAlternative | null,
+  assessment: AlternativeAssessment,
+  trend: PortfolioLongTermTrend | null,
 ): PortfolioSuggestion {
   const overall = rounded(row.overall);
+  const trendScore = trend?.score ?? null;
+  const long = rounded(row.longTerm);
+  const short = rounded(row.shortTerm);
+  const strongLongTerm =
+    long != null && long >= 65 && (trendScore == null || trendScore >= 50);
+  const trendPart = trendScore != null ? `, long-term trend ${trendScore}/100` : '';
+  const alternative = assessment.alternative;
   const altText = alternative
-    ? ` Alternative: ${alternative.symbol} (${alternative.overall}/100, ${alternative.label})${alternative.better ? ' — higher overall score' : ' — closest covered peer'}.`
-    : '';
+    ? ` Alternative: ${alternative.symbol} (${alternative.overall}/100, ${alternative.label}${alternative.longTermTrend != null ? `, trend ${alternative.longTermTrend}` : ''}) — higher overall score.`
+    : assessment.note
+      ? ` ${assessment.note}`
+      : '';
   let detail = '';
   if (overall == null) {
     detail = 'No model score yet — treated as Hold. Wait for published coverage.';
   } else if (row.action === 'Buy') {
-    detail = `Overall ${overall}/100 (${row.overallLabel}); long-term ${scoreText(row.longTerm)}, short-term ${scoreText(row.shortTerm)}. Prefer staggered accumulation.`;
+    detail = `Overall ${overall}/100 (${row.overallLabel}); long-term ${scoreText(long)}${trendPart}, short-term ${scoreText(short)}.`;
+    if (short != null && short < 45) {
+      detail += ' Short-term momentum is soft; stagger purchases and wait for it to clear 45 before adding aggressively.';
+    } else if (trendScore != null && trendScore < 45) {
+      detail += ' Long-term trend is soft; keep additions small until it improves.';
+    } else {
+      detail += ' Prefer staggered accumulation.';
+    }
     if (row.weightPct >= 10) detail += ` Largest position at ${row.weightPct.toFixed(1)}% — cap additions.`;
     if (row.pnlPct <= -10) detail += ` Down ${Math.abs(row.pnlPct).toFixed(1)}% on cost; add only small tranches.`;
   } else if (row.action === 'Hold') {
-    detail = `Overall ${overall}/100 (${row.overallLabel}); long-term ${scoreText(row.longTerm)}, short-term ${scoreText(row.shortTerm)}. Maintain the position; avoid fresh buying until the score clears 58.`;
-    if (row.shortTerm != null && row.longTerm != null && row.shortTerm < 45 && row.longTerm >= 65) {
-      detail += ` Long-term is strong (${rounded(row.longTerm)}) but momentum is weak (${rounded(row.shortTerm)}).`;
+    detail = `Overall ${overall}/100 (${row.overallLabel}); long-term ${scoreText(long)}${trendPart}, short-term ${scoreText(short)}.`;
+    if (strongLongTerm) {
+      detail += ' Long-term fundamentals and trend remain supportive — hold rather than switch for momentum; avoid fresh buying until overall clears 58 or short-term recovers above 45.';
+    } else if ((long != null && long < 45) || (trendScore != null && trendScore < 40)) {
+      detail += ' Long-term fundamentals or trend are weak — avoid fresh buying and consider trimming or replacing with a stronger peer.';
+    } else {
+      detail += ' Maintain the position; avoid fresh buying until the score clears 58.';
     }
     if (row.pnlPct >= 25) detail += ` Up ${row.pnlPct.toFixed(1)}% — consider protecting part of the gain.`;
     if (row.pnlPct <= -25) detail += ` Down ${Math.abs(row.pnlPct).toFixed(1)}% — review the thesis before averaging down.`;
   } else {
-    detail = `Overall ${overall}/100 (${row.overallLabel}); long-term ${scoreText(row.longTerm)}, short-term ${scoreText(row.shortTerm)}. Review or trim the position and avoid averaging down.`;
+    detail = `Overall ${overall}/100 (${row.overallLabel}); long-term ${scoreText(long)}${trendPart}, short-term ${scoreText(short)}.`;
+    if (strongLongTerm) {
+      detail += ' Long-term quality is intact and the weakness is mainly short-term; avoid panic selling and trim only if the long-term trend drops below 50.';
+    } else {
+      detail += ' Review or trim the position and avoid averaging down.';
+    }
     if (row.pnlPct >= 20) detail += ` Up ${row.pnlPct.toFixed(1)}% — consider protecting gains on strength.`;
     if (row.pnlPct <= -20) detail += ` Down ${Math.abs(row.pnlPct).toFixed(1)}% — check the thesis for an exit plan.`;
   }
@@ -510,11 +743,20 @@ function conciseHoldingSuggestion(
 
 function portfolioSuggestions(
   view: PortfolioView,
-  rowAlternatives: Map<string, PortfolioAlternative | null>,
+  assessments: Map<string, AlternativeAssessment>,
+  trendBySymbol: Map<string, PortfolioLongTermTrend | null>,
 ): PortfolioSuggestion[] {
   const suggestions: PortfolioSuggestion[] = [];
+  const fallback: AlternativeAssessment = { alternative: null, note: '', quality: false };
   const combined = view.holdings
-    .map((row) => ({ row, suggestion: conciseHoldingSuggestion(row, rowAlternatives.get(row.symbol) ?? null) }))
+    .map((row) => ({
+      row,
+      suggestion: conciseHoldingSuggestion(
+        row,
+        assessments.get(row.symbol) ?? fallback,
+        trendBySymbol.get(row.symbol) ?? null,
+      ),
+    }))
     .sort((a, b) => {
       const priority: Record<PortfolioAction, number> = { Sell: 0, Hold: 1, Buy: 2 };
       const diff = priority[a.row.action] - priority[b.row.action];
@@ -523,6 +765,23 @@ function portfolioSuggestions(
       return (a.row.overall ?? 999) - (b.row.overall ?? 999);
     });
   for (const item of combined) suggestions.push(item.suggestion);
+
+  const weakTrend = view.holdings
+    .map((row) => ({ row, trend: trendBySymbol.get(row.symbol) ?? null }))
+    .filter(
+      (item): item is { row: PortfolioHoldingView; trend: PortfolioLongTermTrend } =>
+        item.trend != null && item.trend.score < 40,
+    );
+  if (weakTrend.length) {
+    suggestions.push({
+      id: 'portfolio-weak-long-term-trend',
+      kind: 'review',
+      title: `Long-term trend is weak in ${weakTrend.length} holding${weakTrend.length === 1 ? '' : 's'}`,
+      detail: `${weakTrend
+        .map((item) => `${item.row.symbol} (trend ${item.trend.score}/100, ${item.row.action})`)
+        .join('; ')} score below 40 on the long-term trend read. Review these positions; avoid averaging down and prefer trimming or a stronger same-sector alternative where one exists.`,
+    });
+  }
 
   const sortedByWeight = [...view.holdings].sort((a, b) => b.weightPct - a.weightPct);
   const top = sortedByWeight[0];
@@ -656,13 +915,25 @@ function buildOverview(view: PortfolioView, analysisRows: PortfolioHoldingAnalys
     }
   }
 
+  const trendRows = analysisRows.filter((item) => item.longTermTrend != null);
+  if (trendRows.length) {
+    const avgTrend = Math.round(
+      trendRows.reduce((sum, item) => sum + (item.longTermTrend?.score ?? 0), 0) / trendRows.length,
+    );
+    const strongTrend = trendRows.filter((item) => (item.longTermTrend?.score ?? 0) >= 65);
+    const weakTrend = trendRows.filter((item) => (item.longTermTrend?.score ?? 100) < 40);
+    paragraphs.push(
+      `Long-term trend read: average ${avgTrend}/100 across ${trendRows.length} ${trendRows.length === 1 ? 'holding' : 'holdings'} with trend coverage — ${strongTrend.length} strong (65+)${weakTrend.length ? `, ${weakTrend.length} weak (below 40: ${weakTrend.map((item) => `${item.symbol} ${item.longTermTrend?.score}`).join(', ')})` : ', none below 40'}.`,
+    );
+  }
+
   const sellRows = view.holdings.filter((row) => row.action === 'Sell');
   if (sellRows.length) {
     const sellWeight = sellRows.reduce((sum, row) => sum + row.weightPct, 0);
     paragraphs.push(
       `Sell-rated holdings: ${sellRows
         .map((row) => `${row.symbol} (${scoreText(row.overall)}/100)`)
-        .join(', ')} — ${sellWeight.toFixed(1)}% of portfolio value. These are the first candidates for trimming or replacement.`,
+        .join(', ')} — ${sellWeight.toFixed(1)}% of portfolio value. These need a trim or review decision first.`,
     );
   }
   const missingInputs = analysisRows.filter((item) => item.overall == null).map((item) => item.symbol);
@@ -685,15 +956,18 @@ export function buildPortfolioAnalysis(
     const symbol = row.symbol.trim().toUpperCase();
     if (symbol) techBySymbol.set(symbol, row);
   }
-  const rowAlternatives = new Map<string, PortfolioAlternative | null>();
+  const assessments = new Map<string, AlternativeAssessment>();
+  const trendBySymbol = new Map<string, PortfolioLongTermTrend | null>();
   const holdings: PortfolioHoldingAnalysis[] = view.holdings.map((row) => {
     const analysis = context.fundamentals[row.symbol];
     const techRow = techBySymbol.get(row.symbol);
     const news = context.newsBySymbol[row.symbol] ?? [];
     const components = componentNotes(row, analysis, techRow, news);
-    const alternative = pickAlternative(row, candidates);
-    rowAlternatives.set(row.symbol, alternative);
-    const { strengths, watchouts } = buildStrengthsAndWatchouts(row, analysis, components);
+    const trend = buildLongTermTrend(context.longTermShifts?.[row.symbol]);
+    const assessment = assessAlternative(row, candidates, trend, analysis);
+    assessments.set(row.symbol, assessment);
+    trendBySymbol.set(row.symbol, trend);
+    const { strengths, watchouts } = buildStrengthsAndWatchouts(row, analysis, components, trend);
     return {
       symbol: row.symbol,
       name: row.name,
@@ -702,18 +976,20 @@ export function buildPortfolioAnalysis(
       overall: rounded(row.overall),
       overallLabel: row.overallLabel,
       weightPct: row.weightPct,
-      summary: buildSummary(row, analysis, techRow, news),
+      summary: buildSummary(row, analysis, techRow, news, trend),
       strengths,
       watchouts,
-      actionDetail: buildActionDetail(row),
+      actionDetail: buildActionDetail(row, trend),
       components,
-      alternative,
+      longTermTrend: trend,
+      alternative: assessment.alternative,
+      alternativeNote: assessment.note,
     };
   });
 
   return {
     overview: buildOverview(view, holdings),
-    suggestions: portfolioSuggestions(view, rowAlternatives),
+    suggestions: portfolioSuggestions(view, assessments, trendBySymbol),
     holdings,
   };
 }
