@@ -209,7 +209,14 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
 export function LearnBar({ done, total, label }: { done: number; total: number; label?: string }) {
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   return (
-    <div className="learn-bar" role="img" aria-label={label ?? `${done} of ${total} chapters complete`}>
+    <div
+      className="learn-bar"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={done}
+      aria-label={label ?? `${done} of ${total} chapters passed`}
+    >
       <span style={{ width: `${pct}%` }} />
     </div>
   );
@@ -218,10 +225,9 @@ export function LearnBar({ done, total, label }: { done: number; total: number; 
 export function Missing({ what }: { what: string }) {
   return (
     <div className="learn">
-      <p className="learn-kicker">Learn</p>
       <h1>That {what} is not in the curriculum.</h1>
-      <p className="learn-lead">The catalogue is the full list. Nothing else is published under this path.</p>
-      <Link to="/learn" className="btn learn-primary">
+      <p className="learn-lead">Choose a module from the full catalogue to continue learning.</p>
+      <Link to="/learn" className="btn learn-primary learn-missing-back">
         Back to modules
       </Link>
     </div>
