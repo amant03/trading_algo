@@ -7,7 +7,6 @@ import { withRatioDirection } from '../lib/ratioDirection';
 import { loadRatios, type RatiosSnapshot } from '../lib/ratios';
 import { useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
-import { loadRevenueGeography, type RevenueGeographyEntry } from '../lib/revenueGeography';
 
 interface Tile {
   key: string;
@@ -187,7 +186,6 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
   const ctx = deriveKeyRatios(scoped, tech, basisView);
   const basisLabel = basisView === 'consolidated' ? 'Consolidated' : 'Standalone';
   const [liveRatios, setLiveRatios] = useState<RatiosSnapshot | null>(null);
-  const [revenueGeo, setRevenueGeo] = useState<RevenueGeographyEntry | null>(null);
   useEffect(() => {
     let alive = true;
     loadRatios(analysis.symbol, basisView)
@@ -199,19 +197,6 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
       alive = false;
     };
   }, [analysis.symbol, basisView]);
-  useEffect(() => {
-    let alive = true;
-    loadRevenueGeography(analysis.symbol)
-      .then((entry) => {
-        if (alive) setRevenueGeo(entry);
-      })
-      .catch(() => {
-        if (alive) setRevenueGeo(null);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [analysis.symbol]);
 
   // Finology is only used when it is on the SAME statement view as the page.
   const liveMatches = !liveRatios?.view || liveRatios.view === basisView;
@@ -267,20 +252,6 @@ export default function KeyRatios({ analysis, tech }: { analysis: StockAnalysis;
     { key: 'peg', k: 'PEG', v: cr2(peg), basis: m.peg != null ? 'TTM P/E / growth' : pegCard ? basisLabel : 'TTM P/E / growth' },
     { key: 'div yld', k: 'Div Yld', v: m.dividendYield != null ? pctVal(m.dividendYield, 2) : divEssential ?? pctVal(m.dividendYield, 2), basis: m.dividendYield != null ? 'TTM' : divEssential ? basisLabel : 'TTM' },
     { key: 'mkt cap', k: 'Mkt Cap', v: analysis.marketCap ? fmtCompact(analysis.marketCap) : (largeCap ? essential(/market cap/) ?? '—' : '—'), basis: 'Current' },
-    {
-      key: 'rev india',
-      k: 'Revenue - India',
-      v: pctVal(revenueGeo?.indiaPct, 1),
-      basis: revenueGeo?.indiaPct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed',
-      info: 'Share of revenue earned in India from the latest geographic segment disclosure (Ind AS 108). Missing where the company does not disclose an India split.',
-    },
-    {
-      key: 'rev outside',
-      k: 'Revenue - Outside India',
-      v: pctVal(revenueGeo?.outsidePct, 1),
-      basis: revenueGeo?.outsidePct != null ? (revenueGeo.period ?? 'Latest') : 'Not disclosed',
-      info: 'Share of revenue earned outside India from the latest geographic segment disclosure (Ind AS 108). Missing where the company does not disclose an India split.',
-    },
     { key: 'eps growth', k: 'EPS Growth', v: signedPct(ctx.epsGrowth), basis: ctx.epsGrowthBasis },
     { key: 'graham number', k: 'Graham Number', v: money(ctx.grahamNumber), basis: ctx.grahamBasis },
     {

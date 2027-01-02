@@ -41,8 +41,6 @@ const LABEL_BY_KEY: Record<string, string> = {
   roe: 'ROE',
   roce: 'ROCE',
   roa: 'ROA',
-  'revenue in india': 'Revenue in India',
-  'revenue outside india': 'Revenue outside India',
   'graham number': 'Graham number',
   'debt to equity': 'Debt to equity',
   rsi: 'RSI',

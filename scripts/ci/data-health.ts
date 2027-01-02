@@ -149,7 +149,7 @@ function main(): void {
     freshnessRow('global', 'Global lens', readJson<{ generatedAt?: string }>('global-context.json')?.generatedAt, 129600, 'global-context.json'),
     freshnessRow('finology', 'Finology ratios', finology?.generatedAt, 691200, 'finology-ratios.json'),
     freshnessRow('companyFacts', 'Company facts', companyFacts?.generatedAt, 3024000, 'company-facts.json'),
-    freshnessRow('revenueGeography', 'Revenue geography', revenueGeography?.generatedAt, 3024000, 'revenue-geography.json'),
+    freshnessRow('revenueGeography', 'Revenue by country', revenueGeography?.generatedAt, 3024000, 'revenue-geography.json'),
   ];
 
   const quotes = checkQuotes(snapshot?.instruments ?? []);
