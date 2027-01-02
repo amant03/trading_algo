@@ -1,127 +1,193 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import StockLink from '../components/StockLink';
+import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import {
-  loadSectorAnalysis,
-  QUADRANTS,
-  arrowFor,
-  type Quadrant,
-  type SectorAnalysis,
-} from '../lib/sectorAnalysis';
+  REGIMES,
+  cleanSectorName,
+  countByRegime,
+  defaultSortDirFor,
+  filterAndSortSectors,
+  regimeLabel,
+  regimeOf,
+  type RegimeFilter,
+  type SectorSortKey,
+  type SortDir,
+} from '../lib/sectorBoard';
 import { cls, fmt, fmtPct } from '../format';
 import './sectors.css';
 
-const pct = (n: number | null | undefined): string =>
-  n == null ? '—' : `${n >= 0 ? '+' : ''}${n.toFixed(1)}%`;
+const pct1 = (n: number | null | undefined): string =>
+  n == null || !Number.isFinite(n) ? '—' : `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
 
-function SummaryCard({
-  label,
-  value,
-  sub,
-  tone,
-}: {
+const scoreText = (n: number | null | undefined, signed = false): string => {
+  if (n == null || !Number.isFinite(n)) return '—';
+  const rounded = Math.round(n);
+  return `${signed && rounded > 0 ? '+' : ''}${rounded}`;
+};
+
+const returnTone = (n: number | null | undefined): string =>
+  n == null || !Number.isFinite(n) ? '' : n > 0 ? 'up' : n < 0 ? 'down' : '';
+
+const money = (n: number): string =>
+  `${n > 0 ? '+' : n < 0 ? '−' : ''}₹${Math.abs(Math.round(n)).toLocaleString('en-IN')}`;
+
+interface ColumnDef {
+  key: SectorSortKey;
   label: string;
-  value: React.ReactNode;
-  sub: string;
-  tone?: string;
-}) {
-  return (
-    <article className="sec-stat">
-      <div className="sec-stat-label">{label}</div>
-      <div className={cls('sec-stat-value', tone)}>{value}</div>
-      <div className="sec-stat-sub">{sub}</div>
-    </article>
-  );
+  className: string;
+  numeric: boolean;
 }
 
-function QuadrantBoard({
-  data,
-  onSelect,
+const COLUMNS: readonly ColumnDef[] = [
+  { key: 'name', label: 'Sector', className: 'sec-col-sector', numeric: false },
+  { key: 'regime', label: 'Regime', className: 'sec-col-regime', numeric: false },
+  { key: 'score', label: 'Score', className: 'sec-col-score', numeric: true },
+  { key: 'rs', label: 'Rel. strength', className: 'sec-col-rs', numeric: true },
+  { key: 'momentum', label: 'Momentum', className: 'sec-col-momentum', numeric: true },
+  { key: 'weekly', label: '1 week', className: 'sec-col-weekly', numeric: true },
+  { key: 'monthly', label: '1 month', className: 'sec-col-monthly', numeric: true },
+  { key: 'breadth', label: 'Breadth', className: 'sec-col-breadth', numeric: true },
+  { key: 'leader', label: 'Top stock (1M)', className: 'sec-col-leader', numeric: false },
+];
+
+function SectorBoardTable({
+  rows,
+  totalCount,
+  sortKey,
+  sortDir,
+  onSort,
+  onResetFilters,
 }: {
-  data: SectorAnalysis;
-  onSelect: (slug: string) => void;
+  rows: SectorAnalysis['sectors'];
+  totalCount: number;
+  sortKey: SectorSortKey;
+  sortDir: SortDir;
+  onSort: (key: SectorSortKey) => void;
+  onResetFilters: () => void;
 }) {
   return (
-    <div className="sec-board">
-      {QUADRANTS.map((q) => {
-        const rows = data.sectors
-          .filter((s) => s.quadrant === q.id)
-          .sort((a, b) => b.rotationScore - a.rotationScore);
-        return (
-          <section key={q.id} className={`sec-col ${q.tone}`}>
-            <header className="sec-col-head">
-              <div>
-                <h3>{q.label}</h3>
-                <p>{q.note}</p>
-              </div>
-              <span className="sec-col-count">{rows.length}</span>
-            </header>
-            <div className="sec-col-rows">
-              {rows.map((s) => (
-                <button
-                  key={s.slug}
-                  type="button"
-                  className="sec-row"
-                  onClick={() => onSelect(s.slug)}
+    <div className="sec-table-wrap">
+      <table className="sec-board-table">
+        <thead>
+          <tr>
+            {COLUMNS.map((col) => {
+              const active = sortKey === col.key;
+              return (
+                <th
+                  key={col.key}
+                  scope="col"
+                  aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+                  className={cls(col.className, col.numeric && 'num', active && 'is-sorted')}
                 >
-                  <span className="sec-row-name">
-                    {s.name} <em aria-hidden="true">{arrowFor(s.quadrant, s.momentumScore)}</em>
-                  </span>
-                  <span className="sec-row-meta">
-                    <span>Score <b>{Math.round(s.rotationScore)}</b></span>
-                    <span>Mom <b>{s.momentumScore >= 0 ? '+' : ''}{Math.round(s.momentumScore)}</b></span>
-                    {s.topStock && (
-                      <span className="sec-row-top">
-                        {s.topStock.symbol}
-                        <b className={s.topStock.return != null && s.topStock.return >= 0 ? 'up' : 'down'}>
-                          {pct(s.topStock.return)}
-                        </b>
-                      </span>
+                  <button type="button" className="sec-th-btn" onClick={() => onSort(col.key)}>
+                    <span>{col.label}</span>
+                    {active && (
+                      <svg
+                        className="sec-sort-icon"
+                        viewBox="0 0 12 12"
+                        width="11"
+                        height="11"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <path
+                          d={sortDir === 'asc' ? 'M2.5 7.5L6 4l3.5 3.5' : 'M2.5 4.5L6 8l3.5-3.5'}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
                     )}
-                  </span>
-                </button>
-              ))}
-              {rows.length === 0 && <div className="sec-empty">No sectors in this quadrant.</div>}
-            </div>
-          </section>
-        );
-      })}
+                  </button>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => {
+            const q = regimeOf(s);
+            return (
+              <tr key={s.slug} data-regime={q} data-slug={s.slug}>
+                <td className="sec-col-sector" data-cell="sector">
+                  <Link to={`/sector/${s.slug}`} className="sec-sector-link">
+                    {cleanSectorName(s.name)}
+                  </Link>
+                </td>
+                <td className="sec-col-regime" data-cell="regime">
+                  <span className="sec-regime-text">{regimeLabel(q)}</span>
+                </td>
+                <td className="num sec-col-score" data-cell="score">{scoreText(s.rotationScore)}</td>
+                <td className="num sec-col-rs" data-cell="rs">{scoreText(s.rsScore, true)}</td>
+                <td className="num sec-col-momentum" data-cell="momentum">{scoreText(s.momentumScore, true)}</td>
+                <td className={cls('num', 'sec-col-weekly', returnTone(s.weeklyReturn))} data-cell="weekly">
+                  {pct1(s.weeklyReturn)}
+                </td>
+                <td className={cls('num', 'sec-col-monthly', returnTone(s.monthlyReturn))} data-cell="monthly">
+                  {pct1(s.monthlyReturn)}
+                </td>
+                <td className="num sec-col-breadth" data-cell="breadth">
+                  {Number.isFinite(s.breadth) ? `${s.breadth}%` : '—'}
+                </td>
+                <td className="sec-col-leader" data-cell="leader">
+                  {s.topStock ? (
+                    <span className="sec-leader">
+                      <StockLink symbol={s.topStock.symbol} className="sec-leader-link">
+                        {s.topStock.symbol}
+                      </StockLink>
+                      <span className={cls('sec-leader-ret', returnTone(s.topStock.return))}>
+                        {pct1(s.topStock.return)}
+                      </span>
+                    </span>
+                  ) : '—'}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {rows.length === 0 && (
+        <p className="sec-no-results">
+          No sectors match the current filter.{' '}
+          <button type="button" className="sec-text-btn" onClick={onResetFilters}>
+            Clear filters
+          </button>
+          {totalCount > 0 ? ` (${totalCount} sectors in the full list)` : ''}
+        </p>
+      )}
     </div>
   );
 }
 
 function RrgChart({ data }: { data: SectorAnalysis }) {
+  const navigate = useNavigate();
+  const [focusedSlug, setFocusedSlug] = useState<string | null>(null);
   const W = 980;
   const H = 520;
-  const pad = { l: 48, r: 22, t: 22, b: 42 };
+  const pad = { l: 52, r: 24, t: 26, b: 46 };
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
   const x = (v: number) => pad.l + ((Math.max(-100, Math.min(100, v)) + 100) / 200) * iw;
   const y = (v: number) => pad.t + ih - ((Math.max(-100, Math.min(100, v)) + 100) / 200) * ih;
-  const color: Record<Quadrant, string> = {
-    leading: 'var(--up)',
-    improving: 'var(--accent)',
-    weakening: '#d97706',
-    lagging: 'var(--down)',
-  };
-  // Greedy label placement: draw the strongest names first, skip a label if
-  // its box would collide with one already placed. The dot and tooltip stay.
+
   const placed: { x1: number; x2: number; y1: number; y2: number }[] = [];
   const labelSet = new Set<string>();
   for (const s of [...data.sectors].sort((a, b) => b.rotationScore - a.rotationScore)) {
-    const lx = x(s.rsScore) + 8;
+    const lx = x(s.rsScore) + 9;
     const ly = y(s.momentumScore) - 5;
-    const w = s.name.length * 5.1 + 6;
-    const box = { x1: lx, x2: lx + w, y1: ly, y2: ly + 11 };
-    if (box.x2 > W - pad.r || box.y1 < pad.t - 4 || box.y2 > H - pad.b + 4) continue;
+    const w = cleanSectorName(s.name).length * 6.2 + 8;
+    const box = { x1: lx, x2: lx + w, y1: ly, y2: ly + 13 };
+    if (box.x2 > W - pad.r || box.y1 < pad.t || box.y2 > H - pad.b) continue;
     if (placed.some((p) => box.x1 < p.x2 && box.x2 > p.x1 && box.y1 < p.y2 && box.y2 > p.y1)) continue;
     placed.push(box);
     labelSet.add(s.slug);
   }
-  const trailDates = data.history.dates.slice(-10);
 
-  // Smooth the short history so a single noisy session cannot throw a long
-  // line across the map. We then draw a capped direction tail from the
-  // 5-session-ago position to today's dot — direction, not a spaghetti trail.
+  const trailSessions = Math.min(8, data.history.dates.length);
+  const trailDates = data.history.dates.slice(-trailSessions);
   const smooth = (values: number[], alpha = 0.45): number[] => {
     if (!values.length) return [];
     let e = values[0];
@@ -132,307 +198,249 @@ function RrgChart({ data }: { data: SectorAnalysis }) {
   };
 
   return (
-    <div className="sec-rrg-wrap">
-      <svg className="sec-rrg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Relative rotation graph of sectors">
-        <rect x={x(0)} y={pad.t} width={iw / 2} height={ih / 2} fill="rgba(15,157,110,0.07)" />
-        <rect x={pad.l} y={pad.t} width={iw / 2} height={ih / 2} fill="rgba(37,99,235,0.06)" />
-        <rect x={x(0)} y={y(0)} width={iw / 2} height={ih / 2} fill="rgba(217,119,6,0.07)" />
-        <rect x={pad.l} y={y(0)} width={iw / 2} height={ih / 2} fill="rgba(217,45,63,0.06)" />
-        {[-100, -50, 0, 50, 100].map((t) => (
-          <g key={`x${t}`}>
-            <line x1={x(t)} x2={x(t)} y1={pad.t} y2={pad.t + ih} stroke="var(--line)" strokeWidth={t === 0 ? 1.4 : 0.6} />
-            <text x={x(t)} y={H - 16} textAnchor="middle" className="sec-rrg-tick">{t}</text>
-          </g>
-        ))}
-        {[-100, -50, 0, 50, 100].map((t) => (
-          <g key={`y${t}`}>
-            <line x1={pad.l} x2={pad.l + iw} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth={t === 0 ? 1.4 : 0.6} />
-            <text x={pad.l - 9} y={y(t) + 3} textAnchor="end" className="sec-rrg-tick">{t}</text>
-          </g>
-        ))}
-
-        <text x={pad.l + 12} y={pad.t + 17} className="sec-rrg-quad">IMPROVING</text>
-        <text x={pad.l + iw - 12} y={pad.t + 17} textAnchor="end" className="sec-rrg-quad">LEADING</text>
-        <text x={pad.l + 12} y={pad.t + ih - 11} className="sec-rrg-quad">LAGGING</text>
-        <text x={pad.l + iw - 12} y={pad.t + ih - 11} textAnchor="end" className="sec-rrg-quad">WEAKENING</text>
-        <text x={pad.l + iw / 2} y={H - 2} textAnchor="middle" className="sec-rrg-axis">Relative strength →</text>
-        <text transform={`translate(13 ${pad.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="sec-rrg-axis">Momentum →</text>
-
-        {data.sectors.map((s) => {
-          const pts = trailDates
-            .map((d) => data.history.snapshots[d]?.[s.slug])
-            .filter(Boolean) as { rs: number; mom: number }[];
-          if (pts.length < 2) return null;
-          const rsSm = smooth(pts.map((p) => p.rs));
-          const momSm = smooth(pts.map((p) => p.mom));
-          const back = Math.min(5, rsSm.length - 1);
-          const prevRs = rsSm[rsSm.length - 1 - back];
-          const prevMom = momSm[momSm.length - 1 - back];
-          const cx = x(s.rsScore);
-          const cy = y(s.momentumScore);
-          const dx = cx - x(prevRs);
-          const dy = cy - y(prevMom);
-          const len = Math.hypot(dx, dy);
-          if (len < 3) return null;
-          const ux = dx / len;
-          const uy = dy / len;
-          const tail = Math.min(20, Math.max(8, len * 0.55));
-          const tx = cx - ux * tail;
-          const ty = cy - uy * tail;
-          return (
-            <g key={`tail-${s.slug}`} opacity="0.5">
-              <line x1={tx} y1={ty} x2={cx} y2={cy} stroke={color[s.quadrant]} strokeWidth="2" strokeLinecap="round" />
-              <circle cx={tx} cy={ty} r="1.8" fill={color[s.quadrant]} opacity="0.55" />
+    <div className="sec-rrg-panel-flat">
+      <div className="sec-rrg-scroll">
+        <svg className="sec-rrg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Relative rotation graph of sectors">
+          <rect x={pad.l} y={pad.t} width={iw} height={ih} fill="var(--panel)" stroke="var(--line)" />
+          {[-100, -50, 0, 50, 100].map((t) => (
+            <g key={`x${t}`}>
+              <line x1={x(t)} x2={x(t)} y1={pad.t} y2={pad.t + ih} stroke={t === 0 ? 'var(--line2)' : 'var(--line)'} strokeWidth={1} />
+              <text x={x(t)} y={H - 20} textAnchor="middle" className="sec-rrg-tick">{t}</text>
             </g>
-          );
-        })}
+          ))}
+          {[-100, -50, 0, 50, 100].map((t) => (
+            <g key={`y${t}`}>
+              <line x1={pad.l} x2={pad.l + iw} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--line2)' : 'var(--line)'} strokeWidth={1} />
+              <text x={pad.l - 9} y={y(t) + 4} textAnchor="end" className="sec-rrg-tick">{t}</text>
+            </g>
+          ))}
 
-        {data.sectors.map((s) => (
-          <g key={s.slug}>
-            <circle
-              cx={x(s.rsScore)}
-              cy={y(s.momentumScore)}
-              r={s.rotationScore > 40 ? 6 : 4.5}
-              fill={color[s.quadrant]}
-              stroke="var(--panel)"
-              strokeWidth="2"
-            >
-              <title>{`${s.name} · RS ${s.rsScore.toFixed(0)} · momentum ${s.momentumScore.toFixed(0)} · score ${s.rotationScore.toFixed(0)}`}</title>
-            </circle>
-            {labelSet.has(s.slug) && (
-              <text
-                x={x(s.rsScore) + 9}
-                y={y(s.momentumScore) + 3.5}
-                className="sec-rrg-label"
-                fill={color[s.quadrant]}
+          <text x={pad.l + 12} y={pad.t + 20} className="sec-rrg-quad">{regimeLabel('improving')}</text>
+          <text x={pad.l + iw - 12} y={pad.t + 20} textAnchor="end" className="sec-rrg-quad">{regimeLabel('leading')}</text>
+          <text x={pad.l + 12} y={pad.t + ih - 12} className="sec-rrg-quad">{regimeLabel('lagging')}</text>
+          <text x={pad.l + iw - 12} y={pad.t + ih - 12} textAnchor="end" className="sec-rrg-quad">{regimeLabel('weakening')}</text>
+          <text x={pad.l + iw / 2} y={H - 3} textAnchor="middle" className="sec-rrg-axis">Relative strength</text>
+          <text transform={`translate(14 ${pad.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="sec-rrg-axis">Momentum</text>
+
+          {data.sectors.map((s) => {
+            const pts = trailDates
+              .map((d) => data.history.snapshots[d]?.[s.slug])
+              .filter(Boolean) as { rs: number; mom: number }[];
+            if (pts.length < 2) return null;
+            const rsSm = smooth(pts.map((p) => p.rs));
+            const momSm = smooth(pts.map((p) => p.mom));
+            const back = Math.min(5, rsSm.length - 1);
+            const cx = x(s.rsScore);
+            const cy = y(s.momentumScore);
+            const dx = cx - x(rsSm[rsSm.length - 1 - back]);
+            const dy = cy - y(momSm[momSm.length - 1 - back]);
+            const len = Math.hypot(dx, dy);
+            if (len < 3) return null;
+            const ux = dx / len;
+            const uy = dy / len;
+            const tail = Math.min(20, Math.max(8, len * 0.55));
+            return (
+              <line
+                key={`tail-${s.slug}`}
+                x1={cx - ux * tail}
+                y1={cy - uy * tail}
+                x2={cx}
+                y2={cy}
+                stroke="var(--line2)"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            );
+          })}
+
+          {data.sectors.map((s) => {
+            const cx = x(s.rsScore);
+            const cy = y(s.momentumScore);
+            const label = cleanSectorName(s.name);
+            const isFocused = focusedSlug === s.slug;
+            return (
+              <g
+                key={s.slug}
+                className="sec-rrg-point"
+                role="button"
+                tabIndex={0}
+                aria-label={`${label}: ${regimeLabel(regimeOf(s))}, relative strength ${scoreText(s.rsScore)}, momentum ${scoreText(s.momentumScore, true)}, score ${scoreText(s.rotationScore)}`}
+                onClick={() => navigate(`/sector/${s.slug}`)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(`/sector/${s.slug}`);
+                  }
+                }}
+                onFocus={() => setFocusedSlug(s.slug)}
+                onBlur={() => setFocusedSlug((cur) => (cur === s.slug ? null : cur))}
               >
-                {s.name}
-              </text>
-            )}
-          </g>
-        ))}
-      </svg>
-      <div className="sec-rrg-legend">
-        {QUADRANTS.map((q) => (
-          <span key={q.id}><i style={{ background: color[q.id] }} /> {q.short}</span>
-        ))}
-        <span className="hint">Dot = today · short tail = 5-session direction · x = RS · y = momentum</span>
+                <title>{`${label} · ${regimeLabel(regimeOf(s))} · RS ${scoreText(s.rsScore)} · momentum ${scoreText(s.momentumScore, true)} · score ${scoreText(s.rotationScore)}`}</title>
+                <circle className="sec-rrg-dot" cx={cx} cy={cy} r={isFocused ? 6.5 : 4.5} fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />
+                {(labelSet.has(s.slug) || isFocused) && (
+                  <text
+                    x={Math.min(W - pad.r - 90, Math.max(pad.l + 4, cx + 9))}
+                    y={Math.min(H - pad.b - 4, Math.max(pad.t + 12, cy + 4))}
+                    className="sec-rrg-label"
+                  >
+                    {label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
       </div>
+      <p className="sec-rrg-caption">
+        Horizontal axis: relative strength score (−100 to +100). Vertical axis: 21-session momentum score. Short tails show movement over the last {trailSessions} stored sessions.
+      </p>
     </div>
   );
 }
 
 function EdgePanel({ data }: { data: SectorAnalysis }) {
   const edge = data.edge;
-  const order: Quadrant[] = ['leading', 'improving', 'weakening', 'lagging'];
+  if (!edge) return null;
+  const lead = edge.transitions?.find((t) => t.quadrant === 'leading');
+  const imp = edge.transitions?.find((t) => t.quadrant === 'improving');
+  const brain = edge.brain;
+
   return (
-    <section className="panel sec-edge">
-      <header className="sec-section-head">
-        <div>
-          <span className="section-kicker">Evidence</span>
-          <h3>Does the rotation signal actually pay?</h3>
-          <p>
-            Every sector-date in the stored history is graded on the next {edge.horizon} sessions. A
-            five-session-rebalanced book that holds only leading and improving sectors is compared with
-            NIFTY 50. This is the test the Bot Brain uses before trusting a sector gate.
-          </p>
-        </div>
-        <div className="sec-edge-verdict">
-          <span className={edge.overlay.excess >= 0 ? 'up' : 'down'}>
-            {edge.overlay.excess >= 0 ? '+' : ''}{edge.overlay.excess.toFixed(1)}%
-          </span>
-          <small>overlay vs NIFTY</small>
-        </div>
-      </header>
-      <div className="sec-edge-grid">
-        <div className="sec-edge-table">
-          <table>
-            <thead>
-              <tr>
-                <th>Quadrant</th>
-                <th>Avg {edge.horizon}d</th>
-                <th>Hit rate</th>
-                <th>Vs NIFTY</th>
-                <th>Samples</th>
-              </tr>
-            </thead>
-            <tbody>
-              {order.map((q) => {
-                const r = edge.byQuadrant.find((x) => x.quadrant === q);
-                if (!r) return null;
-                return (
-                  <tr key={q}>
-                    <td><span className={`sec-qdot ${q}`} /> {q}</td>
-                    <td className={cls(r.avgForwardReturn >= 0 ? 'up' : 'down')}>{pct(r.avgForwardReturn)}</td>
-                    <td>{r.hitRate.toFixed(0)}%</td>
-                    <td className={cls(r.avgExcess >= 0 ? 'up' : 'down')}>{pct(r.avgExcess)}</td>
-                    <td className="dim">{r.samples}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {(() => {
-            const lead = data.edge.transitions?.find((t) => t.quadrant === 'leading');
-            const imp = data.edge.transitions?.find((t) => t.quadrant === 'improving');
-            if (!lead || !imp) return null;
-            return (
-              <p className="sec-edge-note">
-                Leading baskets were positive {lead.positiveForward.toFixed(0)}% of the time and stayed
-                leading {lead.becameLeading.toFixed(0)}% of the time. Improving baskets became leading
-                only {imp.becameLeading.toFixed(0)}% of the time — treat that quadrant as a watchlist,
-                not a buy list.
-              </p>
-            );
-          })()}
-        </div>
-        <div className="sec-edge-side">
-          <div className="sec-edge-metric">
-            <span>Overlay return</span>
-            <b className={cls(edge.overlay.totalReturn >= 0 ? 'up' : 'down')}>{pct(edge.overlay.totalReturn)}</b>
-            <small>vs NIFTY {pct(edge.overlay.benchmarkReturn)} over {edge.overlay.days} sessions</small>
-          </div>
-          <div className="sec-edge-metric">
-            <span>Blocks won</span>
-            <b>{edge.overlay.winRate.toFixed(0)}%</b>
-            <small>{edge.overlay.blocks} rebalance blocks · holds {edge.overlay.avgSectorsHeld} sectors on average</small>
-          </div>
-          <div className="sec-edge-metric">
-            <span>Max drawdown</span>
-            <b className="down">{pct(edge.overlay.maxDrawdown)}</b>
-            <small>NIFTY {pct(edge.overlay.benchmarkMaxDrawdown)}</small>
-          </div>
-        </div>
+    <section className="sec-evidence-section" aria-labelledby="sec-evidence-heading">
+      <div className="sec-section-head-simple">
+        <h2 id="sec-evidence-heading">Forward returns by regime</h2>
+        <p>
+          Average return over the next {edge.horizon} sessions after each sector close in stored history. The overlay holds only Leading and Improving sectors, rebalanced every 5 sessions.
+        </p>
       </div>
-      {data.edge.brain.trades > 0 && (
-        <div className="sec-brain">
-          <div>
-            <span className="section-kicker">Bot Brain ledger</span>
-            <h4>What the paper book already says</h4>
-            <p>{data.edge.brain.verdict}</p>
+      <div className="sec-evidence-grid">
+        <div className="sec-evidence-main">
+          <div className="sec-table-wrap">
+            <table className="sec-sub-table">
+              <thead>
+                <tr>
+                  <th scope="col">Regime</th>
+                  <th scope="col" className="num">Avg {edge.horizon}d</th>
+                  <th scope="col" className="num">Positive</th>
+                  <th scope="col" className="num">Vs NIFTY</th>
+                  <th scope="col" className="num">Samples</th>
+                </tr>
+              </thead>
+              <tbody>
+                {REGIMES.map((meta) => {
+                  const r = edge.byQuadrant.find((x) => x.quadrant === meta.id);
+                  if (!r) return null;
+                  return (
+                    <tr key={meta.id}>
+                      <td>{meta.label}</td>
+                      <td className={cls('num', returnTone(r.avgForwardReturn))}>{pct1(r.avgForwardReturn)}</td>
+                      <td className="num">{r.hitRate.toFixed(0)}%</td>
+                      <td className={cls('num', returnTone(r.avgExcess))}>{pct1(r.avgExcess)}</td>
+                      <td className="num sec-dim-cell">{r.samples.toLocaleString('en-IN')}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-          <div className="sec-brain-grid">
-            {data.edge.brain.byQuadrant.map((b) => (
-              <div key={b.quadrant}>
-                <span>{b.quadrant}</span>
-                <b className={b.avgRet >= 0 ? 'up' : 'down'}>{pct(b.avgRet)}</b>
-                <small>{b.winRate.toFixed(0)}% win · {b.trades} trips</small>
-              </div>
-            ))}
-            {data.edge.brain.uplift && (
-              <div>
-                <span>gate uplift</span>
-                <b className={data.edge.brain.uplift.net >= 0 ? 'up' : 'down'}>
-                  {data.edge.brain.uplift.net >= 0 ? '+' : ''}₹{Math.round(data.edge.brain.uplift.net).toLocaleString('en-IN')}
-                </b>
-                <small>
-                  {data.edge.brain.uplift.winRatePts >= 0 ? '+' : ''}{data.edge.brain.uplift.winRatePts.toFixed(0)} pts win rate ·{' '}
-                  {data.edge.brain.uplift.losingTradesRemoved} cold losses skipped
-                </small>
-              </div>
-            )}
+          {lead && imp && (
+            <p className="sec-evidence-note">
+              Leading baskets finished positive {lead.positiveForward.toFixed(0)}% of the time and stayed Leading {lead.becameLeading.toFixed(0)}% of the time. Improving baskets became Leading {imp.becameLeading.toFixed(0)}% of the time.
+            </p>
+          )}
+        </div>
+        <dl className="sec-edge-dl">
+          <div className="sec-edge-dl-row">
+            <dt>Overlay return</dt>
+            <dd className={returnTone(edge.overlay.totalReturn)}>{pct1(edge.overlay.totalReturn)}</dd>
+            <dd className="sec-dl-sub">NIFTY {pct1(edge.overlay.benchmarkReturn)} over {edge.overlay.days} sessions</dd>
           </div>
+          <div className="sec-edge-dl-row">
+            <dt>Excess vs NIFTY</dt>
+            <dd className={returnTone(edge.overlay.excess)}>{pct1(edge.overlay.excess)}</dd>
+            <dd className="sec-dl-sub">{edge.overlay.blocks} rebalance blocks, {edge.overlay.avgSectorsHeld.toFixed(0)} sectors held on average</dd>
+          </div>
+          <div className="sec-edge-dl-row">
+            <dt>Block win rate</dt>
+            <dd>{edge.overlay.winRate.toFixed(0)}%</dd>
+            <dd className="sec-dl-sub">5-session rebalance periods beating NIFTY</dd>
+          </div>
+          <div className="sec-edge-dl-row">
+            <dt>Max drawdown</dt>
+            <dd className={returnTone(edge.overlay.maxDrawdown)}>{pct1(edge.overlay.maxDrawdown)}</dd>
+            <dd className="sec-dl-sub">NIFTY {pct1(edge.overlay.benchmarkMaxDrawdown)}</dd>
+          </div>
+        </dl>
+      </div>
+
+      {brain && brain.trades > 0 && (
+        <div className="sec-brain-block">
+          <div className="sec-brain-head">
+            <h3>Paper Trades by regime</h3>
+            <Link to="/paper?tab=brain" className="sec-text-link">Open Paper Trades</Link>
+          </div>
+          <div className="sec-table-wrap">
+            <table className="sec-sub-table">
+              <thead>
+                <tr>
+                  <th scope="col">Regime</th>
+                  <th scope="col" className="num">Trades</th>
+                  <th scope="col" className="num">Win rate</th>
+                  <th scope="col" className="num">Avg return</th>
+                  <th scope="col" className="num">Net P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody>
+                {brain.byQuadrant.map((b) => (
+                  <tr key={b.quadrant}>
+                    <td>{regimeLabel(b.quadrant)}</td>
+                    <td className="num">{b.trades}</td>
+                    <td className="num">{b.winRate.toFixed(0)}%</td>
+                    <td className={cls('num', returnTone(b.avgRet))}>{pct1(b.avgRet)}</td>
+                    <td className={cls('num', returnTone(b.net))}>{money(b.net)}</td>
+                  </tr>
+                ))}
+                {brain.uplift && (
+                  <tr className="sec-brain-uplift">
+                    <td>Filter vs all trades</td>
+                    <td className="num">—</td>
+                    <td className="num">
+                      {brain.uplift.winRatePts >= 0 ? '+' : ''}{brain.uplift.winRatePts.toFixed(0)} pts
+                    </td>
+                    <td className="num">—</td>
+                    <td className={cls('num', returnTone(brain.uplift.net))}>{money(brain.uplift.net)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {brain.uplift && (
+            <p className="sec-evidence-note">
+              Filter row compares paper trades in Leading and Improving sectors against all sector paper trades; {brain.uplift.losingTradesRemoved} losing trades in Weakening and Lagging sectors were excluded. Simulated paper trades, not live execution.
+            </p>
+          )}
         </div>
       )}
     </section>
   );
 }
 
-function Leaderboard({
-  data,
-  onSelect,
-}: {
-  data: SectorAnalysis;
-  onSelect: (slug: string) => void;
-}) {
-  const [sort, setSort] = useState<'rotation' | 'monthly' | 'weekly'>('rotation');
-  const [query, setQuery] = useState('');
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return [...data.sectors]
-      .filter((s) => !q || s.name.toLowerCase().includes(q) || s.topStock?.symbol.toLowerCase().includes(q))
-      .sort((a, b) => {
-        if (sort === 'rotation') return b.rotationScore - a.rotationScore;
-        if (sort === 'weekly') return (b.weeklyReturn ?? -999) - (a.weeklyReturn ?? -999);
-        return (b.monthlyReturn ?? -999) - (a.monthlyReturn ?? -999);
-      });
-  }, [data.sectors, sort, query]);
-
-  return (
-    <section className="panel sec-leaderboard">
-      <header className="sec-section-head">
-        <div>
-          <span className="section-kicker">Sector leaderboard</span>
-          <h3>Every basket, ranked</h3>
-          <p>Click a row for the basket detail. Returns are the equal-weight sector index.</p>
-        </div>
-        <div className="sec-lb-controls">
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter sectors…"
-            aria-label="Filter sectors"
-          />
-          <div className="sec-sort">
-            {(['rotation', 'monthly', 'weekly'] as const).map((k) => (
-              <button key={k} type="button" className={sort === k ? 'active' : ''} onClick={() => setSort(k)}>
-                {k === 'rotation' ? 'Score' : k === 'monthly' ? '1M' : '1W'}
-              </button>
-            ))}
-          </div>
-        </div>
-      </header>
-      <div className="table-wrap">
-        <table className="sec-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Sector</th>
-              <th className="num">Score</th>
-              <th className="num">RS</th>
-              <th className="num">Mom</th>
-              <th className="num">1W</th>
-              <th className="num">1M</th>
-              <th className="num">3M</th>
-              <th className="num">1Y</th>
-              <th className="num">RSI</th>
-              <th className="num">Breadth</th>
-              <th>Top stock</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((s, i) => (
-              <tr key={s.slug} onClick={() => onSelect(s.slug)} tabIndex={0} role="button"
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(s.slug); } }}>
-                <td className="dim">{i + 1}</td>
-                <td>
-                  <span className={`sec-qdot ${s.quadrant}`} /> <b>{s.name}</b>
-                  <span className="sec-quad-label">{s.quadrant}</span>
-                </td>
-                <td className={cls('num', s.rotationScore >= 0 ? 'up' : 'down')}>{s.rotationScore.toFixed(0)}</td>
-                <td className="num">{s.rsScore.toFixed(0)}</td>
-                <td className={cls('num', s.momentumScore >= 0 ? 'up' : 'down')}>{s.momentumScore.toFixed(0)}</td>
-                <td className={cls('num', (s.weeklyReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(s.weeklyReturn)}</td>
-                <td className={cls('num', (s.monthlyReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(s.monthlyReturn)}</td>
-                <td className={cls('num', (s.threeMonthReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(s.threeMonthReturn)}</td>
-                <td className={cls('num', (s.yearReturn ?? 0) >= 0 ? 'up' : 'down')}>{pct(s.yearReturn)}</td>
-                <td className="num">{s.rsi == null ? '—' : s.rsi.toFixed(0)}</td>
-                <td className="num">{s.breadth}%</td>
-                <td className="mono">{s.topStock?.symbol ?? '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
 export default function Sectors() {
-  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<SectorAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
+  const [regime, setRegime] = useState<RegimeFilter>('all');
+  const [query, setQuery] = useState('');
+  const [sortKey, setSortKey] = useState<SectorSortKey>('score');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+
+  const view: 'table' | 'chart' = searchParams.get('view') === 'chart' ? 'chart' : 'table';
+  const setView = (next: 'table' | 'chart') => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'chart') params.set('view', 'chart');
+    else params.delete('view');
+    setSearchParams(params, { replace: true });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -446,92 +454,205 @@ export default function Sectors() {
     };
   }, []);
 
-  if (loading) return <div className="empty sec-loading">Loading sector rotation…</div>;
+  const allSectors = data?.sectors ?? [];
+  const counts = useMemo(() => countByRegime(allSectors), [allSectors]);
+  const rows = useMemo(
+    () => filterAndSortSectors(allSectors, { regime, query, sortKey, sortDir }),
+    [allSectors, regime, query, sortKey, sortDir],
+  );
+
+  const handleSort = (key: SectorSortKey) => {
+    if (key === sortKey) {
+      setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(defaultSortDirFor(key));
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="sec-board-page">
+        <div className="empty sec-loading">Loading sectors…</div>
+      </div>
+    );
+  }
   if (!data) {
     return (
-      <div className="empty sec-loading">
-        Sector analysis is not published yet. Run <code>npx tsx scripts/ci/sector-analysis.ts</code>.
+      <div className="sec-board-page">
+        <header className="sec-board-header">
+          <h1>Sectors</h1>
+          <p className="sec-header-sub">Sector analysis has not been published yet. Please try again later.</p>
+        </header>
       </div>
     );
   }
 
-  const counts = data.header.quadrants;
   const asOf = new Date(`${data.asOf}T12:00:00+05:30`).toLocaleDateString('en-IN', {
-    day: '2-digit', month: 'short', year: 'numeric',
+    day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
   });
+  const generatedLabel = `${new Date(data.generatedAt).toLocaleString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata',
+  })} IST`;
+  const totalCount = allSectors.length;
+  const marketBreadth = Number.isFinite(data.header?.marketBreadth) ? data.header.marketBreadth : 0;
 
   return (
-    <div className="sec-page">
-      <header className="sec-hero">
-        <div>
-          <h1>See where the market is moving</h1>
-          <p>
-            Capital moves in cycles. Relative strength tells you what is strong; momentum tells you
-            whether it is still getting stronger. Put the two together and you can see a sector turn
-            before the headline does.
-          </p>
-        </div>
-        <div className="sec-hero-side">
-          <div className="sec-bench">
-            <span>{data.benchmark.name}</span>
-            <b className="mono">{fmt(data.benchmark.price)}</b>
-            <small className={data.benchmark.changePct >= 0 ? 'up' : 'down'}>{fmtPct(data.benchmark.changePct)}</small>
+    <div className="sec-board-page">
+      <header className="sec-board-header">
+        <div className="sec-header-top">
+          <h1>Sectors</h1>
+          <div className="sec-header-meta">
+            <span className="sec-meta-item">
+              <span className="sec-meta-label">{data.benchmark.name}</span>{' '}
+              <span className="sec-fig">{fmt(data.benchmark.price)}</span>{' '}
+              <span className={cls('sec-fig', returnTone(data.benchmark.changePct))}>
+                {fmtPct(data.benchmark.changePct)}
+              </span>
+            </span>
+            <span className="sec-meta-sep" aria-hidden="true">·</span>
+            <span className="sec-meta-item">Close {asOf}</span>
           </div>
-          <div className="sec-asof">Close {asOf} · {data.header.sectors} baskets</div>
         </div>
+        <p className="sec-header-sub">
+          Equal-weight NSE baskets scored against NIFTY 50 by relative strength and its 21-session momentum change: Score = <span className="sec-nowrap">0.6 × relative strength + 0.4 × momentum</span>.
+        </p>
       </header>
 
-      <div className="sec-stats">
-        <SummaryCard label="Leading" value={counts.leading} sub="strong and rising" tone="up" />
-        <SummaryCard label="Improving" value={counts.improving} sub="weak but gaining" tone="info" />
-        <SummaryCard label="Weakening" value={counts.weakening} sub="strong but fading" tone="warn" />
-        <SummaryCard label="Lagging" value={counts.lagging} sub="weak and falling" tone="down" />
-        <SummaryCard label="Market breadth" value={`${data.header.marketBreadth}%`} sub="above the 50-day average" />
-      </div>
-
-      <section className="sec-section">
-        <div className="sec-section-head sec-board-head">
-          <div>
-            <h2>Four states, one cycle</h2>
-            <p>Score = 0.6 × relative strength + 0.4 × momentum. Ranked inside each quadrant by score.</p>
+      <section className="sec-summary-strip" aria-label="Regime counts and market breadth">
+        {REGIMES.map((meta) => (
+          <div key={meta.id} className="sec-summary-item">
+            <div className="sec-summary-line">
+              <span className="sec-summary-count">{counts[meta.id]}</span>
+              <span className="sec-summary-label">{meta.label}</span>
+            </div>
+            <div className="sec-summary-sub">{meta.subtitle}</div>
           </div>
-          <span className="hint">Click any sector for the full stock breakdown</span>
+        ))}
+        <div className="sec-summary-item sec-summary-breadth">
+          <div className="sec-summary-line">
+            <span className="sec-summary-count">{marketBreadth}%</span>
+            <span className="sec-summary-label">Market breadth</span>
+          </div>
+          <div className="sec-summary-sub">Above 50-day average</div>
         </div>
-        <QuadrantBoard data={data} onSelect={(slug) => navigate(`/sector/${slug}`)} />
       </section>
 
-      <section className="panel sec-rrg-panel">
-        <header className="sec-section-head">
-          <div>
-            <h3>The picture behind the table</h3>
-            <p>
-              Sectors travel clockwise: improving, leading, weakening, lagging, then back to improving. A short tail pointing up and to the right is the early part of a trend.
+      <section className="sec-board-section" aria-labelledby="sector-ranking-heading">
+        <div className="sec-board-head">
+          <div className="sec-board-title">
+            <h2 id="sector-ranking-heading">Sector ranking</h2>
+            <p className="sec-result-count" aria-live="polite">
+              Showing {rows.length} of {totalCount} sectors
             </p>
           </div>
-          <span className="hint">Trail: last 8 stored sessions</span>
-        </header>
-        <RrgChart data={data} />
+          <div className="sec-board-controls">
+            <label className="sec-search-label">
+              <span className="sr-only">Filter sectors</span>
+              <input
+                type="search"
+                className="sec-search-input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter sectors"
+                aria-label="Filter sectors"
+              />
+            </label>
+            <div className="sec-view-switch" role="group" aria-label="Sector view">
+              <button
+                type="button"
+                aria-pressed={view === 'table'}
+                onClick={() => setView('table')}
+              >
+                Table
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'chart'}
+                onClick={() => setView('chart')}
+              >
+                Rotation chart
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="sec-filter-bar">
+          <div className="sec-regime-filters" role="group" aria-label="Filter by regime">
+            <button
+              type="button"
+              className={cls('sec-filter-btn', regime === 'all' && 'is-active')}
+              aria-pressed={regime === 'all'}
+              data-regime-filter="all"
+              onClick={() => setRegime('all')}
+            >
+              All sectors <span className="sec-filter-count">{totalCount}</span>
+            </button>
+            {REGIMES.map((meta) => (
+              <button
+                key={meta.id}
+                type="button"
+                className={cls('sec-filter-btn', regime === meta.id && 'is-active')}
+                aria-pressed={regime === meta.id}
+                data-regime-filter={meta.id}
+                onClick={() => setRegime(meta.id)}
+              >
+                {meta.label} <span className="sec-filter-count">{counts[meta.id]}</span>
+              </button>
+            ))}
+          </div>
+          <p className="sec-filter-note">Breadth is the share of constituents above their 50-day average.</p>
+        </div>
+
+        {view === 'table' ? (
+          <SectorBoardTable
+            rows={rows}
+            totalCount={totalCount}
+            sortKey={sortKey}
+            sortDir={sortDir}
+            onSort={handleSort}
+            onResetFilters={() => {
+              setRegime('all');
+              setQuery('');
+            }}
+          />
+        ) : (
+          <RrgChart data={data} />
+        )}
       </section>
 
       <EdgePanel data={data} />
 
-      <Leaderboard data={data} onSelect={(slug) => navigate(`/sector/${slug}`)} />
-
-      <section className="panel sec-method">
-        <header className="sec-section-head">
-          <div>
-            <h3>How the score is built</h3>
-            <p>No black box: every number on this page is reproducible from daily closes.</p>
-          </div>
-        </header>
-        <div className="sec-method-grid">
-          <div><b>Baskets</b><p>Equal-weight baskets built from our covered NSE universe, using the industry classification already stored for each stock. One stock belongs to one basket; the eight largest names make the index.</p></div>
-          <div><b>Relative strength</b><p>{data.method.rs}</p></div>
-          <div><b>Momentum</b><p>{data.method.momentum}</p></div>
-          <div><b>Quadrants</b><p>{data.method.rotation}</p></div>
-        </div>
-        <p className="sec-source">
-          Generated {new Date(data.generatedAt).toLocaleString('en-IN')}. Educational research, not investment advice.
+      <section className="sec-method-section" aria-label="Methodology and data freshness">
+        <details className="sec-method-details">
+          <summary>How scores work</summary>
+          <dl className="sec-method-dl">
+            <div>
+              <dt>Formula</dt>
+              <dd>Score = 0.6 × relative strength + 0.4 × momentum. Scores range from −100 to +100.</dd>
+            </div>
+            <div>
+              <dt>Baskets</dt>
+              <dd>Equal-weight baskets built from covered NSE companies by stored industry classification. One stock belongs to one basket; the eight largest names form the index.</dd>
+            </div>
+            <div>
+              <dt>Relative strength</dt>
+              <dd>{data.method.rs}</dd>
+            </div>
+            <div>
+              <dt>Momentum</dt>
+              <dd>{data.method.momentum}</dd>
+            </div>
+            <div className="sec-method-regimes">
+              <dt>Regime definitions</dt>
+              <dd>
+                {REGIMES.map((r) => `${r.label}: ${r.rule} (${r.subtitle.toLowerCase()})`).join('; ')}.
+              </dd>
+            </div>
+          </dl>
+        </details>
+        <p className="sec-source-note">
+          Rankings use the published sector scan of {totalCount} baskets from {asOf} close, generated {generatedLabel}. Method horizon: {data.method.horizon} Educational research, not investment advice.
         </p>
       </section>
     </div>
