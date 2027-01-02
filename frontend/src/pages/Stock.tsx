@@ -35,12 +35,12 @@ import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import InfoTip from '../components/InfoTip';
 import { techInfoFor } from '../lib/techInfo';
-import { technicalRating, analystRating } from '../lib/ratings';
+import { technicalRating } from '../lib/ratings';
 import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { reconcileAnalysisHoldings } from '../lib/holdingsReconcile';
 import OverviewFinance, { RevenueToProfitPanel } from '../components/OverviewFinance';
-import BasisToggle, { BasisNotice } from '../components/BasisToggle';
+import BasisToggle from '../components/BasisToggle';
 import { BasisProvider, useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
 import FinancialStatementsPanel from '../components/FinancialStatementsPanel';
@@ -91,10 +91,10 @@ function plain(value: string | null | undefined): string {
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'fundamentals', label: 'Fundamentals' },
   { id: 'technical', label: 'Technical' },
-  { id: 'news', label: 'Sector news' },
+  { id: 'news', label: 'News' },
   { id: 'dependencies', label: 'Supply chain' },
   { id: 'concalls', label: 'Earnings calls' },
-  { id: 'ai', label: 'AI Analyst' },
+  { id: 'ai', label: 'Analyst Q&A' },
 ];
 
 const RATING_COLOR: Record<string, string> = {
@@ -105,11 +105,11 @@ const RATING_COLOR: Record<string, string> = {
   'Strong Sell': 'var(--down)',
 };
 
-/** Keep the first screen simple: make the decision, then open research only if needed. */
+/** Primary views in CONTEXT.md vocabulary; Overview leads. */
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
-  { id: 'insights', label: 'Insights' },
-  { id: 'explore', label: 'Explore research' },
+  { id: 'insights', label: 'Stock insights' },
+  { id: 'explore', label: 'Analysis detail' },
 ];
 
 /** In-page navigation inside the Overview tab (also shown in the sticky bar). */
@@ -201,7 +201,7 @@ function VerdictBar({ mid, low, high, price }: { mid: number | null; low: number
         />
         <div style={{ position: 'absolute', left: pos(mid), top: -4, height: 16, width: 2, background: 'var(--accent)' }} title={`Fair mid ${fmt(mid)}`} />
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginTop: 4, color: '#8b98ab' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginTop: 4, color: 'var(--dim)' }}>
         <span>Fair low {fmt(low)}</span>
         <span>Fair mid {fmt(mid)}</span>
         <span>Fair high {fmt(high)}</span>
@@ -221,7 +221,7 @@ function ScreenBox({ title, result }: { title: string; result?: ScreenResult }) 
   return (
     <div className="panel" style={{ padding: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <span className="dim" style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase' }}>{title}</span>
+        <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{title}</span>
         <GradeBadge grade={result.grade} />
       </div>
       <div className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>{result.thesis}</div>
@@ -278,7 +278,7 @@ function BasisVerdictPanel({
         </svg>
         <div style={{ flex: 1, minWidth: 260 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-            <span className="mono dim" style={{ fontSize: 12 }}>Analyst Verdict</span>
+            <span className="dim" style={{ fontSize: 12 }}>Fundamental model</span>
             <span className="mono" style={{ fontSize: 13, fontWeight: 700, color: RATING_COLOR[verdict?.rating ?? 'Hold'] }}>{verdict?.rating}</span>
             <GradeBadge grade={verdict?.grade ?? 'C'} />
           </div>
@@ -324,38 +324,29 @@ function BasisScreenBreakdown({ analysis }: { analysis: StockAnalysis }) {
   );
 }
 
-function BasisAnalystGauge({
-  analysis,
-  onMore,
-}: {
-  analysis: StockAnalysis | undefined;
-  onMore?: () => void;
-}) {
-  const { view } = useBasis();
-  if (!analysis) return null;
-  const scoped = analysisForView(analysis, view) ?? analysis;
-  const anRating = analystRating(scoped);
-  return (
-    <RatingGauge
-      title="Analyst rating"
-      label={anRating.label}
-      score={anRating.score}
-      caption={anRating.covered ? `${anRating.rating} - ${anRating.scoreOutOf100}/100${anRating.analysts ? ` - ${anRating.analysts} analysts` : ''}` : 'no analyst coverage yet'}
-      targetLabel={anRating.targetLabel}
-      targetValue={anRating.target != null ? fmt(anRating.target) : undefined}
-      upside={anRating.upside}
-      onMore={onMore}
-      moreLabel="See forecast"
-    />
-  );
-}
-
-function BasisAnalystCount({ analysis }: { analysis: StockAnalysis | undefined }) {
-  const { view } = useBasis();
-  if (!analysis) return <span>No analyst coverage</span>;
-  const scoped = analysisForView(analysis, view) ?? analysis;
-  const anRating = analystRating(scoped);
-  return <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>;
+/** One short plain sentence only when the active account basis departs from the
+ *  sector default (override or fallback). Normal single-basis stocks already say
+ *  "Consolidated only" inside BasisToggle, so no banner or extra lecture is shown. */
+function StockBasisNote() {
+  const { resolution, view, isOverride, fallbackUsed } = useBasis();
+  const { available, preferred } = resolution;
+  if (!available.length) return null;
+  const label = (v: 'consolidated' | 'standalone') => (v === 'consolidated' ? 'Consolidated' : 'Standalone');
+  if (isOverride) {
+    return (
+      <p className="stock-basis-note is-warn" role="status">
+        Viewing {label(view).toLowerCase()} accounts instead of the {label(preferred).toLowerCase()} sector default.
+      </p>
+    );
+  }
+  if (fallbackUsed) {
+    return (
+      <p className="stock-basis-note is-warn" role="status">
+        {label(preferred)} accounts are not published; showing {label(view).toLowerCase()} accounts.
+      </p>
+    );
+  }
+  return null;
 }
 
 function ManagementLegalRiskPanel({ mgmt }: { mgmt: MgmtAnalysis | null }) {
@@ -624,7 +615,7 @@ function TechnicalTab({ upper, livePrice, liveTs, marketLabel = 'NSE' }: { upper
   return (
     <div>
       <AdvChart symbol={upper} rows={rows} livePrice={livePrice} liveTs={liveTs} range={range} onRangeChange={setRange} marketLabel={marketLabel} />
-      {loading && <div className="dim" style={{ fontSize: 12, marginTop: 8, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>loading {range} candles...</div>}
+      {loading && <div className="stock-tab-loading" style={{ fontSize: 12, marginTop: 8, textAlign: 'center' }}>Loading price bars…</div>}
       {!loading && err && <div className="empty">{err}</div>}
 
       <PatternPlan symbol={upper} livePrice={price} />
@@ -676,8 +667,8 @@ function TechnicalTab({ upper, livePrice, liveTs, marketLabel = 'NSE' }: { upper
 
       <div style={{ marginTop: 16 }}>
         <div className="panel-title">
-          <h3>Indicator deck</h3>
-          <span className="hint">computed in your browser on {BAR_LABEL[range]} bars - no server involved</span>
+          <h3>Indicator readings</h3>
+          <span className="hint">Calculated from {BAR_LABEL[range]} price bars</span>
         </div>
         {cards.length ? (
           <>
@@ -999,8 +990,6 @@ export default function Stock() {
   const changePct = snap?.changePct;
   const tech = useMemo(() => computeTech(dayRows), [dayRows]);
   const techRating = useMemo(() => technicalRating(tech), [tech]);
-  const anRating = useMemo(() => analystRating(analysis ?? null), [analysis]);
-  const showOverviewScores = !indexPage && Boolean(analysis?.verdict?.rating);
 
   const toggleWatch = () => {
     const added = useLive.getState().toggleWatch(upper);
@@ -1145,6 +1134,22 @@ export default function Stock() {
     const u = universe.find((row) => row.symbol === upper);
     return u ? (CAP_LABEL[u.cap] ?? null) : null;
   })();
+  const exchangeLabel = instrument?.exchange ?? indexPage?.exchange ?? 'NSE';
+  const metaLine = (indexPage
+    ? ['Index', indexPage.exchange]
+    : [capLabel, sectorLabel, instrument?.exchange]
+  )
+    .filter((item): item is string => Boolean(item))
+    .map((item) => decodeEntities(item).replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' · ');
+  const mainTabItems: { id: Tab; label: string }[] = indexPage
+    ? [
+        { id: 'overview' as Tab, label: 'Chart' },
+        { id: 'technical' as Tab, label: 'Technical' },
+      ]
+    : TABS;
+  const activeMainTab: Tab = indexPage ? view : tab;
   const mgmt = analysis?.management ?? null;
   const quotePrice = snap && snap.price > 0 ? snap.price : null;
   const peerList: PeerInfo[] = analysis?.peers?.length
@@ -1173,27 +1178,35 @@ export default function Stock() {
 
   return (
     <BasisProvider symbol={upper} analysis={analysis}>
-    <div>
-      <nav className="crumb stock-crumb" aria-label="Breadcrumb">
-        <Link to="/insights">Insights</Link>
-        <span aria-hidden="true">/</span>
-        <span>{seoName === upper ? upper : `${seoName} (${upper})`}</span>
-        {!indexPage && <BasisToggle />}
-      </nav>
+    <div className="stock-page">
+      <div className="stock-topline">
+        <nav className="crumb stock-crumb" aria-label="Breadcrumb">
+          <Link to="/insights">Market insights</Link>
+          <span className="crumb-sep" aria-hidden="true">/</span>
+          <span aria-current="page">{upper}</span>
+        </nav>
+        {!indexPage && (
+          <div className="stock-basis-slot">
+            <BasisToggle />
+          </div>
+        )}
+      </div>
       <header className="stock-header" ref={headerRef}>
         <div className="stock-title">
-          <div className="stock-identity">
-            <span className="stock-sym mono">{upper}</span>
+          <div className="stock-heading-row">
             <h1 className="stock-name">{name}</h1>
-            <div className="stock-tags">
-              {capLabel && <span className="stock-tag">{capLabel}</span>}
-              {sectorLabel && <span className="stock-tag">{sectorLabel}</span>}
-              {instrument?.exchange && <span className="stock-tag">{instrument.exchange}</span>}
-              <button className={cls('btn', 'slim', 'btn-watch-inline', watch && 'primary')} onClick={toggleWatch}>
-                {watch ? 'In watchlist' : 'Add to watchlist'}
-              </button>
-            </div>
+            <span className="stock-ticker-inline mono">{exchangeLabel}: {upper}</span>
+            <button
+              type="button"
+              className={cls('btn', 'stock-watch-btn', watch && 'is-added')}
+              aria-pressed={watch}
+              onClick={toggleWatch}
+            >
+              {watch ? 'In watchlist' : 'Add to watchlist'}
+            </button>
           </div>
+          {metaLine && <p className="stock-meta-line">{metaLine}</p>}
+          {!indexPage && <StockBasisNote />}
         </div>
         <div className="stock-price-block">
           <div className="stock-price-line">
@@ -1201,21 +1214,23 @@ export default function Stock() {
               quoteKey={upper}
               price={snap?.price ?? analysis?.price ?? instrument?.basePrice}
               live={snap != null && snap.price > 0}
-              className={cls('stock-price', (changePct ?? 0) >= 0 ? 'up' : 'down')}
+              prefix="₹"
+              className="stock-price"
             />
+          </div>
+          <div className="stock-change-row">
             <div className={cls('stock-change', (changePct ?? 0) >= 0 ? 'up' : 'down')}>
               {changePct != null && snap?.change != null
-                ? `${snap.change >= 0 ? '+' : ''}${fmt(snap.change, 2)}  (${fmtPct(changePct)})`
+                ? `${snap.change >= 0 ? '+' : ''}${fmt(snap.change, 2)} (${fmtPct(changePct)})`
                 : changePct != null
                   ? fmtPct(changePct)
-                  : '-'}
+                  : '—'}
             </div>
             <div
               className="stock-updated"
-              title={snap?.ts ? `Last quote ${new Date(snap.ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Waiting for a live quote'}
+              title={snap?.ts ? `Last quote ${new Date(snap.ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST` : 'Published price on file'}
             >
-              <span className="stock-venue">{instrument?.exchange ?? 'BSE / NSE'}</span>
-              {snap?.ts ? `: ${fmtSessionStamp(snap.ts)}` : ': awaiting live quote'}
+              {exchangeLabel} · {snap?.ts ? `${fmtSessionStamp(snap.ts)} IST` : 'published price'}
             </div>
           </div>
         </div>
@@ -1234,20 +1249,42 @@ export default function Stock() {
         visible={showSticky}
       />
 
-      {!indexPage && <BasisNotice />}
-
-      <div className="tabs">
-        {(indexPage
-          ? [
-              { id: 'overview' as Tab, label: 'Chart' },
-              { id: 'technical' as Tab, label: 'Technical' },
-            ]
-          : TABS
-        ).map((t) => (
-          <button key={t.id} className={(indexPage ? view : tab) === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
+      <div
+        className="tabs stock-main-tabs"
+        role="tablist"
+        aria-label="Stock views"
+        onKeyDown={(event) => {
+          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const idx = mainTabItems.findIndex((item) => item.id === activeMainTab);
+          const nextIdx =
+            event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? mainTabItems.length - 1
+                : (idx + (event.key === 'ArrowRight' ? 1 : -1) + mainTabItems.length) % mainTabItems.length;
+          const next = mainTabItems[nextIdx];
+          if (!next) return;
+          setTab(next.id);
+          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx]?.focus();
+        }}
+      >
+        {mainTabItems.map((t) => {
+          const selected = activeMainTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              className={selected ? 'active' : ''}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          );
+        })}
       </div>
 
       {coverageMessage && (
@@ -1271,7 +1308,7 @@ export default function Stock() {
       {tab === 'insights' && (
         !analysis && !modelAttempted ? (
           <div className="panel" style={{ marginBottom: 16 }}>
-            <div className="empty">Loading the Insights brief…</div>
+            <div className="empty">Loading Stock insights…</div>
           </div>
         ) : (
           <div className="stock-insights-page">
@@ -1294,49 +1331,39 @@ export default function Stock() {
         <div className="stock-overview">
           <div className="grid-2-1 stock-overview-top">
             <div className="overview-col">
-            <div className="chart-box reveal" id="overview-price-history">
-              <div className="panel-title">
+            <div className="chart-box stock-price-panel" id="overview-price-history">
+              <div className="panel-title stock-chart-head">
                 <h3>Price history</h3>
-                <span className="hint">
+                <span className="hint stock-chart-caption">
                   {dayRows.length > 1
-                    ? indexPage
-                      ? `${ovRange.toUpperCase()} · ${indexPage.exchange} index · IST`
-                      : `${ovRange.toUpperCase()} - real NSE - IST`
+                    ? `${ovRange.toUpperCase()} · ${exchangeLabel}${indexPage ? ' index' : ''} · IST`
                     : dayLoading
-                      ? 'loading candles...'
-                      : 'chart feed unavailable - retry in a moment'}
+                      ? 'Loading price series…'
+                      : 'Price series unavailable'}
                 </span>
               </div>
               {dayRows.length > 1 ? (
                 <AdvChart symbol={upper} rows={dayRows} livePrice={quotePrice} liveTs={snap?.ts ?? null} prevClose={snap?.prevClose ?? null} range={ovRange} onRangeChange={setOvRange} marketLabel={indexPage?.exchange ?? 'NSE'} />
               ) : dayLoading ? (
-                <div className="empty" style={{ minHeight: 330, display: 'grid', placeItems: 'center' }}>
-                  <div>
-                    <div style={{ fontSize: 22, marginBottom: 8 }}>-</div>
-                    Loading {ovRange.toUpperCase()} candles...
-                  </div>
+                <div className="empty stock-chart-empty">
+                  <p role="status">Loading price history…</p>
                 </div>
               ) : (
-                <div className="empty" style={{ minHeight: 330, display: 'grid', placeItems: 'center' }}>
-                  <div>
-                    <div style={{ fontSize: 22, marginBottom: 8 }}>-</div>
-                    No candles for {ovRange.toUpperCase()} yet. Open Technical or pick another range.
-                    <div style={{ marginTop: 10 }}>
-                      <div className="range-tabs" style={{ justifyContent: 'center' }}>
-                        {ADV_RANGES.map((r) => (
-                          <button key={r.id} className={ovRange === r.id ? 'active' : ''} onClick={() => setOvRange(r.id)}>{r.label}</button>
-                        ))}
-                      </div>
-                    </div>
+                <div className="empty stock-chart-empty">
+                  <p>No price history for {ovRange.toUpperCase()} yet. Try another range.</p>
+                  <div className="range-tabs" role="group" aria-label="Chart range">
+                    {ADV_RANGES.map((r) => (
+                      <button key={r.id} type="button" aria-pressed={ovRange === r.id} className={ovRange === r.id ? 'active' : ''} onClick={() => setOvRange(r.id)}>{r.label}</button>
+                    ))}
                   </div>
-                </div>
-              )}
-              {!indexPage && (
-                <div id="overview-key-ratios">
-                  <QuickRatios symbol={upper} analysis={analysis} tech={tech} />
                 </div>
               )}
             </div>
+            {!indexPage && (
+              <div id="overview-key-ratios" className="overview-quick-ratios">
+                <QuickRatios symbol={upper} analysis={analysis} tech={tech} />
+              </div>
+            )}
             {!indexPage && (
               <div className="overview-story-main">
                 <div id="overview-notable-movement">
@@ -1346,54 +1373,32 @@ export default function Stock() {
                   <CompanyBrief symbol={upper} />
                 </div>
                 <div id="overview-company-news">
-                  <CompanyNewsCard articles={stockNewsArt} symbol={upper} openLabel="Sector news" onOpenAll={() => setTab('news')} />
+                  <CompanyNewsCard articles={stockNewsArt} symbol={upper} openLabel="View all news" onOpenAll={() => setTab('news')} />
                 </div>
               </div>
             )}
             </div>
 
             <div className="overview-col">
-            <div className="panel reveal reveal-1">
-              <div className="panel-title">
-                <h3>{indexPage ? 'Technicals' : 'Ratings & verdict'}</h3>
-                <span className="hint">{indexPage ? 'from the price series' : 'technical - analyst - model'}</span>
+            <section className="panel stock-checks-panel" aria-labelledby={indexPage ? 'index-checks-title' : 'stock-checks-title'}>
+              <div className="stock-checks-head">
+                <h2 id={indexPage ? 'index-checks-title' : 'stock-checks-title'}>{indexPage ? 'Technical summary' : 'Checks and analyst view'}</h2>
+                {!indexPage && <p className="stock-checks-sub">What broker targets and our rule-based model checks each measure.</p>}
               </div>
-              <div className="rating-gauges">
-                <RatingGauge
-                  title="Technicals"
-                  label={techRating.label}
-                  score={techRating.score}
-                  caption={tech ? `${techRating.buy} buy - ${techRating.neutral} neutral - ${techRating.sell} sell` : 'waiting on candles'}
-                  onMore={() => setTab('technical')}
-                  moreLabel="More technicals"
-                />
-                {!indexPage && (
-                  <BasisAnalystGauge
-                    analysis={analysis}
-                    onMore={analysis ? () => setTab('fundamentals') : undefined}
-                  />
-                )}
-              </div>
-              {!showOverviewScores && (
-                <div className="rating-counts">
-                  <span><b className="buy">{techRating.buy}</b> buy</span>
-                  <span><b>{techRating.neutral}</b> neutral</span>
-                  <span><b className="sell">{techRating.sell}</b> sell</span>
-                  {!indexPage && <BasisAnalystCount analysis={analysis} />}
-                </div>
-              )}
               {indexPage ? (
-                tech ? (
-                  <div className="dual-verdict">
-                    <div className="dv-card">
-                      <div className="dv-k">Technical read - days to weeks</div>
-                      <div className="dv-v" style={{ color: tech.verdict.stance === 'BUY' ? 'var(--up)' : tech.verdict.stance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}>
-                        {tech.verdict.stance} - {tech.verdict.trend}
-                      </div>
-                      <div className="dv-why">{plain(tech.verdict.why[0]) || 'Waiting on daily candles for the trend read.'}</div>
-                    </div>
+                <div className="index-tech-summary">
+                  <div className="ov-index-row">
+                    <span>Technical model check</span>
+                    <b>{techRating.label}</b>
                   </div>
-                ) : null
+                  {techRating.buy + techRating.neutral + techRating.sell > 0 && (
+                    <p className="ov-index-note">{techRating.buy} buy · {techRating.neutral} neutral · {techRating.sell} sell indicator signals</p>
+                  )}
+                  {tech && (
+                    <p className="ov-index-note">{plain(tech.verdict.why[0]) || 'Trend read is still forming on daily price bars.'}</p>
+                  )}
+                  <button type="button" className="ov-text-btn" onClick={() => setTab('technical')}>Open technical detail</button>
+                </div>
               ) : analysis && analysis.verdict?.rating ? (
                 <OverviewScores
                   symbol={upper}
@@ -1402,27 +1407,27 @@ export default function Stock() {
                   technicalTrend={tech?.verdict.trend ?? null}
                   price={quotePrice}
                   techVotes={techRating}
-                  analystVotes={anRating}
+                  onOpenTab={(next) => setTab(next)}
                 />
               ) : (
                 <div className={`model-retry${modelRetryFailed ? ' failed' : ''}`} role="status" aria-live="polite">
                   <div className="model-retry-copy">
-                    <b>{modelAttempted ? 'Model unavailable right now' : 'Loading our model...'}</b>
+                    <b>{modelAttempted ? 'Model checks unavailable' : 'Loading model checks…'}</b>
                     <p>
                       {modelAttempted
-                        ? 'The data relay did not return a rating. Retry this card; the rest of the page stays as it is.'
-                        : 'Fetching the latest rating and fair-value check.'}
+                        ? 'Published fundamental scores are not available for this company right now.'
+                        : 'Fetching the latest model scores and reference values.'}
                     </p>
                     {modelRetryFailed && <span className="model-retry-error">Still unavailable. Try again in a moment.</span>}
                   </div>
                   {modelAttempted && (
                     <button type="button" className="btn slim" onClick={retryModel} disabled={modelBusy}>
-                      {modelBusy ? 'Reloading...' : 'Reload model'}
+                      {modelBusy ? 'Reloading…' : 'Retry'}
                     </button>
                   )}
                 </div>
               )}
-            </div>
+            </section>
             {!indexPage && <ManagementLegalRiskPanel mgmt={mgmt} />}
             {!indexPage && (
               <div className="overview-pair overview-pair-stacked">
@@ -1480,11 +1485,12 @@ export default function Stock() {
       )}
 
       {tab === 'explore' && !indexPage && (
-        <nav className="explore-tabs" aria-label="Research sections">
+        <nav className="explore-tabs" aria-label="Analysis detail sections">
           {DETAIL_TABS.map((item) => (
             <button
               key={item.id}
               type="button"
+              aria-current={exploreSection === item.id ? 'page' : undefined}
               className={exploreSection === item.id ? 'active' : ''}
               onClick={() => setTab(item.id)}
             >
@@ -1499,8 +1505,8 @@ export default function Stock() {
           <TechnicalTab upper={upper} livePrice={quotePrice} liveTs={snap?.ts ?? null} marketLabel={indexPage?.exchange ?? 'NSE'} />
           {!indexPage && <div className="panel" style={{ marginTop: 16 }}>
             <div className="panel-title">
-              <h3>Recent signals - {upper}</h3>
-              <span className="hint">eight strategies - latest first</span>
+              <h3>Recent signals · {upper}</h3>
+              <span className="hint">Latest strategy signals first</span>
             </div>
             <div className="sig-scroll">
               <SignalFeed signals={signals} empty={`No signals yet for ${upper}.`} />
@@ -1533,7 +1539,7 @@ export default function Stock() {
           ) : (
             <div className="panel">
               <div className="empty">
-                {upper} has no fundamental model yet - it can be added to platform coverage on demand.
+                {upper} does not have fundamental coverage on file yet. You can request it below.
               </div>
               <FillFundaStrip symbol={upper} />
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '2px 0 16px' }}>
@@ -1545,12 +1551,11 @@ export default function Stock() {
                   {importState === 'queued' ? 'Import queued - refresh in ~2 min' : importState === 'busy' ? 'Queuing...' : `Import ${upper} into coverage`}
                 </button>
                 <div className="hint">
-                  Runs a small automation that fetches real fundamentals, industry competitors &amp; the last 7 days of
-                  news, then publishes it for everyone. Instant view still works below the banner meanwhile.
+                  Fetches public filings, fundamentals, peer ratios and the last 7 days of news for {upper}.
                 </div>
                 {importState === 'error' && (
                   <div className="dim" style={{ color: 'var(--down)', fontSize: 11.5 }}>
-                    The last import attempt failed - you can retry, or the nightly coverage batch will reach this symbol eventually.
+                    The last request did not complete. Please try again in a moment.
                   </div>
                 )}
               </div>

@@ -1,20 +1,20 @@
 import type { RatingLabel } from '../lib/ratings';
 
-const SEGMENTS: { label: RatingLabel; color: string }[] = [
-  { label: 'Strong sell', color: 'var(--down)' },
-  { label: 'Sell', color: '#e87078' },
-  { label: 'Neutral', color: 'var(--dim)' },
-  { label: 'Buy', color: '#14b8a6' },
-  { label: 'Strong buy', color: 'var(--up)' },
+const SEGMENTS: { label: RatingLabel; color: string; opacity: number }[] = [
+  { label: 'Strong sell', color: 'var(--down)', opacity: 1 },
+  { label: 'Sell', color: 'var(--down)', opacity: 0.5 },
+  { label: 'Neutral', color: 'var(--line2)', opacity: 1 },
+  { label: 'Buy', color: 'var(--up)', opacity: 0.5 },
+  { label: 'Strong buy', color: 'var(--up)', opacity: 1 },
 ];
 
 const TONE: Record<RatingLabel, string> = {
   'Strong sell': 'var(--down)',
-  Sell: '#e87078',
-  Neutral: 'var(--dim)',
-  Buy: '#0d9488',
+  Sell: 'var(--down)',
+  Neutral: 'var(--text)',
+  Buy: 'var(--up)',
   'Strong buy': 'var(--up)',
-  'No coverage': 'var(--dim)',
+  'No coverage': 'var(--muted)',
 };
 
 function polar(cx: number, cy: number, radius: number, degrees: number): { x: number; y: number } {
@@ -68,6 +68,7 @@ export default function RatingGauge({
               d={arcPath(cx, cy, radius, start - 2, start - 34)}
               fill="none"
               stroke={segment.color}
+              strokeOpacity={segment.opacity}
               strokeWidth="10"
               strokeLinecap="round"
             />
