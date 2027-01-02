@@ -19,7 +19,7 @@ import {
   impliedMove,
 } from '../lib/overviewChecks';
 import { indicatorVoteSummary } from '../lib/stockInsightCopy';
-import type { AnalystRating, TechnicalRating } from '../lib/ratings';
+import type { TechnicalRating } from '../lib/ratings';
 import { useBasis } from '../lib/basisContext';
 import { analysisForView } from '../lib/consolidation';
 import InfoTip from './InfoTip';
@@ -31,7 +31,6 @@ interface Props {
   technicalTrend: string | null;
   price: number | null;
   techVotes?: TechnicalRating;
-  analystVotes?: AnalystRating;
   onOpenTab?: (tab: 'technical' | 'fundamentals') => void;
 }
 

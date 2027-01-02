@@ -523,7 +523,7 @@ export default function BotsOverview() {
               </tr>
             </thead>
             <tbody>
-              {view.bots.map((b, i) => {
+              {[...view.bots].sort((a, b) => b.pnl - a.pnl).map((b, i) => {
                 const pct = view.capital > 0 && view.sessions > 0 ? (b.pnl / (view.capital * view.sessions)) * 100 : 0;
                 return (
                   <tr key={b.meta.id} className={`pt-bot-tr${b.trips === 0 ? ' idle' : ''}`}>

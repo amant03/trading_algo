@@ -200,7 +200,7 @@ function RrgChart({ data }: { data: SectorAnalysis }) {
   return (
     <div className="sec-rrg-panel-flat">
       <div className="sec-rrg-scroll">
-        <svg className="sec-rrg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Relative rotation graph of sectors">
+        <svg className="sec-rrg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Relative rotation graph of sectors">
           <rect x={pad.l} y={pad.t} width={iw} height={ih} fill="var(--panel)" stroke="var(--line)" />
           {[-100, -50, 0, 50, 100].map((t) => (
             <g key={`x${t}`}>

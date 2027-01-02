@@ -107,10 +107,12 @@ export default function MarketIndices() {
     [quotes, overview],
   );
 
-  // A weekday clock window alone can read "open" on an NSE holiday; also require
-  // a quote stamped on today's IST date.
+  // A weekday clock window alone can read "open" on an NSE holiday; when the
+  // quote carries a timestamp, require it to be stamped on today's IST date.
+  // Payloads that omit timestamps fall back to the session window.
   const niftyTs = rows[0]?.ts ?? null;
-  const open = openWindow && niftyTs != null && istDayKey(niftyTs) === istDayKey(Date.now());
+  const quoteStale = niftyTs != null && istDayKey(niftyTs) !== istDayKey(Date.now());
+  const open = openWindow && !quoteStale;
   const lastStamp = niftyTs != null ? formatQuoteSessionStamp(niftyTs) : null;
 
   return (

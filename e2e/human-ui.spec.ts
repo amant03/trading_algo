@@ -143,6 +143,18 @@ test('More and Account menus support Arrow keys, wrap, Home/End and Escape focus
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await expect(more).toBeFocused();
 
+  // Tab exits the menu and moves focus to the next tabbable, never body.
+  await page.keyboard.press('ArrowDown');
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  const afterMoreTab = await page.evaluate(() => ({
+    tag: document.activeElement?.tagName ?? '',
+    inMenu: Boolean(document.activeElement?.closest('.nav-more-menu')),
+  }));
+  expect(afterMoreTab.inMenu).toBe(false);
+  expect(afterMoreTab.tag).not.toBe('BODY');
+
   // Light dismiss on outside click and top-layer positioning on mobile width.
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page, '/screener');
@@ -166,6 +178,17 @@ test('More and Account menus support Arrow keys, wrap, Home/End and Escape focus
   await page.keyboard.press('Escape');
   await expect(account).toHaveAttribute('aria-expanded', 'false');
   await expect(account).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(account).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(account).toHaveAttribute('aria-expanded', 'false');
+  const afterAccountTab = await page.evaluate(() => ({
+    tag: document.activeElement?.tagName ?? '',
+    inMenu: Boolean(document.activeElement?.closest('.profile-menu')),
+  }));
+  expect(afterAccountTab.inMenu).toBe(false);
+  expect(afterAccountTab.tag).not.toBe('BODY');
 });
 
 test('stock search is an ARIA combobox with Ctrl K and non-destructive Escape', async ({ page }) => {

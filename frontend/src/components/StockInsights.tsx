@@ -307,7 +307,7 @@ export default function StockInsights({
               <span>
                 {analysis
                   ? `Grade ${analysis.verdict.grade}${bestScreen ? ` · Strongest check: ${bestScreen.title} (${bestScreen.result.grade})` : ''}`
-                  : 'Verified company data is still loading'}
+                  : 'Published company data is still loading'}
               </span>
             </dd>
           </div>

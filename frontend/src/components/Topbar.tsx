@@ -51,6 +51,25 @@ function menuItems(container: HTMLElement | null): HTMLElement[] {
   );
 }
 
+function tabbableElements(): HTMLElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.getClientRects().length > 0 && !el.closest('[hidden]'));
+}
+
+/** Tab exits a closed menu from its trigger, never from a hidden item (which would drop focus to body). */
+function focusTabExit(trigger: HTMLElement | null, backward: boolean): void {
+  if (!trigger) return;
+  const list = tabbableElements();
+  const index = list.indexOf(trigger);
+  if (index < 0) return;
+  const target = list[index + (backward ? -1 : 1)];
+  if (target) target.focus();
+  else if (backward) trigger.focus();
+}
+
 function initialsOf(value: string): string {
   const parts = value
     .replace(/@.*/, '')
@@ -104,7 +123,10 @@ function ProfileMenu() {
 
   const onMenuKey = (event: React.KeyboardEvent) => {
     if (event.key === 'Tab') {
+      event.preventDefault();
+      const backward = event.shiftKey;
       flushSync(() => setOpen(false));
+      focusTabExit(triggerRef.current, backward);
       return;
     }
     const items = menuItems(menuRef.current);
@@ -281,8 +303,12 @@ function MoreMenu({ onOpenBuyZone }: { onOpenBuyZone: () => void }) {
 
   const onMenuKey = (event: React.KeyboardEvent) => {
     if (event.key === 'Tab') {
-      // hidePopover() hides synchronously, so native Tab skips menu items.
+      // hidePopover() hides synchronously, so move focus from the trigger to
+      // the neighbouring tabbable instead of letting it fall back to body.
+      event.preventDefault();
+      const backward = event.shiftKey;
       closeMenu(false);
+      focusTabExit(triggerRef.current, backward);
       return;
     }
     if (event.key === 'Escape') {

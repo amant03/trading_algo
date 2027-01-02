@@ -11283,7 +11283,7 @@ body .stock-search .search-results {
   border: 1px solid var(--line2);
   border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 0 14px 34px rgba(20, 24, 31, 0.16);
+  box-shadow: 0 12px 32px rgba(20, 24, 31, 0.14);
   overflow-y: auto;
   animation: none;
 }
@@ -11612,7 +11612,11 @@ body .ticker-item .chg {
 
 @media (max-width: 760px) {
   body .ticker {
-    display: none;
+    height: 32px;
+  }
+  body .ticker-stamp {
+    padding: 0 10px;
+    font-size: 11px;
   }
 }
 
@@ -11824,7 +11828,7 @@ body dialog.modal-panel {
   border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 20px 56px rgba(20, 24, 31, 0.2);
+  box-shadow: 0 12px 32px rgba(20, 24, 31, 0.14);
   animation: none;
 }
 
@@ -11905,7 +11909,7 @@ body .ratio-info-pop {
   border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 10px 26px rgba(20, 24, 31, 0.14);
+  box-shadow: 0 12px 32px rgba(20, 24, 31, 0.14);
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 400;
@@ -11959,7 +11963,7 @@ body .ask-panel {
   bottom: 20px;
   border: 1px solid var(--line2);
   border-radius: var(--radius);
-  box-shadow: 0 20px 56px rgba(20, 24, 31, 0.2);
+  box-shadow: 0 12px 32px rgba(20, 24, 31, 0.14);
   animation: none;
 }
 
@@ -22655,7 +22659,7 @@ body .main .learn .learn-read-progress {
   height: 2px;
   background: var(--accent);
   z-index: 90;
-  transition: width 0.1s linear;
+  transition: width var(--motion-fast) var(--ease-out);
 }
 
 body .main .learn .learn-rail-wrap {

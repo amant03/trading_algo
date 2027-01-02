@@ -140,6 +140,7 @@ Cool architectural neutrals keep white and near-white surfaces crisp without war
 - **Border (`#DCE1E8`), border-strong (`#87919D`):** Hairlines separate regions. Stronger rules mark table head bottoms and input/button boundaries; `border-strong` reaches 3.2:1 on white so interactive field boundaries pass WCAG 1.4.11 non-text contrast. (`borderColor` is expressed in CSS as `var(--line)` and `var(--line2)`; the alpha DESIGN.md component schema has no border property.)
 - **Up (`#0B6E4F`), down (`#B42332`):** Reserved strictly for market direction and directional outcomes (returns, advances/declines, P&L). Never category colours.
 - **Warning (`#8A4B00`):** Caution text for stale data or genuine risk flags, never decorative badges.
+- **Derived runtime tints:** `ui.css` derives `--bg2` (`#F5F6F8`), `--panel3` (`#ECEFF3`), `--accent-soft` (`rgba(31, 78, 216, 0.07)`), `--up-soft`, `--down-soft` and `--amber-soft` (8% tints of the direction/warning tokens) for selected rows, callouts and progress tracks. They are surface tints only and never carry text on their own.
 
 ## Typography
 

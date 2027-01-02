@@ -34,7 +34,7 @@ export function evidenceStanceOf({ technical, fundamental, companyName }: Eviden
     return {
       label: 'Not enough evidence yet',
       tone: 'neutral',
-      why: `Price history and verified company checks are not both on file for ${name} yet, so the model checks are incomplete.`,
+      why: `Price history and published company checks are not both on file for ${name} yet, so the model checks are incomplete.`,
     };
   }
 
@@ -80,20 +80,20 @@ export function evidenceStanceOf({ technical, fundamental, companyName }: Eviden
       return {
         label: 'Price checks are favourable',
         tone: 'positive',
-        why: 'Technical indicators read positive on recent prices, but there is no verified fundamental score to compare them with.',
+        why: 'Technical indicators read positive on recent prices, but there is no published fundamental score to compare them with.',
       };
     }
     if (t <= -0.45) {
       return {
         label: 'Price checks are weak',
         tone: 'caution',
-        why: 'Technical indicators read negative on recent prices, and no verified fundamental score is on file for comparison.',
+        why: 'Technical indicators read negative on recent prices, and no published fundamental score is on file for comparison.',
       };
     }
     return {
       label: 'Price checks are mixed',
       tone: 'mixed',
-      why: 'Technical indicators are evenly split, and no verified fundamental score is available yet.',
+      why: 'Technical indicators are evenly split, and no published fundamental score is available yet.',
     };
   }
 
