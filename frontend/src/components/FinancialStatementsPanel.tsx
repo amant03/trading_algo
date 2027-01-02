@@ -119,7 +119,7 @@ function StatementTable({
               style={depth > 0 ? { paddingLeft: depth * 12 } : undefined}
               onClick={() => toggle(rowKey)}
             >
-              <span>{cleanLabel(row)}</span>
+              <span className="stmt-toggle-label">{cleanLabel(row)}</span>
               <span className="stmt-toggle-icon" aria-hidden="true">{open ? '−' : '+'}</span>
             </button>
           ) : (
@@ -260,7 +260,7 @@ export default function FinancialStatementsPanel({
       aria-labelledby="overview-statements-title"
     >
       <div className="panel-title">
-        <div>
+        <div className="stmt-title-block">
           <h3 id="overview-statements-title">Financial statements</h3>
           <span className="hint">
             {hasAny
