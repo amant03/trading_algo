@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import {
   classifyScreenerPage,
   parseScreenerViewFromHtml,
+  screenerSymbolCandidates,
   type ConsolidationView,
 } from '../../frontend/src/lib/funda.ts';
 import { healAnalysis } from './audit-basis.ts';
@@ -243,33 +244,35 @@ async function main(): Promise<void> {
       const wanted = missingView(stock);
       if (!wanted) continue;
       try {
-        const url =
-          wanted === 'consolidated'
-            ? `${SCREENER}/company/${encodeURIComponent(symbol)}/consolidated/`
-            : `${SCREENER}/company/${encodeURIComponent(symbol)}/`;
-        const { html } = await fetcher.fetchPage(url);
-        if (!html) {
-          failed.push(symbol);
-        } else {
-          const kind = classifyScreenerPage(html) ?? wanted;
-          if (kind !== wanted) {
-            // Screener served the other view (or redirected): the company does
-            // not publish the requested view.
-            noOtherView.push({ symbol, view: wanted });
-          } else {
-            const parsed = parseScreenerViewFromHtml(html, wanted);
-            if (viewHasData(parsed)) {
-              const fin = (stock.financials ??= { symbol, name: stock.name ?? null, defaultView: wanted, views: {} });
-              fin.views ??= {};
-              fin.views[wanted] = parsed;
-              if (!fin.sectorKind) fin.sectorKind = undefined;
-              added.push({ symbol, view: wanted });
-              console.log(`backfill-basis: ${symbol} +${wanted}`);
-              if (added.length % 40 === 0) checkpoint();
-            } else {
-              noOtherView.push({ symbol, view: wanted });
-            }
-          }
+        // Try the NSE symbol first, then Screener's renamed-ticker alias
+        // (TATAMOTORS -> TMCV, HEG -> HEGRAPHITE, ...).
+        let fetchedHtml: string | null = null;
+        let lastBlocked = false;
+        for (const candidate of screenerSymbolCandidates(symbol)) {
+          const url =
+            wanted === 'consolidated'
+              ? `${SCREENER}/company/${encodeURIComponent(candidate)}/consolidated/`
+              : `${SCREENER}/company/${encodeURIComponent(candidate)}/`;
+          const page = await fetcher.fetchPage(url);
+          lastBlocked = page.blocked;
+          if (!page.html) continue;
+          const kind: ConsolidationView = classifyScreenerPage(page.html) ?? wanted;
+          if (kind !== wanted) continue;
+          const parsed = parseScreenerViewFromHtml(page.html, wanted);
+          if (!viewHasData(parsed)) continue;
+          fetchedHtml = page.html;
+          const fin = (stock.financials ??= { symbol, name: stock.name ?? null, defaultView: wanted, views: {} });
+          fin.views ??= {};
+          fin.views[wanted] = parsed;
+          if (!fin.sectorKind) fin.sectorKind = undefined;
+          added.push({ symbol, view: wanted });
+          console.log(`backfill-basis: ${symbol} +${wanted}`);
+          if (added.length % 40 === 0) checkpoint();
+          break;
+        }
+        if (!fetchedHtml) {
+          if (lastBlocked) failed.push(symbol);
+          else noOtherView.push({ symbol, view: wanted });
         }
       } catch {
         failed.push(symbol);
