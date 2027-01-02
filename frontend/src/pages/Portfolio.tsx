@@ -131,7 +131,7 @@ export default function Portfolio() {
   const [selectedPortfolio, setSelectedPortfolio] = useState<string>(
     () => SAMPLE_PORTFOLIOS[0]?.id ?? MY_PORTFOLIO_ID,
   );
-  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [analysisSymbol, setAnalysisSymbol] = useState<string | null>(null);
   const formRef = useRef<HTMLElement>(null);
 
   const sample = SAMPLE_PORTFOLIOS.find((item) => item.id === selectedPortfolio) ?? null;
@@ -323,10 +323,14 @@ export default function Portfolio() {
 
   const selectPortfolio = (id: string) => {
     setSelectedPortfolio(id);
-    setAnalysisOpen(false);
+    setAnalysisSymbol(null);
     setErrors({});
     if (id !== MY_PORTFOLIO_ID) setEditing(null);
   };
+
+  const analysisItem = analysis && analysisSymbol
+    ? analysis.holdings.find((item) => item.symbol === analysisSymbol) ?? null
+    : null;
 
   const hasHoldings = activeHoldings.length > 0;
   const pricedAtCost = rows.filter((row) => row.pricedAtCost).length;
@@ -609,20 +613,9 @@ export default function Portfolio() {
           <section className="panel portfolio-holdings" aria-labelledby="portfolio-holdings-title">
             <div className="portfolio-section-head">
               <h2 id="portfolio-holdings-title">Holdings</h2>
-              <div className="portfolio-holdings-tools">
-                <p>
-                  {rows.length} {rows.length === 1 ? 'stock' : 'stocks'} · sorted by current value
-                </p>
-                <button
-                  type="button"
-                  className="btn portfolio-analysis-btn"
-                  onClick={() => setAnalysisOpen(true)}
-                  disabled={!analysis}
-                  aria-haspopup="dialog"
-                >
-                  Analysis
-                </button>
-              </div>
+              <p>
+                {rows.length} {rows.length === 1 ? 'stock' : 'stocks'} · sorted by current value
+              </p>
             </div>
             <div className="table-wrap">
               <table className="portfolio-table">
@@ -638,11 +631,9 @@ export default function Portfolio() {
                     <th className="num">Long</th>
                     <th className="num">Overall</th>
                     <th>Model check</th>
-                    {!showingSample && (
-                      <th className="num">
-                        <span className="sr-only">Actions</span>
-                      </th>
-                    )}
+                    <th className="num">
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -740,26 +731,38 @@ export default function Portfolio() {
                             <span className="portfolio-cell-note">Loading…</span>
                           )}
                         </td>
-                        {!showingSample && (
-                          <td className="portfolio-row-actions">
-                            <button
-                              type="button"
-                              className="portfolio-link-btn"
-                              onClick={() => startEdit(row)}
-                              aria-label={`Edit ${row.symbol} holding`}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="portfolio-link-btn danger"
-                              onClick={() => remove(row.symbol)}
-                              aria-label={`Remove ${row.symbol} from portfolio`}
-                            >
-                              Remove
-                            </button>
-                          </td>
-                        )}
+                        <td className="portfolio-row-actions">
+                          <button
+                            type="button"
+                            className="portfolio-link-btn"
+                            onClick={() => setAnalysisSymbol(row.symbol)}
+                            disabled={!analysis}
+                            aria-label={`Analysis for ${row.symbol}`}
+                            aria-haspopup="dialog"
+                          >
+                            Analysis
+                          </button>
+                          {!showingSample && (
+                            <>
+                              <button
+                                type="button"
+                                className="portfolio-link-btn"
+                                onClick={() => startEdit(row)}
+                                aria-label={`Edit ${row.symbol} holding`}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="portfolio-link-btn danger"
+                                onClick={() => remove(row.symbol)}
+                                aria-label={`Remove ${row.symbol} from portfolio`}
+                              >
+                                Remove
+                              </button>
+                            </>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
@@ -804,13 +807,11 @@ export default function Portfolio() {
         </section>
       )}
 
-      {analysis && (
-        <PortfolioAnalysisModal
-          open={analysisOpen}
-          onClose={() => setAnalysisOpen(false)}
-          analysis={analysis}
-        />
-      )}
+      <PortfolioAnalysisModal
+        open={analysisItem != null}
+        onClose={() => setAnalysisSymbol(null)}
+        item={analysisItem}
+      />
     </div>
   );
 }

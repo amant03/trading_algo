@@ -229,32 +229,33 @@ function HoldingAnalysisItem({ item }: { item: PortfolioHoldingAnalysis }) {
   );
 }
 
-/** Stock-by-stock details shown in a modal from the holdings table. */
+/** Individual stock analysis shown in a modal from that holding's row. */
 export function PortfolioAnalysisModal({
   open,
   onClose,
-  analysis,
+  item,
 }: {
   open: boolean;
   onClose: () => void;
-  analysis: PortfolioAnalysis;
+  item: PortfolioHoldingAnalysis | null;
 }) {
-  const holdings = [...analysis.holdings].sort(
-    (a, b) => b.weightPct - a.weightPct || a.symbol.localeCompare(b.symbol),
-  );
   return (
     <Modal
-      open={open}
+      open={open && Boolean(item)}
       onClose={onClose}
-      title="Stock-by-stock analysis"
-      eyebrow="Model explanation, what to do and a better alternative for every holding"
+      title={item ? `${item.symbol} — Stock analysis` : 'Stock analysis'}
+      eyebrow={
+        item
+          ? `${item.name} · ${item.sector}`
+          : 'Model explanation, what to do and a better alternative'
+      }
       className="portfolio-analysis-modal"
     >
-      <div className="portfolio-analysis-list">
-        {holdings.map((item) => (
-          <HoldingAnalysisItem key={item.symbol} item={item} />
-        ))}
-      </div>
+      {item && (
+        <div className="portfolio-analysis-list">
+          <HoldingAnalysisItem item={item} />
+        </div>
+      )}
       <p className="portfolio-footnote">
         Model check and suggestions use the published technical, fundamental, credit, news, guidance and
         sector inputs. Educational analysis only, not investment advice.
