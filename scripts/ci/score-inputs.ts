@@ -464,7 +464,9 @@ async function fillCreditRatings(): Promise<void> {
 
   const persist = () => {
     const merged = mergeCreditRatings(existing, updates);
-    writeFileSync(CREDIT_FILE, JSON.stringify(merged));
+    const tmp = `${CREDIT_FILE}.tmp`;
+    writeFileSync(tmp, JSON.stringify(merged));
+    renameSync(tmp, CREDIT_FILE);
   };
 
   const worker = async () => {

@@ -27,7 +27,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
 
     services:
       postgres:
@@ -421,6 +421,7 @@ jobs:
       # artifacts publish instead of blocking the whole commit for days.
       - name: Refresh shareholding + pledge (official)
         if: env.MODE == 'full'
+        timeout-minutes: 20
         continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/shareholding-nse.ts
         env:
@@ -451,6 +452,8 @@ jobs:
       # shareholding figure at reconcile (before that it is null/Yahoo-era).
       - name: Generate management analysis
         if: env.MODE == 'full'
+        timeout-minutes: 15
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/management.ts
 
       # Fail fast if any promoter label/risk still contradicts the pattern or
@@ -501,6 +504,8 @@ jobs:
 
       - name: Generate supply-chain dependencies
         if: env.MODE == 'full'
+        timeout-minutes: 15
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/dependencies.ts
         env:
           # Deep reads mine up to 8 quarters + 4 annual reports (~1 min per
@@ -531,6 +536,7 @@ jobs:
 
       - name: Read concalls, ratings, annual reports
         if: env.MODE == 'full'
+        timeout-minutes: 15
         continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/concalls.ts
         env:
@@ -581,6 +587,8 @@ jobs:
       # BEFORE sector news so the sector baskets use today's map.
       - name: Sector map (daily)
         if: env.MODE == 'full'
+        timeout-minutes: 5
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/sectors.ts
 
       # Paper trading: 5 classic strategies on a ₹1,00,000 virtual account,
@@ -596,6 +604,8 @@ jobs:
       # batch: missing symbols first, then entries older than 30 days.
       - name: Company facts (daily)
         if: env.MODE == 'full'
+        timeout-minutes: 10
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/company-facts.ts
         env:
           COMPANY_FACTS_MAX: '250'
@@ -606,6 +616,8 @@ jobs:
       # a source migration (old Tijori artifact) seeds the whole book at once.
       - name: Revenue geography (daily)
         if: env.MODE == 'full'
+        timeout-minutes: 10
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/revenue-geography.ts
         env:
           REVENUE_GEO_MAX: '250'
@@ -621,6 +633,8 @@ jobs:
       # Batched/resumable (max 150 symbols/night by default) and idempotent.
       - name: Overall-score input audit + gap fill
         if: env.MODE == 'full'
+        timeout-minutes: 15
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/score-inputs.ts --fill
         env:
           CREDIT_RATINGS_MAX: '150'
@@ -703,6 +717,8 @@ jobs:
       # base age, momentum turn and breakout proximity, ranked by confidence.
       - name: Correction breakout screener
         if: env.MODE == 'full'
+        timeout-minutes: 10
+        continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/correction-screener.ts
         env:
           CORRECTION_UNIVERSE_LIMIT: '900'
