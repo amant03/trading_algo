@@ -356,7 +356,9 @@ class ScreenerStatementsClient {
       queue.push(...next);
       depth += 1;
     }
-    return { complete: blocked === 0, count };
+    // Keep the view fresh once the main drill-downs are attached; one blocked
+    // nested schedule should not make every stock refetch schedules daily.
+    return { complete: count > 0 || blocked === 0, count };
   }
 
   async fetch(
