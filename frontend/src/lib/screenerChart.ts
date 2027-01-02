@@ -36,12 +36,12 @@ export function isScreenerDays(value: number): boolean {
 /** Chart series colours: cobalt ratio line on a pale cobalt bar tint, with
  *  amber/teal for the margin lines and a grey dashed median. The API in
  *  frontend/api/chart.ts carries the same values for live payloads. */
-export const CHART_LINE = '#1f4ed8';
-export const CHART_BAR = 'rgba(31, 78, 216, 0.16)';
-export const CHART_BAR_ACTIVE = 'rgba(31, 78, 216, 0.34)';
-export const CHART_OPM = '#b45309';
-export const CHART_NPM = '#0d7568';
-export const CHART_MEDIAN = '#78808c';
+export const CHART_LINE = '#2563eb';
+export const CHART_BAR = 'rgba(37, 99, 235, 0.15)';
+export const CHART_BAR_ACTIVE = 'rgba(37, 99, 235, 0.36)';
+export const CHART_OPM = '#d97706';
+export const CHART_NPM = '#0b9a6e';
+export const CHART_MEDIAN = '#94a3b8';
 
 const BAR_METRICS = new Set(['EPS', 'Quarter Sales', 'Sales', 'Book value', 'EBITDA', 'Quarter EBITDA']);
 

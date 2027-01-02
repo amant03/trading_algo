@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { fetchWithTimeout } from '../api';
 import { rollupBook } from '../lib/paperBook';
 import { intradayDay } from '../lib/paperHorizons';
@@ -195,6 +195,7 @@ function pairTrips(daysAsc: BotDay[], agentId: string): TripRow[] {
 }
 
 function Spark({ values }: { values: number[] }) {
+  const gradId = `bo-spark-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   if (values.length < 2) return <span className="muted bo-no-spark">—</span>;
   let s = 0;
   const vals = values.map((v) => (s += v));
@@ -206,10 +207,19 @@ function Spark({ values }: { values: number[] }) {
   const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * w).toFixed(1)},${(h - 4 - ((v - min) / span) * (h - 8)).toFixed(1)}`).join(' ');
   const zeroY = (h - 4 - ((0 - min) / span) * (h - 8)).toFixed(1);
   const stroke = vals[vals.length - 1] >= 0 ? 'var(--up)' : 'var(--down)';
+  const last = pts.split(' ').pop()!.split(',');
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="bo-spark" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.20" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`M${pts.replace(/ /g, ' L')} L${w},${h} L0,${h} Z`} fill={`url(#${gradId})`} />
       <line x1="0" x2={w} y1={zeroY} y2={zeroY} stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      <polyline points={pts} fill="none" stroke={stroke} strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
+      <polyline points={pts} fill="none" stroke={stroke} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <circle cx={Number(last[0])} cy={Number(last[1])} r="1.6" fill={stroke} />
     </svg>
   );
 }

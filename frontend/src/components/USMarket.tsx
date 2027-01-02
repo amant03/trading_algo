@@ -77,11 +77,18 @@ const compact = (n: number | null | undefined): string => {
 
 const ratingLabel = (r: number | null): string => {
   if (r == null || !isFinite(r)) return '—';
-  if (r >= 0.5) return 'Strong Buy';
+  if (r >= 0.5) return 'Strong buy';
   if (r >= 0.1) return 'Buy';
-  if (r <= -0.5) return 'Strong Sell';
+  if (r <= -0.5) return 'Strong sell';
   if (r <= -0.1) return 'Sell';
   return 'Neutral';
+};
+
+const ratingTone = (r: number | null): 'up' | 'down' | 'neutral' => {
+  if (r == null || !isFinite(r)) return 'neutral';
+  if (r >= 0.1) return 'up';
+  if (r <= -0.1) return 'down';
+  return 'neutral';
 };
 
 export default function USMarket() {
@@ -168,74 +175,74 @@ export default function USMarket() {
   const arrow = (key: SortKey) => (sortKey === key ? (sortAsc ? ' ▲' : ' ▼') : '');
 
   return (
-    <div>
-      <div className="panel reveal" style={{ marginBottom: 12, padding: '12px 16px' }}>
-        <div className="panel-title" style={{ marginBottom: 8 }}>
-          <h3>US Market</h3>
-          <span className="hint">
-            {loading ? 'fetching…' : `${filtered.length} stocks · ${source}${ts ? ` · ${new Date(ts).toLocaleTimeString('en-IN')}` : ''}`}
+    <div className="us-market">
+      <section className="panel us-controls-panel" aria-label="US market filters">
+        <div className="us-controls-row">
+          <div className="us-search-wrap">
+            <svg className="us-search-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.2-3.2" />
+            </svg>
+            <input
+              className="us-search-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search a ticker or company, e.g. AAPL, Tesla"
+              aria-label="Search US stocks"
+            />
+          </div>
+          <span className="us-status-line" role="status" aria-live="polite">
+            {loading ? 'Refreshing quotes…' : `${filtered.length} stocks · ${source || 'live'}${ts ? ` · ${new Date(ts).toLocaleTimeString('en-IN')}` : ''}`}
           </span>
-        </div>
-        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
-          Live US market quotes sorted by market cap. Auto-refreshes every 60s. Search filters by ticker or company
-          name.
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search e.g. AAPL, Tesla…"
-            style={{
-              flex: '1 1 220px',
-              maxWidth: 320,
-              padding: '7px 10px',
-              borderRadius: 6,
-              border: '1px solid rgba(148,163,184,0.2)',
-              background: 'rgba(148,163,184,0.06)',
-              color: 'var(--text)',
-              fontSize: 13,
-            }}
-          />
-          <button className="btn" onClick={() => { setLoading(true); void load(); }}>
-            Refresh now
+          <button className="btn us-refresh" onClick={() => { setLoading(true); void load(); }} disabled={loading}>
+            {loading ? 'Refreshing…' : 'Refresh now'}
           </button>
         </div>
-      </div>
+      </section>
 
       {err && <div className="empty">{err}</div>}
       {loading && !rows.length && !err && <div className="empty">Loading US market data…</div>}
 
       {filtered.length > 0 && (
-        <div className="panel reveal">
-          <div className="table" style={{ minWidth: 760 }}>
-            <div className="tr head">
-              <button type="button" className="sort-btn" onClick={() => toggle('symbol')}>Symbol{arrow('symbol')}</button>
-              <span>Company</span>
-              <button type="button" className="sort-btn" onClick={() => toggle('price')}>Price{arrow('price')}</button>
-              <button type="button" className="sort-btn" onClick={() => toggle('changePct')}>Chg %{arrow('changePct')}</button>
-              <button type="button" className="sort-btn" onClick={() => toggle('volume')}>Volume{arrow('volume')}</button>
-              <button type="button" className="sort-btn" onClick={() => toggle('marketCap')}>Mkt Cap{arrow('marketCap')}</button>
-              <button type="button" className="sort-btn" onClick={() => toggle('pe')}>P/E{arrow('pe')}</button>
-              <button type="button" className="sort-btn" onClick={() => toggle('rating')}>Rating{arrow('rating')}</button>
-            </div>
-            {filtered.map((r) => (
-              <div key={r.symbol} className="tr">
-                <span className="mono" style={{ fontWeight: 700 }}>{r.symbol}</span>
-                <span className="muted" style={{ fontSize: 12 }} title={`${r.sector} · ${r.exchange}`}>
-                  {r.name}
-                </span>
-                <span className="mono">{money(r.price)}</span>
-                <span className={r.changePct == null ? '' : r.changePct > 0.005 ? 'up' : r.changePct < -0.005 ? 'down' : ''}>
-                  {r.changePct == null ? '—' : `${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%`}
-                </span>
-                <span className="mono muted">{r.volume != null ? r.volume.toLocaleString('en-US') : '—'}</span>
-                <span className="mono">{compact(r.marketCap)}</span>
-                <span className="mono">{r.pe != null ? r.pe.toFixed(1) : '—'}</span>
-                <span className="muted" style={{ fontSize: 12 }}>{ratingLabel(r.rating)}</span>
+        <section className="panel reveal us-table-panel" aria-label="US market quotes">
+          <div className="us-table-wrap">
+            <div className="table us-table">
+              <div className="tr head">
+                <button type="button" className="sort-btn" onClick={() => toggle('symbol')}>Symbol{arrow('symbol')}</button>
+                <span>Company</span>
+                <button type="button" className="sort-btn" onClick={() => toggle('price')}>Price{arrow('price')}</button>
+                <button type="button" className="sort-btn" onClick={() => toggle('changePct')}>Day{arrow('changePct')}</button>
+                <button type="button" className="sort-btn" onClick={() => toggle('volume')}>Volume{arrow('volume')}</button>
+                <button type="button" className="sort-btn" onClick={() => toggle('marketCap')}>Market cap{arrow('marketCap')}</button>
+                <button type="button" className="sort-btn" onClick={() => toggle('pe')}>P/E{arrow('pe')}</button>
+                <button type="button" className="sort-btn" onClick={() => toggle('rating')}>Rating{arrow('rating')}</button>
               </div>
-            ))}
+              {filtered.map((r) => {
+                const changeTone = r.changePct == null ? '' : r.changePct > 0.005 ? 'up' : r.changePct < -0.005 ? 'down' : '';
+                const tone = ratingTone(r.rating);
+                return (
+                  <div key={r.symbol} className="tr">
+                    <span className="mono us-sym">{r.symbol}</span>
+                    <span className="us-company" title={`${r.name} · ${r.sector} · ${r.exchange}`}>
+                      <b>{r.name}</b>
+                      <small>{r.sector || r.exchange || 'US equity'}</small>
+                    </span>
+                    <span className="mono us-num">{money(r.price)}</span>
+                    <span className={`mono us-num ${changeTone}`}>
+                      {r.changePct == null ? '—' : `${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(2)}%`}
+                    </span>
+                    <span className="mono us-num muted">{r.volume != null ? r.volume.toLocaleString('en-US') : '—'}</span>
+                    <span className="mono us-num">{compact(r.marketCap)}</span>
+                    <span className="mono us-num">{r.pe != null ? r.pe.toFixed(1) : '—'}</span>
+                    <span className="us-rating-cell">
+                      <span className={`us-rating-pill ${tone}`}>{ratingLabel(r.rating)}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

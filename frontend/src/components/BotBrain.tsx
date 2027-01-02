@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { loadSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { withKiteCliBot } from '../lib/kiteCliBot';
@@ -142,6 +142,7 @@ function dayOf(d: LearnFile['history'][number]): MemoryDay {
 }
 
 function AccuracyChart({ days }: { days: MemoryDay[] }) {
+  const gradId = `bb-area-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   if (days.length < 2) {
     return <div className="bb-empty">Two sessions of memory are needed to draw an accuracy line.</div>;
   }
@@ -168,6 +169,12 @@ function AccuracyChart({ days }: { days: MemoryDay[] }) {
       role="img"
       aria-label={`Daily and cumulative accuracy across ${days.length} sessions`}
     >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
       {ticks.map((tick) => (
         <g key={tick}>
           <line className="bb-grid" x1={pad.l} x2={W - pad.r} y1={y(tick)} y2={y(tick)} />
@@ -179,9 +186,9 @@ function AccuracyChart({ days }: { days: MemoryDay[] }) {
           {days[i].date.slice(5)}
         </text>
       ))}
-      <path d={area} fill="var(--accent2)" opacity="0.07" />
-      <path d={cumulative} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      <path d={daily} fill="none" stroke="var(--accent2)" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={area} fill={`url(#${gradId})`} />
+      <path d={cumulative} fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={daily} fill="none" stroke="var(--up)" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       {days.map((d, i) => (
         <circle key={d.date} cx={x(i)} cy={y(d.wr)} r="2.2" fill="var(--accent2)">
           <title>{`${d.date} · ${d.wr.toFixed(0)}% daily · ${d.cumWr.toFixed(0)}% memory · ${d.n} trips · ${inr(Math.round(d.net))}`}</title>

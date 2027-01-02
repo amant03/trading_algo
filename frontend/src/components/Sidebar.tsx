@@ -63,7 +63,6 @@ export default function Sidebar({
       >
         <Icon name={item.icon} size={18} />
         <span>{item.label}</span>
-        {item.to === '/insights' && <span className="sidebar-link-dot" aria-hidden="true" />}
       </Link>
     );
   };
@@ -98,7 +97,7 @@ export default function Sidebar({
             <span className={`sidebar-status-dot${hasIndex ? ' is-live' : ''}`} aria-hidden="true" />
             Market snapshot
           </span>
-          <Icon name="chevronDown" size={14} />
+          <Icon name="chevronRight" size={14} />
         </span>
         <span className="sidebar-ledger-row">
           <span className="sidebar-ledger-name">Nifty 50</span>
@@ -119,20 +118,6 @@ export default function Sidebar({
         <span className="sidebar-label sidebar-label-tools">Tools</span>
         {TOOLS.map(renderItem)}
       </nav>
-
-      <div className="sidebar-foot">
-        <div className="sidebar-promo">
-          <span className="sidebar-promo-icon" aria-hidden="true">
-            <Icon name="sparkles" size={18} />
-          </span>
-          <strong>Read the market clearly</strong>
-          <p>Breadth, movers, flows and sector leadership in one calm view.</p>
-          <Link to="/insights" className="sidebar-promo-btn">
-            Open Market insights
-            <Icon name="arrowRight" size={15} />
-          </Link>
-        </div>
-      </div>
     </aside>
   );
 }

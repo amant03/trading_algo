@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePageMeta } from '../seo';
 import type { StockAnalysis } from '../types';
@@ -15,8 +22,279 @@ interface ChartRow {
   c: number;
 }
 
-const COLORS = ['#2563eb', '#0f9d6e', '#d97706', '#7c3aed'];
+const COLORS = ['var(--accent)', 'var(--up)', 'var(--amber)', 'var(--violet)'];
 const MAX = 4;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function dateTick(t: number): string {
+  const ms = t > 1e12 ? t : t * 1000;
+  const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return '';
+  return `${MONTHS[d.getMonth()]} '${String(d.getFullYear()).slice(-2)}`;
+}
+
+function pctTicks(min: number, max: number, count = 4): number[] {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [-10, 0, 10];
+  if (max - min < 0.01) {
+    min -= 1;
+    max += 1;
+  }
+  const span = (max - min) / Math.max(1, count - 1);
+  const mag = 10 ** Math.floor(Math.log10(Math.max(span, 1e-9)));
+  const norm = span / mag;
+  const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+  const lo = Math.floor(min / step) * step;
+  const ticks: number[] = [];
+  for (let value = lo; ticks.length < 9; value += step) {
+    ticks.push(Number(value.toFixed(6)));
+    if (value >= max) break;
+  }
+  return ticks.length >= 2 ? ticks : [min, max];
+}
+
+interface ComparePoint {
+  t: number;
+  pct: number;
+}
+
+interface CompareSeries {
+  symbol: string;
+  color: string;
+  points: ComparePoint[];
+}
+
+function nearestPoint(points: ComparePoint[], t: number): ComparePoint | null {
+  if (!points.length) return null;
+  let best = points[0];
+  let bestD = Math.abs(best.t - t);
+  for (const point of points) {
+    const d = Math.abs(point.t - t);
+    if (d < bestD) {
+      best = point;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Normalised (%) comparison chart drawn at measured pixel width so ticks and tooltips stay readable. */
+function CompareChart({
+  symbols,
+  charts,
+}: {
+  symbols: string[];
+  charts: Record<string, ChartRow[]>;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [hover, setHover] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.floor(el.clientWidth));
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const series = useMemo<CompareSeries[]>(
+    () =>
+      symbols.map((symbol, index) => {
+        const rows = (charts[symbol] ?? [])
+          .filter((row) => Number.isFinite(row.t) && Number.isFinite(row.c) && row.c > 0)
+          .sort((a, b) => a.t - b.t);
+        const base = rows[0]?.c ?? 0;
+        return {
+          symbol,
+          color: COLORS[index % COLORS.length],
+          points:
+            rows.length > 1 && base > 0
+              ? rows.map((row) => ({ t: row.t, pct: ((row.c - base) / base) * 100 }))
+              : [],
+        };
+      }),
+    [symbols, charts],
+  );
+
+  const usable = series.filter((item) => item.points.length > 1);
+  const first = usable[0];
+  const W = Math.max(320, width || 900);
+  const compact = W < 640;
+  const H = compact ? 236 : 310;
+  const pad = { l: compact ? 40 : 50, r: 16, t: 18, b: 30 };
+
+  if (!first) {
+    return (
+      <div className="compare-chart-wrap" ref={wrapRef}>
+        <div className="compare-empty">Chart feed unavailable.</div>
+      </div>
+    );
+  }
+
+  const all = usable.flatMap((item) => item.points);
+  const rawMin = Math.min(0, ...all.map((point) => point.pct));
+  const rawMax = Math.max(0, ...all.map((point) => point.pct));
+  const padValue = Math.max((rawMax - rawMin) * 0.12, 0.5);
+  const ticks = pctTicks(rawMin - padValue, rawMax + padValue, compact ? 4 : 5);
+  const min = ticks[0];
+  const max = ticks[ticks.length - 1];
+  const minT = Math.min(...all.map((point) => point.t));
+  const maxT = Math.max(...all.map((point) => point.t));
+  const spanT = maxT - minT || 1;
+  const innerW = W - pad.l - pad.r;
+  const innerH = H - pad.t - pad.b;
+  const x = (t: number) => pad.l + ((t - minT) / spanT) * innerW;
+  const y = (v: number) => pad.t + (1 - (v - min) / (max - min || 1)) * innerH;
+  const pathOf = (points: ComparePoint[]) =>
+    points.map((point, index) => `${index === 0 ? 'M' : 'L'}${x(point.t).toFixed(1)},${y(point.pct).toFixed(1)}`).join(' ');
+  const areaOf = (points: ComparePoint[]) => {
+    if (!points.length) return '';
+    const base = y(Math.max(min, Math.min(max, 0)));
+    return `${pathOf(points)} L${x(points[points.length - 1].t).toFixed(1)},${base.toFixed(1)} L${x(points[0].t).toFixed(1)},${base.toFixed(1)} Z`;
+  };
+  const labelIndices = [...new Set([0, Math.floor((first.points.length - 1) / 3), Math.floor(((first.points.length - 1) * 2) / 3), first.points.length - 1])];
+  const anchor = hover != null ? nearestPoint(first.points, hover) : null;
+  const activeT = anchor?.t ?? null;
+  const activeRows =
+    activeT != null
+      ? series.map((item) => ({ item, point: nearestPoint(item.points, activeT) })).filter((row) => row.point != null)
+      : [];
+  const fillAreas = usable.length === 1;
+
+  const onMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const xPx = ((event.clientX - rect.left) / rect.width) * W;
+    const ratio = Math.min(1, Math.max(0, (xPx - pad.l) / Math.max(innerW, 1)));
+    setHover(minT + ratio * spanT);
+  };
+
+  return (
+    <div className="compare-chart-wrap" ref={wrapRef}>
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        className="compare-chart-svg"
+        role="img"
+        aria-label={`${symbols.join(', ')} cumulative percentage change over the selected window`}
+        onPointerMove={onMove}
+        onPointerLeave={() => setHover(null)}
+      >
+        <defs>
+          {usable.map((item, index) => (
+            <linearGradient key={item.symbol} id={`compare-area-${index}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={item.color} stopOpacity="0.18" />
+              <stop offset="65%" stopColor={item.color} stopOpacity="0.04" />
+              <stop offset="100%" stopColor={item.color} stopOpacity="0" />
+            </linearGradient>
+          ))}
+        </defs>
+        {ticks.map((tick) => (
+          <g key={tick}>
+            <line className="compare-grid-line" x1={pad.l} x2={W - pad.r} y1={y(tick)} y2={y(tick)} />
+            <text className="compare-tick" x={pad.l - 8} y={y(tick) + 3.5} textAnchor="end">
+              {`${tick > 0 ? '+' : ''}${tick.toFixed(Math.abs(tick) >= 10 || tick === 0 ? 0 : 1)}%`}
+            </text>
+          </g>
+        ))}
+        {min < 0 && max > 0 && (
+          <line className="compare-zero-line" x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} />
+        )}
+        {labelIndices.map((index) => {
+          const point = first.points[index];
+          if (!point) return null;
+          const edge = index === 0 ? 'start' : index === first.points.length - 1 ? 'end' : 'middle';
+          return (
+            <text
+              key={index}
+              className="compare-tick"
+              x={x(point.t)}
+              y={H - 7}
+              textAnchor={edge}
+            >
+              {dateTick(point.t)}
+            </text>
+          );
+        })}
+        {[...usable].reverse().map((item) => {
+          const index = usable.indexOf(item);
+          return (
+            <g key={item.symbol}>
+              {fillAreas && (
+                <path
+                  className="compare-area"
+                  d={areaOf(item.points)}
+                  fill={`url(#compare-area-${index})`}
+                />
+              )}
+              <path
+                className="compare-line"
+                d={pathOf(item.points)}
+                fill="none"
+                stroke={item.color}
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })}
+        {usable.map((item) => {
+          const last = item.points[item.points.length - 1];
+          return (
+            <g key={`end-${item.symbol}`}>
+              <circle cx={x(last.t)} cy={y(last.pct)} r="7" fill={item.color} opacity="0.14" />
+              <circle cx={x(last.t)} cy={y(last.pct)} r="3.4" fill={item.color} stroke="var(--panel)" strokeWidth="2" />
+            </g>
+          );
+        })}
+        {anchor && activeT != null && (
+          <g>
+            <line className="compare-cross" x1={x(activeT)} x2={x(activeT)} y1={pad.t} y2={H - pad.b} />
+            {activeRows.map(({ item, point }) =>
+              point ? (
+                <g key={`dot-${item.symbol}`}>
+                  <circle cx={x(point.t)} cy={y(point.pct)} r="8" fill={item.color} opacity="0.14" />
+                  <circle cx={x(point.t)} cy={y(point.pct)} r="4" fill={item.color} stroke="var(--panel)" strokeWidth="2" />
+                </g>
+              ) : null,
+            )}
+          </g>
+        )}
+      </svg>
+      {anchor && activeT != null && activeRows.length > 0 && (
+        <div
+          className="compare-tip"
+          style={{
+            left: `${Math.min(84, Math.max(16, (x(activeT) / W) * 100))}%`,
+            top: `${Math.max(6, Math.min(H - 90, y(anchor.pct) - 64))}px`,
+          }}
+        >
+          <b>{dateTick(activeT)}</b>
+          {activeRows.map(({ item, point }) =>
+            point ? (
+              <span key={item.symbol}>
+                <i style={{ background: item.color }} />
+                {item.symbol}
+                <strong className={point.pct >= 0 ? 'up' : 'down'}>
+                  {point.pct >= 0 ? '+' : ''}
+                  {point.pct.toFixed(1)}%
+                </strong>
+              </span>
+            ) : null,
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function fmtMoney(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—';
@@ -119,24 +397,22 @@ export default function Compare() {
     setQuery('');
   };
 
-  const lines = useMemo(() => {
-    const maxLen = Math.max(0, ...symbols.map((symbol) => charts[symbol]?.length ?? 0));
-    if (!maxLen) return [];
-    return symbols.map((symbol, index) => {
-      const rows = charts[symbol] ?? [];
-      if (rows.length < 2) return { symbol, color: COLORS[index], points: '' };
-      const close = rows.map((row) => row.c);
-      const base = close[0];
-      const points = close
-        .map((value, i) => {
-          const x = (i / (rows.length - 1)) * 100;
-          const y = 100 - (value / base) * 100;
-          return `${x.toFixed(2)},${y.toFixed(2)}`;
-        })
-        .join(' ');
-      return { symbol, color: COLORS[index], points };
-    });
+  const returns = useMemo(() => {
+    const out: Record<string, number | null> = {};
+    for (const symbol of symbols) {
+      const rows = (charts[symbol] ?? []).filter((row) => Number.isFinite(row.t) && Number.isFinite(row.c) && row.c > 0);
+      if (rows.length < 2) {
+        out[symbol] = null;
+        continue;
+      }
+      const first = rows[0].c;
+      const last = rows[rows.length - 1].c;
+      out[symbol] = first > 0 ? ((last - first) / first) * 100 : null;
+    }
+    return out;
   }, [charts, symbols]);
+
+  const hasChart = symbols.some((symbol) => (charts[symbol]?.length ?? 0) > 1);
 
   const rows: { label: string; value: (stock: StockAnalysis, techRow?: TechRow) => string; tone?: (stock: StockAnalysis, techRow?: TechRow) => string }[] = [
     { label: 'Price', value: (s) => fmtMoney(s.price) },
@@ -216,24 +492,32 @@ export default function Compare() {
 
       <section className="panel compare-chart-card">
         <div className="compare-chart-head">
-          <h2>Normalised price · 1 year</h2>
+          <div>
+            <h2>Normalised price · 1 year</h2>
+            <p>Cumulative price change from the start of the window.</p>
+          </div>
           <div className="compare-legend">
-            {symbols.map((symbol, index) => (
-              <span key={symbol}><i style={{ background: COLORS[index] }} />{symbol}</span>
-            ))}
+            {symbols.map((symbol, index) => {
+              const ret = returns[symbol];
+              return (
+                <span key={symbol}>
+                  <i style={{ background: COLORS[index] }} />
+                  {symbol}
+                  {ret != null && (
+                    <em className={ret >= 0 ? 'up' : 'down'}>
+                      {ret >= 0 ? '+' : ''}
+                      {ret.toFixed(1)}%
+                    </em>
+                  )}
+                </span>
+              );
+            })}
           </div>
         </div>
-        {lines.some((line) => line.points) ? (
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="compare-chart" role="img" aria-label="Normalised 1-year price comparison">
-            {[20, 40, 60, 80].map((y) => (
-              <line key={y} x1="0" y1={y} x2="100" y2={y} className="compare-grid" />
-            ))}
-            {lines.map((line) => (
-              <polyline key={line.symbol} points={line.points} fill="none" stroke={line.color} strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
-            ))}
-          </svg>
+        {hasChart ? (
+          <CompareChart symbols={symbols} charts={charts} />
         ) : (
-          <div className="empty">Chart feed unavailable.</div>
+          <div className="compare-empty">Chart feed unavailable.</div>
         )}
       </section>
 

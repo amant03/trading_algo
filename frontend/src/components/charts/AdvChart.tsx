@@ -2,7 +2,7 @@
 // Line is the default across ranges. Users can switch to candles and their
 // choice is remembered for the next visit.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { HistoryRow, NewsArticle } from '../../types';
 import { sma, ema } from '../../indicators';
 import { fmtCompact, fmt, timeAgo } from '../../format';
@@ -250,6 +250,7 @@ export default function AdvChart({
     [rawNews, symbol, instruments],
   );
   const [style, chooseStyle] = useChartStyle();
+  const areaGradId = `adv-area-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -760,13 +761,22 @@ export default function AdvChart({
           <title>
             {symbol} price chart. Hover or tap a bar for its price and the return from that price to the latest price ({fmt(end)}).
           </title>
+          {asLine && (
+            <defs>
+              <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={stroke} stopOpacity="0.22" />
+                <stop offset="55%" stopColor={stroke} stopOpacity="0.07" />
+                <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+          )}
 
           {priceTicks.map((p, k) => {
             const ty = y(p);
             return (
               <g key={k}>
-                <line x1={PAD_L} y1={ty} x2={w - PAD_R} y2={ty} stroke="var(--line)" strokeWidth="1" />
-                <text x={w - 8} y={ty} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
+                <line className="adv-grid" x1={PAD_L} y1={ty} x2={w - PAD_R} y2={ty} stroke="var(--line)" strokeWidth="1" />
+                <text className="adv-axis-label" x={w - 8} y={ty} fill="var(--dim)" textAnchor="end" dominantBaseline="middle" style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
                   {fmt(p)}
                 </text>
               </g>
@@ -776,14 +786,24 @@ export default function AdvChart({
             const edge = k === 0 ? 'start' : k === timeTicks.length - 1 ? 'end' : 'middle';
             const tx = k === 0 ? PAD_L : k === timeTicks.length - 1 ? w - PAD_R : x(ti);
             return (
-              <text key={k} x={tx} y={h - 6} fill="var(--dim)" textAnchor={edge} style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
+              <text key={k} className="adv-axis-label" x={tx} y={h - 6} fill="var(--dim)" textAnchor={edge} style={{ fontSize: AXIS, fontFamily: 'var(--font-mono)' }}>
                 {fmtT(istDate(rows[ti].t), range)}
               </text>
             );
           })}
 
           {rows.map((r, i) => (
-            <rect key={`v${i}`} x={x(i) - cw / 2} y={sv(i)} width={cw} height={h - FOOTER - sv(i)} fill={r.c >= r.o ? 'var(--up)' : 'var(--down)'} opacity="0.28" />
+            <rect
+              key={`v${i}`}
+              className="adv-vol-bar"
+              x={x(i) - cw / 2}
+              y={sv(i)}
+              width={cw}
+              height={h - FOOTER - sv(i)}
+              rx={1}
+              fill={r.c >= r.o ? 'var(--up)' : 'var(--down)'}
+              opacity={asLine ? '0.18' : '0.28'}
+            />
           ))}
 
           {isDay && sessionRefClose > low && sessionRefClose < high && (
@@ -794,8 +814,19 @@ export default function AdvChart({
 
           {asLine ? (
             <g>
-              <path d={areaD} fill={stroke} fillOpacity={0.07} />
-              <path d={linePath(xs, lineYs)} fill="none" stroke={stroke} strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round" />
+              <path className="adv-line-area" d={areaD} fill={`url(#${areaGradId})`} />
+              <path className="adv-line-stroke" d={linePath(xs, lineYs)} fill="none" stroke={stroke} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+              {!hrow && (
+                <circle
+                  className="adv-line-last"
+                  cx={xs[xs.length - 1]}
+                  cy={y(last.c)}
+                  r="3.6"
+                  fill={stroke}
+                  stroke="var(--panel)"
+                  strokeWidth="2"
+                />
+              )}
             </g>
           ) : (
             <>
@@ -832,11 +863,20 @@ export default function AdvChart({
               : h - FOOTER - VOL_H + 10;
             const fill = m.kind === 'D' ? 'var(--amber)' : m.kind === 'N' ? 'var(--violet)' : m.upcoming ? 'var(--panel)' : m.beat === false ? 'var(--down)' : 'var(--up)';
             const ink = m.upcoming && m.kind === 'E' ? 'var(--amber)' : 'var(--text)';
+            if (m.kind === 'N') {
+              return (
+                <g key={`${m.kind}-${m.i}-${n}`} className="adv-event adv-event-news">
+                  <title>{m.lines[0]}</title>
+                  <circle cx={cx} cy={cy} r="3.2" fill="var(--violet)" stroke="var(--panel)" strokeWidth="1.2" />
+                </g>
+              );
+            }
             return (
-              <g key={`${m.kind}-${m.i}-${n}`}>
-                <circle cx={cx} cy={cy} r="7" fill={fill} stroke={m.upcoming ? 'var(--amber)' : 'var(--line2)'} strokeWidth="1" />
-                <text x={cx} y={cy + 4} textAnchor="middle" fill={ink} style={{ fontSize: 11.5, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
-                  {m.kind === 'N' ? 'N' : m.label}
+              <g key={`${m.kind}-${m.i}-${n}`} className="adv-event">
+                <title>{m.lines[0]}</title>
+                <circle cx={cx} cy={cy} r="6.6" fill={fill} stroke={m.upcoming ? 'var(--amber)' : 'var(--panel)'} strokeWidth="1.8" />
+                <text x={cx} y={cy + 3.6} textAnchor="middle" fill={ink} style={{ fontSize: 10.5, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
+                  {m.label}
                 </text>
               </g>
             );
@@ -844,8 +884,9 @@ export default function AdvChart({
 
           {hrow && hoverI != null && (
             <g>
-              <line x1={x(hoverI)} x2={x(hoverI)} y1={PAD_T} y2={h - FOOTER} stroke="var(--muted)" strokeWidth="1" />
-              <circle cx={x(hoverI)} cy={y(hrow.c)} r="3.5" fill={stroke} stroke="#ffffff" strokeWidth="1" />
+              <line className="adv-cross" x1={x(hoverI)} x2={x(hoverI)} y1={PAD_T} y2={h - FOOTER} stroke="var(--muted)" strokeWidth="1" />
+              <circle cx={x(hoverI)} cy={y(hrow.c)} r="8" fill={stroke} opacity="0.14" />
+              <circle className="adv-hover-dot" cx={x(hoverI)} cy={y(hrow.c)} r="3.6" fill={stroke} stroke="var(--panel)" strokeWidth="2" />
             </g>
           )}
         </svg>

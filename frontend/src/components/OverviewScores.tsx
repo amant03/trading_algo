@@ -128,16 +128,20 @@ export default function OverviewScores({
 
   return (
     <div className="overview-scores">
-      <section className="ov-checks-group" aria-labelledby="ov-analyst-view-h">
-        <div className="ov-checks-group-head">
-          <h3 id="ov-analyst-view-h">Analyst view</h3>
-          <InfoTip
-            above="right"
-            text="Mean 12-month target price and analyst count from published broker forecasts (Yahoo Finance). Implied move compares that mean target with the last price."
-            label="About analyst target data"
-          />
-        </div>
-        <p className="ov-group-note">Broker consensus target and coverage</p>
+      <section className="ov-checks-group" aria-labelledby={showModelChecks ? 'ov-analyst-view-h' : undefined}>
+        {showModelChecks && (
+          <>
+            <div className="ov-checks-group-head">
+              <h3 id="ov-analyst-view-h">Analyst view</h3>
+              <InfoTip
+                above="right"
+                text="Mean 12-month target price and analyst count from published broker forecasts (Yahoo Finance). Implied move compares that mean target with the last price."
+                label="About analyst target data"
+              />
+            </div>
+            <p className="ov-group-note">Broker consensus target and coverage</p>
+          </>
+        )}
         {targetMean != null ? (
           <div className="ov-target-summary">
             <div className="ov-target-top">
