@@ -14,29 +14,31 @@ export default function LearnGlossaryPage() {
 
   return (
     <div className="learn learn-glossary">
-      <p className="learn-kicker">
-        <Link to="/learn">Learn</Link>
-        <span> / Glossary</span>
-      </p>
+      <nav className="learn-kicker" aria-label="Breadcrumb">
+        <ol>
+          <li><Link to="/learn">Learn</Link></li>
+          <li aria-current="page">Glossary</li>
+        </ol>
+      </nav>
       <h1>Glossary</h1>
       <p className="learn-lead">
-        {terms.length} terms, each defined where it is first used and cross-linked to its chapter. Search by the word
-        or by what you are trying to say.
+        {terms.length} plain-language definitions, each linked to the chapter that first uses it. Search by the term or by
+        the idea you are trying to express.
       </p>
 
       <div className="learn-search learn-glossary-search">
-        <label htmlFor="glossary-search">Search the glossary</label>
+        <label htmlFor="glossary-search">Search glossary terms</label>
         <input
           id="glossary-search"
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Try “basis”, “theta”, “pledge”, “NAV”…"
+          placeholder='Try "basis", "theta", "pledge" or "NAV"'
           autoComplete="off"
         />
       </div>
 
-      <p className="learn-meta" aria-live="polite">
+      <p className="learn-meta learn-glossary-count" aria-live="polite">
         {visible.length} of {terms.length} terms
       </p>
 
@@ -45,16 +47,20 @@ export default function LearnGlossaryPage() {
           <div key={`${entry.moduleSlug}/${entry.chapterSlug}/${entry.term}`} className="glossary-item">
             <dt>{entry.term}</dt>
             <dd>
-              {entry.definition}{' '}
+              <p className="glossary-def">{entry.definition}</p>
               <Link to={`/learn/${entry.moduleSlug}/${entry.chapterSlug}`} className="glossary-link">
-                {entry.chapterTitle} →
+                {entry.chapterTitle}
               </Link>
             </dd>
           </div>
         ))}
       </dl>
 
-      {visible.length === 0 && <p className="learn-empty">No terms match “{query}”. Try fewer letters.</p>}
+      {visible.length === 0 && (
+        <p className="learn-empty">
+          No glossary terms match "{query.trim()}". Try a shorter word or fewer letters.
+        </p>
+      )}
     </div>
   );
 }
