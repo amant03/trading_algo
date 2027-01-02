@@ -382,9 +382,9 @@ export default function QuickRatios({
             <span className="ratio-basis"> (1 / 3 / 5 yrs)</span>
           </dt>
           <dd className="qr-eps-growth-values">
-            <span><em>1Y</em> {signedPct(epsGrowth1)}</span>
-            <span><em>3Y</em> {signedPct(epsGrowth3)}</span>
-            <span><em>5Y</em> {signedPct(epsGrowth5)}</span>
+            <span>{signedPct(epsGrowth1)}</span>
+            <span>{signedPct(epsGrowth3)}</span>
+            <span>{signedPct(epsGrowth5)}</span>
           </dd>
         </div>
         <div className="qr-pe-tile">
