@@ -279,8 +279,8 @@ class ScreenerStatementsClient {
     const params = new URLSearchParams({ parent: target.parent, section: target.section });
     if (consolidated) params.set('consolidated', '');
     const url = `${SCREENER}/api/company/${encodeURIComponent(companyId)}/schedules/?${params.toString()}`;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (attempt > 0) await sleep(2000 * attempt);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) await sleep(6000 * attempt);
       await paceSchedule(this.scheduleGapMs);
       try {
         const res = await fetch(url, {
@@ -372,13 +372,19 @@ class ScreenerStatementsClient {
     for (const { url, hint } of candidates) {
       let html: string | null = null;
       if (!this.readerMode) {
-        const direct = await this.fetchDirect(url);
+        let direct = await this.fetchDirect(url);
+        for (let retry = 1; retry <= 3 && direct.blocked; retry += 1) {
+          console.log(`statements: Screener blocked on ${url} - waiting ${retry * 10}s (retry ${retry}/3)`);
+          await sleep(retry * 10_000);
+          direct = await this.fetchDirect(url);
+        }
         if (direct.html) {
           this.consecutiveBlocks = 0;
           html = direct.html;
         } else if (direct.blocked) {
           this.consecutiveBlocks += 1;
-          if (this.readerEnabled) {
+          console.log(`statements: Screener still blocked for ${url} (${this.consecutiveBlocks} in a row)`);
+          if (this.readerEnabled && this.consecutiveBlocks >= 3) {
             this.readerMode = true;
             console.log('statements: Screener blocked from this network; switching to HTML reader proxy');
           }
@@ -864,6 +870,8 @@ async function main(): Promise<void> {
   const scheduleGapMs = numberEnv('STATEMENTS_SCHEDULE_GAP_MS', 700);
   const scheduleRefreshDays = numberEnv('STATEMENTS_SCHEDULE_REFRESH_DAYS', 7);
   const scheduleRefreshMs = Math.max(1, scheduleRefreshDays) * 24 * 3_600_000;
+  const shardCount = Math.max(1, Math.floor(numberEnv('STATEMENTS_SHARD_COUNT', 1)));
+  const shardIndex = Math.min(shardCount - 1, Math.max(0, Math.floor(numberEnv('STATEMENTS_SHARD_INDEX', 0))));
   const nowIso = new Date().toISOString();
 
   const analysis = readJson<{ generatedAt?: string; stocks?: Record<string, AnalysisStock> }>(ANALYSIS_FILE);
@@ -895,7 +903,10 @@ async function main(): Promise<void> {
   }
 
   const universeSymbols = only.length ? only : symbols;
-  const targets = universeSymbols
+  const scopedSymbols =
+    shardCount > 1 ? universeSymbols.filter((_, index) => index % shardCount === shardIndex) : universeSymbols;
+  const scopedSet = new Set(scopedSymbols);
+  const targets = scopedSymbols
     .filter((symbol) => {
       if (!symbol) return false;
       return !entryIsFresh(data.get(symbol), Date.now(), refreshMs, force, schedulesEnabled);
@@ -903,7 +914,8 @@ async function main(): Promise<void> {
     .slice(0, batch);
 
   console.log(
-    `statements: coverage ${data.size} · targets ${targets.length}/${universeSymbols.length} · batch=${batch} ` +
+    `statements: coverage ${data.size} · shard ${shardIndex + 1}/${shardCount} · ` +
+      `targets ${targets.length}/${scopedSymbols.length} · batch=${batch} ` +
       `refresh=${refreshDays}d screener=${screenerEnabled ? 'on' : 'off'} yahoo=${yahooEnabled ? 'on' : 'off'} ` +
       `schedules=${schedulesEnabled ? `on depth=${scheduleDepth} gap=${scheduleGapMs}ms` : 'off'}`,
   );
@@ -1025,6 +1037,7 @@ async function main(): Promise<void> {
   // Persist any seeded entries that were not in this run's target slice yet.
   let written = 0;
   for (const [symbol, entry] of data) {
+    if (shardCount > 1 && !scopedSet.has(symbol)) continue;
     const path = join(OUT_DIR, `${encodeURIComponent(symbol)}.json`);
     if (!existsSync(path)) {
       entry.fetchedAt ||= nowIso;

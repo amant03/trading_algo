@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { cls } from '../format';
+import Modal from './Modal';
 import type { PortfolioAction } from '../lib/portfolio';
 import type {
   PortfolioAnalysis,
@@ -120,6 +121,50 @@ function HoldingAnalysisItem({ item }: { item: PortfolioHoldingAnalysis }) {
 
       <p className="portfolio-analysis-summary">{item.summary}</p>
 
+      {item.longTermTrend && (
+        <div className="portfolio-analysis-trend">
+          <div className="portfolio-trend-head">
+            <h4>Long-term trend</h4>
+            <span className={cls('portfolio-trend-score', scoreTone(item.longTermTrend.score))}>
+              {item.longTermTrend.score}/100
+            </span>
+            <span className="portfolio-trend-label">{item.longTermTrend.label}</span>
+          </div>
+          <p className="portfolio-trend-meta">
+            {[
+              item.longTermTrend.ratings
+                ? `Quality ${item.longTermTrend.ratings.quality} · Growth ${item.longTermTrend.ratings.growth} · Valuation ${item.longTermTrend.ratings.valuation}`
+                : '',
+              item.longTermTrend.earningsPotential != null
+                ? `Earnings potential ${item.longTermTrend.earningsPotential}/100${item.longTermTrend.earningsRead ? ` · ${item.longTermTrend.earningsRead}` : ''}`
+                : '',
+              item.longTermTrend.sectorCycleScore != null
+                ? `Sector cycle ${item.longTermTrend.sectorCycleScore}/100`
+                : '',
+              item.longTermTrend.managementScore != null
+                ? `Management ${item.longTermTrend.managementScore}/100${item.longTermTrend.managementGrade ? ` (${item.longTermTrend.managementGrade})` : ''}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          {item.longTermTrend.reasons.length > 0 && (
+            <ul className="portfolio-trend-list">
+              {item.longTermTrend.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+          {item.longTermTrend.risks.length > 0 && (
+            <ul className="portfolio-trend-list portfolio-trend-risks">
+              {item.longTermTrend.risks.map((risk) => (
+                <li key={risk}>{risk}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {(item.strengths.length > 0 || item.watchouts.length > 0) && (
         <div className="portfolio-analysis-notes">
           {item.strengths.length > 0 && (
@@ -174,8 +219,9 @@ function HoldingAnalysisItem({ item }: { item: PortfolioHoldingAnalysis }) {
             <p className="portfolio-alt-reason">{alternative.reason}</p>
           </div>
         ) : (
-          <p className="portfolio-analysis-missing">
-            No covered alternative is available yet. Check back after the next published data refresh.
+          <p className="portfolio-analysis-alt-note">
+            {item.alternativeNote ||
+              'No covered alternative is available yet. Check back after the next published data refresh.'}
           </p>
         )}
       </div>
@@ -183,17 +229,27 @@ function HoldingAnalysisItem({ item }: { item: PortfolioHoldingAnalysis }) {
   );
 }
 
-/** Detailed stock-by-stock explanation and alternatives. */
-export function PortfolioAnalysisDetails({ analysis }: { analysis: PortfolioAnalysis }) {
+/** Stock-by-stock details shown in a modal from the holdings table. */
+export function PortfolioAnalysisModal({
+  open,
+  onClose,
+  analysis,
+}: {
+  open: boolean;
+  onClose: () => void;
+  analysis: PortfolioAnalysis;
+}) {
   const holdings = [...analysis.holdings].sort(
     (a, b) => b.weightPct - a.weightPct || a.symbol.localeCompare(b.symbol),
   );
   return (
-    <section className="panel portfolio-stock-analysis" aria-labelledby="portfolio-stock-analysis-title">
-      <div className="portfolio-section-head">
-        <h2 id="portfolio-stock-analysis-title">Stock-by-stock analysis</h2>
-        <p>Model explanation, what to do and a better alternative for every holding</p>
-      </div>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Stock-by-stock analysis"
+      eyebrow="Model explanation, what to do and a better alternative for every holding"
+      className="portfolio-analysis-modal"
+    >
       <div className="portfolio-analysis-list">
         {holdings.map((item) => (
           <HoldingAnalysisItem key={item.symbol} item={item} />
@@ -203,6 +259,6 @@ export function PortfolioAnalysisDetails({ analysis }: { analysis: PortfolioAnal
         Model check and suggestions use the published technical, fundamental, credit, news, guidance and
         sector inputs. Educational analysis only, not investment advice.
       </p>
-    </section>
+    </Modal>
   );
 }

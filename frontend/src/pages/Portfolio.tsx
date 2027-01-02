@@ -4,7 +4,7 @@ import { useLive, refreshSymbols, savePortfolioHoldings, loadAnalysis, loadNews 
 import { useAuth } from '../auth';
 import LivePrice from '../components/LivePrice';
 import {
-  PortfolioAnalysisDetails,
+  PortfolioAnalysisModal,
   PortfolioAnalysisSummary,
 } from '../components/PortfolioAnalysis';
 import { useToast } from '../components/Toasts';
@@ -26,6 +26,7 @@ import { SAMPLE_PORTFOLIOS } from '../lib/samplePortfolios';
 import { loadTech, peekTechRows } from '../lib/screenData';
 import { loadSectorAnalysis, peekSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { loadCreditRatings, peekCreditRatings, type CreditRatingsFile } from '../lib/creditRatings';
+import { loadLongTermShifts, type LongTermShiftStock } from '../lib/longTermShifts';
 import type { TechRow } from '../lib/lenses';
 import type { Instrument } from '../types';
 
@@ -83,6 +84,24 @@ export default function Portfolio() {
   const [scoreReady, setScoreReady] = useState(
     () => peekTechRows() !== null && peekSectorAnalysis() !== null,
   );
+  const [longTermBySymbol, setLongTermBySymbol] = useState<Record<string, LongTermShiftStock>>({});
+
+  useEffect(() => {
+    let live = true;
+    void loadLongTermShifts().then((data) => {
+      if (!live || !data) return;
+      const map: Record<string, LongTermShiftStock> = {};
+      for (const sector of data.sectors ?? []) {
+        for (const stock of sector.stocks ?? []) {
+          if (stock?.symbol) map[stock.symbol.trim().toUpperCase()] = stock;
+        }
+      }
+      setLongTermBySymbol(map);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -112,6 +131,7 @@ export default function Portfolio() {
   const [selectedPortfolio, setSelectedPortfolio] = useState<string>(
     () => SAMPLE_PORTFOLIOS[0]?.id ?? MY_PORTFOLIO_ID,
   );
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const formRef = useRef<HTMLElement>(null);
 
   const sample = SAMPLE_PORTFOLIOS.find((item) => item.id === selectedPortfolio) ?? null;
@@ -194,6 +214,7 @@ export default function Portfolio() {
             creditRatings: creditRatings?.ratings ?? null,
             instruments,
             universe,
+            longTermShifts: longTermBySymbol,
             ranking,
           })
         : null,
@@ -208,6 +229,7 @@ export default function Portfolio() {
       creditRatings,
       instruments,
       universe,
+      longTermBySymbol,
       ranking,
     ],
   );
@@ -301,6 +323,7 @@ export default function Portfolio() {
 
   const selectPortfolio = (id: string) => {
     setSelectedPortfolio(id);
+    setAnalysisOpen(false);
     setErrors({});
     if (id !== MY_PORTFOLIO_ID) setEditing(null);
   };
@@ -586,9 +609,20 @@ export default function Portfolio() {
           <section className="panel portfolio-holdings" aria-labelledby="portfolio-holdings-title">
             <div className="portfolio-section-head">
               <h2 id="portfolio-holdings-title">Holdings</h2>
-              <p>
-                {rows.length} {rows.length === 1 ? 'stock' : 'stocks'} · sorted by current value
-              </p>
+              <div className="portfolio-holdings-tools">
+                <p>
+                  {rows.length} {rows.length === 1 ? 'stock' : 'stocks'} · sorted by current value
+                </p>
+                <button
+                  type="button"
+                  className="btn portfolio-analysis-btn"
+                  onClick={() => setAnalysisOpen(true)}
+                  disabled={!analysis}
+                  aria-haspopup="dialog"
+                >
+                  Analysis
+                </button>
+              </div>
             </div>
             <div className="table-wrap">
               <table className="portfolio-table">
@@ -741,8 +775,6 @@ export default function Portfolio() {
             </p>
           </section>
 
-          {analysis && <PortfolioAnalysisDetails analysis={analysis} />}
-
           <section className="panel portfolio-alloc" aria-labelledby="portfolio-alloc-title">
             <div className="portfolio-section-head">
               <h2 id="portfolio-alloc-title">Sector allocation</h2>
@@ -770,6 +802,14 @@ export default function Portfolio() {
           <h2 id="portfolio-empty-title">No holdings yet</h2>
           <p>Add a holding above to track its value, P&amp;L and model check.</p>
         </section>
+      )}
+
+      {analysis && (
+        <PortfolioAnalysisModal
+          open={analysisOpen}
+          onClose={() => setAnalysisOpen(false)}
+          analysis={analysis}
+        />
       )}
     </div>
   );

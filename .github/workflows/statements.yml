@@ -4,8 +4,8 @@ name: Financial statements refresh (Screener.in)
 # stock, shown in the Stock Overview tab. Seeds from Screener statements already
 # in analysis.json, refreshes Screener company pages and the "+" drill-down
 # schedules in a paced batch, and fills any remaining gaps from Yahoo Finance
-# fundamentals timeseries. Runs every 2 days; manual dispatch can force or
-# target symbols.
+# fundamentals timeseries. Runs every 2 days across 6 shards; manual dispatch
+# can force or target symbols.
 
 on:
   schedule:
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       batch:
-        description: 'Symbols to process this run (default 1600)'
+        description: 'Symbols to process this run per shard (default 1600)'
         type: string
         default: '1600'
       force:
@@ -27,7 +27,7 @@ on:
         default: ''
 
 concurrency:
-  group: backend-automation
+  group: statements-refresh
   cancel-in-progress: false
 
 permissions:
@@ -35,9 +35,13 @@ permissions:
 
 jobs:
   refresh:
-    name: Fetch P&L, cash flow and quarterly results
+    name: Fetch statements (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       NODE_OPTIONS: '--dns-result-order=ipv4first'
     steps:
@@ -61,10 +65,17 @@ jobs:
           done
           git fetch origin automation-data --depth=1 2>/dev/null || true
           rm -rf frontend/public/statements
-          mkdir -p frontend/public
-          git archive origin/automation-data frontend/public/statements 2>/dev/null | tar -x -C frontend/public 2>/dev/null || true
+          if git cat-file -e origin/automation-data:frontend/public/statements 2>/dev/null; then
+            git archive origin/automation-data frontend/public/statements | tar -x -C .
+          fi
+          mkdir -p frontend/public/statements
+          rm -rf /tmp/base-statements
+          mkdir -p /tmp/base-statements
+          cp -a frontend/public/statements/. /tmp/base-statements/ 2>/dev/null || true
+          echo "pre-staged $(find frontend/public/statements -type f | wc -l) statement file(s)"
 
       - name: Fetch financial statements
+        id: fetch
         continue-on-error: true
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/statements.ts
         env:
@@ -76,35 +87,51 @@ jobs:
           STATEMENTS_SCREENER: '1'
           STATEMENTS_READER: '1'
           STATEMENTS_READER_GAP_MS: '3500'
-          STATEMENTS_CONCURRENCY: '2'
-          STATEMENTS_GAP_MS: '250'
+          STATEMENTS_CONCURRENCY: '1'
+          STATEMENTS_GAP_MS: '1000'
           STATEMENTS_SCHEDULES: '1'
-          STATEMENTS_SCHEDULE_DEPTH: '2'
-          STATEMENTS_SCHEDULE_GAP_MS: '700'
-          STATEMENTS_SCHEDULE_REFRESH_DAYS: '7'
+          STATEMENTS_SCHEDULE_DEPTH: '1'
+          STATEMENTS_SCHEDULE_GAP_MS: '1000'
+          STATEMENTS_SCHEDULE_REFRESH_DAYS: '14'
+          STATEMENTS_SHARD_INDEX: ${{ matrix.shard }}
+          STATEMENTS_SHARD_COUNT: '6'
           STATEMENTS_YAHOO: '1'
 
       - name: Validate artifacts
         run: node node_modules/tsx/dist/cli.mjs scripts/ci/validate-artifacts.ts --allow-missing --report reports/artifact-validation.json
 
+      # Each shard overlays only the statement files it changed onto the latest
+      # automation-data copy, so parallel shards never overwrite each other and
+      # a cancelled run cannot delete the rest of the statements book.
       - name: Publish statements to automation-data
-        if: always()
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         run: |
           set -euo pipefail
           test -d frontend/public/statements || { echo "no statements directory produced"; exit 0; }
+          rm -rf /tmp/statements-publish
           mkdir -p /tmp/statements-publish
           cp -a frontend/public/statements /tmp/statements-publish/statements
           cp frontend/public/statements-index.json /tmp/statements-publish/statements-index.json 2>/dev/null || true
+          : > /tmp/changed-files.txt
+          find /tmp/statements-publish/statements -type f -print0 | while IFS= read -r -d '' f; do
+            rel="${f#/tmp/statements-publish/statements/}"
+            if [ ! -f "/tmp/base-statements/$rel" ] || ! cmp -s "$f" "/tmp/base-statements/$rel"; then
+              printf '%s\n' "$rel" >> /tmp/changed-files.txt
+            fi
+          done
+          echo "shard ${{ matrix.shard }}: $(wc -l < /tmp/changed-files.txt) changed statement file(s)"
           git config user.name "automation-bot"
           git config user.email "actions@github.com"
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5 6; do
             git reset --hard HEAD >/dev/null 2>&1 || true
             git clean -fdx >/dev/null 2>&1 || true
-            git fetch origin automation-data
+            git fetch origin automation-data --depth=1
             git checkout -B automation-data origin/automation-data
-            rm -rf frontend/public/statements
-            mkdir -p frontend/public
-            cp -a /tmp/statements-publish/statements frontend/public/statements
+            mkdir -p frontend/public/statements
+            while IFS= read -r rel; do
+              mkdir -p "frontend/public/statements/$(dirname "$rel")"
+              cp "/tmp/statements-publish/statements/$rel" "frontend/public/statements/$rel"
+            done < /tmp/changed-files.txt
             cp /tmp/statements-publish/statements-index.json frontend/public/statements-index.json 2>/dev/null || true
             git add -f frontend/public/statements
             git add -f frontend/public/statements-index.json 2>/dev/null || true
@@ -112,12 +139,12 @@ jobs:
               echo "Nothing new to commit"
               exit 0
             fi
-            git commit -m "chore(statements): P&L, cash flow and quarterly refresh #$GITHUB_RUN_NUMBER"
+            git commit -m "chore(statements): refresh shard ${{ matrix.shard }} #$GITHUB_RUN_NUMBER"
             if git push origin HEAD:automation-data; then
               exit 0
             fi
             echo "push rejected (attempt $attempt) - retrying"
-            sleep 5
+            sleep $((attempt * 3))
           done
-          echo "statements publish failed after 3 attempts" >&2
+          echo "statements publish failed after 6 attempts" >&2
           exit 1
