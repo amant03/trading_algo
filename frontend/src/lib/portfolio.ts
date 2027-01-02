@@ -31,6 +31,9 @@ export interface PortfolioHolding {
   avgBuyPrice: number;
   buyDate?: string;
   notes?: string;
+  /** Optional display fallbacks used by built-in sample portfolios. */
+  name?: string;
+  sector?: string;
   addedAt: number;
   updatedAt: number;
 }
@@ -480,11 +483,13 @@ export function buildPortfolioView(
       cleanText(analysis?.sector) ||
       cleanText(tech?.sector) ||
       cleanText(instrument?.sector) ||
+      cleanText(holding.sector) ||
       'Other';
     const name =
       cleanText(analysis?.name) ||
       cleanText(tech?.name) ||
       cleanText(instrument?.name) ||
+      cleanText(holding.name) ||
       symbol;
 
     const livePrice = finitePositive(snapshot?.price);

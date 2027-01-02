@@ -3,6 +3,10 @@ import { Link } from 'react-router-dom';
 import { useLive, refreshSymbols, savePortfolioHoldings, loadAnalysis, loadNews } from '../ws';
 import { useAuth } from '../auth';
 import LivePrice from '../components/LivePrice';
+import {
+  PortfolioAnalysisDetails,
+  PortfolioAnalysisSummary,
+} from '../components/PortfolioAnalysis';
 import { useToast } from '../components/Toasts';
 import { fmt, fmtPct, cls } from '../format';
 import {
@@ -16,12 +20,16 @@ import {
   type PortfolioField,
   type PortfolioHoldingView,
 } from '../lib/portfolio';
+import { buildPortfolioAnalysis } from '../lib/portfolioAnalysis';
+import { buildOverallRanking } from '../lib/overallRanking';
+import { SAMPLE_PORTFOLIOS } from '../lib/samplePortfolios';
 import { loadTech, peekTechRows } from '../lib/screenData';
 import { loadSectorAnalysis, peekSectorAnalysis, type SectorAnalysis } from '../lib/sectorAnalysis';
 import { loadCreditRatings, peekCreditRatings, type CreditRatingsFile } from '../lib/creditRatings';
 import type { TechRow } from '../lib/lenses';
 import type { Instrument } from '../types';
 
+const MY_PORTFOLIO_ID = 'mine';
 const EMPTY_FORM = { symbol: '', quantity: '', avgBuyPrice: '', buyDate: '', notes: '' };
 
 type FormState = typeof EMPTY_FORM;
@@ -101,11 +109,18 @@ export default function Portfolio() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<Partial<Record<PortfolioField, string>>>({});
   const [editing, setEditing] = useState<string | null>(null);
+  const [selectedPortfolio, setSelectedPortfolio] = useState<string>(
+    () => SAMPLE_PORTFOLIOS[0]?.id ?? MY_PORTFOLIO_ID,
+  );
   const formRef = useRef<HTMLElement>(null);
+
+  const sample = SAMPLE_PORTFOLIOS.find((item) => item.id === selectedPortfolio) ?? null;
+  const showingSample = sample != null;
+  const activeHoldings = sample ? sample.holdings : holdings;
 
   const view = useMemo(
     () =>
-      buildPortfolioView(holdings, {
+      buildPortfolioView(activeHoldings, {
         fundamentals,
         techRows,
         sectorAnalysis,
@@ -114,7 +129,16 @@ export default function Portfolio() {
         snapshots,
         instruments,
       }),
-    [holdings, fundamentals, techRows, sectorAnalysis, newsBySymbol, creditRatings, snapshots, instruments],
+    [
+      activeHoldings,
+      fundamentals,
+      techRows,
+      sectorAnalysis,
+      newsBySymbol,
+      creditRatings,
+      snapshots,
+      instruments,
+    ],
   );
 
   const rows = useMemo(
@@ -123,6 +147,69 @@ export default function Portfolio() {
         (a, b) => b.currentValue - a.currentValue || a.symbol.localeCompare(b.symbol),
       ),
     [view.holdings],
+  );
+
+  const hasAnyHoldings = activeHoldings.length > 0;
+  const ranking = useMemo(() => {
+    if (!scoreReady || !hasAnyHoldings) return [];
+    const marketCapBySymbol: Record<string, number> = {};
+    for (const item of universe) {
+      if (typeof item.mktCap === 'number' && Number.isFinite(item.mktCap)) {
+        marketCapBySymbol[item.symbol.toUpperCase()] = item.mktCap;
+      }
+    }
+    for (const item of instruments) {
+      if (typeof item.marketCap === 'number' && Number.isFinite(item.marketCap)) {
+        marketCapBySymbol[item.symbol.toUpperCase()] = item.marketCap;
+      }
+    }
+    return buildOverallRanking({
+      fundamentals,
+      techRows: [...techRows],
+      sectorAnalysis,
+      newsBySymbol,
+      creditRatings: creditRatings?.ratings ?? null,
+      marketCapBySymbol,
+    });
+  }, [
+    scoreReady,
+    hasAnyHoldings,
+    fundamentals,
+    techRows,
+    sectorAnalysis,
+    newsBySymbol,
+    creditRatings,
+    instruments,
+    universe,
+  ]);
+
+  const analysis = useMemo(
+    () =>
+      hasAnyHoldings && scoreReady
+        ? buildPortfolioAnalysis(view, {
+            fundamentals,
+            techRows,
+            sectorAnalysis,
+            newsBySymbol,
+            creditRatings: creditRatings?.ratings ?? null,
+            instruments,
+            universe,
+            ranking,
+          })
+        : null,
+    [
+      hasAnyHoldings,
+      scoreReady,
+      view,
+      fundamentals,
+      techRows,
+      sectorAnalysis,
+      newsBySymbol,
+      creditRatings,
+      instruments,
+      universe,
+      ranking,
+    ],
   );
 
   // Union every locally known name for the symbol picker.
@@ -212,7 +299,13 @@ export default function Portfolio() {
       </span>
     ) : null;
 
-  const hasHoldings = holdings.length > 0;
+  const selectPortfolio = (id: string) => {
+    setSelectedPortfolio(id);
+    setErrors({});
+    if (id !== MY_PORTFOLIO_ID) setEditing(null);
+  };
+
+  const hasHoldings = activeHoldings.length > 0;
   const pricedAtCost = rows.filter((row) => row.pricedAtCost).length;
   const pnlTone = directionClass(view.pnl);
 
@@ -222,11 +315,43 @@ export default function Portfolio() {
         <div>
           <h1>Portfolio</h1>
           <p>
-            Record the stocks you already own and see their value, profit or loss, and model check in
-            one place.
+            Record the stocks you already own and see their value, profit or loss, model check and
+            detailed analyzer in one place.
           </p>
         </div>
       </header>
+
+      <div className="portfolio-tabs" role="tablist" aria-label="Portfolio selector">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!showingSample}
+          className={cls('portfolio-tab', !showingSample && 'active')}
+          onClick={() => selectPortfolio(MY_PORTFOLIO_ID)}
+        >
+          My portfolio <span>{holdings.length}</span>
+        </button>
+        {SAMPLE_PORTFOLIOS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={selectedPortfolio === item.id}
+            className={cls('portfolio-tab', selectedPortfolio === item.id && 'active')}
+            onClick={() => selectPortfolio(item.id)}
+          >
+            {item.name} <span>{item.holdings.length}</span>
+          </button>
+        ))}
+      </div>
+      {sample && (
+        <p className="portfolio-sample-note">
+          {sample.description}{' '}
+          <button type="button" className="linklike" onClick={() => selectPortfolio(MY_PORTFOLIO_ID)}>
+            Add or edit your own holdings
+          </button>
+        </p>
+      )}
 
       {hasHoldings && (
         <section className="panel portfolio-summary" aria-label="Portfolio summary">
@@ -349,6 +474,9 @@ export default function Portfolio() {
         </section>
       )}
 
+      {analysis && <PortfolioAnalysisSummary analysis={analysis} />}
+
+      {!showingSample && (
       <section className="panel portfolio-form-panel" ref={formRef} aria-labelledby="portfolio-form-title">
         <div className="portfolio-section-head">
           <h2 id="portfolio-form-title">{editing ? `Edit ${editing}` : 'Add a holding'}</h2>
@@ -451,6 +579,7 @@ export default function Portfolio() {
           </div>
         </form>
       </section>
+      )}
 
       {hasHoldings ? (
         <>
@@ -475,9 +604,11 @@ export default function Portfolio() {
                     <th className="num">Long</th>
                     <th className="num">Overall</th>
                     <th>Model check</th>
-                    <th className="num">
-                      <span className="sr-only">Actions</span>
-                    </th>
+                    {!showingSample && (
+                      <th className="num">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -575,24 +706,26 @@ export default function Portfolio() {
                             <span className="portfolio-cell-note">Loading…</span>
                           )}
                         </td>
-                        <td className="portfolio-row-actions">
-                          <button
-                            type="button"
-                            className="portfolio-link-btn"
-                            onClick={() => startEdit(row)}
-                            aria-label={`Edit ${row.symbol} holding`}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="portfolio-link-btn danger"
-                            onClick={() => remove(row.symbol)}
-                            aria-label={`Remove ${row.symbol} from portfolio`}
-                          >
-                            Remove
-                          </button>
-                        </td>
+                        {!showingSample && (
+                          <td className="portfolio-row-actions">
+                            <button
+                              type="button"
+                              className="portfolio-link-btn"
+                              onClick={() => startEdit(row)}
+                              aria-label={`Edit ${row.symbol} holding`}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="portfolio-link-btn danger"
+                              onClick={() => remove(row.symbol)}
+                              aria-label={`Remove ${row.symbol} from portfolio`}
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -600,11 +733,15 @@ export default function Portfolio() {
               </table>
             </div>
             <p className="portfolio-footnote">
-              {user
-                ? `Prices update when market data is available. Holdings are saved to ${user.displayName}'s profile in this browser.`
-                : 'Prices update when market data is available. Holdings are saved on this device. Create a profile to keep a separate portfolio for each person.'}
+              {showingSample
+                ? 'Permanent sample portfolio 1 — read-only and visible to every profile. Prices and scores update when market data is available. Switch to My portfolio to track your own holdings.'
+                : user
+                  ? `Prices update when market data is available. Holdings are saved to ${user.displayName}'s profile in this browser.`
+                  : 'Prices update when market data is available. Holdings are saved on this device. Create a profile to keep a separate portfolio for each person.'}
             </p>
           </section>
+
+          {analysis && <PortfolioAnalysisDetails analysis={analysis} />}
 
           <section className="panel portfolio-alloc" aria-labelledby="portfolio-alloc-title">
             <div className="portfolio-section-head">
