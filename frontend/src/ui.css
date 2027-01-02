@@ -10351,6 +10351,24 @@ body .stmt-table .is-latest { background: var(--accent-soft); color: var(--text)
 body .stmt-table thead .is-latest { color: var(--accent); }
 body .stmt-table td.is-negative { color: var(--down); }
 body .stmt-table td.is-negative.is-latest { color: var(--down); }
+body .stmt-table td.is-positive { color: var(--up); }
+body .stmt-table td.is-positive.is-latest { color: var(--up); }
+body .app .main .stmt-panel .stmt-table td.is-positive,
+body .app .main .stmt-panel .stmt-table td.is-positive.is-latest,
+body .app .main .stmt-panel .stmt-table tr.is-growth td.is-positive {
+  color: var(--up);
+  font-weight: 650;
+}
+body .app .main .stmt-panel .stmt-table td.is-negative,
+body .app .main .stmt-panel .stmt-table td.is-negative.is-latest,
+body .app .main .stmt-panel .stmt-table tr.is-growth td.is-negative {
+  color: var(--down);
+  font-weight: 650;
+}
+body .app .main .stmt-panel .stmt-table tr.is-growth .stmt-rowhead {
+  color: var(--text);
+  font-weight: 600;
+}
 body .stmt-empty { padding: 10px 0 2px; font-size: 11.5px; color: var(--dim); }
 @media (max-width: 640px) {
   body .stmt-table th,
@@ -36382,7 +36400,67 @@ html body .ask-panel {
   }
 }
 
-/* Model checks moved to the right rail beside the chart. */
+/* Ratings & verdict (analyst + technical gauges) tops the right rail; Model checks below. */
+body .app .main .stock-page .stock-ratings-panel {
+  padding: 16px 16px 14px;
+  border-radius: 18px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .stock-checks-head {
+  margin-bottom: 10px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .stock-checks-head h2 {
+  font-size: 16px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .stock-checks-sub {
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .rating-gauges {
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .rating-gauge {
+  padding: 9px 9px 8px;
+  border: 1px solid #E9EEF6;
+  border-radius: 14px;
+  background: #F8FAFD;
+}
+
+body .app .main .stock-page .stock-ratings-panel .rg-title {
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--muted);
+}
+
+body .app .main .stock-page .stock-ratings-panel .rg-label {
+  font-size: 14px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .rg-caption {
+  font-size: 10px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .rg-more {
+  min-height: 24px;
+  border-radius: 8px;
+  font-size: 10px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .rating-counts {
+  margin-bottom: 10px;
+}
+
+body .app .main .stock-page .stock-ratings-panel .overview-scores {
+  gap: 10px;
+}
+
+/* Model checks below the ratings panel in the right rail. */
 body .app .main .stock-page .overview-col .stock-model-top {
   margin: 0;
   padding: 14px 14px 12px;
@@ -36628,19 +36706,19 @@ body .app .main .stock-page .exp-est-tag {
     width: 100%;
   }
 
-  body .app .main .stock-page .stock-overview-top > .overview-col > .stock-model-top {
+  body .app .main .stock-page .stock-overview-top > .overview-col > .stock-checks-panel {
     order: 2;
   }
 
-  body .app .main .stock-page .stock-overview-top > .overview-col > .overview-quick-ratios {
+  body .app .main .stock-page .stock-overview-top > .overview-col > .stock-model-top {
     order: 3;
   }
 
-  body .app .main .stock-page .stock-overview-top > .overview-col > .overview-story-main {
+  body .app .main .stock-page .stock-overview-top > .overview-col > .overview-quick-ratios {
     order: 4;
   }
 
-  body .app .main .stock-page .stock-overview-top > .overview-col > .stock-checks-panel {
+  body .app .main .stock-page .stock-overview-top > .overview-col > .overview-story-main {
     order: 5;
   }
 

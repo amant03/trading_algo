@@ -30,13 +30,15 @@ function formatPct(value: number): string {
   return `${value.toFixed(digits).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')}%`;
 }
 
-function formatCell(value: number | null | undefined, row: ScreenerRow): string {
+function formatCell(value: number | null | undefined, row: ScreenerRow, signed = false): string {
   if (value == null || !Number.isFinite(value)) return '—';
   const unit = /profit before tax|\bpbt\b/i.test(row.label) ? 'number' : row.unit;
-  if (unit === 'pct') return formatPct(value);
-  if (unit === 'rs') return value.toFixed(2);
-  if (Math.abs(value) < 100 && !Number.isInteger(value)) return value.toFixed(2);
-  return Math.round(value).toLocaleString('en-IN');
+  let text: string;
+  if (unit === 'pct') text = formatPct(value);
+  else if (unit === 'rs') text = value.toFixed(2);
+  else if (Math.abs(value) < 100 && !Number.isInteger(value)) text = value.toFixed(2);
+  else text = Math.round(value).toLocaleString('en-IN');
+  return signed && value > 0 ? `+${text}` : text;
 }
 
 function visibleChildren(row: ScreenerRow): ScreenerRow[] {
@@ -87,17 +89,18 @@ function StatementTable({
     const rowKey = `${path}/${row.key}`;
     const children = visibleChildren(row);
     const open = expanded.has(rowKey);
-    const growthRow = /growth/.test(row.key);
+    const isChangeRow = /growth|change|yoy|qoq/i.test(row.key) || /growth|change|yoy|qoq/i.test(row.label);
     const cells = prepared.years.map((period, index) => {
       const value = row.values[index] ?? null;
       const unit = /profit before tax|\bpbt\b/i.test(row.label) ? 'number' : row.unit;
-      const negative = value != null && value < 0 && unit !== 'pct';
+      const positive = isChangeRow && value != null && value > 0;
+      const negative = value != null && value < 0 && (isChangeRow || unit !== 'pct');
       return (
         <td
           key={`${row.key}-${period}-${index}`}
-          className={`num mono${index === latestIndex ? ' is-latest' : ''}${negative ? ' is-negative' : ''}`}
+          className={`num mono${index === latestIndex ? ' is-latest' : ''}${positive ? ' is-positive' : ''}${negative ? ' is-negative' : ''}`}
         >
-          {formatCell(value, row)}
+          {formatCell(value, row, isChangeRow)}
         </td>
       );
     });
@@ -106,7 +109,7 @@ function StatementTable({
         key={rowKey}
         className={[
           depth > 0 ? 'stmt-child-row' : '',
-          growthRow ? 'is-growth' : '',
+          isChangeRow ? 'is-growth' : '',
           row.emphasis ? 'is-emphasis' : '',
         ].filter(Boolean).join(' ')}
       >

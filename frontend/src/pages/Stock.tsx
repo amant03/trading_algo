@@ -40,7 +40,7 @@ import PeerSnapshot from '../components/PeerSnapshot';
 import RatingGauge from '../components/RatingGauge';
 import InfoTip from '../components/InfoTip';
 import { techInfoFor } from '../lib/techInfo';
-import { technicalRating } from '../lib/ratings';
+import { analystRating, technicalRating } from '../lib/ratings';
 import { filterRelevantNews, mergeNewsFeeds } from '../lib/newsRelevance';
 import { loadOwnership, type OwnershipSnapshot } from '../lib/shareholding';
 import { reconcileAnalysisHoldings } from '../lib/holdingsReconcile';
@@ -352,6 +352,40 @@ function StockBasisNote() {
     );
   }
   return null;
+}
+
+function BasisAnalystGauge({
+  analysis,
+  onMore,
+}: {
+  analysis: StockAnalysis | undefined;
+  onMore?: () => void;
+}) {
+  const { view } = useBasis();
+  if (!analysis) return null;
+  const scoped = analysisForView(analysis, view) ?? analysis;
+  const anRating = analystRating(scoped);
+  return (
+    <RatingGauge
+      title="Analyst rating"
+      label={anRating.label}
+      score={anRating.score}
+      caption={anRating.covered ? `${anRating.rating} - ${anRating.scoreOutOf100}/100${anRating.analysts ? ` - ${anRating.analysts} analysts` : ''}` : 'no analyst coverage yet'}
+      targetLabel={anRating.targetLabel}
+      targetValue={anRating.target != null ? fmt(anRating.target) : undefined}
+      upside={anRating.upside}
+      onMore={onMore}
+      moreLabel="See forecast"
+    />
+  );
+}
+
+function BasisAnalystCount({ analysis }: { analysis: StockAnalysis | undefined }) {
+  const { view } = useBasis();
+  if (!analysis) return <span>No analyst coverage</span>;
+  const scoped = analysisForView(analysis, view) ?? analysis;
+  const anRating = analystRating(scoped);
+  return <span>{anRating.covered ? `Analyst ${anRating.rating}` : 'No analyst coverage'}</span>;
 }
 
 function ManagementLegalRiskPanel({ mgmt }: { mgmt: MgmtAnalysis | null }) {
@@ -1010,6 +1044,7 @@ export default function Stock() {
   const changePct = snap?.changePct;
   const tech = useMemo(() => computeTech(dayRows), [dayRows]);
   const techRating = useMemo(() => technicalRating(tech), [tech]);
+  const showOverviewScores = !indexPage && Boolean(analysis?.verdict?.rating);
 
   const toggleWatch = () => {
     const added = useLive.getState().toggleWatch(upper);
@@ -1402,6 +1437,72 @@ export default function Stock() {
             </div>
 
             <div className="overview-col">
+            <section
+              className="panel stock-checks-panel stock-ratings-panel"
+              aria-labelledby={indexPage ? 'index-checks-title' : 'stock-checks-title'}
+            >
+              <div className="stock-checks-head">
+                <h2 id={indexPage ? 'index-checks-title' : 'stock-checks-title'}>
+                  {indexPage ? 'Technicals' : 'Analyst & technical'}
+                </h2>
+                {!indexPage && (
+                  <p className="stock-checks-sub">Analyst rating, technical read and broker consensus target.</p>
+                )}
+              </div>
+              <div className="rating-gauges">
+                <RatingGauge
+                  title="Technicals"
+                  label={techRating.label}
+                  score={techRating.score}
+                  caption={tech ? `${techRating.buy} buy · ${techRating.neutral} neutral · ${techRating.sell} sell` : 'waiting on candles'}
+                  onMore={() => setTab('technical')}
+                  moreLabel="More technicals"
+                />
+                {!indexPage && (
+                  <BasisAnalystGauge
+                    analysis={analysis}
+                    onMore={analysis ? () => setTab('fundamentals') : undefined}
+                  />
+                )}
+              </div>
+              {!showOverviewScores && (
+                <div className="rating-counts">
+                  <span><b className="buy">{techRating.buy}</b> buy</span>
+                  <span><b>{techRating.neutral}</b> neutral</span>
+                  <span><b className="sell">{techRating.sell}</b> sell</span>
+                  {!indexPage && <BasisAnalystCount analysis={analysis} />}
+                </div>
+              )}
+              {indexPage ? (
+                tech ? (
+                  <div className="dual-verdict">
+                    <div className="dv-card">
+                      <div className="dv-k">Technical read · days to weeks</div>
+                      <div
+                        className="dv-v"
+                        style={{ color: tech.verdict.stance === 'BUY' ? 'var(--up)' : tech.verdict.stance === 'SELL' ? 'var(--down)' : 'var(--amber)' }}
+                      >
+                        {tech.verdict.stance} · {tech.verdict.trend}
+                      </div>
+                      <div className="dv-why">
+                        {plain(tech.verdict.why[0]) || 'Trend read is still forming on daily price bars.'}
+                      </div>
+                    </div>
+                  </div>
+                ) : null
+              ) : analysis && analysis.verdict?.rating ? (
+                <OverviewScores
+                  symbol={upper}
+                  analysis={analysis}
+                  headlines={stockNewsArt}
+                  technicalTrend={tech?.verdict.trend ?? null}
+                  price={quotePrice}
+                  techVotes={techRating}
+                  onOpenTab={(next) => setTab(next)}
+                  showModelChecks={false}
+                />
+              ) : null}
+            </section>
             {!indexPage && (
               <ModelChecksTop
                 symbol={upper}
@@ -1415,40 +1516,6 @@ export default function Stock() {
                 modelRetryFailed={modelRetryFailed}
                 onRetry={retryModel}
               />
-            )}
-            {(indexPage || (analysis && analysis.verdict?.rating)) && (
-            <section className="panel stock-checks-panel" aria-labelledby={indexPage ? 'index-checks-title' : 'stock-checks-title'}>
-              <div className="stock-checks-head">
-                <h2 id={indexPage ? 'index-checks-title' : 'stock-checks-title'}>{indexPage ? 'Technical summary' : 'Analyst view'}</h2>
-                {!indexPage && <p className="stock-checks-sub">Broker consensus target and reference metrics.</p>}
-              </div>
-              {indexPage ? (
-                <div className="index-tech-summary">
-                  <div className="ov-index-row">
-                    <span>Technical model check</span>
-                    <b>{techRating.label}</b>
-                  </div>
-                  {techRating.buy + techRating.neutral + techRating.sell > 0 && (
-                    <p className="ov-index-note">{techRating.buy} buy · {techRating.neutral} neutral · {techRating.sell} sell indicator signals</p>
-                  )}
-                  {tech && (
-                    <p className="ov-index-note">{plain(tech.verdict.why[0]) || 'Trend read is still forming on daily price bars.'}</p>
-                  )}
-                  <button type="button" className="ov-text-btn" onClick={() => setTab('technical')}>Open technical detail</button>
-                </div>
-              ) : analysis ? (
-                <OverviewScores
-                  symbol={upper}
-                  analysis={analysis}
-                  headlines={stockNewsArt}
-                  technicalTrend={tech?.verdict.trend ?? null}
-                  price={quotePrice}
-                  techVotes={techRating}
-                  onOpenTab={(next) => setTab(next)}
-                  showModelChecks={false}
-                />
-              ) : null}
-            </section>
             )}
             {!indexPage && <ManagementLegalRiskPanel mgmt={mgmt} />}
             {!indexPage && (
