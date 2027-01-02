@@ -1,0 +1,50 @@
+# Ratio gap audit
+
+Generated: 2027-01-02T08:52:34.357Z
+
+- Missing sales/profit growth before: **42**
+- Fixed from consolidated Finology: **13**
+- Live fetches attempted: **26** (failed 2)
+- Still missing: **40**
+
+## Still missing
+- ADDIND
+- ARDEE
+- BCSSL
+- BELDING
+- BLEL
+- BOHRAIND
+- BONFIG
+- CAMLIN-RE1
+- DANGEE
+- DEEPA
+- ENNATURE
+- FUSION
+- GOPAL
+- GROBTEA
+- HDFIRE
+- IGLSPIRITS
+- JKSHAH
+- JSIPL
+- LASA
+- MASKINVEST
+- MKJEWELS
+- MOM50
+- MOMSBELIEF
+- MUTHOOTMF
+- ORIENTCABL
+- ORISSAMINE
+- QUADFUTURE
+- RAJMET
+- SDE
+- SEDEMAC
+- SHANKESH
+- SHIVACEM
+- SWASTIKAIN
+- TIERAMET
+- TRIVENIPT
+- UNIVAFOODS
+- VAISHALI
+- VERITASFIN
+- VISL
+- VOGL

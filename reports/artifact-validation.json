@@ -1,0 +1,295 @@
+{
+  "generatedAt": "2027-01-02T09:24:26.624Z",
+  "root": "/home/runner/work/trading_algo/trading_algo/frontend/public",
+  "files": [
+    {
+      "file": "snapshot.json",
+      "present": true,
+      "bytes": 54419,
+      "records": 52,
+      "issues": []
+    },
+    {
+      "file": "analysis.json",
+      "present": true,
+      "bytes": 36790911,
+      "records": 1603,
+      "issues": []
+    },
+    {
+      "file": "news.json",
+      "present": true,
+      "bytes": 6264381,
+      "records": 13278,
+      "issues": []
+    },
+    {
+      "file": "x-news.json",
+      "present": true,
+      "bytes": 219882,
+      "records": 400,
+      "issues": []
+    },
+    {
+      "file": "signals.json",
+      "present": true,
+      "bytes": 36381870,
+      "records": 80955,
+      "issues": []
+    },
+    {
+      "file": "universe.json",
+      "present": true,
+      "bytes": 848075,
+      "records": 5321,
+      "issues": []
+    },
+    {
+      "file": "coverage.json",
+      "present": true,
+      "bytes": 114917,
+      "records": 5316,
+      "issues": []
+    },
+    {
+      "file": "dependencies.json",
+      "present": true,
+      "bytes": 38747905,
+      "records": 4990,
+      "issues": []
+    },
+    {
+      "file": "commodity-map.json",
+      "present": true,
+      "bytes": 2479634,
+      "records": 4889,
+      "issues": []
+    },
+    {
+      "file": "cashflow.json",
+      "present": true,
+      "bytes": 832103,
+      "records": 673,
+      "issues": []
+    },
+    {
+      "file": "long-term-shifts.json",
+      "present": true,
+      "bytes": 276016,
+      "records": 292,
+      "issues": []
+    },
+    {
+      "file": "correction-breakout.json",
+      "present": true,
+      "bytes": 168251,
+      "records": 149,
+      "issues": []
+    },
+    {
+      "file": "correction-breakout-history.json",
+      "present": true,
+      "bytes": 2272283,
+      "records": 660,
+      "issues": []
+    },
+    {
+      "file": "sectors.json",
+      "present": true,
+      "bytes": 438893,
+      "records": 5075,
+      "issues": []
+    },
+    {
+      "file": "sector-analysis.json",
+      "present": true,
+      "bytes": 675708,
+      "records": 38,
+      "issues": []
+    },
+    {
+      "file": "sector-fundamentals.json",
+      "present": true,
+      "bytes": 158209,
+      "records": 38,
+      "issues": []
+    },
+    {
+      "file": "credit-ratings.json",
+      "present": true,
+      "bytes": 614777,
+      "records": 1286,
+      "issues": []
+    },
+    {
+      "file": "sector-news.json",
+      "present": true,
+      "bytes": 426525,
+      "records": 1242,
+      "issues": []
+    },
+    {
+      "file": "tech-screen.json",
+      "present": true,
+      "bytes": 6420353,
+      "records": 2755,
+      "issues": []
+    },
+    {
+      "file": "chart-events.json",
+      "present": true,
+      "bytes": 1491041,
+      "records": 1817,
+      "issues": []
+    },
+    {
+      "file": "chart-patterns.json",
+      "present": true,
+      "bytes": 555076,
+      "records": 777,
+      "issues": []
+    },
+    {
+      "file": "tv-rank.json",
+      "present": true,
+      "bytes": 867193,
+      "records": 5010,
+      "issues": []
+    },
+    {
+      "file": "fills.json",
+      "present": true,
+      "bytes": 1671886,
+      "records": 4551,
+      "issues": []
+    },
+    {
+      "file": "fii-dii.json",
+      "present": true,
+      "bytes": 7946,
+      "records": 30,
+      "issues": []
+    },
+    {
+      "file": "sector-flows.json",
+      "present": true,
+      "bytes": 16445,
+      "records": 114,
+      "issues": []
+    },
+    {
+      "file": "named-deals.json",
+      "present": true,
+      "bytes": 898046,
+      "records": 5192,
+      "issues": []
+    },
+    {
+      "file": "company-facts.json",
+      "present": true,
+      "bytes": 1539028,
+      "records": 1594,
+      "issues": []
+    },
+    {
+      "file": "revenue-geography.json",
+      "present": true,
+      "bytes": 438666,
+      "records": 1590,
+      "issues": []
+    },
+    {
+      "file": "global-context.json",
+      "present": true,
+      "bytes": 1866,
+      "records": 0,
+      "issues": []
+    },
+    {
+      "file": "concalls.json",
+      "present": true,
+      "bytes": 37706175,
+      "records": 695,
+      "issues": []
+    },
+    {
+      "file": "shareholding.json",
+      "present": true,
+      "bytes": 2649645,
+      "records": 1523,
+      "issues": []
+    },
+    {
+      "file": "institutional-activity.json",
+      "present": true,
+      "bytes": 127431,
+      "records": 400,
+      "issues": []
+    },
+    {
+      "file": "finology-ratios.json",
+      "present": true,
+      "bytes": 4889915,
+      "records": 1152,
+      "issues": []
+    },
+    {
+      "file": "perplexity-finance.json",
+      "present": true,
+      "bytes": 18539753,
+      "records": 1449,
+      "issues": []
+    },
+    {
+      "file": "company-profiles.json",
+      "present": true,
+      "bytes": 10379344,
+      "records": 915,
+      "issues": []
+    },
+    {
+      "file": "paper/latest.json",
+      "present": true,
+      "bytes": 417649,
+      "records": null,
+      "issues": []
+    },
+    {
+      "file": "paper/state.json",
+      "present": true,
+      "bytes": 397863,
+      "records": 1056,
+      "issues": []
+    },
+    {
+      "file": "paper/daily.json",
+      "present": true,
+      "bytes": 16465,
+      "records": 27,
+      "issues": []
+    },
+    {
+      "file": "paper/longterm.json",
+      "present": true,
+      "bytes": 71123,
+      "records": 3,
+      "issues": []
+    },
+    {
+      "file": "paper/week.json",
+      "present": true,
+      "bytes": 9699,
+      "records": 5,
+      "issues": []
+    },
+    {
+      "file": "paper/learning.json",
+      "present": true,
+      "bytes": 10804,
+      "records": 7,
+      "issues": []
+    }
+  ],
+  "errors": 0,
+  "warnings": 0
+}

@@ -1,0 +1,51 @@
+{
+  "timestamp": "2027-01-02T08:48:38.349Z",
+  "instruments": 52,
+  "candles": 44537,
+  "signals": 1056,
+  "orders": 293,
+  "trades": 293,
+  "openPositions": 15,
+  "news": 25,
+  "account": {
+    "cash_balance": "64920.68",
+    "equity": "107895.33"
+  },
+  "latestSignals": [
+    {
+      "symbol": "BHARTIARTL",
+      "direction": "SELL",
+      "strategy": "rsi_reversal",
+      "reason": "RSI(14) 68.8 fell out of overbought",
+      "ts": "2027-01-02T08:48:36.974Z"
+    },
+    {
+      "symbol": "SBIN",
+      "direction": "BUY",
+      "strategy": "stoch_cross",
+      "reason": "Stochastic %K crossed above %D from oversold (16.2)",
+      "ts": "2027-01-02T08:48:36.974Z"
+    },
+    {
+      "symbol": "MARUTI",
+      "direction": "SELL",
+      "strategy": "donchian_breakout",
+      "reason": "Donchian breakdown: close below 20-bar low 13098.60",
+      "ts": "2027-01-02T08:48:36.974Z"
+    },
+    {
+      "symbol": "JSWSTEEL",
+      "direction": "BUY",
+      "strategy": "stoch_cross",
+      "reason": "Stochastic %K crossed above %D from oversold (29.7)",
+      "ts": "2027-01-02T08:48:36.974Z"
+    },
+    {
+      "symbol": "NESTLEIND",
+      "direction": "SELL",
+      "strategy": "bb_breakout",
+      "reason": "Close broke below lower Bollinger band (2x std dev)",
+      "ts": "2027-01-02T08:48:36.974Z"
+    }
+  ]
+}

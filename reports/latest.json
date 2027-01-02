@@ -1,51 +1,51 @@
 {
-  "timestamp": "2026-12-06T02:38:04.373Z",
+  "timestamp": "2027-01-02T08:48:38.349Z",
   "instruments": 52,
-  "candles": 44381,
-  "signals": 1018,
-  "orders": 253,
-  "trades": 253,
+  "candles": 44537,
+  "signals": 1056,
+  "orders": 293,
+  "trades": 293,
   "openPositions": 15,
   "news": 25,
   "account": {
-    "cash_balance": "64990.03",
-    "equity": "108613.42"
+    "cash_balance": "64920.68",
+    "equity": "107895.33"
   },
   "latestSignals": [
     {
-      "symbol": "BAJFINANCE",
+      "symbol": "BHARTIARTL",
+      "direction": "SELL",
+      "strategy": "rsi_reversal",
+      "reason": "RSI(14) 68.8 fell out of overbought",
+      "ts": "2027-01-02T08:48:36.974Z"
+    },
+    {
+      "symbol": "SBIN",
       "direction": "BUY",
       "strategy": "stoch_cross",
-      "reason": "Stochastic %K crossed above %D from oversold (3.3)",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "reason": "Stochastic %K crossed above %D from oversold (16.2)",
+      "ts": "2027-01-02T08:48:36.974Z"
     },
     {
-      "symbol": "M&M",
+      "symbol": "MARUTI",
       "direction": "SELL",
       "strategy": "donchian_breakout",
-      "reason": "Donchian breakdown: close below 20-bar low 3391.20",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "reason": "Donchian breakdown: close below 20-bar low 13098.60",
+      "ts": "2027-01-02T08:48:36.974Z"
     },
     {
-      "symbol": "TATACONSUM",
-      "direction": "SELL",
-      "strategy": "rsi_reversal",
-      "reason": "RSI(14) 68.3 fell out of overbought",
-      "ts": "2026-12-06T02:38:03.212Z"
-    },
-    {
-      "symbol": "ONGC",
+      "symbol": "JSWSTEEL",
       "direction": "BUY",
-      "strategy": "rsi_reversal",
-      "reason": "RSI(14) 35.3 rebounded out of oversold",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "strategy": "stoch_cross",
+      "reason": "Stochastic %K crossed above %D from oversold (29.7)",
+      "ts": "2027-01-02T08:48:36.974Z"
     },
     {
-      "symbol": "TATAMOTORS",
+      "symbol": "NESTLEIND",
       "direction": "SELL",
-      "strategy": "macd_cross",
-      "reason": "MACD histogram turned negative (bearish cross)",
-      "ts": "2026-12-06T02:38:03.212Z"
+      "strategy": "bb_breakout",
+      "reason": "Close broke below lower Bollinger band (2x std dev)",
+      "ts": "2027-01-02T08:48:36.974Z"
     }
   ]
 }
