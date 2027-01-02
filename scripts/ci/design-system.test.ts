@@ -63,8 +63,8 @@ for (const [token, cssVar] of Object.entries(colorVars)) {
 }
 
 const rounded = blockValues('rounded');
-assert.equal(rounded.get('sm'), '4px');
-assert.equal(rounded.get('md'), '6px');
+assert.equal(rounded.get('sm'), '12px');
+assert.equal(rounded.get('md'), '20px');
 assert(!yaml.includes('999px'), 'no capsule radius tokens in DESIGN.md front matter');
 assert(design.includes("## Do's and Don'ts"), 'DESIGN.md states explicit Do and Do not rules');
 assert(agents.includes('DESIGN.md'), 'AGENTS.md directs UI agents to DESIGN.md');
